@@ -156,7 +156,7 @@ fn build_stmt(
         }
         syn::Stmt::Expr(expr, semi) => Stmt::Expr {
             expr: build_box_expr(context, scope_path, expr)?,
-            has_semi: semi.is_some(),
+            semi_token: semi.clone(),
         },
         // A macro statement is an expression statement; the expression layer is the only
         // place that knows how to handle an invocation, so it is one here too.
@@ -167,7 +167,7 @@ fn build_stmt(
                 span: span_of(&statement.mac),
                 kind: build_macro(context, scope_path, &statement.mac)?,
             }),
-            has_semi: statement.semi_token.is_some(),
+            semi_token: statement.semi_token.clone(),
         },
     })
 }
