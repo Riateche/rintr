@@ -213,8 +213,6 @@ pub enum ExprKind {
         question_span: Span,
         base_span: Span,
         base: Box<Expr>,
-        /// Scopes of the `Continue` and `Break` arms, in that order.
-        branch_scopes: [ScopePath; 2],
     },
     Tuple {
         fields: Vec<Expr>,

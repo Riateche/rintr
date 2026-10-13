@@ -575,17 +575,6 @@ pub fn build_expr(
         }
         syn::Expr::Try(expr) => {
             let base = build_box_expr(context, scope_path, &expr.expr)?;
-            // `?` becomes a two-armed match. The arms are built by analysis, which needs the
-            // `Try` trait to do it, but their scopes are created here -- so they are scoped
-            // by the stage that scopes everything else, like any other arm.
-            let branch_scopes = [
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::match_arm(expr, 0))?,
-                context
-                    .scopes
-                    .add_scope(scope_path, ScopePathComponent::match_arm(expr, 1))?,
-            ];
             let span = with_attrs(&expr.attrs, outer, || {
                 join_spans(&base.span, &expr.question_token.span)
             });
@@ -594,7 +583,6 @@ pub fn build_expr(
                     question_span: expr.question_token.span.clone(),
                     base_span: base.span.clone(),
                     base,
-                    branch_scopes,
                 },
                 span,
             )

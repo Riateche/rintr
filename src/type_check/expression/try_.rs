@@ -4,7 +4,8 @@ use {
         definitions::{Knowns, ParamMapping, SubstitutionContext},
         ensure,
         operators::WELL_KNOWN_TRAITS,
-        scope_path::ScopePath,
+        scope::UnnamedScopeId,
+        scope_path::ScopePathComponent,
         scoped,
         type_::{Type, UnresolvedAssociatedType},
         type_check::{
@@ -35,7 +36,6 @@ pub fn desugar_try_operator(
     question_span: &Span,
     base_span: &Span,
     base: &scoped::Expr,
-    branch_scopes: &[ScopePath; 2],
     context: &mut AnalysisContext<'_>,
 ) -> Result<ExpressionKind> {
     let base = Expression::new(base, context)?;
@@ -158,7 +158,10 @@ pub fn desugar_try_operator(
             type_: output_type.clone(),
             span: span.clone(),
         }),
-        scope: branch_scopes[0].clone(),
+        scope: context.scope_path.join(ScopePathComponent::MatchArm {
+            scope_id: UnnamedScopeId::from_span(span),
+            branch_index: 0,
+        }),
         span: span.clone(),
     };
 
@@ -206,7 +209,10 @@ pub fn desugar_try_operator(
             type_: Type::Never,
             span: span.clone(),
         }),
-        scope: branch_scopes[1].clone(),
+        scope: context.scope_path.join(ScopePathComponent::MatchArm {
+            scope_id: UnnamedScopeId::from_span(span),
+            branch_index: 1,
+        }),
         span: span.clone(),
     };
 
