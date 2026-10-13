@@ -17,7 +17,7 @@ use {
         packages::ItemGraph,
         parser::{ItemFnNoBody, NightlyMacroItem},
         path_resolver::{PathContext, resolve_path_as_module},
-        scope::Scope,
+        scope::{Scope, UnnamedScopeKind},
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         scoped::{self, build_block, build_expr},
         type_::{Type, TypeParameter},
@@ -57,7 +57,7 @@ pub fn init_scopes_for_item(
         syn::Item::Impl(item) => {
             let scope = context
                 .scopes
-                .add_scope(scope_path, ScopePathComponent::impl_(&item))?;
+                .add_unnamed_scope(scope_path, UnnamedScopeKind::Impl)?;
             register_params(context.scopes.scope_mut(&scope)?, &item.generics)?;
             let mut items = scoped::AssociatedItems::default();
             for impl_item in &item.items {

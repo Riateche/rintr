@@ -25,7 +25,8 @@ use {
         context::InterpreterContext,
         error::Result,
         init_scopes::init_scopes_for_item,
-        scope_path::{ScopePath, ScopePathComponent},
+        scope::UnnamedScopeKind,
+        scope_path::ScopePath,
         scoped::{Arm, Block, Expr, ExprKind, FieldValue, Local, Stmt, UnsupportedExpr},
     },
     proc_macro2::Span,
@@ -124,7 +125,7 @@ fn build_block_scope(
 ) -> Result<(ScopePath, Block)> {
     let block_scope_path = context
         .scopes
-        .add_scope(scope_path, ScopePathComponent::block(block))?;
+        .add_unnamed_scope(scope_path, UnnamedScopeKind::Block)?;
     let built = build_block(context, &block_scope_path, block)?;
     Ok((block_scope_path, built))
 }
@@ -306,7 +307,7 @@ pub fn build_expr(
         syn::Expr::Closure(expr) => {
             let scope = context
                 .scopes
-                .add_scope(scope_path, ScopePathComponent::closure(expr))?;
+                .add_unnamed_scope(scope_path, UnnamedScopeKind::Closure)?;
             let body = build_box_expr(context, &scope, &expr.body)?;
             // A closure's head can begin with `for<..>`, `static`, `async` or `move`, so
             // there is no one leading token to join from.
@@ -344,7 +345,7 @@ pub fn build_expr(
             let iterator = build_box_expr(context, scope_path, &expr.expr)?;
             let scope = context
                 .scopes
-                .add_scope(scope_path, ScopePathComponent::for_loop(expr))?;
+                .add_unnamed_scope(scope_path, UnnamedScopeKind::ForLoop)?;
             let body = build_block(context, &scope, &expr.body)?;
             let span = with_attrs(&expr.attrs, outer, || {
                 join_spans(
@@ -372,7 +373,7 @@ pub fn build_expr(
         syn::Expr::If(expr) => {
             let scope = context
                 .scopes
-                .add_scope(scope_path, ScopePathComponent::if_then(expr))?;
+                .add_unnamed_scope(scope_path, UnnamedScopeKind::IfThen)?;
             // The `else` branch is outside this scope: the condition's bindings are not in
             // scope there. A block `else` opens a scope of its own.
             let else_ = build_option_box_expr(
@@ -464,7 +465,7 @@ pub fn build_expr(
             for arm in &expr.arms {
                 let scope = context
                     .scopes
-                    .add_scope(scope_path, ScopePathComponent::match_arm(arm, 0))?;
+                    .add_unnamed_scope(scope_path, UnnamedScopeKind::MatchArm)?;
                 arms.push(Arm {
                     span: span_of(arm),
                     pat: Arc::new(arm.pat.clone()),
@@ -610,7 +611,7 @@ pub fn build_expr(
         syn::Expr::While(expr) => {
             let scope = context
                 .scopes
-                .add_scope(scope_path, ScopePathComponent::while_(expr))?;
+                .add_unnamed_scope(scope_path, UnnamedScopeKind::WhileLoop)?;
             let condition = build_box_expr(context, &scope, &expr.cond)?;
             let body = build_block(context, &scope, &expr.body)?;
             let span = with_attrs(&expr.attrs, outer, || {

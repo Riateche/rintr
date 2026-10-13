@@ -8,6 +8,8 @@ use {
         error::ErrorDetail,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
+        scope::{UnnamedScopeId, UnnamedScopeKind},
+        scope_path::ScopePathComponent,
         type_::{Type, UnknownType, syn_type_to_type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, LocalId,
@@ -146,6 +148,13 @@ pub struct AnalysisContext<'a> {
     pub error_level: ErrorLevel,
 
     pub scope_path: ScopePath,
+    /// How many scopes this body's desugarings have generated so far.
+    ///
+    /// A desugaring runs here, where there is no mutable access to the scope tree, so the
+    /// scopes it needs cannot be created in it. They are numbered against this instead,
+    /// which keeps them distinct from one another and -- being a different kind of id --
+    /// from every scope that is in the tree.
+    pub generated_scopes: &'a mut u32,
 }
 
 impl<'a> AnalysisContext<'a> {
@@ -285,13 +294,30 @@ impl<'a> AnalysisContext<'a> {
         Ok(())
     }
 
+    /// The scope for a construct a desugaring generated at this point in the body.
+    ///
+    /// Not registered anywhere: nothing resolves a path inside generated code, which refers
+    /// only to the locals the desugaring itself introduced.
+    pub fn generated_scope(&mut self, kind: UnnamedScopeKind) -> ScopePath {
+        let index = *self.generated_scopes;
+        *self.generated_scopes += 1;
+        self.scope_path.join(ScopePathComponent::unnamed(
+            kind,
+            UnnamedScopeId::generated(index),
+        ))
+    }
+
     /// Enter the scope [scope initialization](crate::scoped) created for the construct being
     /// analysed.
+    ///
+    /// The path is read off the scoped tree rather than rebuilt from the syntax, which is
+    /// what keeps this walk from disagreeing with the one that created the scopes.
     pub fn enter_scope(&mut self, scope: &ScopePath) -> AnalysisContext<'_> {
         self.binding_frames
             .push_frame(BindingFrameKind::Block, scope.clone());
         AnalysisContext {
             scope_path: scope.clone(),
+            generated_scopes: self.generated_scopes,
             pop_frame_on_drop: true,
             pop_break_target_on_drop: false,
 

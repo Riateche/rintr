@@ -4,8 +4,7 @@ use {
         definitions::{Knowns, ParamMapping, SubstitutionContext},
         ensure,
         operators::WELL_KNOWN_TRAITS,
-        scope::UnnamedScopeId,
-        scope_path::ScopePathComponent,
+        scope::UnnamedScopeKind,
         scoped,
         type_::{Type, UnresolvedAssociatedType},
         type_check::{
@@ -137,6 +136,10 @@ pub fn desugar_try_operator(
     )?;
     let value_local = context.create_local(Ident::new("value", Span::call_site()))?;
     let residual_local = context.create_local(Ident::new("residual", Span::call_site()))?;
+    // The two arms are generated here and so are their scopes: there is no node in the
+    // source for either, and analysis cannot add one to the scope tree.
+    let continue_scope = context.generated_scope(UnnamedScopeKind::MatchArm);
+    let break_scope = context.generated_scope(UnnamedScopeKind::MatchArm);
 
     let continue_arm = MatchArm {
         pattern: Pattern::new_tuple_struct_or_variant(
@@ -158,10 +161,7 @@ pub fn desugar_try_operator(
             type_: output_type.clone(),
             span: span.clone(),
         }),
-        scope: context.scope_path.join(ScopePathComponent::MatchArm {
-            scope_id: UnnamedScopeId::from_span(span),
-            branch_index: 0,
-        }),
+        scope: continue_scope,
         span: span.clone(),
     };
 
@@ -209,10 +209,7 @@ pub fn desugar_try_operator(
             type_: Type::Never,
             span: span.clone(),
         }),
-        scope: context.scope_path.join(ScopePathComponent::MatchArm {
-            scope_id: UnnamedScopeId::from_span(span),
-            branch_index: 1,
-        }),
+        scope: break_scope,
         span: span.clone(),
     };
 

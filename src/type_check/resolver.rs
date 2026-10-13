@@ -114,6 +114,7 @@ pub fn resolve_function_or_const(
             );
         }
     }
+    let mut generated_scopes = 0;
     let mut current_type_substitutions = ParamMapping::new();
     let mut new_type_substitutions = ParamMapping::new();
     let mut locals = IndexMap::new();
@@ -144,6 +145,7 @@ pub fn resolve_function_or_const(
         details: &mut details,
         locals: &mut locals,
         scope_path: input.scope_path.clone(),
+        generated_scopes: &mut generated_scopes,
         had_progress: &mut had_progress,
         defer_numeric_fallback: false,
         unknown_factory: &mut unknown_factory,
