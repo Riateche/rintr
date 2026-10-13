@@ -4,6 +4,7 @@ use {
         error::{Context, Error, ErrorId, Result, ResultCollector, WithErrSpan},
         operators::{OperandMode, binary_op_to_trait, is_compound_assign},
         packages::TraitRequest,
+        scoped,
         type_::Type,
         type_check::{
             context::AnalysisContext,
@@ -11,8 +12,8 @@ use {
         },
     },
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
     syn::{BinOp, Ident, spanned::Spanned},
 };
 
@@ -21,28 +22,34 @@ use {
 pub struct BinaryExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprBinary>,
+    pub op: syn::BinOp,
+    pub span: Span,
 }
 
 impl BinaryExpression {
-    pub fn new(syn_repr: syn::ExprBinary, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut left = Expression::new((*syn_repr.left).clone(), context)?;
-        if is_compound_assign(&syn_repr.op) {
+    pub fn new(
+        span: &Span,
+        op: &syn::BinOp,
+        left: &scoped::Expr,
+        right: &scoped::Expr,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
+        let mut left = Expression::new(left, context)?;
+        if is_compound_assign(op) {
             // `x += 1` writes through `x`, so -- as with `x = 1` -- that is what makes it a
             // mutable place. Only the operators that assign mark it: `x + 1` reads `x`.
             left.mark_mutable_place();
         }
         Ok(Self {
             left: Box::new(left),
-            right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
-            syn_repr: Arc::new(syn_repr),
+            right: Box::new(Expression::new(right, context)?),
+            op: op.clone(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         results.add(self.left.resolve(context));
         // The right operand is constrained by the impls of the left one, so a literal in
         // it must wait for that type rather than let the numeric fallback default it.
@@ -51,33 +58,28 @@ impl BinaryExpression {
             outer_defer_numeric_fallback || self.left.type_.has_inference_variables();
         results.add(self.right.resolve(context));
         context.defer_numeric_fallback = outer_defer_numeric_fallback;
-        if matches!(&self.syn_repr.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
+        if matches!(&self.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
             results.add(context.equalize_types(
                 &self.left.type_,
-                &self.left.syn_repr.span(),
+                &self.left.span,
                 &Type::BOOL,
                 None,
             ));
             results.add(context.equalize_types(
                 &self.right.type_,
-                &self.right.syn_repr.span(),
+                &self.right.span,
                 &Type::BOOL,
                 None,
             ));
-            results.add(context.equalize_types(
-                self_type,
-                &self.syn_repr.span(),
-                &Type::BOOL,
-                None,
-            ));
+            results.add(context.equalize_types(self_type, &self.span, &Type::BOOL, None));
             return results.into();
         }
         let Some((trait_path, _method_name, operand_mode)) =
-            results.add_value(binary_op_to_trait(&self.syn_repr.op, context.error_level))
+            results.add_value(binary_op_to_trait(&self.op, context.error_level))
         else {
             return results.into();
         };
-        match self.syn_repr.op {
+        match self.op {
             syn::BinOp::And(_) | syn::BinOp::Or(_) => {}
 
             syn::BinOp::Add(_)
@@ -105,12 +107,7 @@ impl BinaryExpression {
                 // the right operand as its one generic argument, exactly as `Add<Rhs>` does,
                 // so the same impl lookup infers the right operand for both.
                 if operand_mode == OperandMode::AssignInPlace {
-                    results.add(context.equalize_types(
-                        self_type,
-                        &self.syn_repr.span(),
-                        &Type::UNIT,
-                        None,
-                    ));
+                    results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
                 }
                 if context.strength >= 1 {
                     // Inferring the left operand from the result only applies to the
@@ -125,9 +122,9 @@ impl BinaryExpression {
                     {
                         results.add(context.equalize_types(
                             &self.left.type_,
-                            &self.left.syn_repr.span(),
+                            &self.left.span,
                             self_type,
-                            Some(&self.syn_repr.span()),
+                            Some(&self.span),
                         ));
                     }
                     let impls = context
@@ -138,7 +135,7 @@ impl BinaryExpression {
                             context.knowns,
                             context.error_level,
                         )
-                        .or_err_span(&self.syn_repr.op.span())
+                        .or_err_span(&self.op.span())
                         // NOTE: `BinaryExpression::promote` will return a better error if the trait impl
                         // is missing, so we should ignore the error here.
                         .ok()
@@ -178,9 +175,9 @@ impl BinaryExpression {
                                 // missing trait impl.
                                 let _ = context.equalize_types(
                                     &self.right.type_,
-                                    &self.right.syn_repr.span(),
+                                    &self.right.span,
                                     param_type,
-                                    Some(&self.syn_repr.span()),
+                                    Some(&self.span),
                                 );
                             }
                         }
@@ -195,20 +192,15 @@ impl BinaryExpression {
             | syn::BinOp::Gt(_) => {
                 results.add(context.equalize_types(
                     &self.right.type_,
-                    &self.right.syn_repr.span(),
+                    &self.right.span,
                     &self.left.type_,
-                    Some(&self.left.syn_repr.span()),
+                    Some(&self.left.span),
                 ));
-                results.add(context.equalize_types(
-                    self_type,
-                    &self.syn_repr.span(),
-                    &Type::BOOL,
-                    None,
-                ));
+                results.add(context.equalize_types(self_type, &self.span, &Type::BOOL, None));
             }
             _ => results.add(Err(Error::new(
                 ErrorId::Internal,
-                &self.syn_repr.op.span(),
+                &self.op.span(),
                 "unknown operator",
                 "unknown operator",
                 context.error_level,
@@ -219,7 +211,7 @@ impl BinaryExpression {
     }
 
     pub fn promote(&self, context: &mut AnalysisContext<'_>) -> Result<Option<CallExpression>> {
-        if matches!(self.syn_repr.op, BinOp::And(_) | BinOp::Or(_)) {
+        if matches!(self.op, BinOp::And(_) | BinOp::Or(_)) {
             return Ok(None);
         }
 
@@ -231,7 +223,7 @@ impl BinaryExpression {
         }
 
         let (trait_path, method_name, operand_mode) =
-            binary_op_to_trait(&self.syn_repr.op, context.error_level)?;
+            binary_op_to_trait(&self.op, context.error_level)?;
 
         let trait_instance = TraitInstance::new(
             context
@@ -242,7 +234,7 @@ impl BinaryExpression {
             vec![self.right.type_.clone().into()],
         );
 
-        let method_ident = Ident::new(method_name, self.syn_repr.op.span().clone().into_owned());
+        let method_ident = Ident::new(method_name, self.op.span().clone().into_owned());
 
         let method = if context
             .knowns
@@ -264,7 +256,7 @@ impl BinaryExpression {
                     context.knowns,
                     context.error_level,
                 )
-                .or_err_span(&self.syn_repr.op.span())
+                .or_err_span(&self.op.span())
                 .map_err(|err| err.with_secondary_message(Some("unsupported operator".into())))?
                 // Missing method here is an internal error because we validate the impl
                 // before adding it to `package.trait_impls`.
@@ -296,11 +288,9 @@ impl BinaryExpression {
                 (*self.right).clone(),
             ],
         };
+        let op_span = self.op.span().into_owned();
         Ok(Some(CallExpression::from_method(
-            &method,
-            arguments,
-            self.syn_repr.clone(),
-            context,
+            &method, arguments, &self.span, &op_span, &self.span, false, None, context,
         )?))
     }
 
@@ -308,7 +298,8 @@ impl BinaryExpression {
         Ok(Self {
             left: Box::new(self.left.substitute_params(context)?),
             right: Box::new(self.right.substitute_params(context)?),
-            syn_repr: self.syn_repr.clone(),
+            op: self.op.clone(),
+            span: self.span.clone(),
         })
     }
 }

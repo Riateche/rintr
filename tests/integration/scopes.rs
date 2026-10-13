@@ -240,3 +240,46 @@ fn shadowing_let_else_scrutinee_reads_previous_binding() {
         "7",
     );
 }
+
+/// Macro arguments are ordinary expressions, so a construct inside one opens a scope just as
+/// it would anywhere else.
+#[test]
+fn scopes_inside_macro_arguments() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", if true { 1 } else { 2 });
+            println!("{}", { let a = 3; a });
+            assert!(match 4 { 4 => true, _ => false });
+            assert_eq!({ let b = 5; b }, 5);
+            println!("{}", 6);
+        }
+        "#,
+        "
+        1
+        3
+        6
+        ",
+    );
+}
+
+/// A `const` introduces no scope of its own: its initializer is analysed as a separate body
+/// rooted in the enclosing scope. Two of them side by side therefore put their blocks in the
+/// same scope, as does a `const` declared among a function body's own blocks.
+#[test]
+fn const_initializers_share_the_enclosing_scope() {
+    assert_output(
+        r#"
+        const A: u32 = { 1 };
+        const B: u32 = { let two = 2; two };
+
+        fn main() {
+            let first = { 10 };
+            const C: u32 = { 3 };
+            let second = { 20 };
+            println!("{}", A + B + C + first + second);
+        }
+        "#,
+        "36",
+    );
+}

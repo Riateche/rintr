@@ -37,7 +37,6 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     std::iter::once,
-    syn::spanned::Spanned,
 };
 
 type Out = Vec<execution::Statement>;
@@ -96,7 +95,7 @@ impl Expression {
         destination: Destination<'_>,
         out: &mut Out,
     ) -> Result<Lowered> {
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         match &self.kind {
             // Places: memory that already exists.
             ExpressionKind::LocalBindingValue(expression) => Ok(Lowered::Place(Place::local(
@@ -127,10 +126,10 @@ impl Expression {
             ExpressionKind::Return(expression) => expression.lower(ctx, out),
             ExpressionKind::Continue(expression) => {
                 let label: Option<Label> = expression.label.clone().map(Into::into);
-                ctx.check_continue(label.as_ref(), expression, ErrorLevel::Detailed)?;
+                ctx.check_continue(label.as_ref(), &expression.span, ErrorLevel::Detailed)?;
                 out.push(execution::Statement::Continue {
                     label,
-                    span: expression.span().into_owned(),
+                    span: expression.span.clone(),
                 });
                 Ok(Lowered::Diverges)
             }
@@ -199,7 +198,7 @@ impl Expression {
         destination: Option<&Place>,
         out: &mut Out,
     ) -> Result<()> {
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         let lowered = self.lower(
             ctx,
             match destination {
@@ -246,7 +245,7 @@ impl Expression {
     /// binding and assignment. The span travels with the place so that an error about the
     /// value points at the source that produced it, not at the statement consuming it.
     pub fn lower_operand(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Operand> {
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         let place = match self.lower(ctx, Destination::Anywhere, out)? {
             Lowered::Place(place) => place,
             Lowered::Value(value) => {
@@ -280,10 +279,10 @@ impl Expression {
             Lowered::Place(place) => Ok(place),
             other => bail!(Error::new(
                 ErrorId::Internal,
-                &self.syn_repr,
+                &self.span,
                 format!(
                     "expected a place expression, got {other:?} for {:?}",
-                    self.syn_repr
+                    self.span
                 ),
                 "not a place",
                 ErrorLevel::Detailed
@@ -310,13 +309,13 @@ impl FieldAccessExpression {
         let kind = self.kind.as_ref().ok_or_else(|| {
             crate::Error::new(
                 crate::ErrorId::Internal,
-                &self.syn_repr,
+                &self.span,
                 "field access was not resolved during analysis",
                 "unresolved field",
                 ErrorLevel::Detailed,
             )
         })?;
-        let member = &self.syn_repr.member;
+        let member = &self.member;
         // Resolve the name to a position once, here, rather than on every access at run time.
         let index = match kind {
             FieldAccessKind::Struct(definition) => definition.fields().field_index(member)?,
@@ -341,11 +340,11 @@ impl UnsizeExpression {
 impl UnaryExpression {
     /// Only `*` survives analysis; `!` and `-` are promoted to trait calls.
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
-        let syn::UnOp::Deref(_) = self.syn_repr.op() else {
+        let syn::UnOp::Deref(_) = self.op else {
             bail!(
                 ErrorLevel::Detailed,
                 "unary operator was not promoted to a call during analysis: {:?}",
-                self.syn_repr.op()
+                self.op
             );
         };
         // Whatever produced the pointer, the pointee is owned elsewhere -- so this is a
@@ -365,7 +364,7 @@ impl BlockExpression {
         out: &mut Out,
     ) -> Result<Lowered> {
         let place = destination.place(ctx, span, type_);
-        if let Some(label) = self.syn_repr.label() {
+        if let Some(label) = &self.label {
             return self.lower_labeled(ctx, label.clone().into(), place, out);
         }
         // A nested block needs no statement of its own: `lower_block` already positions its
@@ -410,7 +409,7 @@ impl LoopExpression {
         type_: &Type,
         out: &mut Out,
     ) -> Result<Lowered> {
-        let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
+        let label: Option<Label> = self.label.clone().map(Into::into);
         // A `loop` produces a value only through `break x`, so the output place has to exist
         // before the body is lowered.
         let place = destination.place(ctx, span, type_);
@@ -432,20 +431,17 @@ impl AssignExpression {
         // of the left side will not invalidate the right side.
         //
         // Note: auto-generated assignments are never self-referential.
-        let temp = Place::local(ctx.new_temp(
-            self.right.syn_repr.span().into_owned(),
-            self.right.type_.clone(),
-        ));
+        let temp = Place::local(ctx.new_temp(self.right.span.clone(), self.right.type_.clone()));
         self.right.lower_into(ctx, Some(&temp), out)?;
         out.push(Statement::Assign {
             place,
             value: Rvalue::Place(Operand::new(
                 temp,
-                self.right.syn_repr.span().into_owned(),
+                self.right.span.clone(),
                 self.right.type_.clone(),
                 ctx.definitions(),
             )),
-            span: self.syn_repr.span().into_owned(),
+            span: self.span.clone(),
         });
         // An assignment's own value is `()`, which is zero-sized.
         Ok(Lowered::Written(None))
@@ -454,17 +450,17 @@ impl AssignExpression {
 
 impl BreakExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
-        let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
+        let label: Option<Label> = self.label.clone().map(Into::into);
         let error_level = ErrorLevel::Detailed;
         match &self.value {
             // `break x` is an assignment to the loop's output, then a plain jump.
             Some(value) => {
                 let output = ctx
-                    .break_output(label.as_ref(), &self.syn_repr, error_level)?
+                    .break_output(label.as_ref(), &self.span, error_level)?
                     .ok_or_else(|| {
                         crate::Error::new(
                             crate::ErrorId::BreakOutsideLoop,
-                            &self.syn_repr,
+                            &self.span,
                             "this loop cannot produce a value",
                             "unexpected value",
                             ErrorLevel::Detailed,
@@ -474,12 +470,12 @@ impl BreakExpression {
             }
             // Check the loop exists even when there is no value to place.
             None => {
-                ctx.break_output(label.as_ref(), &self.syn_repr, error_level)?;
+                ctx.break_output(label.as_ref(), &self.span, error_level)?;
             }
         }
         out.push(execution::Statement::Break {
             label,
-            span: self.syn_repr.span().into_owned(),
+            span: self.span.clone(),
         });
         Ok(Lowered::Diverges)
     }
@@ -492,7 +488,7 @@ impl ReturnExpression {
             value.lower_into(ctx, Some(&return_place), out)?;
         }
         out.push(execution::Statement::Return {
-            span: self.syn_repr.span().into_owned(),
+            span: self.span.clone(),
         });
         Ok(Lowered::Diverges)
     }
@@ -509,7 +505,7 @@ impl CastExpression {
         })?;
         Ok(Lowered::Value(Rvalue::Cast {
             operand: self.base.lower_operand(ctx, out)?,
-            span: self.syn_repr.as_token.span.clone(),
+            span: self.as_span.clone(),
             action,
         }))
     }
@@ -521,7 +517,7 @@ impl ReferenceExpression {
             // `&x` refers to `x` itself, but `&1` has to materialize the value first -- the
             // temporary lives to the end of the statement, as it does in Rust.
             place: self.base.lower_operand(ctx, out)?,
-            mutable: self.syn_repr.is_mutable(),
+            mutable: self.is_mutable,
         }))
     }
 }
@@ -594,7 +590,7 @@ impl BinaryExpression {
         destination: Destination<'_>,
         out: &mut Out,
     ) -> Result<Lowered> {
-        let is_and = match &self.syn_repr.op {
+        let is_and = match &self.op {
             syn::BinOp::And(_) => true,
             syn::BinOp::Or(_) => false,
             op => bail!(
@@ -602,7 +598,7 @@ impl BinaryExpression {
                 "binary operator was not promoted to a call during analysis: {op:?}"
             ),
         };
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         // Both sides write the same place, so the result is whichever side decided it. The
         // value is always used -- it is what the `if` tests -- so `Discard` still needs one.
         let place = match destination.place(ctx, &span, &Type::BOOL) {
@@ -635,7 +631,7 @@ impl WhileLoopExpression {
     /// Writing it out means there is no `while` in the representation at all, and the
     /// condition's temporaries are dropped once per iteration like any other statement's.
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
-        let label: Option<Label> = self.syn_repr.label.clone().map(Into::into);
+        let label: Option<Label> = self.label.clone().map(Into::into);
         let mut loop_body = Vec::new();
         let mut loop_body_temporaries = Vec::new();
         // The loop is in scope while its own condition is lowered -- `'a: while break 'a {}`
@@ -677,7 +673,7 @@ impl WhileLoopExpression {
             else_block: Some(execution::Block::new(
                 vec![execution::Statement::Break {
                     label: label.clone(),
-                    span: self.syn_repr.while_token.span.clone(),
+                    span: self.while_span.clone(),
                 }],
                 vec![],
             )),
@@ -699,7 +695,7 @@ impl IfExpression {
         out: &mut Out,
     ) -> Result<Lowered> {
         let condition = self.condition.lower_operand(ctx, out)?;
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         let place = destination.place(ctx, &span, &self.type_of_branches());
         let then_block = ctx.lower_block(&self.then, place.as_ref())?;
         let else_block = match &self.else_ {
@@ -744,7 +740,7 @@ impl IfLetExpression {
         out: &mut Out,
     ) -> Result<Lowered> {
         let scrutinee = self.scrutinee.lower_operand(ctx, out)?;
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         let place = destination.place(ctx, &span, &self.type_of_branches());
 
         // The values a pattern compares against are materialized before the match, and
@@ -809,7 +805,7 @@ impl MatchExpression {
         out: &mut Out,
     ) -> Result<Lowered> {
         let scrutinee = self.base.lower_operand(ctx, out)?;
-        let span = self.syn_repr.span().into_owned();
+        let span = self.span.clone();
         let arm_type = self
             .arms
             .first()
@@ -898,7 +894,7 @@ impl StructOrVariantExpression {
         let fields = self.definition.fields();
         let mut operands: Vec<Option<Operand>> = vec![None; fields.len()];
         for field in &self.fields {
-            let index = fields.field_index(&field.syn_repr.member)?;
+            let index = fields.field_index(&field.member)?;
             operands[index] = Some(field.value.lower_operand(ctx, out)?);
         }
 
@@ -928,7 +924,7 @@ impl StructOrVariantExpression {
                 operand.ok_or_else(|| {
                     crate::Error::new(
                         crate::ErrorId::MissingField,
-                        &self.syn_repr,
+                        &self.span,
                         format!("field {index} has no value"),
                         "missing field",
                         ErrorLevel::Detailed,

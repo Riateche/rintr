@@ -4,81 +4,29 @@ use {
         definitions::{FunctionDefinition, SubstitutionContext},
         error::{Error, ErrorId, Result, WithErrSpan},
         type_::Type,
-        type_check::{context::AnalysisContext, expression::unary::SynExprUnary},
+        type_check::context::AnalysisContext,
     },
-    derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    std::sync::Arc,
-    syn::spanned::Spanned,
+    syn::Ident,
 };
-
-#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynExprFunctionPointer {
-    Path(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprPath>,
-    ),
-    MethodCall(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprMethodCall>,
-    ),
-    Binary(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprBinary>,
-    ),
-    Unary(SynExprUnary),
-    Index(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprIndex>,
-    ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
-}
-
-impl SynExprFunctionPointer {
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynExprFunctionPointer::Path(expr) => expr.span(),
-            SynExprFunctionPointer::MethodCall(expr) => expr.span(),
-            SynExprFunctionPointer::Binary(expr) => expr.span(),
-            SynExprFunctionPointer::Unary(expr) => expr.span(),
-            SynExprFunctionPointer::Index(expr) => expr.span(),
-            SynExprFunctionPointer::Try(expr) => expr.span(),
-        }
-    }
-
-    pub fn as_method_call(&self) -> Option<&syn::ExprMethodCall> {
-        if let Self::MethodCall(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionPointerExpression {
     pub definition: FunctionDefinition,
-    pub syn_repr: SynExprFunctionPointer,
+    /// The method name, when this callable came from method-call syntax.
+    ///
+    /// Only used to turn a substitution failure into a diagnostic that names the method.
+    pub method: Option<Ident>,
+    pub span: Span,
 }
 
 impl FunctionPointerExpression {
-    pub fn new(
-        definition: FunctionDefinition,
-        syn_repr: impl Into<SynExprFunctionPointer>,
-    ) -> Self {
+    pub fn new(definition: FunctionDefinition, span: &Span) -> Self {
         Self {
             definition,
-            syn_repr: syn_repr.into(),
+            method: None,
+            span: span.clone(),
         }
     }
 
@@ -86,9 +34,9 @@ impl FunctionPointerExpression {
         self.definition = self
             .definition
             .substitute_params(context.substitution(context.current_type_substitutions))
-            .or_err_span(&self.syn_repr.span())
+            .or_err_span(&self.span)
             .map_err(|err| {
-                if let Some(syn_method) = self.syn_repr.as_method_call() {
+                if let Some(method) = &self.method {
                     let Some(first_arg) = self.definition.fn_type().arguments().first() else {
                         return Error::new_spanless(
                             ErrorId::Internal,
@@ -98,11 +46,11 @@ impl FunctionPointerExpression {
                     };
                     Error::new(
                         ErrorId::MethodTraitBoundNotSatisfied,
-                        &syn_method.method,
+                        method,
                         format!(
                             "the method `{}` exists for {}, \
                             but its trait bounds were not satisfied",
-                            &syn_method.method,
+                            method,
                             first_arg.description_for_error(),
                         ),
                         "method cannot be called due to unsatisfied trait bounds",
@@ -116,7 +64,7 @@ impl FunctionPointerExpression {
 
         context.equalize_types(
             &Type::Fn(self.definition.fn_type().clone()),
-            &self.syn_repr.span(),
+            &self.span,
             self_type,
             None,
         )?;
@@ -148,7 +96,7 @@ impl FunctionPointerExpression {
                     bail!(
                         Error::new(
                             ErrorId::CannotInferType,
-                            &self.syn_repr.span(),
+                            &self.span,
                             message,
                             "unknown type",
                             context.error_level
@@ -196,7 +144,7 @@ impl FunctionPointerExpression {
                         bail!(
                             Error::new(
                                 ErrorId::CannotInferType,
-                                &self.syn_repr.span(),
+                                &self.span,
                                 message,
                                 "unknown type",
                                 context.error_level
@@ -217,7 +165,8 @@ impl FunctionPointerExpression {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             definition: self.definition.substitute_params(context)?,
-            syn_repr: self.syn_repr.clone(),
+            method: self.method.clone(),
+            span: self.span.clone(),
         })
     }
 }

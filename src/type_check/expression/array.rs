@@ -2,31 +2,32 @@ use {
     crate::{
         definitions::{ConstParameterValue, SubstitutionContext},
         error::{Result, ResultCollector},
+        scoped,
         type_::{ArrayType, IntegerValue, Type},
         type_check::{context::AnalysisContext, expression::Expression},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct ArrayExpression {
     pub elements: Vec<Expression>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprArray>,
+    pub span: Span,
 }
 
 impl ArrayExpression {
-    pub fn new(syn_repr: syn::ExprArray, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        elements: &[scoped::Expr],
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            elements: syn_repr
-                .elems
+            elements: elements
                 .iter()
-                .map(|element| Expression::new(element.clone(), context))
+                .map(|element| Expression::new(element, context))
                 .collect::<Result<_>>()?,
-            syn_repr: Arc::new(syn_repr),
+            span: span.clone(),
         })
     }
 
@@ -36,7 +37,7 @@ impl ArrayExpression {
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         for element in &mut self.elements {
             results.add(element.resolve(context));
         }
@@ -48,9 +49,9 @@ impl ArrayExpression {
             for element in &self.elements {
                 results.add(context.equalize_types(
                     &element.type_,
-                    &element.syn_repr.span(),
+                    &element.span,
                     self_type.item(),
-                    Some(&self.syn_repr.span()),
+                    Some(&self.span),
                 ));
             }
         }
@@ -62,31 +63,21 @@ impl ArrayExpression {
             for element in rest {
                 results.add(context.equalize_types(
                     &element.type_,
-                    &element.syn_repr.span(),
+                    &element.span,
                     &first.type_,
-                    Some(&first.syn_repr.span()),
+                    Some(&first.span),
                 ));
             }
             // The expression's own type goes first and the expected type second, so a
             // mismatch reports the annotation as expected and the literal as provided.
             let new_self_type = Type::from(ArrayType::new(first.type_.clone(), self.length()));
-            results.add(context.equalize_types(
-                &new_self_type,
-                &self.syn_repr.span(),
-                self_type,
-                None,
-            ));
+            results.add(context.equalize_types(&new_self_type, &self.span, self_type, None));
         } else if !matches!(self_type, Type::Array(_)) {
             // `[]` has no element to take the item type from, so the only thing that can be
             // said is that the type is an array of length zero -- of what, the annotation
             // has to say. Without one, the final pass reports it as uninferable.
             let new_self_type = Type::from(ArrayType::new(Type::Infer, self.length()));
-            results.add(context.equalize_types(
-                &new_self_type,
-                &self.syn_repr.span(),
-                self_type,
-                None,
-            ));
+            results.add(context.equalize_types(&new_self_type, &self.span, self_type, None));
         }
         results.into()
     }
@@ -98,7 +89,7 @@ impl ArrayExpression {
                 .iter()
                 .map(|element| element.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

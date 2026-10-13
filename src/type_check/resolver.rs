@@ -22,7 +22,7 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, mem, sync::Arc},
+    std::{borrow::Cow, mem},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -188,7 +188,7 @@ pub fn resolve_function_or_const(
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
-                        syn_repr: Arc::new(receiver.clone()).into(),
+                        span: receiver.span().into_owned(),
                     });
                 }
                 syn::FnArg::Typed(pat_type) => {
@@ -197,7 +197,7 @@ pub fn resolve_function_or_const(
                         type_ascription: Some(type_.clone()),
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
-                        syn_repr: Arc::new(pat_type.clone()).into(),
+                        span: pat_type.span().into_owned(),
                     };
                     arg_locals.push(local);
                 }
@@ -205,12 +205,14 @@ pub fn resolve_function_or_const(
         }
     }
 
+    // The body was built by scope initialization, with the scope of every construct inside
+    // it already attached, and is keyed by the item it belongs to: a function by its own
+    // scope path, a const by its parent scope and name.
+    let item_graph = context.definitions.item_graph;
     let mut block_or_expr: BlockOrExpression = match &input.syn_repr {
-        SynFnOrConst::Fn(item) => {
-            let syn_block = item
-                .block()
-                .context(ErrorLevel::Detailed, "cannot analyze function without body")?;
-            let mut block = Block::new(syn_block.clone(), &mut context)?;
+        SynFnOrConst::Fn(_) => {
+            let body = item_graph.scoped_function_body(&input.scope_path)?;
+            let mut block = Block::new(body, &mut context)?;
             block.statements = arg_locals
                 .into_iter()
                 .map(Box::new)
@@ -220,11 +222,8 @@ pub fn resolve_function_or_const(
             block.into()
         }
         SynFnOrConst::Const(item) => {
-            let syn_expr = item.expr().context(
-                ErrorLevel::Detailed,
-                "cannot analyze trait const without default value",
-            )?;
-            Expression::new(syn_expr.clone(), &mut context)?.into()
+            let body = item_graph.scoped_const_body(&input.scope_path, item.ident())?;
+            Expression::new(body, &mut context)?.into()
         }
     };
 
@@ -364,10 +363,7 @@ fn resolve_locals_and_block(
             // A const's declared type is the type its body has to produce. Without this
             // nothing would ever compare the two.
             let declared_type = context.type_.clone();
-            let (body_type, body_span) = (
-                expression.type_.clone(),
-                expression.syn_repr.span().into_owned(),
-            );
+            let (body_type, body_span) = (expression.type_.clone(), expression.span.clone());
             results.add(result);
             context.equalize_types(&body_type, &body_span, &declared_type, None)
         }

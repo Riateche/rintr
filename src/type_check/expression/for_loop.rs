@@ -2,7 +2,8 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
-        scope_path::ScopePathComponent,
+        scope_path::ScopePath,
+        scoped,
         type_::Type,
         type_check::{
             block::Block,
@@ -11,9 +12,8 @@ use {
             pattern::Pattern,
         },
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -21,38 +21,51 @@ pub struct ForLoopExpression {
     pub pattern: Pattern,
     pub iterator: Box<Expression>,
     pub body: Block,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprForLoop>,
+    /// The scope holding the pattern and the body, as assigned by scope initialization.
+    ///
+    /// The iterable is not in it: it is evaluated before the pattern binds anything.
+    pub scope: ScopePath,
+    pub label: Option<syn::Label>,
+    pub span: Span,
 }
 
 impl ForLoopExpression {
-    pub fn new(syn_repr: syn::ExprForLoop, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let iterator = Box::new(Expression::new((*syn_repr.expr).clone(), context)?);
-        let mut new_context = context.enter_scope(ScopePathComponent::for_loop(&syn_repr));
-        let pattern = Pattern::new((*syn_repr.pat).clone(), &mut new_context)?;
-        let body = Block::new(syn_repr.body.clone(), &mut new_context)?;
+    pub fn new(
+        span: &Span,
+        label: Option<&syn::Label>,
+        pat: &syn::Pat,
+        scope: &ScopePath,
+        iterator: &scoped::Expr,
+        body: &scoped::Block,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
+        let iterator = Box::new(Expression::new(iterator, context)?);
+        let mut new_context = context.enter_scope(scope);
+        let pattern = Pattern::new(pat.clone(), &mut new_context)?;
+        let body = Block::new(body, &mut new_context)?;
         Ok(Self {
             pattern,
             iterator,
             body,
-            syn_repr: Arc::new(syn_repr),
+            scope: scope.clone(),
+            label: label.cloned(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         results.add(self.iterator.resolve(context));
         // A `for` loop always produces `()`, so a `break` leaving it has no value to check
         // against it.
         let mut new_context = context.enter_break_target(
-            ScopePathComponent::block(&self.syn_repr.body),
-            BreakTarget::unit_loop(self.syn_repr.label.clone().map(Into::into)),
+            &self.scope,
+            BreakTarget::unit_loop(self.label.clone().map(Into::into)),
         );
         results.add(self.pattern.resolve(&mut new_context));
         results.add(self.body.resolve(&mut new_context, None));
         drop(new_context);
-        results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
+        results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
         results.into()
     }
 
@@ -61,7 +74,9 @@ impl ForLoopExpression {
             pattern: self.pattern.substitute_params(context)?,
             iterator: Box::new(self.iterator.substitute_params(context)?),
             body: self.body.substitute_params(context)?,
-            syn_repr: self.syn_repr.clone(),
+            scope: self.scope.clone(),
+            label: self.label.clone(),
+            span: self.span.clone(),
         })
     }
 }

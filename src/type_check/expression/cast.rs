@@ -21,15 +21,13 @@ use {
             Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported_spanless,
         },
         operators::WELL_KNOWN_TRAITS,
+        scoped,
         type_::{EnumType, FloatType, IntegerType, NumericType, RefType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{
-        fmt::{self, Display},
-        sync::Arc,
-    },
-    syn::spanned::Spanned,
+    std::fmt::{self, Display},
 };
 
 /// What an `as` expression does at run time.
@@ -131,27 +129,38 @@ pub struct CastExpression {
     pub destination_type: Type,
     /// What the cast does. `None` until both types have settled.
     pub action: Option<CastAction>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprCast>,
+    /// Span of the target type, reported as the reason for a mismatch.
+    pub destination_type_span: Span,
+    /// Span of the `as` keyword, which the cast operation is attributed to.
+    pub as_span: Span,
+    pub span: Span,
 }
 
 impl CastExpression {
-    pub fn new(syn_repr: syn::ExprCast, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        ty: &syn::Type,
+        ty_span: &Span,
+        as_span: &Span,
+        base: &scoped::Expr,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
-            destination_type: context.parse_type(&syn_repr.ty)?,
+            base: Box::new(Expression::new(base, context)?),
+            destination_type: context.parse_type(ty)?,
             action: None,
-            syn_repr: Arc::new(syn_repr),
+            destination_type_span: ty_span.clone(),
+            as_span: as_span.clone(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         let destination_type = results.add_value(
             self.destination_type
                 .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.syn_repr.span()),
+                .or_err_span(&self.span),
         );
 
         results.add(self.base.resolve(context));
@@ -159,9 +168,9 @@ impl CastExpression {
             self.destination_type = destination_type;
             results.add(context.equalize_types(
                 self_type,
-                &self.syn_repr.span(),
+                &self.span,
                 &self.destination_type,
-                Some(&self.syn_repr.ty.span()),
+                Some(&self.destination_type_span),
             ));
         }
         results.add(self.resolve_action(context));
@@ -182,7 +191,7 @@ impl CastExpression {
             return Ok(());
         }
         let action = resolve_action(&self.base.type_, &self.destination_type, context)
-            .or_err_span(&self.syn_repr.as_token.span)?;
+            .or_err_span(&self.as_span)?;
         self.action = Some(action);
         *context.had_progress = true;
         Ok(())
@@ -196,7 +205,9 @@ impl CastExpression {
                 .action
                 .as_ref()
                 .map(|action| action.substitute_params(context.mapping)),
-            syn_repr: self.syn_repr.clone(),
+            destination_type_span: self.destination_type_span.clone(),
+            as_span: self.as_span.clone(),
+            span: self.span.clone(),
         })
     }
 }

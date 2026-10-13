@@ -3,45 +3,44 @@ use {
         bail,
         definitions::SubstitutionContext,
         error::{Result, unsupported},
+        scoped,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct RangeExpression {
     pub start: Option<Box<Expression>>,
-    // from syn_repr: limits
     pub end: Option<Box<Expression>>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprRange>,
+    pub span: Span,
 }
 
 impl RangeExpression {
-    pub fn new(syn_repr: syn::ExprRange, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        start: Option<&scoped::Expr>,
+        end: Option<&scoped::Expr>,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            start: syn_repr
-                .start
-                .as_ref()
-                .map(|expr| Expression::new((**expr).clone(), context))
+            start: start
+                .map(|expr| Expression::new(expr, context))
                 .transpose()?
                 .map(Box::new),
-            end: syn_repr
-                .end
-                .as_ref()
-                .map(|expr| Expression::new((**expr).clone(), context))
+            end: end
+                .map(|expr| Expression::new(expr, context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: Arc::new(syn_repr),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
         bail!(unsupported(
-            &self.syn_repr,
+            &self.span,
             "range expression",
             context.error_level
         ));
@@ -61,7 +60,7 @@ impl RangeExpression {
                 .map(|end| end.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

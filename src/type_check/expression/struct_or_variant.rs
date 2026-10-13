@@ -6,6 +6,7 @@ use {
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         path_resolver::PathContext,
+        scoped,
         type_::Type,
         type_check::{
             context::AnalysisContext, expression::Expression, member_text,
@@ -14,8 +15,8 @@ use {
     },
     cadd::convert::IntoType,
     itertools::Itertools,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
     syn::{Ident, spanned::Spanned},
 };
 
@@ -38,23 +39,24 @@ fn field_definition<'a>(
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FieldValue {
     pub value: Box<Expression>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::FieldValue>,
+    pub member: syn::Member,
+    pub span: Span,
 }
 
 impl FieldValue {
-    pub fn new(syn_repr: syn::FieldValue, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(node: &scoped::FieldValue, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
-            value: Box::new(Expression::new(syn_repr.expr.clone(), context)?),
-            syn_repr: Arc::new(syn_repr),
+            value: Box::new(Expression::new(&node.value, context)?),
+            member: node.member.clone(),
+            span: node.span.clone(),
         })
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             value: Box::new(self.value.substitute_params(context)?),
-            syn_repr: self.syn_repr.clone(),
+            member: self.member.clone(),
+            span: self.span.clone(),
         })
     }
 }
@@ -64,17 +66,24 @@ pub struct StructOrVariantExpression {
     pub definition: StructOrVariantDefinition,
     pub fields: Vec<FieldValue>,
     pub rest: Option<Box<Expression>>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprStruct>,
+    /// Span of the struct or variant path, which a missing field is reported against.
+    pub path_span: Span,
+    pub span: Span,
 }
 
 impl StructOrVariantExpression {
-    pub fn new(syn_repr: syn::ExprStruct, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        fields: &[scoped::FieldValue],
+        rest: Option<&scoped::Expr>,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         let (resolution, unknown_factory) = context.resolution();
         let definition = resolution.resolve_path_as_struct_variant_or_union(
-            syn_repr.qself.as_ref(),
-            &syn_repr.path,
+            qself,
+            path,
             PathContext::Regular,
             unknown_factory,
         )?;
@@ -82,31 +91,29 @@ impl StructOrVariantExpression {
         let mapping = context.insert_unknowns_mapping(definition.params());
         let definition = definition
             .substitute_params(context.substitution(&mapping))
-            .or_err_span(&syn_repr.span())?;
+            .or_err_span(span)?;
 
         Ok(Self {
             definition,
-            fields: syn_repr
-                .fields
+            fields: fields
                 .iter()
-                .map(|element| FieldValue::new(element.clone(), context))
+                .map(|field| FieldValue::new(field, context))
                 .collect::<Result<_>>()?,
-            rest: syn_repr
-                .rest
-                .as_ref()
-                .map(|expr| Expression::new((**expr).clone(), context))
+            rest: rest
+                .map(|expr| Expression::new(expr, context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: Arc::new(syn_repr),
+            path_span: path.span().into_owned(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         let definition = results.add_value(
             self.definition
                 .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.syn_repr.span()),
+                .or_err_span(&self.span),
         );
 
         for field in &mut self.fields {
@@ -119,21 +126,21 @@ impl StructOrVariantExpression {
             self.definition = definition;
             results.add(context.equalize_types(
                 &self.definition.as_type(),
-                &self.syn_repr.span(),
+                &self.span,
                 self_type,
                 None,
             ));
             results.add(self.check_fields(context));
             for field in &self.fields {
                 let Some(field_definition) =
-                    field_definition(self.definition.fields(), &field.syn_repr.member)
+                    field_definition(self.definition.fields(), &field.member)
                 else {
                     // Already reported by `check_fields`.
                     continue;
                 };
                 results.add(context.equalize_types(
                     &field.value.type_,
-                    &field.value.syn_repr.span(),
+                    &field.value.span,
                     field_definition.type_(),
                     Some(field_definition.span()),
                 ));
@@ -147,7 +154,7 @@ impl StructOrVariantExpression {
     fn check_fields(&self, context: &AnalysisContext<'_>) -> Result<()> {
         let mut seen = Vec::new();
         for field in &self.fields {
-            let member = &field.syn_repr.member;
+            let member = &field.member;
             let Some(definition) = field_definition(self.definition.fields(), member) else {
                 let (expected_kind, provided) = match (self.definition.fields(), member) {
                     (FieldsDefinitionKind::Named(_), syn::Member::Unnamed(index)) => {
@@ -224,7 +231,7 @@ impl StructOrVariantExpression {
         if !missing.is_empty() {
             bail!(Error::new(
                 ErrorId::MissingField,
-                &self.syn_repr.path,
+                &self.path_span,
                 format!(
                     "missing {} in initializer of {}",
                     missing_fields_error_text(&missing),
@@ -264,13 +271,14 @@ impl StructOrVariantExpression {
                 .iter()
                 .map(|field| field.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
+            path_span: self.path_span.clone(),
             rest: self
                 .rest
                 .as_ref()
                 .map(|rest| rest.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

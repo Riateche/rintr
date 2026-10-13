@@ -2,13 +2,12 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::Result,
+        scoped,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, statement::Statement},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 /// Where the value a block reaches its end with comes from.
@@ -26,22 +25,22 @@ enum ReturnedValue<'a> {
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct Block {
     pub statements: Vec<Statement>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::Block>,
+    /// Span of the closing brace, which the `()` of a block with no tail expression is
+    /// reported against.
+    pub close_brace: Span,
 }
 
 impl Block {
-    pub fn new(syn_repr: syn::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(node: &scoped::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut statements = Vec::new();
-        for statement in &syn_repr.stmts {
-            if let Some(statement) = Statement::new(statement.clone(), context)? {
+        for statement in &node.statements {
+            if let Some(statement) = Statement::new(statement, context)? {
                 statements.push(statement);
             }
         }
         Ok(Self {
             statements,
-            syn_repr: Arc::new(syn_repr),
+            close_brace: node.close_brace.clone(),
         })
     }
 
@@ -129,11 +128,9 @@ impl Block {
 
     pub fn returned_expr_type(&self) -> (Type, Span) {
         match self.returned_value() {
-            ReturnedValue::Diverging(expr) => (Type::Never, expr.syn_repr.span().into_owned()),
-            ReturnedValue::Expr { expr, .. } => {
-                (expr.type_().clone(), expr.syn_repr.span().into_owned())
-            }
-            ReturnedValue::Unit => (Type::UNIT, self.syn_repr.brace_token.span.close()),
+            ReturnedValue::Diverging(expr) => (Type::Never, expr.span.clone()),
+            ReturnedValue::Expr { expr, .. } => (expr.type_().clone(), expr.span.clone()),
+            ReturnedValue::Unit => (Type::UNIT, self.close_brace.clone()),
         }
     }
 
@@ -148,7 +145,7 @@ impl Block {
                 .iter()
                 .map(|statement| statement.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr: self.syn_repr.clone(),
+            close_brace: self.close_brace.clone(),
         })
     }
 }

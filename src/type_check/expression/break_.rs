@@ -2,42 +2,45 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
+        scoped,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression, label::Label},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct BreakExpression {
     pub value: Option<Box<Expression>>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprBreak>,
+    pub label: Option<syn::Lifetime>,
+    pub span: Span,
 }
 
 impl BreakExpression {
-    pub fn new(syn_repr: syn::ExprBreak, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        label: Option<&syn::Lifetime>,
+        value: Option<&scoped::Expr>,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            value: syn_repr
-                .expr
-                .as_ref()
-                .map(|expr| Expression::new((**expr).clone(), context))
+            value: value
+                .map(|expr| Expression::new(expr, context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: Arc::new(syn_repr),
+            label: label.cloned(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         if let Some(value) = &mut self.value {
             results.add(value.resolve(context));
         }
         results.add(self.check_value_against_target(context));
-        results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::Never, None));
+        results.add(context.equalize_types(self_type, &self.span, &Type::Never, None));
         results.into()
     }
 
@@ -48,7 +51,7 @@ impl BreakExpression {
     /// The value is also coerced, the way the expression a block or a `return` hands back
     /// is.
     fn check_value_against_target(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        let label = self.syn_repr.label.clone().map(Label::from);
+        let label = self.label.clone().map(Label::from);
         // A `break` that targets nothing at all is reported during lowering, where jump
         // destinations are worked out; there is nothing to check it against here.
         let Some(target) = context.break_target(label.as_ref()) else {
@@ -61,12 +64,12 @@ impl BreakExpression {
             return Ok(());
         };
         let Some(value) = &mut self.value else {
-            return context.equalize_types(&Type::UNIT, &self.syn_repr.span(), &break_type, None);
+            return context.equalize_types(&Type::UNIT, &self.span, &break_type, None);
         };
         if context.coerce(value, &break_type)? {
             return Ok(());
         }
-        let (value_type, value_span) = (value.type_.clone(), value.syn_repr.span().into_owned());
+        let (value_type, value_span) = (value.type_.clone(), value.span.clone());
         context.equalize_types(&value_type, &value_span, &break_type, None)
     }
 
@@ -78,7 +81,8 @@ impl BreakExpression {
                 .map(|value| value.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: self.syn_repr.clone(),
+            label: self.label.clone(),
+            span: self.span.clone(),
         })
     }
 }

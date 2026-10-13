@@ -2,41 +2,47 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::Result,
+        scoped,
         type_check::{context::AnalysisContext, expression::Expression, local::Local},
     },
     serde::{Deserialize, Serialize},
-    syn::Token,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Statement {
     Local(Box<Local>),
-    Expr(Box<Expression>, Option<Token![;]>),
+    /// An expression statement, and whether it ends in a semicolon.
+    ///
+    /// Only the presence of the semicolon matters -- it decides whether the expression is the
+    /// block's value -- so the token itself is not kept.
+    Expr(Box<Expression>, HasSemi),
+}
+
+/// Whether an expression statement ends in a semicolon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HasSemi(pub bool);
+
+impl HasSemi {
+    pub fn is_none(self) -> bool {
+        !self.0
+    }
 }
 
 impl Statement {
     pub fn new(
-        syn_repr: syn::Stmt,
+        node: &scoped::Stmt,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Option<Statement>> {
-        match syn_repr {
-            syn::Stmt::Local(local) => Ok(Some(Self::Local(Box::new(Local::new(local, context)?)))),
-            syn::Stmt::Item(_) => Ok(None),
-            syn::Stmt::Macro(stmt_macro) => {
-                // Macro statements are plain expression statements; the expression layer
-                // is the only place that knows how to handle a macro invocation.
-                let expr = syn::Expr::Macro(syn::ExprMacro {
-                    attrs: stmt_macro.attrs.clone(),
-                    mac: stmt_macro.mac.clone(),
-                });
-                Ok(Some(Self::Expr(
-                    Box::new(Expression::new(expr, context)?),
-                    stmt_macro.semi_token,
-                )))
+        match node {
+            scoped::Stmt::Local(local) => {
+                Ok(Some(Self::Local(Box::new(Local::new(local, context)?))))
             }
-            syn::Stmt::Expr(expr, semi) => Ok(Some(Self::Expr(
+            // An item declared in a block has its own scope and namespace entry, both made
+            // during scope initialization. There is nothing to analyse here.
+            scoped::Stmt::Item => Ok(None),
+            scoped::Stmt::Expr { expr, has_semi } => Ok(Some(Self::Expr(
                 Box::new(Expression::new(expr, context)?),
-                semi,
+                HasSemi(*has_semi),
             ))),
         }
     }
@@ -59,17 +65,17 @@ impl Statement {
         matches!(self, Self::Local(..))
     }
 
-    pub fn as_expr(&self) -> Option<(&Expression, Option<&Token![;]>)> {
+    pub fn as_expr(&self) -> Option<(&Expression, HasSemi)> {
         match self {
             Statement::Local(_) => None,
-            Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
+            Statement::Expr(expression, semi) => Some((expression, *semi)),
         }
     }
 
-    pub fn as_expr_mut(&mut self) -> Option<(&mut Expression, Option<&Token![;]>)> {
+    pub fn as_expr_mut(&mut self) -> Option<(&mut Expression, HasSemi)> {
         match self {
             Statement::Local(_) => None,
-            Statement::Expr(expression, semi) => Some((expression, semi.as_ref())),
+            Statement::Expr(expression, semi) => Some((expression, *semi)),
         }
     }
 
@@ -78,10 +84,9 @@ impl Statement {
             Statement::Local(local) => {
                 Statement::Local(Box::new(local.substitute_params(context)?))
             }
-            Statement::Expr(expression, semi) => Statement::Expr(
-                Box::new(expression.substitute_params(context)?),
-                semi.clone(),
-            ),
+            Statement::Expr(expression, semi) => {
+                Statement::Expr(Box::new(expression.substitute_params(context)?), *semi)
+            }
         })
     }
 }

@@ -5,53 +5,20 @@ use {
         type_::Type,
         type_check::{LocalId, context::AnalysisContext},
     },
-    derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
-
-#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynLocalBindingValue {
-    Path(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprPath>,
-    ),
-    Temporary(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::Expr>,
-    ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
-}
-
-impl SynLocalBindingValue {
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynLocalBindingValue::Path(expr) => expr.span(),
-            SynLocalBindingValue::Temporary(expr) => expr.span(),
-            SynLocalBindingValue::Try(expr) => expr.span(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalBindingValueExpression {
     pub binding_ident: LocalId,
-    pub syn_repr: SynLocalBindingValue,
+    pub span: Span,
 }
 
 impl LocalBindingValueExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let type_ = context.local_type(&self.binding_ident)?;
-        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)
+        context.equalize_types(&type_, &self.span, self_type, None)
     }
 
     pub fn substitute_params(&self, _context: SubstitutionContext<'_>) -> Result<Self> {

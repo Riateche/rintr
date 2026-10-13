@@ -5,34 +5,31 @@ use {
         type_::{FloatType, IntegerType, NumericType, Type},
         type_check::{context::AnalysisContext, literal::Literal},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct LiteralExpression {
     pub literal: Literal,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprLit>,
+    pub span: Span,
 }
 
 impl LiteralExpression {
-    pub fn new(syn_repr: syn::ExprLit, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(span: &Span, lit: &syn::Lit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         Ok(Self {
-            literal: Literal::new(syn_repr.lit.clone(), context)?,
-            syn_repr: Arc::new(syn_repr),
+            literal: Literal::new(lit.clone(), context)?,
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         if let Some(new_type) = results.add_value(
             self.literal
                 .type_
                 .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.syn_repr.span()),
+                .or_err_span(&self.span),
         ) {
             self.literal.type_ = new_type;
         }
@@ -68,7 +65,7 @@ impl LiteralExpression {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             literal: self.literal.substitute_params(context)?,
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

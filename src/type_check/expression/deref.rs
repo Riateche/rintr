@@ -17,16 +17,15 @@ use {
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
-                call::{CallExpression, SynExprCall},
+                call::CallExpression,
                 cast::{CastAction, CastExpression},
-                unary::{SynExprUnary, UnaryExpression},
+                unary::UnaryExpression,
                 unsize::UnsizeExpression,
             },
         },
     },
     proc_macro2::Span,
-    std::sync::Arc,
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 /// How far a value may be dereferenced while looking for something on it.
@@ -227,7 +226,7 @@ pub fn deref_step_to_expression(
     base: Expression,
     step: &DerefStep,
     is_mutable_place: bool,
-    syn_repr: SynExprUnary,
+    span: &Span,
 ) -> Result<Expression> {
     // An array seen as a slice is the same place, so there is no `*` to append -- the node
     // only changes what the place is called.
@@ -238,7 +237,7 @@ pub fn deref_step_to_expression(
         }
         return Ok(Expression {
             type_: step.target.clone(),
-            syn_repr: base.syn_repr.clone(),
+            span: base.span.clone(),
             kind: ExpressionKind::Unsize(UnsizeExpression {
                 base: Box::new(base),
             }),
@@ -251,7 +250,11 @@ pub fn deref_step_to_expression(
             let call = CallExpression::from_method(
                 method,
                 vec![Expression::new_reference(base, *mutable)],
-                syn_repr.clone(),
+                span,
+                span,
+                span,
+                false,
+                None,
                 context,
             )?;
             Expression {
@@ -259,18 +262,21 @@ pub fn deref_step_to_expression(
                 // `T: Deref` bound the declaration returns `&Self::Target`, and `Self` is
                 // not this type until the body is instantiated.
                 type_: RefType::new(step.target.clone(), *mutable).into(),
-                syn_repr: Arc::new(SynExprCall::Unary(syn_repr.clone()).into()),
+                span: span.clone(),
                 kind: call.into(),
             }
         }
     };
     Ok(Expression {
         type_: step.target.clone(),
-        syn_repr: base.syn_repr.clone(),
+        span: base.span.clone(),
         kind: ExpressionKind::Unary(UnaryExpression {
             base: Box::new(base),
             is_mutable_place,
-            syn_repr,
+            // A compiler-inserted deref: the `*` is not in the source, so it takes the span
+            // of the expression it was inserted around.
+            op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+            span: span.clone(),
         }),
     })
 }
@@ -280,16 +286,10 @@ pub fn deref_steps_to_expression(
     mut base: Expression,
     steps: &[DerefStep],
     is_mutable_place: bool,
-    syn_repr: SynExprUnary,
+    span: &Span,
 ) -> Result<Expression> {
     for step in steps {
-        base = deref_step_to_expression(
-            context,
-            base.clone(),
-            step,
-            is_mutable_place,
-            syn_repr.clone(),
-        )?;
+        base = deref_step_to_expression(context, base.clone(), step, is_mutable_place, span)?;
     }
     Ok(base)
 }
@@ -354,19 +354,9 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
         return Ok(None);
     };
     let expected = Type::Pointer(PointerType::new(target, expected_pointer.is_mutable()));
-    let span = base.syn_repr.span().into_owned();
-    let syn_repr = syn::ExprCast {
-        attrs: Vec::new(),
-        expr: Box::new((*base.syn_repr).clone()),
-        as_token: syn::Token![as](span.clone()),
-        // The real destination is `destination_type`; this is only ever read for its span.
-        ty: Box::new(syn::Type::Infer(syn::TypeInfer {
-            underscore_token: syn::Token![_](span),
-        })),
-    };
     Ok(Some(Expression {
         type_: expected.clone(),
-        syn_repr: base.syn_repr.clone(),
+        span: base.span.clone(),
         kind: ExpressionKind::Cast(CastExpression {
             base: Box::new(base.clone()),
             destination_type: expected.clone(),
@@ -374,7 +364,10 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
             // recorded now rather than left to a `resolve` pass that a coercion made on the
             // last iteration would never get.
             action: Some(action),
-            syn_repr: Arc::new(syn_repr),
+            // A compiler-inserted cast: every span it carries is the expression it wraps.
+            destination_type_span: base.span.clone(),
+            as_span: base.span.clone(),
+            span: base.span.clone(),
         }),
     }))
 }
@@ -410,7 +403,7 @@ pub fn coerce_deref(
     }
     let mutable = expected_ref.is_mutable();
 
-    let span = provided.syn_repr.span().into_owned();
+    let span = provided.span.clone();
     let mut steps = Vec::new();
     let mut current_type = provided_ref.target().clone();
     while current_type != *expected_ref.target() {
@@ -431,34 +424,40 @@ pub fn coerce_deref(
         return Ok(None);
     }
 
-    let syn_repr = SynExprUnary::AutoDeref(provided.syn_repr.clone());
     let mut expression = provided.clone();
     for step in &steps {
         // Every step keeps the value behind a reference, so the type gained is `&Target`
         // rather than the `Target` a `*` would produce.
         let type_ = RefType::new(step.target.clone(), mutable).into();
-        let expression_syn_repr = expression.syn_repr.clone();
+        // Every node this inserts is attributed to the expression being coerced: none of
+        // it is written in the source.
+        let span = expression.span.clone();
         expression = match &step.kind {
             // `&&T` -> `&T`: plain dereference.
             DerefKind::Builtin => Expression {
                 type_,
-                syn_repr: expression_syn_repr,
+                span: span.clone(),
                 kind: ExpressionKind::Unary(UnaryExpression {
                     base: Box::new(expression),
                     is_mutable_place: mutable,
-                    syn_repr: syn_repr.clone(),
+                    op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+                    span: span.clone(),
                 }),
             },
             DerefKind::Trait { method, .. } => {
                 let call = CallExpression::from_method(
                     method,
                     vec![expression],
-                    syn_repr.clone(),
+                    &span,
+                    &span,
+                    &span,
+                    false,
+                    None,
                     context,
                 )?;
                 Expression {
                     type_,
-                    syn_repr: expression_syn_repr,
+                    span: span.clone(),
                     kind: call.into(),
                 }
             }
@@ -471,16 +470,17 @@ pub fn coerce_deref(
                 let array_type = reference.target().clone();
                 let deref = Expression {
                     type_: array_type,
-                    syn_repr: expression_syn_repr.clone(),
+                    span: span.clone(),
                     kind: ExpressionKind::Unary(UnaryExpression {
                         base: Box::new(expression),
                         is_mutable_place: mutable,
-                        syn_repr: syn_repr.clone(),
+                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+                        span: span.clone(),
                     }),
                 };
                 let unsized_ = Expression {
                     type_: step.target.clone(),
-                    syn_repr: expression_syn_repr,
+                    span: span.clone(),
                     kind: ExpressionKind::Unsize(UnsizeExpression {
                         base: Box::new(deref),
                     }),

@@ -15,24 +15,24 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
+        scoped,
         type_::{RefType, Type, UnresolvedAssociatedType},
         type_check::{
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
-                call::{CallExpression, SynExprCall},
+                call::CallExpression,
                 deref::{
                     DerefPurpose, DerefStep, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
                     deref_steps_to_expression,
                 },
-                unary::{SynExprUnary, UnaryExpression},
+                unary::UnaryExpression,
             },
         },
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::{Ident, spanned::Spanned},
+    syn::Ident,
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
@@ -46,9 +46,9 @@ pub struct IndexExpression {
     /// Neither the call nor the deref nodes exist until `promote` builds them, so the flag is
     /// recorded here at construction and handed to them when they are built.
     pub is_mutable_place: bool,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprIndex>,
+    /// Span of the opening bracket, which an indexing failure is reported against.
+    pub bracket_span: Span,
+    pub span: Span,
 }
 
 /// How one `Index` dispatch is performed, and what it yields.
@@ -401,22 +401,29 @@ fn find_index_impl(
 }
 
 impl IndexExpression {
-    pub fn new(syn_repr: syn::ExprIndex, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        bracket_span: &Span,
+        base: &scoped::Expr,
+        index: &scoped::Expr,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            base: Box::new(Expression::new((*syn_repr.expr).clone(), context)?),
-            index: Box::new(Expression::new((*syn_repr.index).clone(), context)?),
+            base: Box::new(Expression::new(base, context)?),
+            index: Box::new(Expression::new(index, context)?),
             is_mutable_place: false,
-            syn_repr: Arc::new(syn_repr),
+            bracket_span: bracket_span.clone(),
+            span: span.clone(),
         })
     }
 
     /// Where to point at when the operator itself is at fault.
     fn bracket_span(&self) -> Span {
-        self.syn_repr.bracket_token.span.open()
+        self.bracket_span.clone()
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         results.add(self.base.resolve(context));
         results.add(self.index.resolve(context));
 
@@ -442,16 +449,11 @@ impl IndexExpression {
             IndexInfo::Found(found) => {
                 results.add(context.equalize_types(
                     &self.index.type_,
-                    &self.index.syn_repr.span(),
+                    &self.index.span,
                     &found.index_type,
                     Some(&span),
                 ));
-                results.add(context.equalize_types(
-                    self_type,
-                    &self.syn_repr.span(),
-                    &found.output,
-                    None,
-                ));
+                results.add(context.equalize_types(self_type, &self.span, &found.output, None));
             }
             IndexInfo::NoIndex => results.add(Err(Error::new(
                 ErrorId::MissingOperatorTraitImplementation,
@@ -469,7 +471,7 @@ impl IndexExpression {
             // impl that accepts it.
             IndexInfo::IndexTypeOnly(found) => results.add(context.equalize_types(
                 &self.index.type_,
-                &self.index.syn_repr.span(),
+                &self.index.span,
                 &found,
                 Some(&span),
             )),
@@ -547,7 +549,7 @@ impl IndexExpression {
             (*self.base).clone(),
             &steps,
             self.is_mutable_place,
-            SynExprUnary::AutoDeref(Arc::new((*self.syn_repr.expr).clone())),
+            &self.base.span.clone(),
         )?;
         let call = CallExpression::from_method(
             &found.method,
@@ -555,7 +557,11 @@ impl IndexExpression {
                 Expression::new_reference(base, found.mutable),
                 (*self.index).clone(),
             ],
-            self.syn_repr.clone(),
+            &self.span,
+            &self.bracket_span,
+            &self.span,
+            false,
+            None,
             context,
         )?;
 
@@ -567,11 +573,14 @@ impl IndexExpression {
                 // `Index<Idx>` bound the declaration returns `&Self::Output`, and `Self` is
                 // not this type until the body is instantiated.
                 type_: RefType::new(found.output, found.mutable).into(),
-                syn_repr: Arc::new(SynExprCall::Index(self.syn_repr.clone()).into()),
+                span: self.span.clone(),
                 kind: call.into(),
             }),
             is_mutable_place: self.is_mutable_place,
-            syn_repr: SynExprUnary::AutoDeref(Arc::new(syn::Expr::Index((*self.syn_repr).clone()))),
+            // The `*` around the `Index::index` call is compiler-inserted, so it takes the
+            // span of the indexing expression it replaces.
+            op: syn::UnOp::Deref(syn::Token![*](self.span.clone())),
+            span: self.span.clone(),
         })))
     }
 
@@ -580,7 +589,8 @@ impl IndexExpression {
             base: Box::new(self.base.substitute_params(context)?),
             index: Box::new(self.index.substitute_params(context)?),
             is_mutable_place: self.is_mutable_place,
-            syn_repr: self.syn_repr.clone(),
+            bracket_span: self.bracket_span.clone(),
+            span: self.span.clone(),
         })
     }
 }

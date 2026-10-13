@@ -2,6 +2,7 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, WithErrSpan},
+        scoped,
         type_::Type,
         type_check::{
             context::AnalysisContext,
@@ -9,12 +10,8 @@ use {
             pattern::Pattern,
         },
     },
-    derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,57 +20,22 @@ pub enum LocalInitValue {
     Argument(usize),
 }
 
-#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynLocalOrArg {
-    Local(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::Local>,
-    ),
-    Arg(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::PatType>,
-    ),
-    Receiver(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::Receiver>,
-    ),
-    Temporary(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::Expr>,
-    ),
-}
-
-impl SynLocalOrArg {
-    fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynLocalOrArg::Local(local) => local.span(),
-            SynLocalOrArg::Arg(pat_type) => pat_type.span(),
-            SynLocalOrArg::Receiver(receiver) => receiver.span(),
-            SynLocalOrArg::Temporary(expr) => expr.span(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Local {
     pub pattern: Pattern,
     pub type_ascription: Option<Type>,
     pub init_value: Option<LocalInitValue>,
     pub diverge: Option<Expression>,
-    pub syn_repr: SynLocalOrArg,
+    pub span: Span,
 }
 
 impl Local {
-    pub fn new(syn_repr: syn::Local, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &syn_repr.pat {
+    pub fn new(node: &scoped::Local, context: &mut AnalysisContext<'_>) -> Result<Self> {
+        let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &*node.pat {
             let type_ = context.parse_type(&pat_type.ty)?;
             ((*pat_type.pat).clone(), Some(type_))
         } else {
-            (syn_repr.pat.clone(), None)
+            ((*node.pat).clone(), None)
         };
         // The bindings the pattern introduces are not in scope in the initializer or in
         // the `else` block of a `let ... else`: `let a = a + 1;` reads the `a` that previously
@@ -86,17 +48,16 @@ impl Local {
             .binding_frames
             .last_mut()?
             .split_off_bindings(first_new_binding_index);
-        let init_value = syn_repr
+        let init_value = node
             .init
             .as_ref()
-            .map(|init| Expression::new((*init.expr).clone(), context))
+            .map(|init| Expression::new(init, context))
             .transpose()?
             .map(LocalInitValue::Expression);
-        let diverge = syn_repr
-            .init
+        let diverge = node
+            .diverge
             .as_ref()
-            .and_then(|init| init.diverge.as_ref())
-            .map(|(_, expr)| Expression::new((**expr).clone(), context))
+            .map(|diverge| Expression::new(diverge, context))
             .transpose()?;
         context
             .binding_frames
@@ -107,7 +68,7 @@ impl Local {
             type_ascription,
             init_value,
             diverge,
-            syn_repr: Arc::new(syn_repr).into(),
+            span: node.span.clone(),
         })
     }
 
@@ -115,7 +76,7 @@ impl Local {
         if let Some(type_ascription) = &mut self.type_ascription {
             *type_ascription = type_ascription
                 .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.syn_repr.span())?;
+                .or_err_span(&self.span)?;
         }
         if let Some(LocalInitValue::Expression(init_value)) = &mut self.init_value {
             init_value.resolve(context)?;
@@ -148,7 +109,7 @@ impl Local {
                 &self.pattern.type_,
                 &self.pattern.syn_repr.span(),
                 init_value.type_(),
-                Some(&init_value.syn_repr.span()),
+                Some(&init_value.span),
             )?;
         }
         if let Some(type_ascription) = &self.type_ascription {
@@ -190,7 +151,7 @@ impl Local {
                 .as_ref()
                 .map(|diverge| diverge.substitute_params(context))
                 .transpose()?,
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

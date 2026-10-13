@@ -19,6 +19,7 @@ use {
         path_resolver::{PathContext, resolve_path_as_module},
         scope::Scope,
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
+        scoped::{build_block, build_expr},
         type_::{Type, TypeParameter},
     },
     std::sync::Arc,
@@ -142,7 +143,7 @@ fn init_scopes_for_fn(
     Ok(fn_scope_path)
 }
 
-fn init_scopes_for_item(
+pub fn init_scopes_for_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: &syn::Item,
@@ -166,8 +167,13 @@ fn init_scopes_for_item(
                         )),
                     },
                 )?;
+                let body = build_expr(context, scope_path, &item.expr)?;
+                context.scopes.add_scoped_const_body(
+                    scope_path.clone(),
+                    item.ident.clone(),
+                    body,
+                )?;
             }
-            init_scopes_for_expr(context, scope_path, &item.expr)?;
         }
         syn::Item::Enum(item) => {
             let enum_scope_path = context
@@ -196,6 +202,7 @@ fn init_scopes_for_item(
                 .add(&item.ident, namespace_item)?;
             tracing::trace!("registered enum {} in {}", item.ident, scope_path);
             let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
+            let mut discriminants = Vec::new();
             for variant in &item.variants {
                 let arc_variant = Arc::new(variant.clone());
                 let item = EnumVariantItem::new(
@@ -214,6 +221,9 @@ fn init_scopes_for_item(
                         kind: TypeNamespaceItemKind::EnumVariant(item.clone()),
                     },
                 )?;
+                if let Some((_eq, discriminant)) = &variant.discriminant {
+                    discriminants.push((variant.ident.clone(), discriminant.clone()));
+                }
                 match &variant.fields {
                     syn::Fields::Named(_) => {}
                     syn::Fields::Unnamed(_) | syn::Fields::Unit => {
@@ -228,6 +238,12 @@ fn init_scopes_for_item(
                         )?;
                     }
                 }
+            }
+            for (variant, discriminant) in discriminants {
+                let body = build_expr(context, &enum_scope_path, &discriminant)?;
+                context
+                    .scopes
+                    .add_scoped_const_body(enum_scope_path.clone(), variant, body)?;
             }
         }
         syn::Item::ExternCrate(item) => {
@@ -291,10 +307,10 @@ fn init_scopes_for_item(
         syn::Item::Fn(item) => {
             let fn_scope_path =
                 init_scopes_for_fn(context, scope_path, &item.vis, Arc::new(item.clone()))?;
-
-            for statement in &item.block.stmts {
-                init_scopes_for_statement(context, &fn_scope_path, statement)?;
-            }
+            let body = build_block(context, &fn_scope_path, &item.block)?;
+            context
+                .scopes
+                .add_scoped_function_body(fn_scope_path, body)?;
         }
         syn::Item::ForeignMod(item) => {
             // `extern {}` block doesn't introduce a new scope. Imports are not allowed inside it,
@@ -400,7 +416,10 @@ fn init_scopes_for_item(
                     )),
                 },
             )?;
-            init_scopes_for_expr(context, scope_path, &item.expr)?;
+            let body = build_expr(context, scope_path, &item.expr)?;
+            context
+                .scopes
+                .add_scoped_const_body(scope_path.clone(), item.ident.clone(), body)?;
         }
         syn::Item::Struct(item) => {
             let struct_scope_path = context
@@ -478,7 +497,12 @@ fn init_scopes_for_item(
                 match item {
                     syn::TraitItem::Const(item) => {
                         if let Some((_eq, default)) = &item.default {
-                            init_scopes_for_expr(context, &trait_scope_path, default)?;
+                            let body = build_expr(context, &trait_scope_path, default)?;
+                            context.scopes.add_scoped_const_body(
+                                trait_scope_path.clone(),
+                                item.ident.clone(),
+                                body,
+                            )?;
                         }
                     }
                     syn::TraitItem::Fn(item) => {
@@ -489,9 +513,10 @@ fn init_scopes_for_item(
                         let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
                         register_fn_params(fn_scope, &item.sig)?;
                         if let Some(default) = &item.default {
-                            for statement in &default.stmts {
-                                init_scopes_for_statement(context, &fn_scope_path, statement)?;
-                            }
+                            let body = build_block(context, &fn_scope_path, default)?;
+                            context
+                                .scopes
+                                .add_scoped_function_body(fn_scope_path, body)?;
                         }
                     }
                     syn::TraitItem::Type(item) => {
@@ -678,211 +703,6 @@ fn init_scopes_for_item(
     Ok(())
 }
 
-fn init_scopes_for_expr(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    expr: &syn::Expr,
-) -> Result<()> {
-    match expr {
-        syn::Expr::Array(expr) => {
-            for expr in &expr.elems {
-                init_scopes_for_expr(context, scope_path, expr)?;
-            }
-        }
-        syn::Expr::Assign(expr) => {
-            for expr in [&expr.left, &expr.right] {
-                init_scopes_for_expr(context, scope_path, expr)?;
-            }
-        }
-        syn::Expr::Async(expr) => {
-            init_scopes_for_block(context, scope_path, &expr.block)?;
-        }
-        syn::Expr::Await(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.base)?;
-        }
-        syn::Expr::Binary(expr) => {
-            for expr in [&expr.left, &expr.right] {
-                init_scopes_for_expr(context, scope_path, expr)?;
-            }
-        }
-        syn::Expr::Block(expr) => {
-            init_scopes_for_block(context, scope_path, &expr.block)?;
-        }
-        syn::Expr::Break(expr) => {
-            if let Some(expr) = &expr.expr {
-                init_scopes_for_expr(context, scope_path, expr)?;
-            }
-        }
-        syn::Expr::Call(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.func)?;
-            for arg in &expr.args {
-                init_scopes_for_expr(context, scope_path, arg)?;
-            }
-        }
-        syn::Expr::Cast(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.expr)?;
-        }
-        syn::Expr::Closure(expr) => {
-            let closure_scope_path = context
-                .scopes
-                .add_scope(scope_path, ScopePathComponent::closure(expr))?;
-            init_scopes_for_expr(context, &closure_scope_path, &expr.body)?;
-        }
-        syn::Expr::Const(expr) => {
-            init_scopes_for_block(context, scope_path, &expr.block)?;
-        }
-        syn::Expr::Continue(_) => {}
-        syn::Expr::Field(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.base)?;
-        }
-        syn::Expr::ForLoop(expr) => {
-            let loop_scope_path = context
-                .scopes
-                .add_scope(scope_path, ScopePathComponent::for_loop(expr))?;
-            init_scopes_for_expr(context, &loop_scope_path, &expr.expr)?;
-            for statement in &expr.body.stmts {
-                init_scopes_for_statement(context, &loop_scope_path, statement)?;
-            }
-        }
-        syn::Expr::Group(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.expr)?;
-        }
-        syn::Expr::If(expr) => {
-            let if_then_scope_path = context
-                .scopes
-                .add_scope(scope_path, ScopePathComponent::if_then(expr))?;
-            init_scopes_for_expr(context, &if_then_scope_path, &expr.cond)?;
-            for statement in &expr.then_branch.stmts {
-                init_scopes_for_statement(context, &if_then_scope_path, statement)?;
-            }
-            if let Some((_, else_branch)) = &expr.else_branch {
-                init_scopes_for_expr(context, scope_path, else_branch)?;
-            }
-        }
-        syn::Expr::Index(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.expr)?;
-            init_scopes_for_expr(context, scope_path, &expr.index)?;
-        }
-        syn::Expr::Infer(_) => {}
-        syn::Expr::Let(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.expr)?;
-        }
-        syn::Expr::Lit(_) => {}
-        syn::Expr::Loop(expr) => init_scopes_for_block(context, scope_path, &expr.body)?,
-        syn::Expr::Macro(_) => {}
-        syn::Expr::Match(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.expr)?;
-            for arm in &expr.arms {
-                let arm_scope_path = context.scopes.add_scope(
-                    scope_path,
-                    ScopePathComponent::match_arm(&Arc::new(arm.clone()).into()),
-                )?;
-                init_scopes_for_expr(context, &arm_scope_path, &arm.body)?;
-            }
-        }
-        syn::Expr::MethodCall(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.receiver)?;
-            for arg in &expr.args {
-                init_scopes_for_expr(context, scope_path, arg)?;
-            }
-        }
-        syn::Expr::Paren(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
-        syn::Expr::Path(_) => {}
-        syn::Expr::Range(expr) => {
-            if let Some(start) = &expr.start {
-                init_scopes_for_expr(context, scope_path, start)?;
-            }
-            if let Some(end) = &expr.end {
-                init_scopes_for_expr(context, scope_path, end)?;
-            }
-        }
-        syn::Expr::RawAddr(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
-        syn::Expr::Reference(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
-        syn::Expr::Repeat(expr) => {
-            init_scopes_for_expr(context, scope_path, &expr.expr)?;
-            init_scopes_for_expr(context, scope_path, &expr.len)?;
-        }
-        syn::Expr::Return(expr) => {
-            if let Some(expr) = &expr.expr {
-                init_scopes_for_expr(context, scope_path, expr)?;
-            }
-        }
-        syn::Expr::Struct(expr) => {
-            for field in &expr.fields {
-                init_scopes_for_expr(context, scope_path, &field.expr)?;
-            }
-            if let Some(rest) = &expr.rest {
-                init_scopes_for_expr(context, scope_path, rest)?;
-            }
-        }
-        syn::Expr::Try(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
-        syn::Expr::TryBlock(expr) => init_scopes_for_block(context, scope_path, &expr.block)?,
-        syn::Expr::Tuple(expr) => {
-            for elem in &expr.elems {
-                init_scopes_for_expr(context, scope_path, elem)?;
-            }
-        }
-        syn::Expr::Unary(expr) => init_scopes_for_expr(context, scope_path, &expr.expr)?,
-        syn::Expr::Unsafe(expr) => init_scopes_for_block(context, scope_path, &expr.block)?,
-        syn::Expr::Verbatim(_) => {}
-        syn::Expr::While(expr) => {
-            let loop_scope_path = context
-                .scopes
-                .add_scope(scope_path, ScopePathComponent::while_(expr))?;
-            init_scopes_for_expr(context, &loop_scope_path, &expr.cond)?;
-            for statement in &expr.body.stmts {
-                init_scopes_for_statement(context, &loop_scope_path, statement)?;
-            }
-        }
-        syn::Expr::Yield(expr) => {
-            if let Some(expr) = &expr.expr {
-                init_scopes_for_expr(context, scope_path, expr)?;
-            }
-        }
-        other => warn!(?other, "unknown expr"),
-    }
-    Ok(())
-}
-
-fn init_scopes_for_block(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    block: &syn::Block,
-) -> Result<()> {
-    let impl_scope_path = context
-        .scopes
-        .add_scope(scope_path, ScopePathComponent::block(block))?;
-    for statement in &block.stmts {
-        init_scopes_for_statement(context, &impl_scope_path, statement)?;
-    }
-    Ok(())
-}
-
-fn init_scopes_for_statement(
-    context: &mut InterpreterContext,
-    scope_path: &ScopePath,
-    statement: &syn::Stmt,
-) -> Result<()> {
-    match statement {
-        syn::Stmt::Local(local) => {
-            if let Some(init) = &local.init {
-                init_scopes_for_expr(context, scope_path, &init.expr)?;
-                if let Some((_, diverge)) = &init.diverge {
-                    init_scopes_for_expr(context, scope_path, diverge)?;
-                }
-            }
-        }
-        syn::Stmt::Item(item) => {
-            init_scopes_for_item(context, scope_path, item)?;
-        }
-        syn::Stmt::Expr(expr, _semi) => {
-            init_scopes_for_expr(context, scope_path, expr)?;
-        }
-        syn::Stmt::Macro(_) => {}
-    }
-    Ok(())
-}
-
 fn init_scopes_for_impl_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
@@ -900,7 +720,10 @@ fn init_scopes_for_impl_item(
                 ));
             }
 
-            init_scopes_for_expr(context, scope_path, &item.expr)?;
+            let body = build_expr(context, scope_path, &item.expr)?;
+            context
+                .scopes
+                .add_scoped_const_body(scope_path.clone(), item.ident.clone(), body)?;
         }
         syn::ImplItem::Fn(item) => {
             let fn_scope_path = context.scopes.add_scope(
@@ -908,10 +731,10 @@ fn init_scopes_for_impl_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
             register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &item.sig)?;
-
-            for statement in &item.block.stmts {
-                init_scopes_for_statement(context, &fn_scope_path, statement)?;
-            }
+            let body = build_block(context, &fn_scope_path, &item.block)?;
+            context
+                .scopes
+                .add_scoped_function_body(fn_scope_path, body)?;
         }
         syn::ImplItem::Type(item) => {
             let type_scope_path = context

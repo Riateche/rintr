@@ -15,7 +15,6 @@ use {
         type_check::{context::AnalysisContext, expression::Expression},
     },
     serde::{Deserialize, Serialize},
-    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,12 +29,7 @@ impl UnsizeExpression {
         // later iteration will get here again, or a node this one should never have wrapped.
         if let Type::Array(array) = &self.base.type_ {
             let target = Type::new_slice(array.item().clone());
-            context.equalize_types(
-                self_type,
-                &self.base.syn_repr.span(),
-                &target,
-                Some(&self.base.syn_repr.span()),
-            )?;
+            context.equalize_types(self_type, &self.base.span, &target, Some(&self.base.span))?;
         }
         Ok(())
     }

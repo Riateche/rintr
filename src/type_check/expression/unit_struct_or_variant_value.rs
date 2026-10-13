@@ -5,17 +5,14 @@ use {
         type_::Type,
         type_check::context::AnalysisContext,
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct UnitStructOrVariantValueExpression {
     pub definition: StructOrVariantDefinition,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprPath>,
+    pub span: Span,
 }
 
 impl UnitStructOrVariantValueExpression {
@@ -23,20 +20,15 @@ impl UnitStructOrVariantValueExpression {
         self.definition = self
             .definition
             .substitute_params(context.substitution(context.current_type_substitutions))
-            .or_err_span(&self.syn_repr.span())?;
+            .or_err_span(&self.span)?;
 
-        context.equalize_types(
-            self_type,
-            &self.syn_repr.span(),
-            &self.definition.as_type(),
-            None,
-        )
+        context.equalize_types(self_type, &self.span, &self.definition.as_type(), None)
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             definition: self.definition.substitute_params(context)?,
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }
