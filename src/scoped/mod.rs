@@ -33,7 +33,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::sync::Arc,
-    syn::Ident,
+    syn::{Ident, Token},
 };
 
 /// An expression with assigned scope paths.
@@ -317,7 +317,7 @@ pub enum Stmt {
         expr: Box<Expr>,
         /// Whether the statement ends in a semicolon, which is all analysis asks: a block
         /// takes its value from a final expression without one.
-        has_semi: bool,
+        semi_token: Option<Token![;]>,
     },
     /// An item declared inside a block.
     ///
