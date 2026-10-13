@@ -10,6 +10,7 @@ use {
         namespace::Visibility,
         packages::Definitions,
         path_resolver::PathContext,
+        scoped,
         type_::{Type, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
@@ -120,6 +121,11 @@ struct InherentImplInner {
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     syn_item: Option<Arc<syn::ItemImpl>>,
+    /// Scopes and bodies of the block's items, as built by scope initialization.
+    ///
+    /// `None` for a built-in impl, which has no syntax and so no bodies.
+    #[serde(with = "serde_rc")]
+    scoped_items: Option<Arc<scoped::AssociatedItems>>,
 }
 
 /// Inherent `impl` block (i.e. not a trait impl).
@@ -134,6 +140,7 @@ impl InherentImpl {
         context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
+        scoped_items: Arc<scoped::AssociatedItems>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let impl_params = context.item_graph.scope(impl_scope_path)?.params.clone();
@@ -194,6 +201,7 @@ impl InherentImpl {
             params: impl_params,
             self_type,
             syn_item: Some(item.clone()),
+            scoped_items: Some(scoped_items),
             items,
         })))
     }
@@ -253,6 +261,10 @@ impl InherentImpl {
                 .as_ref()
                 .context(error_level, "cannot resolve built-in impl")?
                 .clone(),
+            self.0
+                .scoped_items
+                .as_ref()
+                .context(error_level, "cannot resolve built-in impl")?,
             error_level,
         )
     }
@@ -335,6 +347,7 @@ impl ResolvedInherentImpl {
         impl_scope_path: &ScopePath,
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
+        scoped_items: &scoped::AssociatedItems,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.item_graph.scope(impl_scope_path)?.params.clone();
@@ -361,9 +374,9 @@ impl ResolvedInherentImpl {
                 syn::ImplItem::Fn(item) => {
                     match MethodDefinition::parse(
                         context,
-                        impl_scope_path,
                         &impl_info,
                         Arc::new(item.clone()),
+                        scoped_fn(scoped_items, &item.sig.ident, error_level)?,
                         error_level,
                     ) {
                         Ok(method) => inner.items.push(ImplItemDefinition::Method(method).into()),
@@ -382,6 +395,7 @@ impl ResolvedInherentImpl {
                         impl_scope_path,
                         &impl_info,
                         item,
+                        scoped_const_body(scoped_items, &item.ident, error_level)?,
                         error_level,
                     ) {
                         Ok(const_) => inner.items.push(ImplItemDefinition::Const(const_).into()),
@@ -497,4 +511,32 @@ impl ResolvedInherentImpl {
                 format!("{:?} is not a method in impl {}", name, this.self_type)
             })
     }
+}
+
+/// The scope and body scope initialization built for the associated function named `ident`.
+///
+/// Missing means the two stages disagree about the block's items, which is a bug in the
+/// builder rather than anything a user wrote.
+pub(super) fn scoped_fn<'a>(
+    items: &'a scoped::AssociatedItems,
+    ident: &syn::Ident,
+    error_level: ErrorLevel,
+) -> Result<&'a scoped::AssociatedFn> {
+    items.fn_(ident).with_context(error_level, || {
+        format!("no scope was built for associated function `{ident}`")
+    })
+}
+
+/// The initializer scope initialization built for the associated const named `ident`.
+///
+/// Missing means the two stages disagree about the block's items, which is a bug in the
+/// builder rather than anything a user wrote.
+pub(super) fn scoped_const_body(
+    items: &scoped::AssociatedItems,
+    ident: &syn::Ident,
+    error_level: ErrorLevel,
+) -> Result<Arc<scoped::Expr>> {
+    items.const_(ident).cloned().with_context(error_level, || {
+        format!("no scoped body was built for associated const `{ident}`")
+    })
 }

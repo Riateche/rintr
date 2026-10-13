@@ -5,6 +5,7 @@ use {
         ensure,
         error::{ResultCollector, WithErrSpan},
         packages::Definitions,
+        scoped,
         type_::Type,
         type_check::{
             Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
@@ -22,7 +23,7 @@ use {
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, mem},
+    std::{borrow::Cow, mem, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -30,6 +31,13 @@ use {
 pub enum SynFnOrConst {
     Fn(SynFn),
     Const(SynConst),
+}
+
+/// A body to analyse: a function's statements, or a const's initializer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ScopedBody {
+    Fn(#[serde(with = "serde_rc")] Arc<scoped::Block>),
+    Const(#[serde(with = "serde_rc")] Arc<scoped::Expr>),
 }
 
 impl SynFnOrConst {
@@ -59,6 +67,8 @@ impl SynFnOrConst {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalysisInput {
     pub syn_repr: SynFnOrConst,
+    /// The body, as built by scope initialization and carried here by the item it belongs to.
+    pub body: ScopedBody,
     pub params: Parameters,
     pub impl_or_trait_params: Option<Parameters>,
     pub knowns: Knowns,
@@ -206,12 +216,9 @@ pub fn resolve_function_or_const(
     }
 
     // The body was built by scope initialization, with the scope of every construct inside
-    // it already attached, and is keyed by the item it belongs to: a function by its own
-    // scope path, a const by its parent scope and name.
-    let item_graph = context.definitions.item_graph;
-    let mut block_or_expr: BlockOrExpression = match &input.syn_repr {
-        SynFnOrConst::Fn(_) => {
-            let body = item_graph.scoped_function_body(&input.scope_path)?;
+    // it already attached.
+    let mut block_or_expr: BlockOrExpression = match &input.body {
+        ScopedBody::Fn(body) => {
             let mut block = Block::new(body, &mut context)?;
             block.statements = arg_locals
                 .into_iter()
@@ -221,10 +228,7 @@ pub fn resolve_function_or_const(
                 .collect();
             block.into()
         }
-        SynFnOrConst::Const(item) => {
-            let body = item_graph.scoped_const_body(&input.scope_path, item.ident())?;
-            Expression::new(body, &mut context)?.into()
-        }
+        ScopedBody::Const(body) => Expression::new(body, &mut context)?.into(),
     };
 
     for iteration in 1..=MAX_ITERATIONS {

@@ -1,7 +1,7 @@
 //! `static` items.
 
 use {
-    crate::ScopePath,
+    crate::{ScopePath, scoped},
     serde::{Deserialize, Serialize},
     std::sync::Arc,
 };
@@ -12,6 +12,10 @@ struct StaticItemInner {
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     item: Arc<syn::ItemStatic>,
+    /// The initializer, as built by scope initialization.
+    #[allow(dead_code, reason = "statics are not evaluated yet")]
+    #[serde(with = "serde_rc")]
+    body: Arc<scoped::Expr>,
     // definition and value - coming soon
 }
 
@@ -29,10 +33,11 @@ impl PartialEq for StaticItem {
 }
 
 impl StaticItem {
-    pub fn new(parent_scope_path: ScopePath, item: syn::ItemStatic) -> Self {
+    pub fn new(parent_scope_path: ScopePath, item: syn::ItemStatic, body: scoped::Expr) -> Self {
         Self(Arc::new(StaticItemInner {
             parent_scope_path,
             item: Arc::new(item),
+            body: Arc::new(body),
         }))
     }
 

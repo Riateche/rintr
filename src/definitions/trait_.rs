@@ -2,6 +2,7 @@ use {
     super::Bound,
     crate::{
         cache::Partial,
+        definitions::impl_::scoped_fn,
         definitions::{
             ConstDefinition, ImplItemDefinition, ImplOrTraitInfo, Knowns, MethodDefinition,
             ParamMapping, Parameter, ParameterValue, Parameters, SubstitutionContext,
@@ -14,6 +15,7 @@ use {
         packages::Definitions,
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
+        scoped,
         type_::Type,
     },
     derive_more::PartialEq,
@@ -129,6 +131,9 @@ struct TraitItemInner {
     syn_item: Arc<syn::ItemTrait>,
     items: Vec<TraitItemItem>,
     params: Vec<Parameter>,
+    /// Scopes and bodies of the trait's own items, as built by scope initialization.
+    #[serde(with = "serde_rc")]
+    scoped_items: Arc<scoped::AssociatedItems>,
 }
 
 /// Type namespace item corresponding to a trait.
@@ -256,7 +261,12 @@ impl Hash for TraitItem {
 }
 
 impl TraitItem {
-    pub fn new(trait_path: TraitPath, params: Vec<Parameter>, syn_item: syn::ItemTrait) -> Self {
+    pub fn new(
+        trait_path: TraitPath,
+        params: Vec<Parameter>,
+        syn_item: syn::ItemTrait,
+        scoped_items: scoped::AssociatedItems,
+    ) -> Self {
         let items = syn_item
             .items
             .iter()
@@ -294,7 +304,13 @@ impl TraitItem {
             params,
             syn_item: Arc::new(syn_item),
             items,
+            scoped_items: Arc::new(scoped_items),
         }))
+    }
+
+    /// Scopes and bodies of the trait's items, as built by scope initialization.
+    pub fn scoped_items(&self) -> &scoped::AssociatedItems {
+        &self.0.scoped_items
     }
 
     pub fn trait_path(&self) -> &TraitPath {
@@ -512,7 +528,8 @@ impl TraitDefinition {
         syn_item: Arc<syn::ItemTrait>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let trait_scope_path = trait_item.trait_path().clone().into();
+        let trait_scope_path: ScopePath = trait_item.trait_path().clone().into();
+        let scoped_items = trait_item.scoped_items();
         let trait_instance = TraitInstance::new(
             trait_item.clone(),
             trait_item
@@ -585,6 +602,7 @@ impl TraitDefinition {
                         &trait_scope_path,
                         &trait_info,
                         item,
+                        scoped_items.const_(&item.ident).cloned(),
                         error_level,
                     )?;
                     ImplItemDefinition::Const(const_)
@@ -592,9 +610,9 @@ impl TraitDefinition {
                 syn::TraitItem::Fn(item) => {
                     let method = MethodDefinition::parse(
                         context,
-                        &trait_scope_path,
                         &trait_info,
                         Arc::new(item.clone()),
+                        scoped_fn(scoped_items, &item.sig.ident, error_level)?,
                         error_level,
                     )?;
                     ImplItemDefinition::Method(method)

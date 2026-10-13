@@ -11,6 +11,7 @@ use {
         instantiations::ConstBodyInstantiation,
         packages::{Definitions, TraitRequest},
         path_resolver::PathContext,
+        scoped,
         type_::{Type, syn_type_to_type},
         type_check::{ConstAnalysisInput, ConstBody},
     },
@@ -28,6 +29,9 @@ struct ConstItemInner {
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     item: Arc<syn::ItemConst>,
+    /// The initializer, as built by scope initialization.
+    #[serde(with = "serde_rc")]
+    body: Arc<scoped::Expr>,
 }
 
 /// Type namespace item corresponding to a `const`.
@@ -48,10 +52,15 @@ impl PartialEq for ConstItem {
 }
 
 impl ConstItem {
-    pub fn new(parent_scope_path: ScopePath, item: Arc<syn::ItemConst>) -> Self {
+    pub fn new(
+        parent_scope_path: ScopePath,
+        item: Arc<syn::ItemConst>,
+        body: scoped::Expr,
+    ) -> Self {
         Self(Arc::new(ConstItemInner {
             parent_scope_path,
             item,
+            body: Arc::new(body),
         }))
     }
 
@@ -82,7 +91,15 @@ impl ConstItem {
                         error_level,
                     )
                 },
-                || ConstDefinition::parse_free_standing(context, parent, &self.0.item, error_level),
+                || {
+                    ConstDefinition::parse_free_standing(
+                        context,
+                        parent,
+                        &self.0.item,
+                        self.0.body.clone(),
+                        error_level,
+                    )
+                },
             )
     }
 }
@@ -131,6 +148,7 @@ impl ConstDefinition {
         context: Definitions<'_>,
         parent_scope_path: &ScopePath,
         item: &syn::ItemConst,
+        body: Arc<scoped::Expr>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_ = syn_type_to_type(
@@ -155,6 +173,7 @@ impl ConstDefinition {
             expr: Some(Arc::new((*item.expr).clone())),
             body: Some(ConstAnalysisInput::new(
                 Arc::new(item.clone()).into(),
+                body,
                 None,
                 Knowns::empty(),
                 type_,
@@ -171,6 +190,7 @@ impl ConstDefinition {
         parent_scope_path: &ScopePath,
         impl_info: &ImplOrTraitInfo,
         item: &syn::ImplItemConst,
+        body: Arc<scoped::Expr>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_ = syn_type_to_type(
@@ -196,6 +216,7 @@ impl ConstDefinition {
             // TODO: remove duplicated fields from input
             body: Some(ConstAnalysisInput::new(
                 Arc::new(item.clone()).into(),
+                body,
                 Some(impl_info.params.clone()),
                 impl_info.knowns.clone(),
                 type_,
@@ -213,6 +234,7 @@ impl ConstDefinition {
         parent_scope_path: &ScopePath,
         trait_info: &ImplOrTraitInfo,
         item: &syn::TraitItemConst,
+        body: Option<Arc<scoped::Expr>>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_ = syn_type_to_type(
@@ -239,17 +261,16 @@ impl ConstDefinition {
                 .as_ref()
                 .map(|(_eq, expr)| Arc::new(expr.clone())),
             // TODO: avoid duplicating data in analysis input, but make sure the input is not substituted
-            body: if item.default.is_some() {
-                Some(ConstAnalysisInput::new(
+            body: body.map(|body| {
+                ConstAnalysisInput::new(
                     Arc::new(item.clone()).into(),
+                    body,
                     Some(trait_info.params.clone()),
                     trait_info.knowns.clone(),
                     type_,
                     parent_scope_path.clone(),
-                ))
-            } else {
-                None
-            },
+                )
+            }),
         };
 
         Ok(Self(Arc::new(data)))

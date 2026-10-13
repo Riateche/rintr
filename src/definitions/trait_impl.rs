@@ -2,6 +2,7 @@ use {
     crate::{
         bail,
         cache::Partial,
+        definitions::impl_::{scoped_const_body, scoped_fn},
         definitions::{
             Bound, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, ImplOrTraitInfo,
             Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
@@ -14,6 +15,7 @@ use {
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
+        scoped,
         type_::{Type, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
@@ -123,6 +125,11 @@ struct TraitImplInner {
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     syn_item: Option<Arc<syn::ItemImpl>>,
+    /// Scopes and bodies of the block's items, as built by scope initialization.
+    ///
+    /// `None` for a built-in impl, which has no syntax and so no bodies.
+    #[serde(with = "serde_rc")]
+    scoped_items: Option<Arc<scoped::AssociatedItems>>,
 }
 
 /// A trait implementation.
@@ -137,6 +144,7 @@ impl TraitImpl {
         context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
+        scoped_items: Arc<scoped::AssociatedItems>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.item_graph.scope(impl_scope_path)?.params.clone();
@@ -272,6 +280,7 @@ impl TraitImpl {
             self_type,
             trait_instance,
             syn_item: Some(item.clone()),
+            scoped_items: Some(scoped_items),
             items,
         })))
     }
@@ -360,6 +369,10 @@ impl TraitImpl {
                 .as_ref()
                 .context(error_level, "cannot resolve built-in trait impl")?
                 .clone(),
+            self.0
+                .scoped_items
+                .as_ref()
+                .context(error_level, "cannot resolve built-in trait impl")?,
             error_level,
         )
     }
@@ -603,6 +616,7 @@ impl Hash for ResolvedTraitImpl {
 }
 
 impl ResolvedTraitImpl {
+    #[allow(clippy::too_many_arguments)]
     fn parse(
         partial: Partial<'_, ScopePath, ResolvedTraitImpl>,
         context: Definitions<'_>,
@@ -610,6 +624,7 @@ impl ResolvedTraitImpl {
         trait_instance: &TraitInstance,
         self_type: &Type,
         syn_item: Arc<syn::ItemImpl>,
+        scoped_items: &scoped::AssociatedItems,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let params = context.item_graph.scope(impl_scope_path)?.params.clone();
@@ -799,9 +814,9 @@ impl ResolvedTraitImpl {
                     // TODO: check conformance to trait
                     let item = match MethodDefinition::parse(
                         context,
-                        impl_scope_path,
                         &impl_info,
                         Arc::new(item.clone()),
+                        scoped_fn(scoped_items, &item.sig.ident, error_level)?,
                         error_level,
                     ) {
                         Ok(method) => ImplItemDefinition::Method(method).into(),
@@ -837,6 +852,7 @@ impl ResolvedTraitImpl {
                         impl_scope_path,
                         &impl_info,
                         item,
+                        scoped_const_body(scoped_items, &item.ident, error_level)?,
                         error_level,
                     ) {
                         Ok(const_) => ImplItemDefinition::Const(const_).into(),

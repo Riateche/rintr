@@ -1,7 +1,7 @@
 //! `enum` types.
 use {
     crate::{
-        Error, ErrorId, bail,
+        Error, ErrorId, FastIndexMap, bail,
         definitions::{
             FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter, Parameters,
             SubstitutionContext,
@@ -12,6 +12,7 @@ use {
         layout::MemoryLayout,
         packages::Definitions,
         scope_path::{EnumVariantPath, ScopePath},
+        scoped,
         type_::{EnumType, FnType, IntegerType, IntegerValue, Type},
         type_check::{ConstAnalysisInput, ConstBody, SynConst},
     },
@@ -35,6 +36,11 @@ struct EnumItemInner {
     #[debug(skip)]
     syn_item: Arc<syn::ItemEnum>,
     params: Vec<Parameter>,
+    /// Discriminants, by variant name, as built by scope initialization.
+    ///
+    /// A discriminant is analysed like a const rooted in the enum's scope, and only the
+    /// variants that declare one appear here.
+    discriminants: FastIndexMap<Ident, SerdeRc<Arc<scoped::Expr>>>,
 }
 
 /// Type namespace item corresponding to an `enum`.
@@ -57,12 +63,26 @@ impl Hash for EnumItem {
 }
 
 impl EnumItem {
-    pub fn new(enum_scope_path: ScopePath, params: Vec<Parameter>, item: syn::ItemEnum) -> Self {
+    pub fn new(
+        enum_scope_path: ScopePath,
+        params: Vec<Parameter>,
+        item: syn::ItemEnum,
+        discriminants: impl IntoIterator<Item = (Ident, scoped::Expr)>,
+    ) -> Self {
         Self(Arc::new(EnumItemInner {
             enum_scope_path,
             params,
             syn_item: Arc::new(item),
+            discriminants: discriminants
+                .into_iter()
+                .map(|(ident, body)| (ident, SerdeRc(Arc::new(body))))
+                .collect(),
         }))
+    }
+
+    /// The discriminant `variant` declares, if it declares one.
+    pub fn discriminant(&self, variant: &Ident) -> Option<&Arc<scoped::Expr>> {
+        self.0.discriminants.get(variant).map(|body| &body.0)
     }
 
     pub fn enum_scope_path(&self) -> &ScopePath {
@@ -213,6 +233,7 @@ impl EnumDefinition {
                     enum_scope_path,
                     &knowns,
                     variant_item,
+                    item.discriminant(&variant_item.ident),
                     discriminant_type,
                     previous_discriminant_value,
                     error_level,
@@ -758,22 +779,24 @@ impl EnumVariantDefinition {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_discriminant_repr(
     context: Definitions<'_>,
     enum_scope_path: &ScopePath,
     knowns: &Knowns,
     item: &syn::Variant,
+    body: Option<&Arc<scoped::Expr>>,
     discriminant_type: IntegerType,
     previous: Option<EnumVariantDiscriminantValue>,
     error_level: ErrorLevel,
 ) -> Result<EnumVariantDiscriminantValue> {
-    if item.discriminant.is_none() {
+    let Some(body) = body else {
         if let Some(previous) = previous {
             return previous.next();
         } else {
             return Ok(EnumVariantDiscriminantValue::zero(discriminant_type));
         }
-    }
+    };
 
     // A discriminant is analyzed and evaluated like a const: its declared type is the
     // enum's discriminant type. Using generics in a discriminant is forbidden, so there
@@ -782,6 +805,7 @@ fn parse_discriminant_repr(
         context,
         &ConstAnalysisInput::new(
             SynConst::Discriminant(Arc::new(item.clone())),
+            body.clone(),
             None,
             knowns.clone(),
             discriminant_type.into(),

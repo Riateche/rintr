@@ -1,13 +1,12 @@
 use {
     super::ImplOrTraitInfo,
     crate::{
-        ScopePath,
         definitions::{
             FunctionDefinition, SubstitutionContext, TraitDefinition, function::FunctionItemKind,
         },
         error::{ErrorLevel, Result},
         packages::Definitions,
-        scope_path::ScopePathComponent,
+        scoped,
         type_::Type,
     },
     derive_more::From,
@@ -66,24 +65,24 @@ impl TraitFnItem {
 impl MethodDefinition {
     pub fn parse(
         context: Definitions<'_>,
-        impl_or_trait_scope_path: &ScopePath,
         impl_or_trait_info: &ImplOrTraitInfo,
         item: impl Into<TraitFnItem>,
+        scoped_fn: &scoped::AssociatedFn,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let item = item.into();
         let has_receiver_argument =
             matches!(item.sig().inputs.first(), Some(syn::FnArg::Receiver(_)));
-        let fn_scope_path =
-            impl_or_trait_scope_path.join(ScopePathComponent::Function(item.sig().ident.clone()));
         let function = FunctionDefinition::parse(
             context,
-            &fn_scope_path,
+            // The scope created for this method during scope initialization.
+            &scoped_fn.scope,
             Some(impl_or_trait_info),
             &match item {
                 TraitFnItem::Impl(item) => FunctionItemKind::Associated(item),
                 TraitFnItem::Default(item) => FunctionItemKind::TraitDefault(item),
             },
+            scoped_fn.body.as_ref(),
             error_level,
         )?;
         Ok(Self(Arc::new(MethodDefinitionInner {
