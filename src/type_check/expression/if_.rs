@@ -2,13 +2,13 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
-        scope_path::ScopePathComponent,
+        scope_path::ScopePath,
+        scoped,
         type_::Type,
         type_check::{block::Block, context::AnalysisContext, expression::Expression},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -16,33 +16,40 @@ pub struct IfExpression {
     pub condition: Box<Expression>,
     pub then: Block,
     pub else_: Option<Box<Expression>>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprIf>,
+    /// The scope holding the condition and the then branch, as assigned by scope
+    /// initialization. The `else` branch is not in it.
+    pub if_then_scope: ScopePath,
+    pub span: Span,
 }
 
 impl IfExpression {
-    pub fn new(syn_repr: syn::ExprIf, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut new_context = context.enter_scope(ScopePathComponent::if_then(&syn_repr));
-        let condition = Box::new(Expression::new((*syn_repr.cond).clone(), &mut new_context)?);
-        let then = Block::new(syn_repr.then_branch.clone(), &mut new_context)?;
+    pub fn new(
+        span: &Span,
+        if_then_scope: &ScopePath,
+        condition: &scoped::Expr,
+        then: &scoped::Block,
+        else_: Option<&scoped::Expr>,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
+        let mut new_context = context.enter_scope(if_then_scope);
+        let condition = Box::new(Expression::new(condition, &mut new_context)?);
+        let then = Block::new(then, &mut new_context)?;
         drop(new_context);
         Ok(Self {
             condition,
             then,
-            else_: syn_repr
-                .else_branch
-                .as_ref()
-                .map(|(_, expr)| Expression::new((**expr).clone(), context))
+            else_: else_
+                .map(|expr| Expression::new(expr, context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: Arc::new(syn_repr),
+            if_then_scope: if_then_scope.clone(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
-        let mut new_context = context.enter_scope(ScopePathComponent::if_then(&self.syn_repr));
+        let mut results = ResultCollector::new(context.error_level, &self.span);
+        let mut new_context = context.enter_scope(&self.if_then_scope);
         results.add(self.condition.resolve(&mut new_context));
         results.add(self.then.resolve(&mut new_context, None));
         drop(new_context);
@@ -52,7 +59,7 @@ impl IfExpression {
         if context.strength >= 1 {
             results.add(context.equalize_types(
                 &self.condition.type_,
-                &self.condition.syn_repr.span(),
+                &self.condition.span,
                 &Type::BOOL,
                 None,
             ));
@@ -64,13 +71,13 @@ impl IfExpression {
                 &then_last_expr_type,
                 &then_last_expr_span,
                 self_type,
-                Some(&self.syn_repr.span()),
+                Some(&self.span),
             ));
             results.add(context.equalize_types(
                 &then_last_expr_type,
                 &then_last_expr_span,
                 &else_.type_,
-                Some(&else_.syn_repr.span()),
+                Some(&else_.span),
             ));
         } else {
             results.add(context.equalize_types(
@@ -81,12 +88,7 @@ impl IfExpression {
             ));
             // Without an else branch the expression itself is a unit value, whatever
             // the branch does.
-            results.add(context.equalize_types(
-                self_type,
-                &self.syn_repr.span(),
-                &Type::UNIT,
-                None,
-            ));
+            results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
         }
         results.into()
     }
@@ -101,7 +103,8 @@ impl IfExpression {
                 .map(|else_| else_.substitute_params(context))
                 .transpose()?
                 .map(Box::new),
-            syn_repr: self.syn_repr.clone(),
+            if_then_scope: self.if_then_scope.clone(),
+            span: self.span.clone(),
         })
     }
 }

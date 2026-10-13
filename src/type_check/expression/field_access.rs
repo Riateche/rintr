@@ -3,6 +3,7 @@ use {
         definitions::{FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext},
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
+        scoped,
         type_::{TupleType, Type},
         type_check::{
             context::AnalysisContext,
@@ -12,15 +13,13 @@ use {
                     DerefPurpose, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
                     deref_steps_to_expression,
                 },
-                unary::SynExprUnary,
             },
             member_text,
         },
     },
     cadd::convert::IntoType,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,7 +43,6 @@ impl FieldAccessKind {
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct FieldAccessExpression {
-    // from syn_repr: member
     pub kind: Option<FieldAccessKind>,
     /// What the field is read from, once auto-deref has been applied to it.
     pub base: Box<Expression>,
@@ -54,23 +52,32 @@ pub struct FieldAccessExpression {
     /// else the flag cannot be set on them directly. It is recorded here at
     /// construction and handed to each step as it is built.
     pub is_mutable_place: bool,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprField>,
+    pub member: syn::Member,
+    /// Span of the base expression, which an unknown field is reported against.
+    pub base_span: Span,
+    pub span: Span,
 }
 
 impl FieldAccessExpression {
-    pub fn new(syn_repr: syn::ExprField, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        member: &syn::Member,
+        base_span: &Span,
+        base: &scoped::Expr,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            base: Box::new(Expression::new((*syn_repr.base).clone(), context)?),
+            base: Box::new(Expression::new(base, context)?),
             kind: None,
             is_mutable_place: false,
-            syn_repr: Arc::new(syn_repr),
+            member: member.clone(),
+            base_span: base_span.clone(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         results.add(self.base.resolve(context));
 
         // Field access auto-dereferences: look past references, and through `Deref`
@@ -80,7 +87,7 @@ impl FieldAccessExpression {
         // The steps are only collected here, not applied: an access that resolves to
         // nothing should leave the tree as it found it, and the error should name the
         // type the user wrote rather than the deepest one tried.
-        let span = self.syn_repr.base.span().into_owned();
+        let span = self.base_span.clone();
         let mut steps = Vec::new();
         let mut current = self.base.type_().clone();
         let found = loop {
@@ -89,9 +96,9 @@ impl FieldAccessExpression {
                 context.knowns,
                 context.error_level,
                 &current,
-                &self.syn_repr.member,
+                &self.member,
             )
-            .or_err_span(&self.syn_repr.base.span());
+            .or_err_span(&self.base_span);
             match field {
                 Ok(Some(found)) => break Some(found),
                 Ok(None) => {}
@@ -126,10 +133,10 @@ impl FieldAccessExpression {
                 Type::Struct(_) | Type::Tuple(_) => {
                     results.add(Err(Error::new(
                         ErrorId::UnresolvedName,
-                        &self.syn_repr.base,
+                        &self.base_span,
                         format!(
                             "no field `{}` on {}",
-                            member_text(&self.syn_repr.member),
+                            member_text(&self.member),
                             self.base.type_().description_for_error(),
                         ),
                         "unknown field",
@@ -139,7 +146,7 @@ impl FieldAccessExpression {
                 type_ => {
                     results.add(Err(Error::new(
                         ErrorId::ExpectedStruct,
-                        &self.syn_repr.base,
+                        &self.base_span,
                         format!("{} doesn't have fields", type_.description_for_error()),
                         "invalid field access",
                         context.error_level,
@@ -154,7 +161,7 @@ impl FieldAccessExpression {
             (*self.base).clone(),
             &steps,
             self.is_mutable_place,
-            SynExprUnary::AutoDeref(Arc::new((*self.syn_repr.base).clone())),
+            &self.base_span,
         );
         let Some(new_base) = results.add_value(new_base) else {
             return results.into();
@@ -162,7 +169,7 @@ impl FieldAccessExpression {
 
         *self.base = new_base;
         self.kind = Some(kind);
-        results.add(context.equalize_types(self_type, &self.syn_repr.span(), &field_type, None));
+        results.add(context.equalize_types(self_type, &self.span, &field_type, None));
         results.into()
     }
 
@@ -175,7 +182,9 @@ impl FieldAccessExpression {
                 .transpose()?,
             base: Box::new(self.base.substitute_params(context)?),
             is_mutable_place: self.is_mutable_place,
-            syn_repr: self.syn_repr.clone(),
+            member: self.member.clone(),
+            base_span: self.base_span.clone(),
+            span: self.span.clone(),
         })
     }
 }

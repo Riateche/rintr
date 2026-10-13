@@ -8,7 +8,6 @@ use {
         },
         parser::parse_tokens,
         scope::UnnamedScopeId,
-        type_check::SynArm,
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -99,11 +98,11 @@ impl ScopePathComponent {
     pub fn closure(closure: &syn::ExprClosure) -> Self {
         ScopePathComponent::Closure(UnnamedScopeId::from_spanned(closure))
     }
-    pub fn match_arm(arm: &SynArm) -> Self {
-        let branch_index = match arm {
-            SynArm::Arm(..) => 0,
-            SynArm::Try { branch_index, .. } => *branch_index,
-        };
+    /// Scope of a match arm, or of one of the two branches a `?` desugars into.
+    ///
+    /// `branch_index` is what tells those two apart: they are generated from one `?`
+    /// expression, so they share its span.
+    pub fn match_arm(arm: &impl Spanned, branch_index: usize) -> Self {
         ScopePathComponent::MatchArm {
             scope_id: UnnamedScopeId::from_spanned(arm),
             branch_index,

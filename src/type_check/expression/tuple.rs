@@ -2,36 +2,37 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
+        scoped,
         type_::{TupleType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct TupleExpression {
     pub fields: Vec<Expression>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprTuple>,
+    pub span: Span,
 }
 
 impl TupleExpression {
-    pub fn new(syn_repr: syn::ExprTuple, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        fields: &[scoped::Expr],
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            fields: syn_repr
-                .elems
+            fields: fields
                 .iter()
-                .map(|element| Expression::new(element.clone(), context))
+                .map(|element| Expression::new(element, context))
                 .collect::<Result<_>>()?,
-            syn_repr: Arc::new(syn_repr),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         for field in &mut self.fields {
             results.add(field.resolve(context));
         }
@@ -41,9 +42,9 @@ impl TupleExpression {
             for (item, self_type_item) in self.fields.iter().zip(self_type.fields()) {
                 results.add(context.equalize_types(
                     &item.type_,
-                    &item.syn_repr.span(),
+                    &item.span,
                     self_type_item,
-                    Some(&self.syn_repr.span()),
+                    Some(&self.span),
                 ));
             }
         } else {
@@ -52,12 +53,7 @@ impl TupleExpression {
             ));
             // The expression's own type goes first and the expected type second, so a
             // mismatch reports the annotation as expected and the literal as provided.
-            results.add(context.equalize_types(
-                &new_self_type,
-                &self.syn_repr.span(),
-                self_type,
-                None,
-            ));
+            results.add(context.equalize_types(&new_self_type, &self.span, self_type, None));
         }
         results.into()
     }
@@ -69,7 +65,7 @@ impl TupleExpression {
                 .iter()
                 .map(|field| field.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

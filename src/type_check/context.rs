@@ -8,7 +8,6 @@ use {
         error::ErrorDetail,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
-        scope_path::ScopePathComponent,
         type_::{Type, UnknownType, syn_type_to_type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, LocalId,
@@ -286,12 +285,13 @@ impl<'a> AnalysisContext<'a> {
         Ok(())
     }
 
-    pub fn enter_scope(&mut self, component: ScopePathComponent) -> AnalysisContext<'_> {
-        let new_scope_path = self.scope_path.join(component);
+    /// Enter the scope [scope initialization](crate::scoped) created for the construct being
+    /// analysed.
+    pub fn enter_scope(&mut self, scope: &ScopePath) -> AnalysisContext<'_> {
         self.binding_frames
-            .push_frame(BindingFrameKind::Block, new_scope_path.clone());
+            .push_frame(BindingFrameKind::Block, scope.clone());
         AnalysisContext {
-            scope_path: new_scope_path,
+            scope_path: scope.clone(),
             pop_frame_on_drop: true,
             pop_break_target_on_drop: false,
 
@@ -319,10 +319,10 @@ impl<'a> AnalysisContext<'a> {
     /// `break` inside it hands its value to.
     pub fn enter_break_target(
         &mut self,
-        component: ScopePathComponent,
+        scope: &ScopePath,
         target: BreakTarget,
     ) -> AnalysisContext<'_> {
-        let mut context = self.enter_scope(component);
+        let mut context = self.enter_scope(scope);
         context.break_targets.push(target);
         context.pop_break_target_on_drop = true;
         context

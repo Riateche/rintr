@@ -559,3 +559,29 @@ fn unit_variant_with_field() {
     "
     );
 }
+
+/// A discriminant is analysed as a const body rooted in the enum's scope, so a block in one
+/// needs a scope of its own there.
+#[test]
+fn discriminant_containing_block() {
+    assert_output(
+        r#"
+        enum E {
+            A = { 7 },
+            B = 9,
+            C = { let base = 10; base + 2 },
+        }
+
+        fn main() {
+            println!("{}", E::A as u32);
+            println!("{}", E::B as u32);
+            println!("{}", E::C as u32);
+        }
+        "#,
+        "
+        7
+        9
+        12
+        ",
+    );
+}

@@ -50,6 +50,7 @@ mod register_impls;
 mod scope;
 mod scope_path;
 mod scope_walker;
+mod scoped;
 #[doc(hidden)]
 pub mod tracing;
 mod type_;

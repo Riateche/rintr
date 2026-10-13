@@ -2,69 +2,48 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
+        scoped,
         type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
-    derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
-
-#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynExprAssign {
-    ExprAssign(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprAssign>,
-    ),
-    Generated(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::Expr>,
-    ),
-}
-
-impl SynExprAssign {
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynExprAssign::ExprAssign(expr) => expr.span(),
-            SynExprAssign::Generated(expr) => expr.span(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssignExpression {
     pub left: Box<Expression>,
     pub right: Box<Expression>,
-    pub syn_repr: SynExprAssign,
+    pub span: Span,
 }
 
 impl AssignExpression {
-    pub fn new(syn_repr: syn::ExprAssign, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut left = Expression::new((*syn_repr.left).clone(), context)?;
+    pub fn new(
+        span: &Span,
+        left: &scoped::Expr,
+        right: &scoped::Expr,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
+        let mut left = Expression::new(left, context)?;
         // Assigning to it is what makes it a mutable place.
         left.mark_mutable_place();
         Ok(Self {
             left: Box::new(left),
-            right: Box::new(Expression::new((*syn_repr.right).clone(), context)?),
-            syn_repr: Arc::new(syn_repr).into(),
+            right: Box::new(Expression::new(right, context)?),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         results.add(self.left.resolve(context));
         results.add(self.right.resolve(context));
-        results.add(context.equalize_types(self_type, &self.syn_repr.span(), &Type::UNIT, None));
+        results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
         results.add(context.equalize_types(
             &self.left.type_,
-            &self.left.syn_repr.span(),
+            &self.left.span,
             &self.right.type_,
-            Some(&self.right.syn_repr.span()),
+            Some(&self.right.span),
         ));
         // TODO: verify that left is a valid place expression.
         results.into()
@@ -74,7 +53,7 @@ impl AssignExpression {
         Ok(Self {
             left: Box::new(self.left.substitute_params(context)?),
             right: Box::new(self.right.substitute_params(context)?),
-            syn_repr: self.syn_repr.clone(),
+            span: self.span.clone(),
         })
     }
 }

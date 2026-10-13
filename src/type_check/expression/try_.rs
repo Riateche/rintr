@@ -4,9 +4,11 @@ use {
         definitions::{Knowns, ParamMapping, SubstitutionContext},
         ensure,
         operators::WELL_KNOWN_TRAITS,
+        scope_path::ScopePath,
+        scoped,
         type_::{Type, UnresolvedAssociatedType},
         type_check::{
-            Pattern, SynArm,
+            Pattern,
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
@@ -22,13 +24,24 @@ use {
     syn::Ident,
 };
 
+/// Turn `e?` into the two-armed `match` it stands for.
+///
+/// The arms are built here because the shape of the desugaring depends on the `Try` trait,
+/// which is not resolvable while the scoped tree is built. Their *scopes* are not: they come
+/// in as `branch_scopes`, created by scope initialization alongside every other arm's, so a
+/// generated arm is scoped exactly as a written one is.
+#[allow(clippy::too_many_arguments)]
 pub fn desugar_try_operator(
-    syn_repr: syn::ExprTry,
+    span: &Span,
+    syn_repr: &Arc<syn::ExprTry>,
+    question_span: &Span,
+    base_span: &Span,
+    base: &scoped::Expr,
+    branch_scopes: &[ScopePath; 2],
     context: &mut AnalysisContext<'_>,
 ) -> Result<ExpressionKind> {
-    let base = Expression::new((*syn_repr.expr).clone(), context)?;
-    let syn_repr = Arc::new(syn_repr);
-    let arc_expr = Arc::new(syn::Expr::Try((*syn_repr).clone()));
+    let base = Expression::new(base, context)?;
+    let syn_repr = syn_repr.clone();
 
     let try_trait = context
         .definitions
@@ -115,8 +128,16 @@ pub fn desugar_try_operator(
             "FromResidual::from_residual must be a method",
         )?;
 
-    let base =
-        CallExpression::from_method(try_branch_method, vec![base], syn_repr.clone(), context)?;
+    let base = CallExpression::from_method(
+        try_branch_method,
+        vec![base],
+        span,
+        question_span,
+        base_span,
+        false,
+        None,
+        context,
+    )?;
     let value_local = context.create_local(Ident::new("value", Span::call_site()))?;
     let residual_local = context.create_local(Ident::new("residual", Span::call_site()))?;
 
@@ -134,16 +155,14 @@ pub fn desugar_try_operator(
         body: Box::new(Expression {
             kind: LocalBindingValueExpression {
                 binding_ident: value_local,
-                syn_repr: syn_repr.clone().into(),
+                span: span.clone(),
             }
             .into(),
             type_: output_type.clone(),
-            syn_repr: arc_expr.clone(),
+            span: span.clone(),
         }),
-        syn_repr: SynArm::Try {
-            expr: syn_repr.clone(),
-            branch_index: 0,
-        },
+        scope: branch_scopes[0].clone(),
+        span: span.clone(),
     };
 
     let break_arm = MatchArm {
@@ -165,41 +184,43 @@ pub fn desugar_try_operator(
                         vec![Expression {
                             kind: LocalBindingValueExpression {
                                 binding_ident: residual_local,
-                                syn_repr: syn_repr.clone().into(),
+                                span: span.clone(),
                             }
                             .into(),
                             type_: residual_type.clone(),
-                            syn_repr: arc_expr.clone(),
+                            span: span.clone(),
                         }],
-                        syn_repr.clone(),
+                        span,
+                        question_span,
+                        base_span,
+                        false,
+                        None,
                         context,
                     )?
                     .into(),
                     // `from_residual` returns `Self`; the enclosing `return` equalizes
                     // it with the return type of the function being desugared.
                     type_: Type::Unknown(context.create_unknown_type()),
-                    syn_repr: arc_expr.clone(),
+                    span: span.clone(),
                 })),
-                syn_repr: syn_repr.clone().into(),
+                span: span.clone(),
             }
             .into(),
             type_: Type::Never,
-            syn_repr: arc_expr.clone(),
+            span: span.clone(),
         }),
-        syn_repr: SynArm::Try {
-            expr: syn_repr.clone(),
-            branch_index: 1,
-        },
+        scope: branch_scopes[1].clone(),
+        span: span.clone(),
     };
 
     Ok(MatchExpression {
         base: Box::new(Expression {
             kind: base.into(),
             type_: control_flow_type,
-            syn_repr: arc_expr,
+            span: span.clone(),
         }),
         arms: vec![continue_arm, break_arm],
-        syn_repr: syn_repr.into(),
+        span: span.clone(),
     }
     .into())
 }

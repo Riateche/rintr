@@ -1,177 +1,102 @@
 use {
     crate::{
-        bail,
         definitions::{MethodDefinition, SubstitutionContext},
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
+        scoped,
         type_::Type,
         type_check::{
             context::AnalysisContext,
             expression::{
-                Expression, ExpressionKind, FunctionPointerExpression, SynExprFunctionPointer,
+                Expression, ExpressionKind, FunctionPointerExpression,
                 deref::{coerce_deref, coerce_pointer},
-                unary::SynExprUnary,
             },
         },
     },
-    derive_more::From,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
-    std::sync::Arc,
-    syn::spanned::Spanned,
+    syn::Ident,
 };
-
-#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynExprCall {
-    Call(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprCall>,
-    ),
-    MethodCall(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprMethodCall>,
-    ),
-    Binary(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprBinary>,
-    ),
-    Unary(SynExprUnary),
-    Index(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprIndex>,
-    ),
-    Try(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprTry>,
-    ),
-}
-
-impl From<SynExprCall> for syn::Expr {
-    fn from(value: SynExprCall) -> Self {
-        match value {
-            SynExprCall::Call(expr) => syn::Expr::Call(Arc::unwrap_or_clone(expr)),
-            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall(Arc::unwrap_or_clone(expr)),
-            SynExprCall::Binary(expr) => syn::Expr::Binary(Arc::unwrap_or_clone(expr)),
-            SynExprCall::Unary(expr) => match expr {
-                SynExprUnary::Regular(expr) => syn::Expr::Unary(Arc::unwrap_or_clone(expr)),
-                SynExprUnary::AutoDeref(expr) => Arc::unwrap_or_clone(expr),
-            },
-            SynExprCall::Index(expr) => syn::Expr::Index(Arc::unwrap_or_clone(expr)),
-            SynExprCall::Try(expr) => syn::Expr::Try(Arc::unwrap_or_clone(expr)),
-        }
-    }
-}
-
-impl SynExprCall {
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynExprCall::Call(expr) => expr.span(),
-            SynExprCall::MethodCall(expr) => expr.span(),
-            SynExprCall::Binary(expr) => expr.span(),
-            SynExprCall::Unary(expr) => expr.span(),
-            SynExprCall::Index(expr) => expr.span(),
-            SynExprCall::Try(expr) => expr.span(),
-        }
-    }
-
-    /// Returns `true` if the syn expr call is [`MethodCall`].
-    ///
-    /// [`MethodCall`]: SynExprCall::MethodCall
-    #[must_use]
-    pub fn is_method_call(&self) -> bool {
-        matches!(self, Self::MethodCall(..))
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CallExpression {
     pub callable: Box<Expression>,
     pub arguments: Vec<Expression>,
-    pub syn_repr: SynExprCall,
+    /// Span of the operator or method name this call came from.
+    ///
+    /// A call written as `a + b` or `a[i]` reports a failure to resolve it against the
+    /// operator rather than the whole expression.
+    pub operation_span: Span,
+    /// Whether this came from method-call syntax, whose receiver is an extra argument.
+    pub is_method_call: bool,
+    pub span: Span,
 }
 
 impl CallExpression {
-    pub fn from_call(syn_repr: syn::ExprCall, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn from_call(
+        span: &Span,
+        func_span: &Span,
+        callable: &scoped::Expr,
+        arguments: &[scoped::Expr],
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            callable: Box::new(Expression::new((*syn_repr.func).clone(), context)?),
-            arguments: syn_repr
-                .args
+            callable: Box::new(Expression::new(callable, context)?),
+            arguments: arguments
                 .iter()
-                .map(|element| Expression::new(element.clone(), context))
+                .map(|element| Expression::new(element, context))
                 .collect::<Result<_>>()?,
-            syn_repr: Arc::new(syn_repr).into(),
+            operation_span: func_span.clone(),
+            is_method_call: false,
+            span: span.clone(),
         })
     }
 
+    /// Build the call an operator, a method call or a `?` stands for.
+    ///
+    /// `operation_span` is what a failure to resolve the call points at -- the operator, the
+    /// method name, the `?` -- and `callable_span` is what the callable expression itself is
+    /// attributed to.
+    #[allow(clippy::too_many_arguments)]
     pub fn from_method(
         method: &MethodDefinition,
         arguments: Vec<Expression>,
-        syn_repr: impl Into<SynExprCall>,
+        span: &Span,
+        operation_span: &Span,
+        callable_span: &Span,
+        is_method_call: bool,
+        method_ident: Option<&Ident>,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
-        let syn_repr = syn_repr.into();
-        let operation_span = match &syn_repr {
-            SynExprCall::Call(expr) => expr.func.span(),
-            SynExprCall::MethodCall(expr) => Cow::Borrowed(expr.method.span()),
-            SynExprCall::Binary(expr) => expr.op.span(),
-            SynExprCall::Unary(expr) => expr.op_span(),
-            SynExprCall::Index(expr) => Cow::Owned(expr.bracket_token.span.open()),
-            SynExprCall::Try(expr) => expr.question_token.span(),
-        };
-        let callable_syn_expr = match &syn_repr {
-            SynExprCall::Call(expr) => (*expr.func).clone(),
-            SynExprCall::MethodCall(expr) => syn::Expr::MethodCall((**expr).clone()),
-            SynExprCall::Binary(expr) => syn::Expr::Binary((**expr).clone()),
-            SynExprCall::Unary(expr) => match expr {
-                SynExprUnary::Regular(expr) => syn::Expr::Unary((**expr).clone()),
-                SynExprUnary::AutoDeref(expr) => (**expr).clone(),
-            },
-            SynExprCall::Index(expr) => syn::Expr::Index((**expr).clone()),
-            SynExprCall::Try(expr) => (*expr.expr).clone(),
-        };
-        let operation_repr = match &syn_repr {
-            SynExprCall::Call(_) => bail!(
-                context.error_level,
-                "SynExprCall::Call in CallExpression::from_method"
-            ),
-            SynExprCall::MethodCall(expr) => SynExprFunctionPointer::MethodCall(expr.clone()),
-            SynExprCall::Binary(expr) => SynExprFunctionPointer::Binary(expr.clone()),
-            SynExprCall::Unary(expr) => SynExprFunctionPointer::Unary(expr.clone()),
-            SynExprCall::Index(expr) => SynExprFunctionPointer::Index(expr.clone()),
-            SynExprCall::Try(expr) => SynExprFunctionPointer::Try(expr.clone()),
-        };
-
         let mut mapping = context.insert_unknowns_mapping(method.as_function().params());
         if let Some(generics) = method.as_function().impl_or_trait_params() {
             mapping.add_from(context.insert_unknowns_mapping(generics));
         }
         let method = method
             .substitute_params(context.substitution(&mapping))
-            .or_err_span(&operation_span)?;
+            .or_err_span(operation_span)?;
 
         let callable = FunctionPointerExpression {
             definition: method.as_function().clone(),
-            syn_repr: operation_repr,
+            method: method_ident.cloned(),
+            span: callable_span.clone(),
         };
 
         Ok(CallExpression {
             callable: Box::new(Expression {
                 kind: callable.into(),
                 type_: method.as_function().fn_type().clone().into(),
-                syn_repr: Arc::new(callable_syn_expr),
+                span: callable_span.clone(),
             }),
             arguments,
-            syn_repr,
+            operation_span: operation_span.clone(),
+            is_method_call,
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         for argument in &mut self.arguments {
             results.add(argument.resolve(context));
         }
@@ -198,10 +123,10 @@ impl CallExpression {
             let expected_return = fn_type.return_type().clone();
 
             if expected_arguments.len() != self.arguments.len() {
-                let argument_count_adjustment = if self.syn_repr.is_method_call() { 1 } else { 0 };
+                let argument_count_adjustment = if self.is_method_call { 1 } else { 0 };
                 results.add(Err(Error::new(
                     ErrorId::InvalidNumberOfArguments,
-                    &self.syn_repr.span(),
+                    &self.span,
                     format!(
                         "invalid number of arguments: expected {}, provided {}",
                         expected_arguments
@@ -246,7 +171,7 @@ impl CallExpression {
                     let provided = &self.arguments[index];
                     results.add(context.equalize_types(
                         &provided.type_,
-                        &provided.syn_repr.span(),
+                        &provided.span,
                         expected,
                         None,
                     ));
@@ -254,7 +179,7 @@ impl CallExpression {
             }
             results.add(context.equalize_types(
                 self_type,
-                &self.syn_repr.span(),
+                &self.span,
                 &expected_return,
                 // TODO: fetch fn return type declaration span
                 None,
@@ -262,7 +187,7 @@ impl CallExpression {
         } else if callable_resolved && !self.callable.type_.is_unknown() {
             results.add(Err(Error::new(
                 ErrorId::ExpectedFunction,
-                &self.callable.syn_repr.span(),
+                &self.callable.span,
                 format!("expected function, found {}", self.callable.type_),
                 "not a function",
                 context.error_level,
@@ -279,7 +204,9 @@ impl CallExpression {
                 .iter()
                 .map(|argument| argument.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr: self.syn_repr.clone(),
+            operation_span: self.operation_span.clone(),
+            is_method_call: self.is_method_call,
+            span: self.span.clone(),
         })
     }
 }

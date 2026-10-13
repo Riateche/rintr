@@ -5,6 +5,7 @@ use {
         error::{Context, ErrorLevel, Result, ResultCollector, VecErrorDetailExt, WithErrSpan},
         packages::find_matching_method,
         path_resolver::{PathContext, ResolutionContext, parse_param_values},
+        scoped,
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
@@ -14,14 +15,13 @@ use {
                     DerefPurpose, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
                     deref_step_to_expression,
                 },
-                unary::SynExprUnary,
             },
         },
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{iter::once, sync::Arc},
-    syn::spanned::Spanned,
+    std::iter::once,
+    syn::{Ident, spanned::Spanned},
 };
 
 // Temporary representation, should be promoted to `CallExpression`.
@@ -33,26 +33,34 @@ use {
 pub struct MethodCallExpression {
     pub receiver: Box<Expression>,
     pub arguments: Vec<Expression>,
-    #[serde(with = "serde_rc")]
-    #[debug(skip)]
-    pub syn_repr: Arc<syn::ExprMethodCall>,
+    pub method: Ident,
+    pub turbofish: Option<syn::AngleBracketedGenericArguments>,
+    pub span: Span,
 }
 
 impl MethodCallExpression {
-    pub fn new(syn_repr: syn::ExprMethodCall, context: &mut AnalysisContext<'_>) -> Result<Self> {
+    pub fn new(
+        span: &Span,
+        method: &Ident,
+        turbofish: Option<&syn::AngleBracketedGenericArguments>,
+        receiver: &scoped::Expr,
+        arguments: &[scoped::Expr],
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<Self> {
         Ok(Self {
-            receiver: Box::new(Expression::new((*syn_repr.receiver).clone(), context)?),
-            arguments: syn_repr
-                .args
+            receiver: Box::new(Expression::new(receiver, context)?),
+            arguments: arguments
                 .iter()
-                .map(|element| Expression::new(element.clone(), context))
+                .map(|element| Expression::new(element, context))
                 .collect::<Result<_>>()?,
-            syn_repr: Arc::new(syn_repr),
+            method: method.clone(),
+            turbofish: turbofish.cloned(),
+            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, _self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.span());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         results.add(self.receiver.resolve(context));
         for argument in &mut self.arguments {
             results.add(argument.resolve(context));
@@ -71,7 +79,7 @@ impl MethodCallExpression {
             return Ok(None);
         }
 
-        let span = self.syn_repr.receiver.span();
+        let span = self.receiver.span.clone();
         let mut error_details = Vec::new();
         let mut reported_error = false;
         let mut current = self.receiver.type_.clone();
@@ -92,7 +100,7 @@ impl MethodCallExpression {
                     context.definitions,
                     &context.scope_path,
                     &receiver_type,
-                    &self.syn_repr.method,
+                    &self.method,
                     context.knowns,
                     context.unknown_factory,
                     context.error_level,
@@ -168,7 +176,7 @@ impl MethodCallExpression {
                 receiver,
                 &step,
                 mutable,
-                SynExprUnary::AutoDeref(Arc::new((*self.syn_repr.receiver).clone())),
+                &self.receiver.span.clone(),
             )?;
         }
         Ok(match autoref {
@@ -218,7 +226,7 @@ impl MethodCallExpression {
             if context.ensure_full_resolution {
                 bail!(Error::new(
                     ErrorId::UnresolvedMethod,
-                    &self.syn_repr.method,
+                    &self.method,
                     "unresolved method",
                     "not found",
                     context.error_level
@@ -234,8 +242,8 @@ impl MethodCallExpression {
             )?);
         let mut method = method
             .substitute_params(context.substitution(&mapping))
-            .or_err_span(self.syn_repr.method.span())?;
-        if let Some(turbofish) = &self.syn_repr.turbofish
+            .or_err_span(self.method.span())?;
+        if let Some(turbofish) = &self.turbofish
             // `::<>`, or a turbofish carrying only lifetimes, provides nothing to match
             // against the declaration, so everything stays inferred.
             && turbofish.args.iter().any(|arg| {
@@ -248,7 +256,7 @@ impl MethodCallExpression {
             let mapping = self.explicit_param_mapping(&method, turbofish, context)?;
             method = method
                 .substitute_params(context.substitution(&mapping))
-                .or_err_span(self.syn_repr.method.span())?;
+                .or_err_span(self.method.span())?;
         }
         let method_receiver_type = method
             .receiver_type()
@@ -257,7 +265,7 @@ impl MethodCallExpression {
             method_receiver_type,
             method.ident().span(),
             &receiver_type,
-            Some(&self.receiver.syn_repr.span()),
+            Some(&self.receiver.span),
         )?;
 
         CallExpression::from_method(
@@ -265,7 +273,11 @@ impl MethodCallExpression {
             once(receiver_expr)
                 .chain(self.arguments.iter().cloned())
                 .collect(),
-            self.syn_repr.clone(),
+            &self.span,
+            &self.method.span().clone(),
+            &self.span,
+            true,
+            Some(&self.method),
             context,
         )
         .map(Some)
@@ -279,7 +291,9 @@ impl MethodCallExpression {
                 .iter()
                 .map(|argument| argument.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            syn_repr: self.syn_repr.clone(),
+            method: self.method.clone(),
+            turbofish: self.turbofish.clone(),
+            span: self.span.clone(),
         })
     }
 }

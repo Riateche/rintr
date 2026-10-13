@@ -14,12 +14,14 @@ use {
             },
         },
     },
+    proc_macro2::Span,
     std::sync::Arc,
     syn::spanned::Spanned,
 };
 
 pub fn parse_path_expression(
-    syn_repr: syn::ExprPath,
+    span: &Span,
+    syn_repr: &Arc<syn::ExprPath>,
     context: &mut AnalysisContext<'_>,
 ) -> Result<ExpressionKind> {
     // First, check if it matches a local variable.
@@ -48,7 +50,7 @@ pub fn parse_path_expression(
         if let Some(binding) = binding {
             return Ok(LocalBindingValueExpression {
                 binding_ident: binding.ident().clone(),
-                syn_repr: Arc::new(syn_repr).into(),
+                span: span.clone(),
             }
             .into());
         }
@@ -68,14 +70,14 @@ pub fn parse_path_expression(
             }
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
-                .or_err_span(&syn_repr.span())?;
-            FunctionPointerExpression::new(definition, Arc::new(syn_repr)).into()
+                .or_err_span(span)?;
+            FunctionPointerExpression::new(definition, span).into()
         }
         ValueDefinition::Struct(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.params());
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
-                .or_err_span(&syn_repr.span())?;
+                .or_err_span(span)?;
 
             match definition.fields() {
                 FieldsDefinitionKind::Named(_) => bail!(Error::new(
@@ -92,11 +94,11 @@ pub fn parse_path_expression(
                     let definition = definition
                         .as_function()
                         .context(context.error_level, "expected function")?;
-                    FunctionPointerExpression::new(definition, Arc::new(syn_repr)).into()
+                    FunctionPointerExpression::new(definition, span).into()
                 }
                 FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
                     definition: definition.into(),
-                    syn_repr: Arc::new(syn_repr),
+                    span: span.clone(),
                 }
                 .into(),
             }
@@ -105,7 +107,7 @@ pub fn parse_path_expression(
             let mapping = context.insert_unknowns_mapping(definition.enum_().params());
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
-                .or_err_span(&syn_repr.span())?;
+                .or_err_span(span)?;
 
             match definition.fields() {
                 FieldsDefinitionKind::Named(_) => bail!(
@@ -116,11 +118,11 @@ pub fn parse_path_expression(
                     let definition = definition
                         .as_function()
                         .context(context.error_level, "expected function")?;
-                    FunctionPointerExpression::new(definition, Arc::new(syn_repr)).into()
+                    FunctionPointerExpression::new(definition, span).into()
                 }
                 FieldsDefinitionKind::Unit => UnitStructOrVariantValueExpression {
                     definition: definition.into(),
-                    syn_repr: Arc::new(syn_repr),
+                    span: span.clone(),
                 }
                 .into(),
             }
@@ -130,10 +132,10 @@ pub fn parse_path_expression(
                 let mapping = context.insert_unknowns_mapping(params);
                 definition = definition
                     .substitute_params(context.substitution(&mapping))
-                    .or_err_span(&syn_repr.span())?;
+                    .or_err_span(span)?;
             }
 
-            ConstExpression::new(definition, syn_repr).into()
+            ConstExpression::new(definition, span).into()
         }
         ValueDefinition::ConstParameter(param) => {
             let type_ = syn_type_to_type(
@@ -145,7 +147,7 @@ pub fn parse_path_expression(
                 Some(context.unknown_factory),
                 context.error_level,
             )?;
-            ConstParameterExpression::new(param, type_, syn_repr).into()
+            ConstParameterExpression::new(param, type_, span).into()
         }
     };
     Ok(kind)

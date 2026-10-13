@@ -757,3 +757,32 @@ fn nested_if_let() {
         ",
     );
 }
+
+/// A guard sees the pattern's bindings, so it belongs to the arm's scope -- and a block in
+/// one therefore nests inside that scope rather than the enclosing one.
+#[test]
+fn match_guard_containing_block() {
+    assert_output(
+        r#"
+        fn main() {
+            let x = 5;
+            let r = match x {
+                n if { let doubled = n * 2; doubled > 8 } => n,
+                _ => 0,
+            };
+            println!("{}", r);
+
+            let y = 1;
+            let s = match y {
+                n if { let doubled = n * 2; doubled > 8 } => n,
+                _ => 0,
+            };
+            println!("{}", s);
+        }
+        "#,
+        "
+        5
+        0
+        ",
+    );
+}

@@ -175,3 +175,33 @@ fn match_with_only_diverging_arms() {
         ",
     );
 }
+
+/// The two arms a `?` desugars into are scoped where every other arm is, so generated and
+/// source-written arms coexist in one body without colliding.
+#[test]
+fn try_alongside_written_match() {
+    assert_output(
+        r#"
+        fn classify(v: Option<u8>) -> Option<u8> {
+            let a = v?;
+            let b = match a {
+                0 => 100,
+                n => n,
+            };
+            let c = Some(b)?;
+            Some(c)
+        }
+
+        fn main() {
+            println!("{}", classify(Some(3)));
+            println!("{}", classify(Some(0)));
+            println!("{}", classify(None));
+        }
+        "#,
+        "
+        Some(3)
+        Some(100)
+        None
+        ",
+    );
+}

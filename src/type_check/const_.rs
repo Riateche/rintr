@@ -114,15 +114,6 @@ impl SynConst {
         }
     }
 
-    pub fn expr(&self) -> Option<&syn::Expr> {
-        match self {
-            SynConst::Regular(item) => Some(&item.expr),
-            SynConst::Impl(item) => Some(&item.expr),
-            SynConst::Trait(item) => item.default.as_ref().map(|(_eq, expr)| expr),
-            SynConst::Discriminant(item) => item.discriminant.as_ref().map(|(_eq, expr)| expr),
-        }
-    }
-
     pub fn span(&self) -> Cow<'_, Span> {
         match self {
             SynConst::Regular(item) => item.span(),

@@ -2,50 +2,58 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
-        scope_path::ScopePathComponent,
+        scope_path::ScopePath,
+        scoped,
         type_::Type,
         type_check::{
             block::Block,
             context::{AnalysisContext, BreakTarget, MAX_STRENGTH},
         },
     },
-    derive_more::From,
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 // Potentially with a label.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockExpression {
-    // from syn_repr: label
     pub block: Block,
-    pub syn_repr: SynExprBlock,
+    /// The scope the block's statements belong to, as assigned by scope initialization.
+    pub scope: ScopePath,
+    /// The label a `'a: { .. }` carries, which a `break 'a x` hands its value to.
+    pub label: Option<syn::Label>,
+    pub span: Span,
 }
 
 impl BlockExpression {
     pub fn new(
-        syn_repr: impl Into<SynExprBlock>,
+        span: &Span,
+        label: Option<&syn::Label>,
+        scope: &ScopePath,
+        block: &scoped::Block,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
-        let syn_repr = syn_repr.into();
-        let mut new_context = context.enter_scope(ScopePathComponent::block(syn_repr.block()));
-        let block = Block::new(syn_repr.block().clone(), &mut new_context)?;
-        Ok(Self { block, syn_repr })
+        let mut new_context = context.enter_scope(scope);
+        let block = Block::new(block, &mut new_context)?;
+        Ok(Self {
+            block,
+            scope: scope.clone(),
+            label: label.cloned(),
+            span: span.clone(),
+        })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.syn_repr.block().span());
-        let component = ScopePathComponent::block(self.syn_repr.block());
+        let mut results = ResultCollector::new(context.error_level, &self.span);
         // A labeled block can be left by `break 'a x`, which produces the block's value
         // just as its tail expression does. Every such `break` checks itself against the
         // target pushed here; an unlabeled block has no way to be left early.
-        let mut new_context = match self.syn_repr.label() {
+        let mut new_context = match &self.label {
             Some(label) => context.enter_break_target(
-                component,
+                &self.scope,
                 BreakTarget::labeled_block(label.clone().into(), self_type.clone()),
             ),
-            None => context.enter_scope(component),
+            None => context.enter_scope(&self.scope),
         };
         results.add(self.block.resolve(&mut new_context, None));
         drop(new_context);
@@ -58,7 +66,7 @@ impl BlockExpression {
         // Wait for the `break`s to have their say, and fall back to the tail only when
         // nothing else is making progress: a labeled block with no `break` in it does take
         // its value from its tail, and one that never reaches its end really is of type `!`.
-        let wait_for_breaks = self.syn_repr.label().is_some()
+        let wait_for_breaks = self.label.is_some()
             && self_type.is_unknown()
             && context.strength < MAX_STRENGTH
             && !context.ensure_full_resolution;
@@ -72,43 +80,9 @@ impl BlockExpression {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             block: self.block.substitute_params(context)?,
-            syn_repr: self.syn_repr.clone(),
+            scope: self.scope.clone(),
+            label: self.label.clone(),
+            span: self.span.clone(),
         })
-    }
-}
-
-#[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
-pub enum SynExprBlock {
-    Block(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprBlock>,
-    ),
-    Const(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprConst>,
-    ),
-    Unsafe(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<syn::ExprUnsafe>,
-    ),
-}
-
-impl SynExprBlock {
-    pub fn block(&self) -> &syn::Block {
-        match self {
-            SynExprBlock::Block(expr) => &expr.block,
-            SynExprBlock::Const(expr) => &expr.block,
-            SynExprBlock::Unsafe(expr) => &expr.block,
-        }
-    }
-
-    pub fn label(&self) -> Option<&syn::Label> {
-        match self {
-            SynExprBlock::Block(expr) => expr.label.as_ref(),
-            SynExprBlock::Const(_) | SynExprBlock::Unsafe(_) => None,
-        }
     }
 }
