@@ -16,6 +16,7 @@ mod type_parameter;
 pub use self::{
     array::ArrayType,
     associated_type::UnresolvedAssociatedType,
+    closure::ClosureType,
     enum_::EnumType,
     function::FnType,
     key::TypeKey,
@@ -39,7 +40,6 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         packages::Definitions,
         scope_path::{ScopePath, ScopePathComponent},
-        type_::closure::ClosureType,
     },
     derive_more::From,
     proc_macro2::Span,

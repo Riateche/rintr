@@ -10,7 +10,7 @@ use {
         path_resolver::{PathContext, ResolutionContext},
         scope::{UnnamedScopeId, UnnamedScopeKind},
         scope_path::ScopePathComponent,
-        type_::{Type, UnknownType, syn_type_to_type},
+        type_::{ClosureType, Type, UnknownType, syn_type_to_type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, LocalId,
             expression::{Expression, coerce_deref, coerce_pointer},
@@ -23,7 +23,7 @@ use {
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
     std::iter::once,
-    syn::Ident,
+    syn::{Ident, Token},
 };
 
 #[derive(Debug)]
@@ -99,6 +99,15 @@ impl BreakTarget {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure {
+    pub type_: ClosureType,
+    pub arguments: Vec<Type>,
+    pub return_type: Type,
+    pub move_: Option<Token![move]>,
+    // TODO: receiver_type (Fn, FnMut, FnOnce), captures and their types
+}
+
 pub struct AnalysisContext<'a> {
     pub definitions: Definitions<'a>,
     pub syn_repr: &'a SynFnOrConst,
@@ -142,6 +151,7 @@ pub struct AnalysisContext<'a> {
     pub new_type_substitutions: &'a mut ParamMapping,
     pub details: &'a mut Vec<ErrorDetail>,
     pub locals: &'a mut IndexMap<LocalId, Type>,
+    pub closures: &'a mut IndexMap<ScopePath, Closure>,
     pub pop_frame_on_drop: bool,
     pub pop_break_target_on_drop: bool,
     pub ensure_full_resolution: bool,
@@ -336,6 +346,7 @@ impl<'a> AnalysisContext<'a> {
             new_type_substitutions: self.new_type_substitutions,
             details: self.details,
             locals: self.locals,
+            closures: self.closures,
             ensure_full_resolution: self.ensure_full_resolution,
             error_level: self.error_level,
         }

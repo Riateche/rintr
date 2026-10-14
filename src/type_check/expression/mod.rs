@@ -184,9 +184,23 @@ impl Expression {
                 } => CastExpression::new(span, ty, ty_span, as_span, base, context)?.into(),
                 // A closure has a scope and a body in the scoped tree, but analysis cannot
                 // build a typed tree for one yet.
-                K::Closure { scope, body } => {
-                    ClosureExpression::new(span, scope, body, context)?.into()
-                }
+                K::Closure {
+                    scope,
+                    body,
+                    move_,
+                    arguments: inputs,
+                    return_type,
+                    ..
+                } => ClosureExpression::new(
+                    span,
+                    scope,
+                    move_.as_ref(),
+                    inputs,
+                    return_type,
+                    body,
+                    context,
+                )?
+                .into(),
                 K::Continue { label } => ContinueExpression {
                     label: label.clone(),
                     span: span.clone(),
