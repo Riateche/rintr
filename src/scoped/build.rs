@@ -311,7 +311,18 @@ pub fn build_expr(
             let body = build_box_expr(context, &scope, &expr.body)?;
             // A closure's head can begin with `for<..>`, `static`, `async` or `move`, so
             // there is no one leading token to join from.
-            (ExprKind::Closure { scope, body }, span_of(expr))
+            (
+                ExprKind::Closure {
+                    scope,
+                    body,
+                    move_: expr.capture.clone(),
+                    or1_token: expr.or1_token.clone(),
+                    arguments: expr.inputs.clone(),
+                    or2_token: expr.or2_token.clone(),
+                    return_type: expr.output.clone(),
+                },
+                span_of(expr),
+            )
         }
         syn::Expr::Continue(expr) => {
             let span = with_attrs(&expr.attrs, outer, || match &expr.label {

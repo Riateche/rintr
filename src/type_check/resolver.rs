@@ -118,6 +118,7 @@ pub fn resolve_function_or_const(
     let mut current_type_substitutions = ParamMapping::new();
     let mut new_type_substitutions = ParamMapping::new();
     let mut locals = IndexMap::new();
+    let mut closures = IndexMap::new();
     let mut details = Vec::new();
     let known_params = input
         .impl_or_trait_params
@@ -144,6 +145,7 @@ pub fn resolve_function_or_const(
         new_type_substitutions: &mut new_type_substitutions,
         details: &mut details,
         locals: &mut locals,
+        closures: &mut closures,
         scope_path: input.scope_path.clone(),
         generated_scopes: &mut generated_scopes,
         had_progress: &mut had_progress,

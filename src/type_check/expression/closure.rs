@@ -2,32 +2,62 @@ use {
     crate::{
         Result, ScopePath,
         definitions::SubstitutionContext,
-        scoped,
-        type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression},
+        ensure, scoped,
+        type_::{ClosureType, Type},
+        type_check::{
+            Pattern,
+            context::{AnalysisContext, Closure},
+            expression::Expression,
+        },
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    syn::{Token, punctuated::Punctuated},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClosureExpression {
-    pub scope_path: ScopePath,
-    pub body: Box<Expression>,
     pub span: Span,
+    pub scope_path: ScopePath,
+    pub arguments: Vec<Pattern>,
+    pub body: Box<Expression>,
 }
 
 impl ClosureExpression {
     pub fn new(
         span: &Span,
         scope_path: &ScopePath,
+        move_: Option<&Token![move]>,
+        inputs: &Punctuated<syn::Pat, Token![,]>,
+        return_type: &syn::ReturnType,
         body: &scoped::Expr,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
+        let return_type = match return_type {
+            syn::ReturnType::Default => context.create_unknown_type().into(),
+            syn::ReturnType::Type(_, type_) => context.parse_type(type_)?,
+        };
         let mut new_context = context.enter_scope(scope_path);
+        let mut arguments = Vec::new();
+        for argument in inputs {
+            arguments.push(Pattern::new(argument.clone(), &mut new_context)?);
+        }
+        let closure = Closure {
+            type_: ClosureType::new(scope_path.clone()),
+            arguments: arguments.iter().map(|arg| arg.type_.clone()).collect(),
+            return_type,
+            move_: move_.cloned(),
+        };
         let body = Expression::new(body, &mut new_context)?;
+        let old = new_context.closures.insert(scope_path.clone(), closure);
+        ensure!(
+            old.is_none(),
+            new_context.error_level,
+            "duplicate closure scope"
+        );
         Ok(Self {
             scope_path: scope_path.clone(),
+            arguments,
             body: Box::new(body),
             span: span.clone(),
         })
@@ -39,6 +69,11 @@ impl ClosureExpression {
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
+            arguments: self
+                .arguments
+                .iter()
+                .map(|arg| arg.substitute_params(context))
+                .collect::<Result<Vec<_>>>()?,
             body: Box::new(self.body.substitute_params(context)?),
             scope_path: self.scope_path.clone(),
             span: self.span.clone(),

@@ -34,7 +34,7 @@ use {
     serde::{Deserialize, Serialize},
     serde_rc::SerdeRc,
     std::sync::Arc,
-    syn::{Ident, Token},
+    syn::{Ident, Token, punctuated::Punctuated},
 };
 
 /// An expression with assigned scope paths.
@@ -238,6 +238,11 @@ pub enum ExprKind {
     /// closures land its body is a separately analysed body rooted here.
     Closure {
         scope: ScopePath,
+        move_: Option<Token![move]>,
+        or1_token: Token![|],
+        arguments: Punctuated<syn::Pat, Token![,]>,
+        or2_token: Token![|],
+        return_type: syn::ReturnType,
         body: Box<Expr>,
     },
     /// A construct analysis rejects.
