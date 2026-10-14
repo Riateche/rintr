@@ -336,18 +336,28 @@ fn resolve_locals_and_block(
     context: &mut AnalysisContext<'_>,
 ) -> Result<()> {
     let mut results = ResultCollector::new(context.error_level, context.syn_repr.ident());
+    let substitution_context = SubstitutionContext::new(
+        context.definitions,
+        context.current_type_substitutions,
+        context.knowns,
+        ErrorLevel::Detailed,
+    );
     for (ident, local) in &mut *context.locals {
         if let Some(new_local) = results.add_value(
             local
-                .substitute_params(SubstitutionContext::new(
-                    context.definitions,
-                    context.current_type_substitutions,
-                    context.knowns,
-                    ErrorLevel::Detailed,
-                ))
+                .substitute_params(substitution_context)
                 .or_err_span(&ident.0.span()),
         ) {
             *local = new_local;
+        }
+    }
+    for closure in context.closures.values_mut() {
+        if let Some(new_closure) = results.add_value(
+            closure
+                .substitute_params(substitution_context)
+                .or_err_span(&closure.span),
+        ) {
+            *closure = new_closure;
         }
     }
     let r = match block {

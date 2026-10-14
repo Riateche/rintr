@@ -1,8 +1,10 @@
 use {
     crate::{
-        Result, ScopePath,
+        Context, Result, ScopePath,
         definitions::SubstitutionContext,
-        ensure, scoped,
+        ensure,
+        error::ResultCollector,
+        scoped,
         type_::{ClosureType, Type},
         type_check::{
             Pattern,
@@ -47,6 +49,7 @@ impl ClosureExpression {
             arguments: arguments.iter().map(|arg| arg.type_.clone()).collect(),
             return_type,
             move_: move_.cloned(),
+            span: span.clone(),
         };
         let body = Expression::new(body, &mut new_context)?;
         let old = new_context.closures.insert(scope_path.clone(), closure);
@@ -64,7 +67,32 @@ impl ClosureExpression {
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        todo!()
+        let mut results = ResultCollector::new(context.error_level, &self.span);
+        let closure = context
+            .closures
+            .get(&self.scope_path)
+            .context(context.error_level, "missing registered closure")?
+            .clone();
+        let mut new_context = context.enter_scope(&self.scope_path);
+        for (argument, arg_type) in self.arguments.iter_mut().zip(&closure.arguments) {
+            results.add(argument.resolve(&mut new_context));
+            new_context.equalize_types(
+                &argument.type_,
+                &argument.syn_repr.span(),
+                arg_type,
+                None,
+            )?;
+        }
+        results.add(self.body.resolve(&mut new_context));
+        new_context.equalize_types(
+            &self.body.type_,
+            &self.body.span,
+            &closure.return_type,
+            None,
+        )?;
+        new_context.equalize_types(&closure.type_.clone().into(), &self.span, self_type, None)?;
+
+        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

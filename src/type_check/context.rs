@@ -106,6 +106,23 @@ pub struct Closure {
     pub return_type: Type,
     pub move_: Option<Token![move]>,
     // TODO: receiver_type (Fn, FnMut, FnOnce), captures and their types
+    pub span: Span,
+}
+
+impl Closure {
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        Ok(Self {
+            type_: self.type_.substitute_params(context)?,
+            arguments: self
+                .arguments
+                .iter()
+                .map(|arg| arg.substitute_params(context))
+                .collect::<Result<Vec<_>>>()?,
+            return_type: self.return_type.substitute_params(context)?,
+            move_: self.move_.clone(),
+            span: self.span.clone(),
+        })
+    }
 }
 
 pub struct AnalysisContext<'a> {
