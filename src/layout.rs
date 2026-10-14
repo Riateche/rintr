@@ -325,7 +325,37 @@ impl MemoryLayout {
                 drop_impl_method: None,
                 kind: MemoryLayoutKind::Single,
             })),
-            Type::Closure(_) => todo!(),
+            Type::Closure(type_) => {
+                let definition = context
+                    .package_caches(type_.closure_scope_path().package_id())?
+                    .closure_structs
+                    .lock()
+                    .get(type_)
+                    .context(ErrorLevel::Detailed, "missing closure struct definition")?
+                    .clone();
+
+                let Some((field_layouts, size)) = fields_layout(
+                    definition.fields().fields().map(|f| (f.ident(), f.type_())),
+                    false,
+                    0,
+                    context,
+                )?
+                else {
+                    return Ok(None);
+                };
+
+                Ok(Some(MemoryLayout {
+                    size,
+                    alignment: 1,
+                    // Closures automatically implement `Copy` if all their captures are `Copy`.
+                    is_copy: field_layouts.iter().all(|item| item.layout.is_copy),
+                    needs_drop: field_layouts.iter().any(|item| item.layout.needs_drop),
+                    drop_impl_method: None,
+                    kind: MemoryLayoutKind::StructOrTuple(StructOrTupleMemoryLayout {
+                        fields: field_layouts,
+                    }),
+                }))
+            }
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 Ok(None)
             }

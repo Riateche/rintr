@@ -441,7 +441,7 @@ fn scope_path(path: &ScopePath) -> String {
 /// How an aggregate names itself: the struct's path, or `Enum::Variant`.
 fn aggregate_path(definition: &StructOrVariantDefinition) -> String {
     match definition {
-        StructOrVariantDefinition::Struct(definition) => scope_path(definition.type_scope()),
+        StructOrVariantDefinition::Struct(definition) => scope_path(definition.struct_scope_path()),
         StructOrVariantDefinition::Variant(definition) => {
             let path = definition.path();
             format!("{}::{}", scope_path(&path.enum_scope), path.variant)

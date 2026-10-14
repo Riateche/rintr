@@ -2,7 +2,8 @@ use {
     crate::{
         bail,
         definitions::{
-            FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition, SubstitutionContext,
+            FieldDefinition, FieldsDefinitionKind, StructDefinitionKind, StructOrVariantDefinition,
+            SubstitutionContext,
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         path_resolver::PathContext,
@@ -244,13 +245,14 @@ impl StructOrVariantExpression {
         Ok(())
     }
 
-    /// How the old executor named the type in these errors: by its own name, not its
-    /// full path.
     fn error_text(&self) -> String {
         match &self.definition {
-            StructOrVariantDefinition::Struct(definition) => {
-                format!("struct `{}`", definition.ident())
-            }
+            StructOrVariantDefinition::Struct(definition) => match definition.kind() {
+                StructDefinitionKind::Regular(ident) => format!("struct `{}`", ident),
+                StructDefinitionKind::Closure => {
+                    format!("closure `{}`", definition.struct_scope_path())
+                }
+            },
             StructOrVariantDefinition::Variant(definition) => format!(
                 "enum variant `{}::{}`",
                 definition
