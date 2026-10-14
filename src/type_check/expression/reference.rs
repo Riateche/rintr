@@ -12,7 +12,6 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReferenceExpression {
-    // from syn_repr: mutability
     pub base: Box<Expression>,
     pub is_mutable: bool,
     pub span: Span,

@@ -10,6 +10,7 @@ mod assignments;
 mod bool;
 mod builtins;
 mod casts;
+mod closures;
 mod const_generics;
 mod core_tests;
 mod crates;
