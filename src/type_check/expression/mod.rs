@@ -5,6 +5,7 @@ mod block;
 mod break_;
 mod call;
 mod cast;
+mod closure;
 mod const_;
 mod const_parameter;
 mod deref;
@@ -68,7 +69,10 @@ use {
         type_::{RefType, Type},
         type_check::{
             context::AnalysisContext,
-            expression::{const_parameter::ConstParameterExpression, try_::desugar_try_operator},
+            expression::{
+                closure::ClosureExpression, const_parameter::ConstParameterExpression,
+                try_::desugar_try_operator,
+            },
         },
     },
     derive_more::From,
@@ -84,6 +88,7 @@ pub enum ExpressionKind {
     Break(BreakExpression),
     Call(CallExpression),
     Cast(CastExpression),
+    Closure(ClosureExpression),
     Continue(ContinueExpression),
     FieldAccess(FieldAccessExpression),
     ForLoop(ForLoopExpression),
@@ -179,7 +184,9 @@ impl Expression {
                 } => CastExpression::new(span, ty, ty_span, as_span, base, context)?.into(),
                 // A closure has a scope and a body in the scoped tree, but analysis cannot
                 // build a typed tree for one yet.
-                K::Closure { .. } => bail!(unsupported(span, "closure", context.error_level)),
+                K::Closure { scope, body } => {
+                    ClosureExpression::new(span, scope, body, context)?.into()
+                }
                 K::Continue { label } => ContinueExpression {
                     label: label.clone(),
                     span: span.clone(),
@@ -427,6 +434,7 @@ impl Expression {
             ExpressionKind::Break(e) => e.resolve(context, &self.type_),
             ExpressionKind::Call(e) => e.resolve(context, &self.type_),
             ExpressionKind::Cast(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Closure(e) => e.resolve(context, &self.type_),
             // TODO: verify label
             ExpressionKind::Continue(_e) => Ok(()),
             ExpressionKind::FieldAccess(e) => e.resolve(context, &self.type_),
@@ -487,6 +495,7 @@ impl ExpressionKind {
             ExpressionKind::Break(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Call(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Cast(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Closure(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Continue(e) => ExpressionKind::Continue(e.clone()),
             ExpressionKind::FieldAccess(e) => e.substitute_params(context)?.into(),
             ExpressionKind::ForLoop(e) => e.substitute_params(context)?.into(),

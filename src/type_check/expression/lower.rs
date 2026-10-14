@@ -32,7 +32,11 @@ use {
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
         type_::Type,
-        type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
+        type_check::{
+            Label, Pattern,
+            expression::{closure::ClosureExpression, match_::MatchArm},
+            lower::LoweringContext,
+        },
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -124,6 +128,7 @@ impl Expression {
             ExpressionKind::Binary(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Break(expression) => expression.lower(ctx, out),
             ExpressionKind::Return(expression) => expression.lower(ctx, out),
+            ExpressionKind::Closure(expression) => expression.lower(ctx, out),
             ExpressionKind::Continue(expression) => {
                 let label: Option<Label> = expression.label.clone().map(Into::into);
                 ctx.check_continue(label.as_ref(), &expression.span, ErrorLevel::Detailed)?;
@@ -939,5 +944,11 @@ impl StructOrVariantExpression {
             variant_index: self.definition.as_variant().map(|v| v.index()),
             operands,
         }))
+    }
+}
+
+impl ClosureExpression {
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        todo!()
     }
 }
