@@ -1,5 +1,6 @@
 use {
     crate::{
+        Context,
         definitions::{MethodDefinition, SubstitutionContext},
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         scoped,
@@ -14,7 +15,6 @@ use {
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
     syn::Ident,
 };
 
@@ -108,20 +108,26 @@ impl CallExpression {
         let callable_resolved = callable_result.is_ok();
         results.add(callable_result);
 
-        let callable_fn_type = if !callable_resolved {
+        let callable_args_and_return_type = if !callable_resolved {
             None
         } else if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
             // A resolved function pointer already knows its signature, while
             // `self.callable.type_` only catches up on the next iteration.
-            Some(Cow::Owned(callable.definition.fn_type().clone()))
+            let fn_type = callable.definition.fn_type();
+            Some((fn_type.arguments().to_vec(), fn_type.return_type().clone()))
+        } else if let Type::Fn(fn_type) = &self.callable.type_ {
+            Some((fn_type.arguments().to_vec(), fn_type.return_type().clone()))
+        } else if let Type::Closure(closure_type) = &self.callable.type_ {
+            let closure = context
+                .closures
+                .get(closure_type.closure_scope_path())
+                .context(context.error_level, "unknown closure")?;
+            Some((closure.arguments.clone(), closure.return_type.clone()))
         } else {
-            self.callable.type_.as_fn().map(Cow::Borrowed)
+            None
         };
 
-        if let Some(fn_type) = callable_fn_type {
-            let expected_arguments = fn_type.arguments().to_vec();
-            let expected_return = fn_type.return_type().clone();
-
+        if let Some((expected_arguments, expected_return)) = callable_args_and_return_type {
             if expected_arguments.len() != self.arguments.len() {
                 let argument_count_adjustment = if self.is_method_call { 1 } else { 0 };
                 results.add(Err(Error::new(
