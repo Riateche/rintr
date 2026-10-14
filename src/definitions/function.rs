@@ -33,6 +33,7 @@ use {
         sync::{Arc, LazyLock},
     },
     syn::{Ident, spanned::Spanned},
+    tracing::warn,
 };
 
 #[derive(derive_more::Debug, Clone, PartialEq, From, Serialize, Deserialize)]
@@ -801,7 +802,12 @@ impl FunctionImplementation {
                 Cow::Borrowed(definition.ident().span())
             }
             FunctionImplementation::StructConstructor(definition) => {
-                Cow::Borrowed(definition.ident().span())
+                if let Some(ident) = definition.ident() {
+                    Cow::Borrowed(ident.span())
+                } else {
+                    warn!("return_type_span called on non-regular struct");
+                    Cow::Owned(Span::call_site())
+                }
             }
             FunctionImplementation::DropCode(_) => Cow::Owned(Span::call_site()),
             FunctionImplementation::Foreign(item) => match &item.sig.output {
@@ -822,7 +828,12 @@ impl FunctionImplementation {
                 Cow::Borrowed(definition.ident().span())
             }
             FunctionImplementation::StructConstructor(definition) => {
-                Cow::Borrowed(definition.ident().span())
+                if let Some(ident) = definition.ident() {
+                    Cow::Borrowed(ident.span())
+                } else {
+                    warn!("arguments_span called on non-regular struct");
+                    Cow::Owned(Span::call_site())
+                }
             }
             FunctionImplementation::DropCode(_) => Cow::Owned(Span::call_site()),
             FunctionImplementation::Foreign(item) => item.sig.inputs.span(),

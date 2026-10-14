@@ -14,10 +14,11 @@ use {
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
-        type_::TypeKey,
+        type_::{ClosureType, TypeKey},
         type_check::{ConstBody, FunctionBody},
     },
     indexmap::{IndexMap, IndexSet},
+    parking_lot::Mutex,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     serde_rc::SerdeRc,
@@ -107,6 +108,8 @@ pub struct PackageCaches {
     pub const_bodies: CycleProtectedCache<(ScopePath, Ident), ConstBody>,
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: CycleProtectedCache<ScopePath, Bounds>,
+
+    pub closure_structs: Mutex<IndexMap<ClosureType, StructDefinition>>,
 }
 
 impl Package {

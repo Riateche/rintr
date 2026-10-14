@@ -56,8 +56,8 @@ pub fn parse_path_pattern(
                     ErrorId::InvalidPattern,
                     &syn_repr,
                     format!(
-                        "expected unit struct, unit variant or constant, found struct `{}`",
-                        definition.ident()
+                        "expected unit struct, unit variant or constant, found {}",
+                        definition.description_for_error()
                     ),
                     "not a valid pattern",
                     context.error_level,

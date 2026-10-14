@@ -35,7 +35,7 @@ pub use {
         evaluate_const_param_expr_from_syn_type,
     },
     static_::StaticItem,
-    struct_::{StructDefinition, StructItem, StructValueItem},
+    struct_::{StructDefinition, StructDefinitionKind, StructItem, StructValueItem},
     trait_::{
         TraitDefinition, TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath,
     },
@@ -321,7 +321,9 @@ impl StructOrVariantDefinition {
 
     pub fn description_for_error(&self) -> String {
         match self {
-            StructOrVariantDefinition::Struct(item) => format!("struct `{}`", item.type_scope()),
+            StructOrVariantDefinition::Struct(item) => {
+                format!("struct `{}`", item.struct_scope_path())
+            }
             StructOrVariantDefinition::Variant(item) => item.description_for_error(),
         }
     }

@@ -125,7 +125,10 @@ impl StructType {
         let fields = definition
             .fields()
             .display(&fields_layout.fields, memory, context)?;
-        Ok(format!("{}{}", definition.ident(), fields))
+        let ident = definition
+            .ident()
+            .context(ErrorLevel::Detailed, "expected regular struct")?;
+        Ok(format!("{}{}", ident, fields))
     }
 }
 

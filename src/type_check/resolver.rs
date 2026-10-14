@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{Knowns, ParamMapping, Parameters, SubstitutionContext},
+        definitions::{Knowns, ParamMapping, Parameters, StructDefinition, SubstitutionContext},
         ensure,
         error::{ResultCollector, WithErrSpan},
         packages::Definitions,
@@ -86,7 +86,7 @@ pub enum FunctionOrConstBody {
 const MAX_ITERATIONS: usize = 64;
 
 pub fn resolve_function_or_const(
-    context: Definitions<'_>,
+    definitions: Definitions<'_>,
     input: &AnalysisInput,
 ) -> Result<FunctionOrConstBody> {
     let mut had_progress = false;
@@ -130,7 +130,7 @@ pub fn resolve_function_or_const(
         .collect_vec();
 
     let mut context = AnalysisContext {
-        definitions: context,
+        definitions,
         syn_repr: &input.syn_repr,
         type_: &input.type_,
         binding_frames: &mut binding_frames,
@@ -301,6 +301,23 @@ pub fn resolve_function_or_const(
     binding_frames.close()?;
 
     tracing::trace!("resolved: {block_or_expr:#?}");
+    for closure in closures.values() {
+        // TODO: infer fields.
+        let definition = StructDefinition::new_closure(
+            closure.type_.closure_scope_path().clone(),
+            IndexMap::new(),
+        );
+        let old = definitions
+            .package_caches(closure.type_.closure_scope_path().package_id())?
+            .closure_structs
+            .lock()
+            .insert(closure.type_.clone(), definition);
+        ensure!(
+            old.is_none(),
+            ErrorLevel::Detailed,
+            "duplicate closure struct"
+        );
+    }
 
     match &input.syn_repr {
         SynFnOrConst::Fn(syn_repr) => {

@@ -3,14 +3,15 @@
 use {
     crate::{
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter, Parameters,
-            SubstitutionContext,
+            FieldDefinition, FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter,
+            Parameters, SubstitutionContext,
         },
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
         type_::{FnType, StructType, Type},
     },
+    indexmap::IndexMap,
     serde::{Deserialize, Serialize},
     std::{
         fmt::{Debug, Display},
@@ -114,8 +115,10 @@ impl StructItem {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct StructDefinitionInner {
+    // For closures - closure scope path.
     struct_scope_path: ScopePath,
-    ident: Ident,
+    // `None` for an anonymous struct (closure or async function).
+    kind: StructDefinitionKind,
     fields: FieldsDefinitionKind,
     params: Parameters,
 }
@@ -126,13 +129,31 @@ const _: () = const {
     assert_send::<StructDefinition>();
 };
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum StructDefinitionKind {
+    Regular(Ident),
+    Closure,
+}
+
+impl StructDefinitionKind {
+    pub fn ident(&self) -> Option<&Ident> {
+        match self {
+            StructDefinitionKind::Regular(ident) => Some(ident),
+            StructDefinitionKind::Closure => None,
+        }
+    }
+}
+
 /// `struct` item with resolved types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructDefinition(#[serde(with = "serde_rc")] Arc<StructDefinitionInner>);
 
 impl Display for StructDefinition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "struct {}", self.0.ident)
+        match &self.0.kind {
+            StructDefinitionKind::Regular(ident) => write!(f, "struct {}", ident),
+            StructDefinitionKind::Closure => write!(f, "<closure>"),
+        }
     }
 }
 
@@ -168,18 +189,34 @@ impl StructDefinition {
         )?;
         Ok(Self(Arc::new(StructDefinitionInner {
             struct_scope_path: struct_scope_path.clone(),
-            ident: item.ident.clone(),
+            kind: StructDefinitionKind::Regular(item.ident.clone()),
             fields,
             params: Parameters::new(type_parameters, bounds),
         })))
+    }
+
+    pub fn new_closure(
+        closure_scope_path: ScopePath,
+        fields: IndexMap<Ident, FieldDefinition>,
+    ) -> Self {
+        Self(Arc::new(StructDefinitionInner {
+            struct_scope_path: closure_scope_path,
+            kind: StructDefinitionKind::Closure,
+            fields: FieldsDefinitionKind::Named(fields),
+            params: Parameters::empty(),
+        }))
     }
 
     pub fn fields(&self) -> &FieldsDefinitionKind {
         &self.0.fields
     }
 
-    pub fn ident(&self) -> &Ident {
-        &self.0.ident
+    pub fn kind(&self) -> &StructDefinitionKind {
+        &self.0.kind
+    }
+
+    pub fn ident(&self) -> Option<&Ident> {
+        self.0.kind.ident()
     }
 
     pub fn params(&self) -> &Parameters {
@@ -207,13 +244,14 @@ impl StructDefinition {
         let fn_type = FnType::new(
             fields.iter().map(|f| f.type_().clone()).collect(),
             Type::Struct(StructType::new(
-                self.type_scope().clone(),
+                self.struct_scope_path().clone(),
                 self.0.params.values().to_vec(),
             )),
         );
         let params = self.0.params.clone();
         Some(FunctionDefinition::new_from_struct_or_variant(
-            self.ident().clone(),
+            // Unnamed structs don't have automatic constructor functions.
+            self.ident()?.clone(),
             params.clone(),
             false,
             self.clone().into(),
@@ -222,7 +260,7 @@ impl StructDefinition {
         ))
     }
 
-    pub fn type_scope(&self) -> &ScopePath {
+    pub fn struct_scope_path(&self) -> &ScopePath {
         &self.0.struct_scope_path
     }
 
@@ -234,13 +272,18 @@ impl StructDefinition {
         Ok(Self(Arc::new(StructDefinitionInner {
             params,
             struct_scope_path: self.0.struct_scope_path.clone(),
-            ident: self.0.ident.clone(),
+            kind: self.0.kind.clone(),
             fields: self.0.fields.substitute_params(context)?,
         })))
     }
 
     pub fn description_for_error(&self) -> String {
-        self.as_type().description_for_error()
+        match &self.0.kind {
+            StructDefinitionKind::Regular(_) => self.as_type().description_for_error(),
+            StructDefinitionKind::Closure => {
+                format!("closure `{}`", self.0.struct_scope_path)
+            }
+        }
     }
 }
 
