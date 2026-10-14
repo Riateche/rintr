@@ -556,6 +556,7 @@ pub fn resolve_path_as_import(
             | Type::Parameter(..)
             | Type::AssociatedType(_)
             | Type::Unknown(_)
+            | Type::Closure(_)
             | Type::Infer => {
                 bail!(
                     ErrorLevel::Detailed,

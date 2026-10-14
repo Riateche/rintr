@@ -325,6 +325,7 @@ impl MemoryLayout {
                 drop_impl_method: None,
                 kind: MemoryLayoutKind::Single,
             })),
+            Type::Closure(_) => todo!(),
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 Ok(None)
             }

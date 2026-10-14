@@ -1,5 +1,6 @@
 mod array;
 mod associated_type;
+mod closure;
 mod enum_;
 mod function;
 mod key;
@@ -38,6 +39,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         packages::Definitions,
         scope_path::{ScopePath, ScopePathComponent},
+        type_::closure::ClosureType,
     },
     derive_more::From,
     proc_macro2::Span,
@@ -66,6 +68,7 @@ pub enum Type {
     Unknown(UnknownType),
     #[expect(clippy::enum_variant_names)]
     AssociatedType(UnresolvedAssociatedType),
+    Closure(ClosureType),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -132,6 +135,7 @@ impl Type {
         match self {
             Type::Numeric(_)
             | Type::Str
+            | Type::Closure(_)
             | Type::Never
             | Type::Parameter(_)
             | Type::Infer
@@ -181,6 +185,7 @@ impl Type {
             Type::Numeric(type_) => type_.type_scope_path(),
             Type::Enum(type_) => Some(type_.type_scope_path()),
             Type::Struct(type_) => Some(type_.type_scope_path()),
+            Type::Closure(type_) => Some(type_.type_scope_path()),
             Type::Str => Some(lang_type_scope("str")),
             Type::Parameter(_)
             | Type::Infer
@@ -213,6 +218,7 @@ impl Type {
             Type::Pointer(type_) => type_.owner_package(),
             Type::Parameter(param) => param.owner_package(),
             Type::AssociatedType(type_) => type_.owner_package(),
+            Type::Closure(type_) => type_.owner_package(),
         }
     }
 
@@ -262,6 +268,7 @@ impl Type {
             // Resolving an associated type can replace it with an unrelated type, so this
             // one returns a `Type` rather than a same-shaped inner type.
             Type::AssociatedType(type_) => type_.substitute_params(context)?,
+            Type::Closure(type_) => type_.substitute_params(context)?.into(),
         };
         Ok(output)
     }
@@ -281,6 +288,7 @@ impl Type {
             Type::Pointer(type_) => type_.description_for_error(),
             Type::Parameter(param) => param.description_for_error(),
             Type::AssociatedType(type_) => type_.description_for_error(),
+            Type::Closure(type_) => type_.description_for_error(),
             Type::Unknown(_) | Type::Infer => "unknown type".into(),
         }
     }
@@ -473,6 +481,7 @@ impl Type {
             Type::Fn(type_) => type_.display_value(memory, context),
             Type::Ref(type_) => type_.display_value(memory, context),
             Type::Pointer(type_) => type_.display_value(memory, context),
+            Type::Closure(type_) => type_.display_value(),
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
             }
@@ -637,6 +646,7 @@ impl fmt::Display for Type {
             Type::Pointer(type_) => write!(f, "{type_}"),
             Type::Parameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{type_}"),
+            Type::Closure(type_) => write!(f, "{type_}"),
             Type::Unknown(type_) => write!(f, "_unknown{}_", type_.id()),
             Type::Infer => write!(f, "_"),
         }

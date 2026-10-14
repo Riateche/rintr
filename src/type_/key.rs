@@ -76,9 +76,11 @@ impl TypeKey {
                 target: Box::new(TypeKey::of(type_.target())),
                 is_mutable: type_.is_mutable(),
             },
-            Type::Parameter(_) | Type::AssociatedType(_) | Type::Unknown(_) | Type::Infer => {
-                TypeKey::Any
-            }
+            Type::Parameter(_)
+            | Type::AssociatedType(_)
+            | Type::Closure(_)
+            | Type::Unknown(_)
+            | Type::Infer => TypeKey::Any,
         }
     }
 
