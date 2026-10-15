@@ -10,7 +10,7 @@
 
 use {
     crate::{
-        bail,
+        Context, bail,
         error::{Error, ErrorLevel, Result},
     },
     hashbrown::HashMap,
@@ -49,6 +49,20 @@ impl<K, V> Default for CycleProtectedCache<K, V> {
 }
 
 impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
+    pub fn get(&self, key: &K) -> Result<V> {
+        let entries = self.entries.lock();
+        let value = entries
+            .get(key)
+            .context(ErrorLevel::Detailed, "expected entry not found in cache")?;
+        match value {
+            Slot::InProgress(_) => bail!(
+                ErrorLevel::Detailed,
+                "unexpected entry in progress in cache"
+            ),
+            Slot::Done(value) => Ok(value.clone()),
+        }
+    }
+
     /// Return the memoized definition for `key`, parsing it if this is the first request.
     ///
     /// `parse` runs with the cache unlocked, so it is free to resolve other items -- and to
