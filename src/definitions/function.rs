@@ -649,8 +649,18 @@ impl FunctionDefinition {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<Arc<execution::Body>> {
-        let FunctionImplementation::Regular(input) = &self.0.implementation else {
-            bail!(ErrorLevel::Detailed, "not a regular function");
+        let input = match &self.0.implementation {
+            FunctionImplementation::Regular(input) => input,
+            FunctionImplementation::Closure(_) => {
+                let path = &self.0.fn_scope_path;
+                return context
+                    .package_caches(path.package_id())?
+                    .lowered_bodies
+                    .get(path);
+            }
+            _ => {
+                bail!(ErrorLevel::Detailed, "not a regular function");
+            }
         };
         let impl_params = self.0.impl_or_trait_params.as_ref();
         if !self.0.params.has_set_params() && !impl_params.is_some_and(Parameters::has_set_params) {
@@ -754,6 +764,7 @@ impl FunctionDefinition {
 #[allow(clippy::large_enum_variant)]
 pub enum FunctionImplementation {
     Regular(FunctionAnalysisInput),
+    Closure(Span),
     VariantConstructor(EnumVariantDefinition),
     StructConstructor(StructDefinition),
     /// Drops a value of a concrete type: runs its `Drop` implementation if it has one,
@@ -775,6 +786,7 @@ impl FunctionImplementation {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
             Self::Regular(input) => Ok(Self::Regular(input.clone())),
+            Self::Closure(span) => Ok(Self::Closure(span.clone())),
             Self::VariantConstructor(definition) => Ok(Self::VariantConstructor(
                 definition.substitute_params(context)?,
             )),
@@ -798,6 +810,8 @@ impl FunctionImplementation {
     pub fn return_type_span(&self) -> Cow<'_, Span> {
         match self {
             FunctionImplementation::Regular(input) => input.return_type_span(),
+            // TODO: refine span
+            FunctionImplementation::Closure(span) => Cow::Borrowed(span),
             FunctionImplementation::VariantConstructor(definition) => {
                 Cow::Borrowed(definition.ident().span())
             }
@@ -824,6 +838,8 @@ impl FunctionImplementation {
     pub fn arguments_span(&self) -> Cow<'_, Span> {
         match self {
             FunctionImplementation::Regular(input) => input.arguments_span(),
+            // TODO: refine span
+            FunctionImplementation::Closure(span) => Cow::Borrowed(span),
             FunctionImplementation::VariantConstructor(definition) => {
                 Cow::Borrowed(definition.ident().span())
             }
