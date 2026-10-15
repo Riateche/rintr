@@ -405,3 +405,11 @@ impl Default for Interpreter {
         Self::new()
     }
 }
+
+/// The span running from `from` to `to`.
+///
+/// Falls back to `from` when the two cannot be joined, which is what `syn` itself does when
+/// the ends come from different sources.
+fn join_spans(from: &Span, to: &Span) -> Span {
+    from.join(to).unwrap_or_else(|| from.clone())
+}

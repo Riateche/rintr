@@ -87,9 +87,9 @@ impl<'a> LoweringContext<'a> {
         definitions: Definitions<'a>,
         mut locals: IndexMap<LocalId, Type>,
         return_type: Type,
-        span: Span,
+        return_span: Span,
     ) -> Self {
-        let return_local = LocalId::new(Ident::new("_return", span));
+        let return_local = LocalId::new(Ident::new("_return", return_span));
         locals.insert(return_local.clone(), return_type);
         Self {
             definitions,
@@ -431,7 +431,7 @@ impl FunctionBody {
             context,
             self.locals().clone(),
             self.return_type().clone(),
-            self.syn_repr().ident().span().clone(),
+            self.syn_repr().return_type_span().clone().into_owned(),
         );
 
         // The resolver prepends one `Local` per argument, in declaration order.
@@ -459,7 +459,8 @@ impl FunctionBody {
         let locals = ctx.locals();
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         execution::Body::new(
-            self.syn_repr().ident().clone(),
+            self.syn_repr().primary_span().into_owned(),
+            self.syn_repr().ident().cloned(),
             locals,
             arguments,
             return_local,
@@ -499,7 +500,8 @@ impl ConstBody {
         let block = execution::Block::new(statements, temporaries);
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         execution::Body::new(
-            self.syn_repr().ident().clone(),
+            self.syn_repr().ident().span().clone(),
+            Some(self.syn_repr().ident().clone()),
             locals,
             Vec::new(),
             return_local,

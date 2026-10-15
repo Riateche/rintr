@@ -32,6 +32,13 @@ pub struct Block {
 }
 
 impl Block {
+    pub fn from_expression(expression: Expression) -> Block {
+        Block {
+            close_brace: expression.span.clone(),
+            statements: vec![Statement::Expr(Box::new(expression), None)],
+        }
+    }
+
     pub fn new(node: &scoped::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let mut statements = Vec::new();
         for statement in &node.statements {

@@ -13,7 +13,7 @@ use {
         Context, bail,
         error::{Error, ErrorLevel, Result},
     },
-    hashbrown::HashMap,
+    hashbrown::{HashMap, hash_map},
     indexmap::Equivalent,
     parking_lot::Mutex,
     std::{cell::Cell, hash::Hash},
@@ -60,6 +60,20 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
                 "unexpected entry in progress in cache"
             ),
             Slot::Done(value) => Ok(value.clone()),
+        }
+    }
+
+    pub fn insert(&self, key: K, value: V) -> Result<()> {
+        let mut entries = self.entries.lock();
+        match entries.entry(key) {
+            hash_map::Entry::Occupied(_) => bail!(
+                ErrorLevel::Detailed,
+                "entry already exists in cache during explicit insert"
+            ),
+            hash_map::Entry::Vacant(entry) => {
+                entry.insert(Slot::Done(value));
+                Ok(())
+            }
         }
     }
 

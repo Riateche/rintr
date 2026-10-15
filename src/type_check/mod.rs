@@ -40,6 +40,7 @@ pub use self::{
 
 use {
     crate::{
+        Result,
         definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
         type_check::{block::Block, expression::Expression},
     },
@@ -100,6 +101,18 @@ impl PartialEq<Ident> for LocalId {
 enum BlockOrExpression {
     Block(Block),
     Expression(Expression),
+}
+
+impl BlockOrExpression {
+    pub fn visit_expressions_mut(
+        &mut self,
+        visitor: &mut impl FnMut(&mut Expression) -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            BlockOrExpression::Block(block) => block.visit_expressions_mut(visitor),
+            BlockOrExpression::Expression(expression) => expression.visit_expressions_mut(visitor),
+        }
+    }
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {

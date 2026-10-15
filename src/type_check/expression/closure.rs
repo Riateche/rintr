@@ -4,7 +4,7 @@ use {
         definitions::SubstitutionContext,
         ensure,
         error::ResultCollector,
-        scoped,
+        scoped::{self, ClosureSpans},
         type_::{ClosureType, Type},
         type_check::{
             Pattern,
@@ -12,22 +12,23 @@ use {
             expression::Expression,
         },
     },
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::sync::Arc,
     syn::{Token, punctuated::Punctuated},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClosureExpression {
-    pub span: Span,
     pub scope_path: ScopePath,
     pub arguments: Vec<Pattern>,
     pub body: Box<Expression>,
+    #[serde(with = "serde_rc")]
+    pub spans: Arc<ClosureSpans>,
 }
 
 impl ClosureExpression {
     pub fn new(
-        span: &Span,
+        spans: &Arc<ClosureSpans>,
         scope_path: &ScopePath,
         move_: Option<&Token![move]>,
         inputs: &Punctuated<syn::Pat, Token![,]>,
@@ -49,7 +50,7 @@ impl ClosureExpression {
             arguments: arguments.iter().map(|arg| arg.type_.clone()).collect(),
             return_type,
             move_: move_.cloned(),
-            span: span.clone(),
+            spans: spans.clone(),
         };
         let body = Expression::new(body, &mut new_context)?;
         let old = new_context.closures.insert(scope_path.clone(), closure);
@@ -59,15 +60,15 @@ impl ClosureExpression {
             "duplicate closure scope"
         );
         Ok(Self {
+            spans: spans.clone(),
             scope_path: scope_path.clone(),
             arguments,
             body: Box::new(body),
-            span: span.clone(),
         })
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
+        let mut results = ResultCollector::new(context.error_level, &self.spans.full);
         let closure = context
             .closures
             .get(&self.scope_path)
@@ -90,7 +91,12 @@ impl ClosureExpression {
             &closure.return_type,
             None,
         )?;
-        new_context.equalize_types(&closure.type_.clone().into(), &self.span, self_type, None)?;
+        new_context.equalize_types(
+            &closure.type_.clone().into(),
+            &self.spans.full,
+            self_type,
+            None,
+        )?;
 
         results.into()
     }
@@ -104,7 +110,7 @@ impl ClosureExpression {
                 .collect::<Result<Vec<_>>>()?,
             body: Box::new(self.body.substitute_params(context)?),
             scope_path: self.scope_path.clone(),
-            span: self.span.clone(),
+            spans: self.spans.clone(),
         })
     }
 }
