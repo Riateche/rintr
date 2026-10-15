@@ -498,6 +498,130 @@ impl Expression {
             // during type substitution.
         })
     }
+
+    pub fn visit_expressions_mut(
+        &mut self,
+        visitor: &mut impl FnMut(&mut Expression) -> Result<()>,
+    ) -> Result<()> {
+        visitor(self)?;
+        match &mut self.kind {
+            ExpressionKind::Array(e) => {
+                for expr in &mut e.elements {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Assign(e) => {
+                e.left.visit_expressions_mut(visitor)?;
+                e.right.visit_expressions_mut(visitor)?;
+            }
+            ExpressionKind::Block(e) => e.block.visit_expressions_mut(visitor)?,
+            ExpressionKind::Break(e) => {
+                if let Some(expr) = &mut e.value {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Call(e) => {
+                e.callable.visit_expressions_mut(visitor)?;
+                for expr in &mut e.arguments {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Cast(e) => e.base.visit_expressions_mut(visitor)?,
+            ExpressionKind::Closure(e) => e.body.visit_expressions_mut(visitor)?,
+            ExpressionKind::Continue(e) => {}
+            ExpressionKind::FieldAccess(e) => e.base.visit_expressions_mut(visitor)?,
+            ExpressionKind::ForLoop(e) => {
+                e.iterator.visit_expressions_mut(visitor)?;
+                e.body.visit_expressions_mut(visitor)?;
+            }
+            ExpressionKind::Group(e) => e.inner.visit_expressions_mut(visitor)?,
+            ExpressionKind::Parenthesized(e) => e.inner.visit_expressions_mut(visitor)?,
+            ExpressionKind::Loop(e) => e.body.visit_expressions_mut(visitor)?,
+            ExpressionKind::If(e) => {
+                e.condition.visit_expressions_mut(visitor)?;
+                e.then.visit_expressions_mut(visitor)?;
+                if let Some(expr) = &mut e.else_ {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::IfLet(e) => {
+                e.scrutinee.visit_expressions_mut(visitor)?;
+                e.then.visit_expressions_mut(visitor)?;
+                if let Some(expr) = &mut e.else_ {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Literal(e) => {}
+            ExpressionKind::Macro(e) => {
+                for expr in &mut e.arguments {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Match(e) => {
+                e.base.visit_expressions_mut(visitor)?;
+                for arm in &mut e.arms {
+                    if let Some(expr) = &mut arm.guard {
+                        expr.visit_expressions_mut(visitor)?;
+                    }
+                    arm.body.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::FunctionPointer(e) => {}
+            ExpressionKind::LocalBindingValue(e) => {}
+            ExpressionKind::UnitStructOrVariantValue(e) => {}
+            ExpressionKind::Const(e) => {}
+            ExpressionKind::ConstParameter(e) => {}
+            ExpressionKind::Range(e) => {
+                if let Some(expr) = &mut e.start {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+                if let Some(expr) = &mut e.end {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Repeat(e) => e.value.visit_expressions_mut(visitor)?,
+            ExpressionKind::Reference(e) => e.base.visit_expressions_mut(visitor)?,
+            ExpressionKind::Return(e) => {
+                if let Some(expr) = &mut e.value {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::StructOrVariant(e) => {
+                for field in &mut e.fields {
+                    field.value.visit_expressions_mut(visitor)?;
+                }
+                if let Some(expr) = &mut e.rest {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::Tuple(e) => {
+                for expr in &mut e.fields {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+            ExpressionKind::WhileLoop(e) => {
+                e.condition.visit_expressions_mut(visitor)?;
+                e.body.visit_expressions_mut(visitor)?;
+            }
+            ExpressionKind::Binary(e) => {
+                e.left.visit_expressions_mut(visitor)?;
+                e.right.visit_expressions_mut(visitor)?;
+            }
+            ExpressionKind::Unary(e) => e.base.visit_expressions_mut(visitor)?,
+            ExpressionKind::Unsize(e) => e.base.visit_expressions_mut(visitor)?,
+            ExpressionKind::Index(e) => {
+                e.base.visit_expressions_mut(visitor)?;
+                e.index.visit_expressions_mut(visitor)?;
+            }
+            ExpressionKind::MethodCall(e) => {
+                e.receiver.visit_expressions_mut(visitor)?;
+                for expr in &mut e.arguments {
+                    expr.visit_expressions_mut(visitor)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl ExpressionKind {

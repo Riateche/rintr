@@ -1,4 +1,5 @@
 use {
+    super::local::LocalInitValue,
     crate::{
         definitions::SubstitutionContext,
         error::Result,
@@ -147,5 +148,28 @@ impl Block {
                 .collect::<Result<Vec<_>>>()?,
             close_brace: self.close_brace.clone(),
         })
+    }
+
+    pub fn visit_expressions_mut(
+        &mut self,
+        visitor: &mut impl FnMut(&mut Expression) -> Result<()>,
+    ) -> Result<()> {
+        for statement in &mut self.statements {
+            match statement {
+                Statement::Local(local) => {
+                    if let Some(init_value) = &mut local.init_value {
+                        match init_value {
+                            LocalInitValue::Expression(expression) => visitor(expression)?,
+                            LocalInitValue::Argument(_) => {}
+                        }
+                    }
+                    if let Some(diverge) = &mut local.diverge {
+                        visitor(diverge)?;
+                    }
+                }
+                Statement::Expr(expression, _) => visitor(expression)?,
+            }
+        }
+        Ok(())
     }
 }
