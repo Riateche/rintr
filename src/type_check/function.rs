@@ -4,7 +4,7 @@ use {
         definitions::{Knowns, Parameters},
         error::{ErrorLevel, Result},
         packages::Definitions,
-        scoped,
+        scoped::{self, ClosureSpans},
         type_::{FnType, Type},
         type_check::{
             LocalId,
@@ -63,8 +63,12 @@ impl FunctionAnalysisInput {
         self.body.is_some()
     }
 
-    pub fn ident(&self) -> &Ident {
-        self.syn_repr.ident()
+    pub fn ident(&self) -> Result<&Ident> {
+        // Ident is only absent for closures, which are not supposed to be analyzed on their own.
+        self.syn_repr.ident().context(
+            ErrorLevel::Detailed,
+            "invalid syn_repr in FunctionAnalysisInput",
+        )
     }
 
     pub fn is_trait_default(&self) -> bool {
@@ -97,19 +101,30 @@ pub enum SynFn {
         #[debug(skip)]
         Arc<syn::TraitItemFn>,
     ),
+    Closure(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<ClosureSpans>,
+    ),
 }
 
 impl SynFn {
-    pub fn signature(&self) -> &syn::Signature {
+    pub fn signature(&self) -> Option<&syn::Signature> {
         match self {
-            SynFn::Regular(item) => &item.sig,
-            SynFn::Associated(item) => &item.sig,
-            SynFn::TraitDefault(item) => &item.sig,
+            SynFn::Regular(item) => Some(&item.sig),
+            SynFn::Associated(item) => Some(&item.sig),
+            SynFn::TraitDefault(item) => Some(&item.sig),
+            SynFn::Closure(_) => None,
         }
     }
 
     pub fn return_type_span(&self) -> Cow<'_, Span> {
-        let sig = self.signature();
+        let sig = match self {
+            SynFn::Regular(item) => &item.sig,
+            SynFn::Associated(item) => &item.sig,
+            SynFn::TraitDefault(item) => &item.sig,
+            SynFn::Closure(item) => return Cow::Borrowed(&item.return_type),
+        };
         match &sig.output {
             syn::ReturnType::Default => Cow::Borrowed(sig.ident.span()),
             syn::ReturnType::Type(_, type_) => type_.span(),
@@ -117,11 +132,29 @@ impl SynFn {
     }
 
     pub fn arguments_span(&self) -> Cow<'_, Span> {
-        self.signature().inputs.span()
+        let sig = match self {
+            SynFn::Regular(item) => &item.sig,
+            SynFn::Associated(item) => &item.sig,
+            SynFn::TraitDefault(item) => &item.sig,
+            SynFn::Closure(item) => return Cow::Borrowed(&item.arguments),
+        };
+        sig.inputs.span()
     }
 
-    pub fn ident(&self) -> &Ident {
-        &self.signature().ident
+    pub fn ident(&self) -> Option<&Ident> {
+        self.signature().map(|sig| &sig.ident)
+    }
+
+    pub fn primary_span(&self) -> Cow<'_, Span> {
+        let sig = match self {
+            SynFn::Regular(item) => &item.sig,
+            SynFn::Associated(item) => &item.sig,
+            SynFn::TraitDefault(item) => &item.sig,
+            SynFn::Closure(item) => {
+                return item.or1_token.span();
+            }
+        };
+        Cow::Borrowed(sig.ident.span())
     }
 
     pub fn span(&self) -> Cow<'_, Span> {
@@ -129,6 +162,7 @@ impl SynFn {
             SynFn::Regular(item) => item.span(),
             SynFn::Associated(item) => item.span(),
             SynFn::TraitDefault(item) => item.span(),
+            SynFn::Closure(item) => Cow::Borrowed(&item.full),
         }
     }
 

@@ -190,9 +190,10 @@ impl Expression {
                     move_,
                     arguments: inputs,
                     return_type,
+                    spans,
                     ..
                 } => ClosureExpression::new(
-                    span,
+                    spans,
                     scope,
                     move_.as_ref(),
                     inputs,
@@ -528,7 +529,6 @@ impl Expression {
             }
             ExpressionKind::Cast(e) => e.base.visit_expressions_mut(visitor)?,
             ExpressionKind::Closure(e) => e.body.visit_expressions_mut(visitor)?,
-            ExpressionKind::Continue(e) => {}
             ExpressionKind::FieldAccess(e) => e.base.visit_expressions_mut(visitor)?,
             ExpressionKind::ForLoop(e) => {
                 e.iterator.visit_expressions_mut(visitor)?;
@@ -551,7 +551,6 @@ impl Expression {
                     expr.visit_expressions_mut(visitor)?;
                 }
             }
-            ExpressionKind::Literal(e) => {}
             ExpressionKind::Macro(e) => {
                 for expr in &mut e.arguments {
                     expr.visit_expressions_mut(visitor)?;
@@ -566,11 +565,6 @@ impl Expression {
                     arm.body.visit_expressions_mut(visitor)?;
                 }
             }
-            ExpressionKind::FunctionPointer(e) => {}
-            ExpressionKind::LocalBindingValue(e) => {}
-            ExpressionKind::UnitStructOrVariantValue(e) => {}
-            ExpressionKind::Const(e) => {}
-            ExpressionKind::ConstParameter(e) => {}
             ExpressionKind::Range(e) => {
                 if let Some(expr) = &mut e.start {
                     expr.visit_expressions_mut(visitor)?;
@@ -619,6 +613,13 @@ impl Expression {
                     expr.visit_expressions_mut(visitor)?;
                 }
             }
+            ExpressionKind::Continue(_)
+            | ExpressionKind::FunctionPointer(_)
+            | ExpressionKind::Literal(_)
+            | ExpressionKind::LocalBindingValue(_)
+            | ExpressionKind::UnitStructOrVariantValue(_)
+            | ExpressionKind::Const(_)
+            | ExpressionKind::ConstParameter(_) => {}
         }
         Ok(())
     }

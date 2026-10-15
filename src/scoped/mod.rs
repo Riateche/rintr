@@ -239,11 +239,11 @@ pub enum ExprKind {
     Closure {
         scope: ScopePath,
         move_: Option<Token![move]>,
-        or1_token: Token![|],
         arguments: Punctuated<syn::Pat, Token![,]>,
-        or2_token: Token![|],
         return_type: syn::ReturnType,
         body: Box<Expr>,
+        #[serde(with = "serde_rc")]
+        spans: Arc<ClosureSpans>,
     },
     /// A construct analysis rejects.
     ///
@@ -405,4 +405,14 @@ pub struct Local {
     pub init: Option<Expr>,
     /// The `else` block of a `let ... else`.
     pub diverge: Option<Expr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClosureSpans {
+    pub full: Span,
+    pub move_: Option<Token![move]>,
+    pub or1_token: Token![|],
+    pub or2_token: Token![|],
+    pub arguments: Span,
+    pub return_type: Span,
 }

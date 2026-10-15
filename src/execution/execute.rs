@@ -97,7 +97,7 @@ impl Body {
         let stack_frame = context
             .stack
             .push_frame(layout.size, context.error_level)
-            .or_err_span(self.name())?;
+            .or_err_span(self.primary_span())?;
         let outcome = self.execute_in_frame(
             context,
             &stack_frame,

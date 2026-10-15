@@ -11,13 +11,15 @@ use {
         type_check::LocalId,
     },
     indexmap::IndexMap,
+    proc_macro2::Span,
     syn::Ident,
 };
 
 /// A lowered function or const body.
 #[derive(Debug, Clone)]
 pub struct Body {
-    name: Ident,
+    primary_span: Span,
+    ident: Option<Ident>,
     locals: IndexMap<LocalId, Type>,
     arguments: Vec<LocalId>,
     return_place: LocalId,
@@ -34,7 +36,8 @@ impl Body {
     /// Build a body, checking the invariants that cannot be expressed in the types.
     #[allow(clippy::too_many_arguments)] // TODO: fix
     pub fn new(
-        name: Ident,
+        primary_span: Span,
+        ident: Option<Ident>,
         locals: IndexMap<LocalId, Type>,
         arguments: Vec<LocalId>,
         return_place: LocalId,
@@ -44,7 +47,8 @@ impl Body {
         context: Definitions<'_>,
     ) -> Result<Self> {
         Self::new_inner(
-            name,
+            primary_span,
+            ident,
             locals,
             arguments,
             return_place,
@@ -57,7 +61,7 @@ impl Body {
 
     #[cfg(test)]
     pub fn new_for_test(
-        name: Ident,
+        ident: Ident,
         locals: IndexMap<LocalId, Type>,
         arguments: Vec<LocalId>,
         return_place: LocalId,
@@ -66,7 +70,8 @@ impl Body {
         knowns: Knowns,
     ) -> Result<Self> {
         Self::new_inner(
-            name,
+            ident.span().clone(),
+            Some(ident),
             locals,
             arguments,
             return_place,
@@ -79,7 +84,8 @@ impl Body {
 
     #[allow(clippy::too_many_arguments)] // TODO: fix
     fn new_inner(
-        name: Ident,
+        primary_span: Span,
+        ident: Option<Ident>,
         locals: IndexMap<LocalId, Type>,
         arguments: Vec<LocalId>,
         return_place: LocalId,
@@ -121,12 +127,13 @@ impl Body {
             Ok(())
         })?;
         Ok(Self {
+            primary_span,
             frame_layout: if let Some(context) = context {
                 frame_layout(&flags, &locals, context)?
             } else {
                 None
             },
-            name,
+            ident,
             locals,
             arguments,
             return_place,
@@ -136,8 +143,8 @@ impl Body {
         })
     }
 
-    pub fn name(&self) -> &Ident {
-        &self.name
+    pub fn ident(&self) -> Option<&Ident> {
+        self.ident.as_ref()
     }
 
     pub fn locals(&self) -> &IndexMap<LocalId, Type> {
@@ -191,7 +198,8 @@ impl Body {
         }
         Ok(Self {
             frame_layout: frame_layout(&self.flags, &locals, context.definitions)?,
-            name: self.name.clone(),
+            primary_span: self.primary_span.clone(),
+            ident: self.ident.clone(),
             locals,
             arguments: self.arguments.clone(),
             return_place: self.return_place.clone(),
@@ -204,6 +212,10 @@ impl Body {
 
     pub fn frame_layout(&self) -> Option<&FrameLayout> {
         self.frame_layout.as_ref()
+    }
+
+    pub fn primary_span(&self) -> &Span {
+        &self.primary_span
     }
 }
 

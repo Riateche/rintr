@@ -122,7 +122,7 @@ pub fn call_function(
                 // never resolved to an implementation.
                 bail!(Error::new(
                     ErrorId::Internal,
-                    input.ident(),
+                    input.ident()?,
                     format!(
                         "`{}` was not resolved to an implementation",
                         function.ident()

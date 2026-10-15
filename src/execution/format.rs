@@ -114,7 +114,10 @@ impl Display for BodyDisplay<'_> {
         writeln!(
             f,
             "fn {}({arguments}) -> {} {{",
-            self.body.name(),
+            self.body
+                .ident()
+                .map(|i| i.to_string())
+                .unwrap_or_else(|| "_".into()),
             TypeOf(self.body.local_type(self.body.return_place()))
         )?;
 

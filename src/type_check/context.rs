@@ -10,6 +10,7 @@ use {
         path_resolver::{PathContext, ResolutionContext},
         scope::{UnnamedScopeId, UnnamedScopeKind},
         scope_path::ScopePathComponent,
+        scoped::ClosureSpans,
         type_::{ClosureType, Type, UnknownType, syn_type_to_type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, LocalId,
@@ -22,7 +23,7 @@ use {
     indexmap::IndexMap,
     itertools::{EitherOrBoth, Itertools},
     proc_macro2::Span,
-    std::iter::once,
+    std::{iter::once, sync::Arc},
     syn::{Ident, Token},
 };
 
@@ -106,7 +107,7 @@ pub struct Closure {
     pub return_type: Type,
     pub move_: Option<Token![move]>,
     // TODO: receiver_type (Fn, FnMut, FnOnce), captures and their types
-    pub span: Span,
+    pub spans: Arc<ClosureSpans>,
 }
 
 impl Closure {
@@ -120,7 +121,7 @@ impl Closure {
                 .collect::<Result<Vec<_>>>()?,
             return_type: self.return_type.substitute_params(context)?,
             move_: self.move_.clone(),
-            span: self.span.clone(),
+            spans: self.spans.clone(),
         })
     }
 }

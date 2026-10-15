@@ -21,10 +21,12 @@
 //! analysis stops at the node, so a scope further in is one nothing could enter.
 
 use {
+    super::ClosureSpans,
     crate::{
         context::InterpreterContext,
         error::Result,
         init_scopes::init_scopes_for_item,
+        join_spans,
         scope::UnnamedScopeKind,
         scope_path::ScopePath,
         scoped::{Arm, Block, Expr, ExprKind, FieldValue, Local, Stmt, UnsupportedExpr},
@@ -47,14 +49,6 @@ const BUILTIN_MACROS: [&str; 3] = ["println", "assert", "assert_eq"];
 /// directly.
 fn span_of(node: &impl Spanned) -> Span {
     node.span().into_owned()
-}
-
-/// The span running from `from` to `to`.
-///
-/// Falls back to `from` when the two cannot be joined, which is what `syn` itself does when
-/// the ends come from different sources.
-fn join_spans(from: &Span, to: &Span) -> Span {
-    from.join(to).unwrap_or_else(|| from.clone())
 }
 
 /// The delimiter span of a macro invocation's body.
@@ -316,10 +310,23 @@ pub fn build_expr(
                     scope,
                     body,
                     move_: expr.capture.clone(),
-                    or1_token: expr.or1_token.clone(),
                     arguments: expr.inputs.clone(),
-                    or2_token: expr.or2_token.clone(),
                     return_type: expr.output.clone(),
+                    spans: Arc::new(ClosureSpans {
+                        full: span_of(expr),
+                        move_: expr.capture.clone(),
+                        or1_token: expr.or1_token.clone(),
+                        or2_token: expr.or2_token.clone(),
+                        arguments: join_spans(
+                            &join_spans(&expr.or1_token.span, &expr.inputs.span()),
+                            &expr.or2_token.span,
+                        ),
+                        return_type: match &expr.output {
+                            // TODO: refine to last expression span
+                            syn::ReturnType::Default => expr.body.span().into_owned(),
+                            syn::ReturnType::Type(_, type_) => type_.span().into_owned(),
+                        },
+                    }),
                 },
                 span_of(expr),
             )

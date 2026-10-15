@@ -12,7 +12,7 @@ use {
             LocalId, SynFn, UnknownFactory,
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
-            expression::Expression,
+            expression::{Expression, ExpressionKind},
             local::{Local, LocalInitValue},
             pattern::Pattern,
             statement::Statement,
@@ -41,10 +41,18 @@ pub enum ScopedBody {
 }
 
 impl SynFnOrConst {
-    pub fn ident(&self) -> &Ident {
+    #[allow(dead_code)]
+    pub fn ident(&self) -> Option<&Ident> {
         match self {
             SynFnOrConst::Fn(item) => item.ident(),
-            SynFnOrConst::Const(item) => item.ident(),
+            SynFnOrConst::Const(item) => Some(item.ident()),
+        }
+    }
+
+    pub fn primary_span(&self) -> Cow<'_, Span> {
+        match self {
+            SynFnOrConst::Fn(item) => item.primary_span(),
+            SynFnOrConst::Const(item) => Cow::Borrowed(item.ident().span()),
         }
     }
 
@@ -163,7 +171,10 @@ pub fn resolve_function_or_const(
             .type_
             .as_fn()
             .context(ErrorLevel::Detailed, "function type must be fn")?;
-        let signature = syn_repr.signature();
+        let signature = syn_repr.signature().context(
+            ErrorLevel::Detailed,
+            "cannot resolve closure outside of its owning body",
+        )?;
         ensure!(
             signature.inputs.len() == fn_type.arguments().len(),
             ErrorLevel::Detailed,
@@ -319,6 +330,30 @@ pub fn resolve_function_or_const(
         );
     }
 
+    block_or_expr.visit_expressions_mut(&mut |expr| {
+        if let ExpressionKind::Closure(closure) = &expr.kind {
+            // TODO: limit `locals` to only locals declared within the closure's body
+            let body = FunctionBody::new(
+                locals.clone(),
+                expr.type_.clone(),
+                Block::from_expression((*closure.body).clone()),
+                input.knowns.clone(),
+                closure.spans.clone().into(),
+            );
+            definitions
+                .package_caches(closure.scope_path.package_id())?
+                .function_bodies
+                .insert(closure.scope_path.clone(), body)?;
+
+            //...
+        }
+        Ok(())
+    })?;
+    // match &block_or_expr {
+    //     BlockOrExpression::Block(block) => todo!(),
+    //     BlockOrExpression::Expression(expression) => expression.,
+    // }
+
     match &input.syn_repr {
         SynFnOrConst::Fn(syn_repr) => {
             let BlockOrExpression::Block(block) = block_or_expr else {
@@ -352,7 +387,7 @@ fn resolve_locals_and_block(
     block: &mut BlockOrExpression,
     context: &mut AnalysisContext<'_>,
 ) -> Result<()> {
-    let mut results = ResultCollector::new(context.error_level, context.syn_repr.ident());
+    let mut results = ResultCollector::new(context.error_level, &context.syn_repr.primary_span());
     let substitution_context = SubstitutionContext::new(
         context.definitions,
         context.current_type_substitutions,
@@ -372,7 +407,7 @@ fn resolve_locals_and_block(
         if let Some(new_closure) = results.add_value(
             closure
                 .substitute_params(substitution_context)
-                .or_err_span(&closure.span),
+                .or_err_span(&closure.spans.full),
         ) {
             *closure = new_closure;
         }
