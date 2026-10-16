@@ -77,4 +77,13 @@ impl Statement {
             ),
         })
     }
+
+    #[allow(dead_code)]
+    pub fn as_local(&self) -> Option<&Local> {
+        if let Self::Local(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }

@@ -113,6 +113,25 @@ impl BlockOrExpression {
             BlockOrExpression::Expression(expression) => expression.visit_expressions_mut(visitor),
         }
     }
+
+    #[allow(dead_code)]
+    pub fn visit_blocks(&self, visitor: &mut impl FnMut(&Block) -> Result<()>) -> Result<()> {
+        match self {
+            BlockOrExpression::Block(block) => block.visit_blocks(visitor),
+            BlockOrExpression::Expression(expression) => expression.visit_blocks(visitor),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn visit_blocks_mut(
+        &mut self,
+        visitor: &mut impl FnMut(&mut Block) -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            BlockOrExpression::Block(block) => block.visit_blocks_mut(visitor),
+            BlockOrExpression::Expression(expression) => expression.visit_blocks_mut(visitor),
+        }
+    }
 }
 
 fn missing_fields_error_text<T: Display>(missing: &[T]) -> String {

@@ -158,6 +158,32 @@ impl Block {
         })
     }
 
+    #[allow(dead_code)]
+    pub fn visit_expressions(
+        &self,
+        visitor: &mut impl FnMut(&Expression) -> Result<()>,
+    ) -> Result<()> {
+        for statement in &self.statements {
+            match statement {
+                Statement::Local(local) => {
+                    if let Some(init_value) = &local.init_value {
+                        match init_value {
+                            LocalInitValue::Expression(expression) => {
+                                expression.visit_expressions(visitor)?
+                            }
+                            LocalInitValue::Argument(_) => {}
+                        }
+                    }
+                    if let Some(diverge) = &local.diverge {
+                        diverge.visit_expressions(visitor)?;
+                    }
+                }
+                Statement::Expr(expression, _) => expression.visit_expressions(visitor)?,
+            }
+        }
+        Ok(())
+    }
+
     pub fn visit_expressions_mut(
         &mut self,
         visitor: &mut impl FnMut(&mut Expression) -> Result<()>,
@@ -178,6 +204,57 @@ impl Block {
                     }
                 }
                 Statement::Expr(expression, _) => expression.visit_expressions_mut(visitor)?,
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn visit_blocks(&self, visitor: &mut impl FnMut(&Block) -> Result<()>) -> Result<()> {
+        visitor(self)?;
+        for statement in &self.statements {
+            match statement {
+                Statement::Local(local) => {
+                    if let Some(init_value) = &local.init_value {
+                        match init_value {
+                            LocalInitValue::Expression(expression) => {
+                                expression.visit_blocks(visitor)?
+                            }
+                            LocalInitValue::Argument(_) => {}
+                        }
+                    }
+                    if let Some(diverge) = &local.diverge {
+                        diverge.visit_blocks(visitor)?;
+                    }
+                }
+                Statement::Expr(expression, _) => expression.visit_blocks(visitor)?,
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn visit_blocks_mut(
+        &mut self,
+        visitor: &mut impl FnMut(&mut Block) -> Result<()>,
+    ) -> Result<()> {
+        visitor(self)?;
+        for statement in &mut self.statements {
+            match statement {
+                Statement::Local(local) => {
+                    if let Some(init_value) = &mut local.init_value {
+                        match init_value {
+                            LocalInitValue::Expression(expression) => {
+                                expression.visit_blocks_mut(visitor)?
+                            }
+                            LocalInitValue::Argument(_) => {}
+                        }
+                    }
+                    if let Some(diverge) = &mut local.diverge {
+                        diverge.visit_blocks_mut(visitor)?;
+                    }
+                }
+                Statement::Expr(expression, _) => expression.visit_blocks_mut(visitor)?,
             }
         }
         Ok(())
