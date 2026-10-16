@@ -15,13 +15,17 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
         instantiations::FunctionBodyInstantiation,
+        operators::WELL_KNOWN_TRAITS,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
         parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::{ScopePath, ScopePathComponent},
-        scoped,
-        type_::{FnType, PointerType, Type, syn_return_type_to_type, syn_type_to_type},
+        scoped::{self, ClosureSpans},
+        type_::{
+            ClosureType, FnType, PointerType, TupleType, Type, syn_return_type_to_type,
+            syn_type_to_type,
+        },
         type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
     },
     derive_more::From,
@@ -30,6 +34,7 @@ use {
     std::{
         borrow::Cow,
         hash::{Hash, Hasher},
+        iter::once,
         sync::{Arc, LazyLock},
     },
     syn::{Ident, spanned::Spanned},
@@ -450,6 +455,46 @@ impl FunctionDefinition {
             fn_scope_path: DROP_IN_PLACE_SCOPE_PATH.clone(),
             builtin: None,
         }))
+    }
+
+    pub fn new_closure(
+        closure_type: &ClosureType,
+        spans: &ClosureSpans,
+        arguments: Vec<Type>,
+        return_type: Type,
+        definitions: &Definitions<'_>,
+    ) -> Result<Self> {
+        // TODO: Fn/FnMut/FnOnce
+        let trait_item = definitions
+            .item_graph
+            .trait_item(&WELL_KNOWN_TRAITS.fn_)?
+            .clone();
+
+        // TODO: &self/&mut self/self
+        let receiver_type = Type::new_ref(closure_type.clone().into());
+        let fn_args = once(receiver_type)
+            .chain(arguments.iter().cloned())
+            .collect();
+
+        Ok(Self(Arc::new(FunctionDefinitionInner {
+            // TODO: call/call_mut/call_once
+            ident: Ident::new("call", spans.or1_token.span.clone()),
+            // TODO: set real trait params
+            impl_or_trait_params: None,
+            self_type: Some(closure_type.clone().into()),
+            trait_instance: Some(TraitInstance::new(
+                trait_item,
+                vec![Type::Tuple(TupleType::new(arguments)).into()],
+            )),
+            params: Parameters::empty(),
+            knowns: Knowns::EMPTY,
+            is_test: false,
+            implementation: FunctionImplementation::Closure(spans.full.clone()),
+            has_receiver_argument: true,
+            fn_type: FnType::new(fn_args, return_type),
+            fn_scope_path: closure_type.closure_scope_path().clone(),
+            builtin: None,
+        })))
     }
 
     pub fn ident(&self) -> &Ident {

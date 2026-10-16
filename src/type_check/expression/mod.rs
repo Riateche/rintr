@@ -40,7 +40,9 @@ mod while_loop;
 pub use self::{
     cast::{CastAction, NumberSource, NumberTarget},
     deref::{coerce_deref, coerce_pointer},
+    function_pointer::FunctionPointerExpression,
     macro_::MacroKind,
+    struct_or_variant::StructOrVariantExpression,
 };
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
@@ -50,16 +52,15 @@ use {
         array::ArrayExpression, assign::AssignExpression, binary::BinaryExpression,
         block::BlockExpression, break_::BreakExpression, call::CallExpression,
         cast::CastExpression, const_::ConstExpression, field_access::FieldAccessExpression,
-        for_loop::ForLoopExpression, function_pointer::FunctionPointerExpression,
-        group::GroupExpression, if_::IfExpression, if_let::IfLetExpression, index::IndexExpression,
-        literal::LiteralExpression, local_binding_value::LocalBindingValueExpression,
-        loop_::LoopExpression, macro_::MacroExpression, match_::MatchExpression,
-        method_call::MethodCallExpression, parenthesized::ParenthesizedExpression,
-        path::parse_path_expression, range::RangeExpression, reference::ReferenceExpression,
-        repeat::RepeatExpression, return_::ReturnExpression,
-        struct_or_variant::StructOrVariantExpression, tuple::TupleExpression,
-        unary::UnaryExpression, unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
-        unsize::UnsizeExpression, while_loop::WhileLoopExpression,
+        for_loop::ForLoopExpression, group::GroupExpression, if_::IfExpression,
+        if_let::IfLetExpression, index::IndexExpression, literal::LiteralExpression,
+        local_binding_value::LocalBindingValueExpression, loop_::LoopExpression,
+        macro_::MacroExpression, match_::MatchExpression, method_call::MethodCallExpression,
+        parenthesized::ParenthesizedExpression, path::parse_path_expression,
+        range::RangeExpression, reference::ReferenceExpression, repeat::RepeatExpression,
+        return_::ReturnExpression, tuple::TupleExpression, unary::UnaryExpression,
+        unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
+        while_loop::WhileLoopExpression,
     },
     crate::{
         bail,

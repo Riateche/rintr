@@ -1,18 +1,23 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{Knowns, ParamMapping, Parameters, StructDefinition, SubstitutionContext},
+        definitions::{
+            FunctionDefinition, Knowns, ParamMapping, Parameters, StructDefinition,
+            SubstitutionContext,
+        },
         ensure,
         error::{ResultCollector, WithErrSpan},
         packages::Definitions,
         scoped,
-        type_::Type,
+        type_::{ClosureType, Type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
             LocalId, SynFn, UnknownFactory,
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
-            expression::{Expression, ExpressionKind},
+            expression::{
+                Expression, ExpressionKind, FunctionPointerExpression, StructOrVariantExpression,
+            },
             local::{Local, LocalInitValue},
             pattern::Pattern,
             statement::Statement,
@@ -312,8 +317,9 @@ pub fn resolve_function_or_const(
     binding_frames.close()?;
 
     tracing::trace!("resolved: {block_or_expr:#?}");
+    let mut closure_fn_definitions = IndexMap::new();
     for closure in closures.values() {
-        // TODO: infer fields.
+        // TODO: add captures as fields.
         let definition = StructDefinition::new_closure(
             closure.type_.closure_scope_path().clone(),
             IndexMap::new(),
@@ -328,31 +334,75 @@ pub fn resolve_function_or_const(
             ErrorLevel::Detailed,
             "duplicate closure struct"
         );
+        let fn_definition = FunctionDefinition::new_closure(
+            &closure.type_,
+            &closure.spans,
+            closure.arguments.clone(),
+            closure.return_type.clone(),
+            &definitions,
+        )?;
+        closure_fn_definitions.insert(closure.type_.closure_scope_path().clone(), fn_definition);
     }
 
     block_or_expr.visit_expressions_mut(&mut |expr| {
-        if let ExpressionKind::Closure(closure) = &expr.kind {
-            // TODO: limit `locals` to only locals declared within the closure's body
-            let body = FunctionBody::new(
-                locals.clone(),
-                expr.type_.clone(),
-                Block::from_expression((*closure.body).clone()),
-                input.knowns.clone(),
-                closure.spans.clone().into(),
-            );
-            definitions
-                .package_caches(closure.scope_path.package_id())?
-                .function_bodies
-                .insert(closure.scope_path.clone(), body)?;
+        match &mut expr.kind {
+            ExpressionKind::Closure(closure) => {
+                // TODO: limit `locals` to only locals declared within the closure's body;
+                // set up locals for closure arguments and `self` receiver;
+                // replace usage of captured locals with usage of `self.<captured>`.
+                let body = FunctionBody::new(
+                    locals.clone(),
+                    expr.type_.clone(),
+                    Block::from_expression((*closure.body).clone()),
+                    input.knowns.clone(),
+                    closure.spans.clone().into(),
+                );
+                definitions
+                    .package_caches(closure.scope_path.package_id())?
+                    .function_bodies
+                    .insert(closure.scope_path.clone(), body)?;
 
-            //...
+                let struct_definition = definitions
+                    .package_caches(closure.scope_path.package_id())?
+                    .closure_structs
+                    .lock()
+                    .get(&ClosureType::new(closure.scope_path.clone()))
+                    .context(ErrorLevel::Detailed, "missing closure struct")?
+                    .clone();
+                expr.kind = ExpressionKind::StructOrVariant(StructOrVariantExpression {
+                    definition: struct_definition.into(),
+                    // TODO: insert captures
+                    fields: vec![],
+                    rest: None,
+                    path_span: closure.spans.or1_token.span.clone(),
+                    span: closure.spans.full.clone(),
+                });
+            }
+            ExpressionKind::Call(call) => {
+                if let Type::Closure(closure_type) = &mut call.callable.type_ {
+                    let fn_definition = closure_fn_definitions
+                        .get(closure_type.closure_scope_path())
+                        .context(ErrorLevel::Detailed, "missing closure fn")?;
+                    // TODO: &self/&mut self/self
+                    let new_callable = Expression {
+                        kind: FunctionPointerExpression::new(
+                            fn_definition.clone(),
+                            &call.callable.span,
+                        )
+                        .into(),
+                        type_: fn_definition.fn_type().clone().into(),
+                        span: call.callable.span.clone(),
+                    };
+
+                    let old_callable = mem::replace(&mut *call.callable, new_callable);
+                    let receiver_arg = Expression::new_reference(old_callable, false);
+                    call.arguments.insert(0, receiver_arg);
+                }
+            }
+            _ => {}
         }
         Ok(())
     })?;
-    // match &block_or_expr {
-    //     BlockOrExpression::Block(block) => todo!(),
-    //     BlockOrExpression::Expression(expression) => expression.,
-    // }
 
     match &input.syn_repr {
         SynFnOrConst::Fn(syn_repr) => {
