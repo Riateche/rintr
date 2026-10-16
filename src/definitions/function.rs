@@ -695,14 +695,10 @@ impl FunctionDefinition {
         error_level: ErrorLevel,
     ) -> Result<Arc<execution::Body>> {
         let input = match &self.0.implementation {
-            FunctionImplementation::Regular(input) => input,
-            FunctionImplementation::Closure(_) => {
-                let path = &self.0.fn_scope_path;
-                return context
-                    .package_caches(path.package_id())?
-                    .lowered_bodies
-                    .get(path);
-            }
+            FunctionImplementation::Regular(input) => Some(input),
+            // Closures are type checked along with the enclosing function/const, so
+            // no input is needed. It's assumed to already exist in `function_bodies`.
+            FunctionImplementation::Closure(_) => None,
             _ => {
                 bail!(ErrorLevel::Detailed, "not a regular function");
             }
@@ -734,10 +730,11 @@ impl FunctionDefinition {
     }
 
     /// Lowering happens once per function; only the substitution is per call site.
+    /// `input` should be present unless it's a closure.
     fn generic_lowered_body(
         &self,
         context: Definitions<'_>,
-        input: &FunctionAnalysisInput,
+        input: Option<&FunctionAnalysisInput>,
         error_level: ErrorLevel,
     ) -> Result<Arc<execution::Body>> {
         let path = &self.0.fn_scope_path;
@@ -757,10 +754,11 @@ impl FunctionDefinition {
     }
 
     /// The analysed body before any type arguments are applied.
+    /// `input` should be present unless it's a closure.
     fn generic_body(
         &self,
         context: Definitions<'_>,
-        input: &FunctionAnalysisInput,
+        input: Option<&FunctionAnalysisInput>,
         error_level: ErrorLevel,
     ) -> Result<FunctionBody> {
         // Only the generic body is cached; each call site substitutes its own type
@@ -772,7 +770,10 @@ impl FunctionDefinition {
             .get_or_compute(
                 path,
                 || self.cyclic_body_error(path, error_level),
-                || FunctionBody::parse(context, input),
+                || {
+                    let input = input.context(error_level, "missing closure in function_bodies")?;
+                    FunctionBody::parse(context, input)
+                },
             )
     }
 

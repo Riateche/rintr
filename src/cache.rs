@@ -49,6 +49,7 @@ impl<K, V> Default for CycleProtectedCache<K, V> {
 }
 
 impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
+    #[allow(dead_code)]
     pub fn get(&self, key: &K) -> Result<V> {
         let entries = self.entries.lock();
         let value = entries
