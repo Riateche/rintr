@@ -32,6 +32,7 @@ pub struct Block {
 }
 
 impl Block {
+    #[allow(dead_code)]
     pub fn from_expression(expression: Expression) -> Block {
         Block {
             close_brace: expression.span.clone(),

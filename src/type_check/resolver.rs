@@ -313,12 +313,9 @@ pub fn resolve_function_or_const(
         }
     }
 
-    drop(context);
-    binding_frames.close()?;
-
     tracing::trace!("resolved: {block_or_expr:#?}");
     let mut closure_fn_definitions = IndexMap::new();
-    for closure in closures.values() {
+    for closure in context.closures.values() {
         // TODO: add captures as fields.
         let definition = StructDefinition::new_closure(
             closure.type_.closure_scope_path().clone(),
@@ -350,10 +347,47 @@ pub fn resolve_function_or_const(
                 // TODO: limit `locals` to only locals declared within the closure's body;
                 // set up locals for closure arguments and `self` receiver;
                 // replace usage of captured locals with usage of `self.<captured>`.
+
+                let mut closure_locals = context.locals.clone();
+
+                let self_ident = Ident::new("self", closure.spans.or1_token.span.clone());
+                let self_binding = LocalId::new(self_ident.clone());
+                let syn_pattern = syn::PatIdent {
+                    attrs: Vec::new(),
+                    by_ref: None,
+                    // `receiver.mutability` is the `mut` of `&mut self`, which the
+                    // type already carries — it does not make the binding mutable.
+                    mutability: None,
+                    ident: self_ident,
+                    subpat: None,
+                };
+                // TODO: &self/&mut self/self
+                let self_arg_type =
+                    Type::new_ref(ClosureType::new(closure.scope_path.clone()).into());
+                closure_locals.insert(self_binding.clone(), self_arg_type.clone());
+                let self_local = Statement::Local(Box::new(Local {
+                    pattern: Pattern::new_binding(
+                        self_binding,
+                        self_arg_type.clone(),
+                        syn_pattern,
+                        context.definitions,
+                    ),
+                    type_ascription: Some(self_arg_type.clone()),
+                    init_value: Some(LocalInitValue::Argument(0)),
+                    diverge: None,
+                    span: closure.spans.or1_token.span.clone(),
+                }));
+                let mut statements = vec![self_local];
+                // TODO: add argument locals
+                statements.push(Statement::Expr(Box::new((*closure.body).clone()), None));
+
                 let body = FunctionBody::new(
-                    locals.clone(),
-                    expr.type_.clone(),
-                    Block::from_expression((*closure.body).clone()),
+                    closure_locals,
+                    closure.body.type_.clone(),
+                    Block {
+                        close_brace: closure.body.span.clone(),
+                        statements,
+                    },
                     input.knowns.clone(),
                     closure.spans.clone().into(),
                 );
@@ -403,6 +437,8 @@ pub fn resolve_function_or_const(
         }
         Ok(())
     })?;
+    drop(context);
+    binding_frames.close()?;
 
     match &input.syn_repr {
         SynFnOrConst::Fn(syn_repr) => {
