@@ -21,6 +21,7 @@ use {
             local::{Local, LocalInitValue},
             pattern::Pattern,
             statement::Statement,
+            visit::{NodeMut, visit_mut},
         },
     },
     derive_more::From,
@@ -341,7 +342,10 @@ pub fn resolve_function_or_const(
         closure_fn_definitions.insert(closure.type_.closure_scope_path().clone(), fn_definition);
     }
 
-    block_or_expr.visit_expressions_mut(&mut |expr| {
+    visit_mut(block_or_expr.node_mut(), &mut |node| {
+        let NodeMut::Expression(expr) = node else {
+            return Ok(());
+        };
         match &mut expr.kind {
             ExpressionKind::Closure(closure) => {
                 // TODO: limit `locals` to only locals declared within the closure's body;
