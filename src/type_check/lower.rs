@@ -396,7 +396,7 @@ impl<'a> LoweringContext<'a> {
         if else_block.is_none()
             && let PatternKind::NewBinding(binding) = local.pattern.kind()
         {
-            let place = Place::local(binding.ident().clone());
+            let place = Place::local(binding.local_id().clone());
             return init.lower_into(self, Some(&place), out);
         }
         let source = init.lower_operand(self, out)?;
@@ -449,7 +449,7 @@ impl FunctionBody {
                     "an argument bound by a pattern is not supported yet"
                 );
             };
-            arguments.push(binding.ident().clone());
+            arguments.push(binding.local_id().clone());
         }
 
         let return_place = ctx.return_place().clone();
