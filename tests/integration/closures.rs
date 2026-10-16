@@ -14,3 +14,18 @@ fn simple_closure() {
         ",
     );
 }
+
+#[test]
+fn closure_with_arg() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = |x| x + 1;
+            println!("{}", a(2));
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
