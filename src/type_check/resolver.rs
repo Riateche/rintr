@@ -348,7 +348,7 @@ pub fn resolve_function_or_const(
                 // set up locals for closure arguments and `self` receiver;
                 // replace usage of captured locals with usage of `self.<captured>`.
 
-                let mut closure_locals = context.locals.clone();
+                let mut closure_locals = IndexMap::new();
 
                 let self_ident = Ident::new("self", closure.spans.or1_token.span.clone());
                 let self_binding = LocalId::new(self_ident.clone());
@@ -391,7 +391,8 @@ pub fn resolve_function_or_const(
                     statements.push(local);
                 }
 
-                // TODO: add argument locals
+                //...
+
                 statements.push(Statement::Expr(Box::new((*closure.body).clone()), None));
 
                 let body = FunctionBody::new(
