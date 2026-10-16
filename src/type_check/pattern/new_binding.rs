@@ -47,7 +47,7 @@ impl SynPatIdent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewBindingPattern {
-    ident: LocalId,
+    local_id: LocalId,
     // from syn_repr: by_ref, mutability
     subpattern: Option<Box<Pattern>>,
     syn_repr: SynPatIdent,
@@ -55,19 +55,19 @@ pub struct NewBindingPattern {
 
 impl NewBindingPattern {
     pub fn new(
-        ident: LocalId,
+        local_id: LocalId,
         subpattern: Option<Box<Pattern>>,
         syn_repr: impl Into<SynPatIdent>,
     ) -> Self {
         Self {
-            ident,
+            local_id,
             subpattern,
             syn_repr: syn_repr.into(),
         }
     }
 
-    pub fn ident(&self) -> &LocalId {
-        &self.ident
+    pub fn local_id(&self) -> &LocalId {
+        &self.local_id
     }
 
     pub fn subpattern(&self) -> Option<&Pattern> {
@@ -82,8 +82,8 @@ impl NewBindingPattern {
 impl NewBindingPattern {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let frame = context.binding_frames.last_mut()?;
-        frame.add_binding(Binding::new(self.ident.clone()));
-        let type_ = context.local_type(&self.ident)?;
+        frame.add_binding(Binding::new(self.local_id.clone()));
+        let type_ = context.local_type(&self.local_id)?;
         context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)?;
         // `n @ subpattern` matches the same value the binding takes, so the subpattern has
         // the same type. Without this, a literal in the subpattern never gets one and an
@@ -114,9 +114,9 @@ impl NewBindingPattern {
             }
         }
         // TODO: handle `ref`/`mut` and move semantics.
-        let memory = context.frame.local_memory(&self.ident)?;
+        let memory = context.frame.local_memory(&self.local_id)?;
         memory.set_from(source_memory)?;
-        context.frame.set_initialized(self.ident.clone())?;
+        context.frame.set_initialized(self.local_id.clone())?;
         if !self_type_is_copy {
             context.consume_place(place, source_memory, self_type)?;
         }
@@ -127,7 +127,7 @@ impl NewBindingPattern {
         Ok(Self {
             // `LocalBindingIdent` has identity semantics, so the clone keeps
             // pointing at the same binding.
-            ident: self.ident.clone(),
+            local_id: self.local_id.clone(),
             subpattern: self
                 .subpattern
                 .as_ref()

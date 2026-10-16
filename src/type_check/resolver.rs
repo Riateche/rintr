@@ -19,9 +19,9 @@ use {
                 Expression, ExpressionKind, FunctionPointerExpression, StructOrVariantExpression,
             },
             local::{Local, LocalInitValue},
-            pattern::Pattern,
+            pattern::{Pattern, PatternKind},
             statement::Statement,
-            visit::{NodeMut, visit_mut},
+            visit::{Node, NodeMut, visit, visit_mut},
         },
     },
     derive_more::From,
@@ -395,7 +395,19 @@ pub fn resolve_function_or_const(
                     statements.push(local);
                 }
 
-                //...
+                let mut collect_closure_locals = |node: Node<'_>| {
+                    if let Node::Pattern(pattern) = node {
+                        if let PatternKind::NewBinding(binding) = pattern.kind() {
+                            closure_locals
+                                .insert(binding.local_id().clone(), pattern.type_.clone());
+                        }
+                    }
+                    Ok(())
+                };
+                for argument in &closure.arguments {
+                    visit(Node::Pattern(argument), &mut collect_closure_locals)?;
+                }
+                visit(Node::Expression(&closure.body), &mut collect_closure_locals)?;
 
                 statements.push(Statement::Expr(Box::new((*closure.body).clone()), None));
 
