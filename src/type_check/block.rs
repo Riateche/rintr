@@ -166,15 +166,17 @@ impl Block {
                 Statement::Local(local) => {
                     if let Some(init_value) = &mut local.init_value {
                         match init_value {
-                            LocalInitValue::Expression(expression) => visitor(expression)?,
+                            LocalInitValue::Expression(expression) => {
+                                expression.visit_expressions_mut(visitor)?
+                            }
                             LocalInitValue::Argument(_) => {}
                         }
                     }
                     if let Some(diverge) = &mut local.diverge {
-                        visitor(diverge)?;
+                        diverge.visit_expressions_mut(visitor)?;
                     }
                 }
-                Statement::Expr(expression, _) => visitor(expression)?,
+                Statement::Expr(expression, _) => expression.visit_expressions_mut(visitor)?,
             }
         }
         Ok(())

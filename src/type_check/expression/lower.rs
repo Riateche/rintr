@@ -31,12 +31,8 @@ use {
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
-        type_::{ClosureType, Type},
-        type_check::{
-            Label, Pattern,
-            expression::{closure::ClosureExpression, match_::MatchArm},
-            lower::LoweringContext,
-        },
+        type_::Type,
+        type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -128,7 +124,6 @@ impl Expression {
             ExpressionKind::Binary(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Break(expression) => expression.lower(ctx, out),
             ExpressionKind::Return(expression) => expression.lower(ctx, out),
-            ExpressionKind::Closure(expression) => expression.lower(ctx, &self.type_, out),
             ExpressionKind::Continue(expression) => {
                 let label: Option<Label> = expression.label.clone().map(Into::into);
                 ctx.check_continue(label.as_ref(), &expression.span, ErrorLevel::Detailed)?;
@@ -183,6 +178,13 @@ impl Expression {
                 &span,
                 "index expression was not resolved during analysis",
                 "unresolved index",
+                ErrorLevel::Detailed,
+            )),
+            ExpressionKind::Closure(_) => bail!(Error::new(
+                ErrorId::Internal,
+                &span,
+                "closure constructor was not promoted during analysis",
+                "unresolved closure",
                 ErrorLevel::Detailed,
             )),
             ExpressionKind::Range(_) => {
@@ -943,32 +945,6 @@ impl StructOrVariantExpression {
             memory_layout: self_type.try_memory_layout(ctx.definitions())?,
             variant_index: self.definition.as_variant().map(|v| v.index()),
             operands,
-        }))
-    }
-}
-
-impl ClosureExpression {
-    fn lower(
-        &self,
-        ctx: &mut LoweringContext,
-        self_type: &Type,
-        _out: &mut Out,
-    ) -> Result<Lowered> {
-        let struct_definition = ctx
-            .definitions()
-            .package_caches(self.scope_path.package_id())?
-            .closure_structs
-            .lock()
-            .get(&ClosureType::new(self.scope_path.clone()))
-            .context(ErrorLevel::Detailed, "missing closure struct definition")?
-            .clone();
-        Ok(Lowered::Value(Rvalue::Aggregate {
-            kind: AggregateKind::StructOrVariant(struct_definition.clone().into()),
-            type_: self_type.clone(),
-            memory_layout: self_type.try_memory_layout(ctx.definitions())?,
-            variant_index: None,
-            // TODO: construct operands from captures
-            operands: Vec::new(),
         }))
     }
 }
