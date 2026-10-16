@@ -378,6 +378,19 @@ pub fn resolve_function_or_const(
                     span: closure.spans.or1_token.span.clone(),
                 }));
                 let mut statements = vec![self_local];
+
+                for (pos, argument) in closure.arguments.iter().enumerate() {
+                    let local = Statement::Local(Box::new(Local {
+                        pattern: argument.clone(),
+                        type_ascription: Some(argument.type_.clone()),
+                        // Adjust index for `self` argument.
+                        init_value: Some(LocalInitValue::Argument(pos + 1)),
+                        diverge: None,
+                        span: argument.syn_repr.span().into_owned(),
+                    }));
+                    statements.push(local);
+                }
+
                 // TODO: add argument locals
                 statements.push(Statement::Expr(Box::new((*closure.body).clone()), None));
 
