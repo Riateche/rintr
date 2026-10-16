@@ -48,6 +48,7 @@ use {
             LocalId,
             context::AnalysisContext,
             pattern::{new_binding::SynPatIdent, struct_or_variant::PatternField},
+            visit::{Node, NodeMut, visit, visit_mut},
         },
     },
     derive_more::From,
@@ -362,84 +363,20 @@ impl Pattern {
     }
 
     pub fn try_for_each_pattern(&self, f: &mut impl FnMut(&Pattern) -> Result<()>) -> Result<()> {
-        f(self)?;
-        match &self.kind {
-            PatternKind::NewBinding(pattern) => {
-                if let Some(subpattern) = pattern.subpattern() {
-                    subpattern.try_for_each_pattern(f)?;
-                }
-            }
-            PatternKind::StructOrVariant(pattern) => {
-                for field in pattern.fields.fields() {
-                    field.pattern.try_for_each_pattern(f)?;
-                }
-            }
-            PatternKind::Or(pattern) => {
-                for case in &pattern.cases {
-                    case.try_for_each_pattern(f)?;
-                }
-            }
-            PatternKind::Parenthesized(pattern) => pattern.inner.try_for_each_pattern(f)?,
-            PatternKind::Reference(pattern) => pattern.inner.try_for_each_pattern(f)?,
-            PatternKind::Slice(pattern) => {
-                for element in &pattern.elements {
-                    element.try_for_each_pattern(f)?;
-                }
-            }
-            PatternKind::Tuple(pattern) => {
-                for field in &pattern.fields {
-                    field.try_for_each_pattern(f)?;
-                }
-            }
-            PatternKind::Const(_)
-            | PatternKind::Literal(_)
-            | PatternKind::Range(_)
-            | PatternKind::Rest(_)
-            | PatternKind::Wild(_) => {}
-        }
-        Ok(())
+        visit(Node::Pattern(self), &mut |node| match node {
+            Node::Pattern(pattern) => f(pattern),
+            _ => Ok(()),
+        })
     }
 
     pub fn try_for_each_pattern_mut(
         &mut self,
         f: &mut impl FnMut(&mut Pattern) -> Result<()>,
     ) -> Result<()> {
-        f(self)?;
-        match &mut self.kind {
-            PatternKind::NewBinding(pattern) => {
-                if let Some(subpattern) = pattern.subpattern_mut() {
-                    subpattern.try_for_each_pattern_mut(f)?;
-                }
-            }
-            PatternKind::StructOrVariant(pattern) => {
-                for field in pattern.fields.fields_mut() {
-                    field.pattern.try_for_each_pattern_mut(f)?;
-                }
-            }
-            PatternKind::Or(pattern) => {
-                for case in &mut pattern.cases {
-                    case.try_for_each_pattern_mut(f)?;
-                }
-            }
-            PatternKind::Parenthesized(pattern) => pattern.inner.try_for_each_pattern_mut(f)?,
-            PatternKind::Reference(pattern) => pattern.inner.try_for_each_pattern_mut(f)?,
-            PatternKind::Slice(pattern) => {
-                for element in &mut pattern.elements {
-                    element.try_for_each_pattern_mut(f)?;
-                }
-            }
-            PatternKind::Tuple(pattern) => {
-                for field in &mut pattern.fields {
-                    field.try_for_each_pattern_mut(f)?;
-                }
-            }
-            PatternKind::Const(_)
-            | PatternKind::Literal(_)
-            | PatternKind::Range(_)
-            | PatternKind::Rest(_)
-            | PatternKind::Wild(_) => {}
-        }
-        Ok(())
+        visit_mut(NodeMut::Pattern(self), &mut |node| match node {
+            NodeMut::Pattern(pattern) => f(pattern),
+            _ => Ok(()),
+        })
     }
 
     #[allow(dead_code)]
@@ -482,6 +419,10 @@ impl Pattern {
 
     pub fn kind(&self) -> &PatternKind {
         &self.kind
+    }
+
+    pub(super) fn kind_mut(&mut self) -> &mut PatternKind {
+        &mut self.kind
     }
 }
 

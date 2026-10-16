@@ -25,6 +25,7 @@ mod lower;
 mod pattern;
 mod resolver;
 mod statement;
+mod visit;
 
 pub use self::{
     binding::{Binding, BindingFrameKind, BindingFrames},
@@ -40,9 +41,12 @@ pub use self::{
 
 use {
     crate::{
-        Result,
         definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
-        type_check::{block::Block, expression::Expression},
+        type_check::{
+            block::Block,
+            expression::Expression,
+            visit::{Node, NodeMut},
+        },
     },
     derive_more::From,
     itertools::Itertools,
@@ -104,32 +108,18 @@ enum BlockOrExpression {
 }
 
 impl BlockOrExpression {
-    pub fn visit_expressions_mut(
-        &mut self,
-        visitor: &mut impl FnMut(&mut Expression) -> Result<()>,
-    ) -> Result<()> {
+    #[allow(dead_code)]
+    pub fn node(&self) -> Node<'_> {
         match self {
-            BlockOrExpression::Block(block) => block.visit_expressions_mut(visitor),
-            BlockOrExpression::Expression(expression) => expression.visit_expressions_mut(visitor),
+            BlockOrExpression::Block(block) => Node::Block(block),
+            BlockOrExpression::Expression(expression) => Node::Expression(expression),
         }
     }
 
-    #[allow(dead_code)]
-    pub fn visit_blocks(&self, visitor: &mut impl FnMut(&Block) -> Result<()>) -> Result<()> {
+    pub fn node_mut(&mut self) -> NodeMut<'_> {
         match self {
-            BlockOrExpression::Block(block) => block.visit_blocks(visitor),
-            BlockOrExpression::Expression(expression) => expression.visit_blocks(visitor),
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn visit_blocks_mut(
-        &mut self,
-        visitor: &mut impl FnMut(&mut Block) -> Result<()>,
-    ) -> Result<()> {
-        match self {
-            BlockOrExpression::Block(block) => block.visit_blocks_mut(visitor),
-            BlockOrExpression::Expression(expression) => expression.visit_blocks_mut(visitor),
+            BlockOrExpression::Block(block) => NodeMut::Block(block),
+            BlockOrExpression::Expression(expression) => NodeMut::Expression(expression),
         }
     }
 }
