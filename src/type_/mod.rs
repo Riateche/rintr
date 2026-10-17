@@ -121,6 +121,10 @@ impl Type {
         Type::Ref(RefType::new(target, false))
     }
 
+    pub fn new_ref_mut(target: Type) -> Type {
+        Type::Ref(RefType::new(target, true))
+    }
+
     /// The directly nested types and const values, as a few contiguous runs.
     ///
     /// Several slices rather than one because some types -- `fn(A, B) -> R` and

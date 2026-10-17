@@ -63,3 +63,34 @@ fn closure_with_capture() {
         ",
     );
 }
+
+#[test]
+fn closure_capture_by_ref_multiple_uses() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl S {
+            fn get(&self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let s = S(2);
+            let c = |x| {
+                let mut sum = x;
+                sum += s.get();
+                sum += s.get();
+                sum
+            };
+            println!("{}", c(1u32));
+            println!("{}", s.get());
+        }
+        "#,
+        "
+        5
+        2
+        ",
+    );
+}

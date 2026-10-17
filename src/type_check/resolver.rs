@@ -13,6 +13,7 @@ use {
         type_check::{
             Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
             LocalId, SynFn, UnknownFactory,
+            closure::{CaptureMode, expr_captures},
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::{
@@ -386,26 +387,35 @@ pub fn resolve_function_or_const(
             visit(Node::Pattern(argument), &mut collect_closure_locals)?;
         }
         visit(Node::Expression(&closure.body), &mut collect_closure_locals)?;
+
         // Next, we collect the captures - all locals that are not in the closure's locals.
         let mut captures = IndexMap::new();
-        visit(Node::Expression(&closure.body), &mut |node| {
-            if let Node::Expression(expr) = node
-                && let ExpressionKind::LocalBindingValue(kind) = &expr.kind
-            {
-                if !closure_locals.contains_key(&kind.local_id) {
-                    let index = captures.len();
-                    captures.entry(kind.local_id.clone()).or_insert_with(|| {
-                        FieldDefinition::new(
-                            Some(kind.local_id.ident().clone()),
-                            expr.type_.clone(),
-                            index,
-                            kind.local_id.ident().span().clone(),
-                        )
-                    });
-                }
+        for (local_id, mut capture_mode) in expr_captures(&closure.body).into_items() {
+            if closure_locals.contains_key(&local_id) {
+                continue;
             }
-            Ok(())
-        })?;
+            let index = captures.len();
+            if closure.move_.is_some() {
+                capture_mode = CaptureMode::Move;
+            };
+            let local_type = context
+                .locals
+                .get(&local_id)
+                .context(ErrorLevel::Detailed, "unknown local")?;
+            let captured_type = match capture_mode {
+                CaptureMode::Ref => Type::new_ref(local_type.clone()),
+                CaptureMode::RefMut => Type::new_ref_mut(local_type.clone()),
+                CaptureMode::Move => local_type.clone(),
+            };
+            let field = FieldDefinition::new(
+                Some(local_id.ident().clone()),
+                captured_type,
+                index,
+                local_id.ident().span().clone(),
+            );
+            captures.insert(local_id, (capture_mode, field));
+        }
+
         ensure!(
             captures.keys().map(|local| local.ident()).all_unique(),
             ErrorLevel::Detailed,
@@ -417,7 +427,7 @@ pub fn resolve_function_or_const(
             closure.scope_path.clone(),
             captures
                 .iter()
-                .map(|(local, field)| (local.ident().clone(), field.clone()))
+                .map(|(local, (_mode, field))| (local.ident().clone(), field.clone()))
                 .collect(),
         );
         let closure_type = ClosureType::new(closure.scope_path.clone());
@@ -448,8 +458,8 @@ pub fn resolve_function_or_const(
             if let NodeMut::Expression(expr) = node
                 && let ExpressionKind::LocalBindingValue(kind) = &mut expr.kind
             {
-                if !closure_locals.contains_key(&kind.local_id) {
-                    expr.kind = ExpressionKind::FieldAccess(FieldAccessExpression {
+                if let Some((mode, field)) = captures.get(&kind.local_id) {
+                    let field_access = ExpressionKind::FieldAccess(FieldAccessExpression {
                         kind: Some(FieldAccessKind::Struct(struct_definition.clone())),
                         base: Box::new(Expression {
                             // TODO: don't deref for FnOnce
@@ -476,6 +486,24 @@ pub fn resolve_function_or_const(
                         base_span: expr.span.clone(),
                         span: expr.span.clone(),
                     });
+                    match mode {
+                        CaptureMode::Ref | CaptureMode::RefMut => {
+                            expr.kind = UnaryExpression {
+                                base: Box::new(Expression {
+                                    kind: field_access,
+                                    type_: field.type_().clone(),
+                                    span: expr.span.clone(),
+                                }),
+                                is_mutable_place: false,
+                                op: syn::UnOp::Deref(Token![*](expr.span.clone())),
+                                span: expr.span.clone(),
+                            }
+                            .into()
+                        }
+                        CaptureMode::Move => {
+                            expr.kind = field_access;
+                        }
+                    }
                 }
             }
             Ok(())
@@ -503,8 +531,8 @@ pub fn resolve_function_or_const(
             // TODO: capture by ref/ref mut
             fields: captures
                 .iter()
-                .map(|(local_id, field)| FieldValue {
-                    value: Box::new(Expression {
+                .map(|(local_id, (mode, field))| {
+                    let local_value = Expression {
                         kind: LocalBindingValueExpression {
                             local_id: local_id.clone(),
                             span: expr.span.clone(),
@@ -512,9 +540,17 @@ pub fn resolve_function_or_const(
                         .into(),
                         type_: field.type_().clone(),
                         span: expr.span.clone(),
-                    }),
-                    member: syn::Member::Named(local_id.ident().clone()),
-                    span: expr.span.clone(),
+                    };
+                    let field_value = match mode {
+                        CaptureMode::Ref => Expression::new_reference(local_value, false),
+                        CaptureMode::RefMut => Expression::new_reference(local_value, true),
+                        CaptureMode::Move => local_value,
+                    };
+                    FieldValue {
+                        value: Box::new(field_value),
+                        member: syn::Member::Named(local_id.ident().clone()),
+                        span: expr.span.clone(),
+                    }
                 })
                 .collect(),
             rest: None,

@@ -20,6 +20,7 @@ use {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClosureExpression {
     pub scope_path: ScopePath,
+    pub move_: Option<Token![move]>,
     pub arguments: Vec<Pattern>,
     pub body: Box<Expression>,
     #[serde(with = "serde_rc")]
@@ -62,6 +63,7 @@ impl ClosureExpression {
         Ok(Self {
             spans: spans.clone(),
             scope_path: scope_path.clone(),
+            move_: move_.cloned(),
             arguments,
             body: Box::new(body),
         })
@@ -110,6 +112,7 @@ impl ClosureExpression {
                 .collect::<Result<Vec<_>>>()?,
             body: Box::new(self.body.substitute_params(context)?),
             scope_path: self.scope_path.clone(),
+            move_: self.move_.clone(),
             spans: self.spans.clone(),
         })
     }
