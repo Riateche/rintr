@@ -49,7 +49,7 @@ pub fn parse_path_expression(
         };
         if let Some(binding) = binding {
             return Ok(LocalBindingValueExpression {
-                binding_ident: binding.ident().clone(),
+                local_id: binding.ident().clone(),
                 span: span.clone(),
             }
             .into());

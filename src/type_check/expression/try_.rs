@@ -154,7 +154,7 @@ pub fn desugar_try_operator(
         guard: None,
         body: Box::new(Expression {
             kind: LocalBindingValueExpression {
-                binding_ident: value_local,
+                local_id: value_local,
                 span: span.clone(),
             }
             .into(),
@@ -183,7 +183,7 @@ pub fn desugar_try_operator(
                         from_residual_method,
                         vec![Expression {
                             kind: LocalBindingValueExpression {
-                                binding_ident: residual_local,
+                                local_id: residual_local,
                                 span: span.clone(),
                             }
                             .into(),

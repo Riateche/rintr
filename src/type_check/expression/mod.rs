@@ -40,9 +40,12 @@ mod while_loop;
 pub use self::{
     cast::{CastAction, NumberSource, NumberTarget},
     deref::{coerce_deref, coerce_pointer},
+    field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
+    local_binding_value::LocalBindingValueExpression,
     macro_::MacroKind,
-    struct_or_variant::StructOrVariantExpression,
+    struct_or_variant::{FieldValue, StructOrVariantExpression},
+    unary::UnaryExpression,
 };
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
@@ -51,14 +54,13 @@ use {
     self::{
         array::ArrayExpression, assign::AssignExpression, binary::BinaryExpression,
         block::BlockExpression, break_::BreakExpression, call::CallExpression,
-        cast::CastExpression, const_::ConstExpression, field_access::FieldAccessExpression,
-        for_loop::ForLoopExpression, group::GroupExpression, if_::IfExpression,
-        if_let::IfLetExpression, index::IndexExpression, literal::LiteralExpression,
-        local_binding_value::LocalBindingValueExpression, loop_::LoopExpression,
-        macro_::MacroExpression, match_::MatchExpression, method_call::MethodCallExpression,
+        cast::CastExpression, const_::ConstExpression, for_loop::ForLoopExpression,
+        group::GroupExpression, if_::IfExpression, if_let::IfLetExpression, index::IndexExpression,
+        literal::LiteralExpression, loop_::LoopExpression, macro_::MacroExpression,
+        match_::MatchExpression, method_call::MethodCallExpression,
         parenthesized::ParenthesizedExpression, path::parse_path_expression,
         range::RangeExpression, reference::ReferenceExpression, repeat::RepeatExpression,
-        return_::ReturnExpression, tuple::TupleExpression, unary::UnaryExpression,
+        return_::ReturnExpression, tuple::TupleExpression,
         unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
         while_loop::WhileLoopExpression,
     },

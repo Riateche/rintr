@@ -11,13 +11,13 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalBindingValueExpression {
-    pub binding_ident: LocalId,
+    pub local_id: LocalId,
     pub span: Span,
 }
 
 impl LocalBindingValueExpression {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let type_ = context.local_type(&self.binding_ident)?;
+        let type_ = context.local_type(&self.local_id)?;
         context.equalize_types(&type_, &self.span, self_type, None)
     }
 
