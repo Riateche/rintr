@@ -26,7 +26,7 @@ use {
             ClosureType, FnType, PointerType, TupleType, Type, syn_return_type_to_type,
             syn_type_to_type,
         },
-        type_check::{FunctionAnalysisInput, FunctionBody, SynFn},
+        type_check::{ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn},
     },
     derive_more::From,
     proc_macro2::Span,
@@ -459,26 +459,36 @@ impl FunctionDefinition {
 
     pub fn new_closure(
         closure_type: &ClosureType,
+        closure_kind: ClosureKind,
         spans: &ClosureSpans,
         arguments: Vec<Type>,
         return_type: Type,
         definitions: &Definitions<'_>,
     ) -> Result<Self> {
-        // TODO: Fn/FnMut/FnOnce
-        let trait_item = definitions
-            .item_graph
-            .trait_item(&WELL_KNOWN_TRAITS.fn_)?
-            .clone();
+        let trait_path = match closure_kind {
+            ClosureKind::Fn => &WELL_KNOWN_TRAITS.fn_,
+            ClosureKind::FnMut => &WELL_KNOWN_TRAITS.fn_mut,
+            ClosureKind::FnOnce => &WELL_KNOWN_TRAITS.fn_once,
+        };
+        let trait_fn_ident = match closure_kind {
+            ClosureKind::Fn => "call",
+            ClosureKind::FnMut => "call_mut",
+            ClosureKind::FnOnce => "call_once",
+        };
+        let trait_item = definitions.item_graph.trait_item(trait_path)?.clone();
 
         // TODO: &self/&mut self/self
-        let receiver_type = Type::new_ref(closure_type.clone().into());
+        let receiver_type = match closure_kind {
+            ClosureKind::Fn => Type::new_ref(closure_type.clone().into()),
+            ClosureKind::FnMut => Type::new_ref_mut(closure_type.clone().into()),
+            ClosureKind::FnOnce => closure_type.clone().into(),
+        };
         let fn_args = once(receiver_type)
             .chain(arguments.iter().cloned())
             .collect();
 
         Ok(Self(Arc::new(FunctionDefinitionInner {
-            // TODO: call/call_mut/call_once
-            ident: Ident::new("call", spans.or1_token.span.clone()),
+            ident: Ident::new(trait_fn_ident, spans.or1_token.span.clone()),
             // TODO: set real trait params
             impl_or_trait_params: None,
             self_type: Some(closure_type.clone().into()),
