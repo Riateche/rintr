@@ -11,7 +11,7 @@ use {
 };
 
 /// Where the value a block reaches its end with comes from.
-enum ReturnedValue<'a> {
+pub enum ReturnedValue<'a> {
     /// A statement diverges, so the block never reaches its end: `fn f() -> u32 {
     /// return 1; }` is not a block of type `()`. Its type is `Never`, reported against
     /// that statement -- unless it is a labeled block, whose type its `break`s decide.
@@ -80,7 +80,7 @@ impl Block {
         Ok(())
     }
 
-    fn returned_value(&self) -> ReturnedValue<'_> {
+    pub fn returned_value(&self) -> ReturnedValue<'_> {
         if let Some(expr) = self
             .statements
             .iter()

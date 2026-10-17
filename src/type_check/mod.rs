@@ -13,6 +13,7 @@
 
 mod binding;
 mod block;
+mod closure;
 mod const_;
 mod context;
 mod expression;
