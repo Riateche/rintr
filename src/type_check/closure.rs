@@ -1,9 +1,20 @@
 use {
     super::{block, expression::ExpressionKind, local::LocalInitValue, statement::Statement},
-    crate::type_check::{LocalId, block::Block, expression::Expression},
+    crate::{
+        definitions::Knowns,
+        packages::Definitions,
+        type_check::{LocalId, block::Block, expression::Expression},
+    },
     indexmap::{IndexMap, map::Entry},
     std::cmp::max,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ClosureKind {
+    Fn,
+    FnMut,
+    FnOnce,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CaptureMode {
@@ -78,96 +89,108 @@ pub fn block_to_place(block: &Block) -> Option<LocalId> {
     }
 }
 
-pub fn expr_captures(expr: &Expression) -> Captures {
+pub fn expr_captures(expr: &Expression, definitions: Definitions<'_>, knowns: &Knowns) -> Captures {
+    let d = definitions;
+    let k = knowns;
     let mut captures = Captures::new();
     match &expr.kind {
         ExpressionKind::Array(expr) => {
             for expr in &expr.elements {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::Assign(expr) => {
             if let Some(place) = expr_to_place(&expr.left) {
                 captures.add(place, CaptureMode::RefMut);
             }
-            captures.extend(expr_captures(&expr.right));
+            captures.extend(expr_captures(&expr.right, d, k));
         }
-        ExpressionKind::Block(expr) => captures.extend(block_captures(&expr.block)),
+        ExpressionKind::Block(expr) => captures.extend(block_captures(&expr.block, d, k)),
         ExpressionKind::Break(expr) => {
             if let Some(expr) = &expr.value {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::Call(expr) => {
-            captures.extend(expr_captures(&expr.callable));
+            captures.extend(expr_captures(&expr.callable, d, k));
             for expr in &expr.arguments {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::Cast(expr) => {
-            captures.extend(expr_captures(&expr.base));
+            captures.extend(expr_captures(&expr.base, d, k));
         }
-        ExpressionKind::Closure(expr) => captures.extend(expr_captures(&expr.body)),
+        ExpressionKind::Closure(expr) => captures.extend(expr_captures(&expr.body, d, k)),
         ExpressionKind::Continue(_) => {}
-        ExpressionKind::FieldAccess(expr) => {
-            if let Some(place) = expr_to_place(&expr.base) {
-                captures.add(place, CaptureMode::Move);
+        ExpressionKind::FieldAccess(field_access) => {
+            if let Some(place) = expr_to_place(&field_access.base) {
+                let mode = if definitions.is_copy(&expr.type_, knowns) {
+                    CaptureMode::Ref
+                } else {
+                    CaptureMode::Move
+                };
+                captures.add(place, mode);
             } else {
-                captures.extend(expr_captures(&expr.base));
+                captures.extend(expr_captures(&field_access.base, d, k));
             }
         }
         ExpressionKind::ForLoop(expr) => {
-            captures.extend(expr_captures(&expr.iterator));
-            captures.extend(block_captures(&expr.body));
+            captures.extend(expr_captures(&expr.iterator, d, k));
+            captures.extend(block_captures(&expr.body, d, k));
         }
-        ExpressionKind::Group(expr) => captures.extend(expr_captures(&expr.inner)),
-        ExpressionKind::Parenthesized(expr) => captures.extend(expr_captures(&expr.inner)),
-        ExpressionKind::Loop(expr) => captures.extend(block_captures(&expr.body)),
+        ExpressionKind::Group(expr) => captures.extend(expr_captures(&expr.inner, d, k)),
+        ExpressionKind::Parenthesized(expr) => captures.extend(expr_captures(&expr.inner, d, k)),
+        ExpressionKind::Loop(expr) => captures.extend(block_captures(&expr.body, d, k)),
         ExpressionKind::If(expr) => {
-            captures.extend(expr_captures(&expr.condition));
-            captures.extend(block_captures(&expr.then));
+            captures.extend(expr_captures(&expr.condition, d, k));
+            captures.extend(block_captures(&expr.then, d, k));
             if let Some(expr) = &expr.else_ {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::IfLet(expr) => {
-            captures.extend(expr_captures(&expr.scrutinee));
-            captures.extend(block_captures(&expr.then));
+            captures.extend(expr_captures(&expr.scrutinee, d, k));
+            captures.extend(block_captures(&expr.then, d, k));
             if let Some(expr) = &expr.else_ {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::Literal(_) => {}
         ExpressionKind::Macro(expr) => {
             for expr in &expr.arguments {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::Match(expr) => {
-            captures.extend(expr_captures(&expr.base));
+            captures.extend(expr_captures(&expr.base, d, k));
             for arm in &expr.arms {
                 if let Some(expr) = &arm.guard {
-                    captures.extend(expr_captures(expr));
+                    captures.extend(expr_captures(expr, d, k));
                 }
-                captures.extend(expr_captures(&arm.body))
+                captures.extend(expr_captures(&arm.body, d, k))
             }
         }
         ExpressionKind::FunctionPointer(_) => {}
-        ExpressionKind::LocalBindingValue(expr) => {
-            captures.add(expr.local_id.clone(), CaptureMode::Move);
+        ExpressionKind::LocalBindingValue(local) => {
+            let mode = if definitions.is_copy(&expr.type_, knowns) {
+                CaptureMode::Ref
+            } else {
+                CaptureMode::Move
+            };
+            captures.add(local.local_id.clone(), mode);
         }
         ExpressionKind::UnitStructOrVariantValue(_) => {}
         ExpressionKind::Const(_) => {}
         ExpressionKind::ConstParameter(_) => {}
         ExpressionKind::Range(expr) => {
             if let Some(expr) = &expr.start {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
             if let Some(expr) = &expr.end {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
-        ExpressionKind::Repeat(expr) => captures.extend(expr_captures(&expr.value)),
+        ExpressionKind::Repeat(expr) => captures.extend(expr_captures(&expr.value, d, k)),
         ExpressionKind::Reference(expr) => {
             if let Some(place) = expr_to_place(&expr.base) {
                 captures.add(
@@ -179,68 +202,70 @@ pub fn expr_captures(expr: &Expression) -> Captures {
                     },
                 );
             } else {
-                captures.extend(expr_captures(&expr.base));
+                captures.extend(expr_captures(&expr.base, d, k));
             }
         }
         ExpressionKind::Return(expr) => {
             if let Some(expr) = &expr.value {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::StructOrVariant(expr) => {
             for field in &expr.fields {
-                captures.extend(expr_captures(&field.value));
+                captures.extend(expr_captures(&field.value, d, k));
             }
         }
         ExpressionKind::Tuple(expr) => {
             for expr in &expr.fields {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
         ExpressionKind::WhileLoop(expr) => {
-            captures.extend(expr_captures(&expr.condition));
-            captures.extend(block_captures(&expr.body));
+            captures.extend(expr_captures(&expr.condition, d, k));
+            captures.extend(block_captures(&expr.body, d, k));
         }
         ExpressionKind::Binary(expr) => {
-            captures.extend(expr_captures(&expr.left));
-            captures.extend(expr_captures(&expr.right));
+            captures.extend(expr_captures(&expr.left, d, k));
+            captures.extend(expr_captures(&expr.right, d, k));
         }
         ExpressionKind::Unary(expr) => {
             if let Some(place) = expr_to_place(&expr.base) {
                 captures.add(place.clone(), CaptureMode::Move);
             } else {
-                captures.extend(expr_captures(&expr.base));
+                captures.extend(expr_captures(&expr.base, d, k));
             }
         }
-        ExpressionKind::Unsize(expr) => captures.extend(expr_captures(&expr.base)),
+        ExpressionKind::Unsize(expr) => captures.extend(expr_captures(&expr.base, d, k)),
         ExpressionKind::Index(expr) => {
-            captures.extend(expr_captures(&expr.base));
-            captures.extend(expr_captures(&expr.index));
+            captures.extend(expr_captures(&expr.base, d, k));
+            captures.extend(expr_captures(&expr.index, d, k));
         }
         ExpressionKind::MethodCall(expr) => {
-            captures.extend(expr_captures(&expr.receiver));
+            captures.extend(expr_captures(&expr.receiver, d, k));
             for expr in &expr.arguments {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, d, k));
             }
         }
     }
     captures
 }
 
-pub fn block_captures(block: &Block) -> Captures {
+pub fn block_captures(block: &Block, definitions: Definitions<'_>, knowns: &Knowns) -> Captures {
     let mut captures = Captures::new();
     for statement in &block.statements {
         match statement {
             Statement::Local(local) => {
                 if let Some(init_value) = &local.init_value {
                     match init_value {
-                        LocalInitValue::Expression(expr) => captures.extend(expr_captures(expr)),
+                        LocalInitValue::Expression(expr) => {
+                            captures.extend(expr_captures(expr, definitions, knowns))
+                        }
                         LocalInitValue::Argument(_) => {}
                     }
                 }
             }
             Statement::Expr(expr, _semi) => {
-                captures.extend(expr_captures(expr));
+                captures.extend(expr_captures(expr, definitions, knowns));
             }
         }
     }

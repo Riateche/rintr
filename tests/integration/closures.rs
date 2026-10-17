@@ -1,4 +1,4 @@
-use crate::runner::assert_output;
+use crate::{assert_error, runner::assert_output};
 
 #[test]
 fn simple_closure() {
@@ -91,6 +91,114 @@ fn closure_capture_by_ref_multiple_uses() {
         "
         5
         2
+        ",
+    );
+}
+
+#[test]
+fn closure_capture_by_move() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl S {
+            fn into_inner(self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let s = S(2);
+            let c = |x| {
+                x + s.into_inner()
+            };
+            println!("{}", c(1u32));
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+#[test]
+fn closure_capture_by_move_unavailable_after_use() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl S {
+            fn into_inner(self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let s = S(2);
+            let c = |x| {
+                x + s.into_inner()
+            };
+            println!("{}", c(1u32));
+            println!("{}", s.0);
+        }
+        "#, @r#"
+    Error: attempt to use `s.0` without initializing it
+        ╭─[ main.rs:15:20 ]
+        │
+     15 │     println!("{}", s.0);
+        │                    ─┬─
+        │                     ╰─── uninitialized
+    ────╯
+    "#);
+}
+
+#[test]
+fn closure_capture_by_move_cannot_be_called_twice() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl S {
+            fn into_inner(self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let s = S(2);
+            let c = |x| {
+                x + s.into_inner()
+            };
+            println!("{}", c(1u32));
+            println!("{}", c(2u32));
+        }
+        "#, @r#"
+    Error: attempt to use binding `c` without initializing it
+        ╭─[ main.rs:15:20 ]
+        │
+     15 │     println!("{}", c(2u32));
+        │                    ┬
+        │                    ╰── uninitialized
+    ────╯
+    "#);
+}
+
+#[test]
+fn closure_mutates_capture() {
+    assert_output(
+        r#"
+        fn main() {
+        let b = 3;
+            let a = |x| b += x;
+            a(2);
+            println!("{}", b);
+            a(3);
+            println!("{}", b);
+        }
+        "#,
+        "
+        5
+        8
         ",
     );
 }
