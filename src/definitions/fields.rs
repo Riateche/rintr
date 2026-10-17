@@ -264,6 +264,15 @@ pub struct FieldDefinition {
 }
 
 impl FieldDefinition {
+    pub fn new(ident: Option<Ident>, type_: Type, index: usize, span: Span) -> Self {
+        Self {
+            ident,
+            type_,
+            index,
+            span,
+        }
+    }
+
     pub fn parse(
         context: Definitions<'_>,
         scope_path: &ScopePath,

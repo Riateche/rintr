@@ -98,9 +98,9 @@ impl Expression {
         let span = self.span.clone();
         match &self.kind {
             // Places: memory that already exists.
-            ExpressionKind::LocalBindingValue(expression) => Ok(Lowered::Place(Place::local(
-                expression.binding_ident.clone(),
-            ))),
+            ExpressionKind::LocalBindingValue(expression) => {
+                Ok(Lowered::Place(Place::local(expression.local_id.clone())))
+            }
             ExpressionKind::Group(expression) => expression.inner.lower(ctx, destination, out),
             ExpressionKind::Parenthesized(expression) => {
                 expression.inner.lower(ctx, destination, out)
