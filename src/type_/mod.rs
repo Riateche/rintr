@@ -528,6 +528,14 @@ impl Type {
             None
         }
     }
+
+    pub fn as_ref(&self) -> Option<&RefType> {
+        if let Self::Ref(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 /// Iterator over a type and all types nested inside it. See [`Type::all_inner_types`].

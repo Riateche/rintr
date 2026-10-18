@@ -326,16 +326,20 @@ impl MemoryLayout {
                 kind: MemoryLayoutKind::Single,
             })),
             Type::Closure(type_) => {
-                let definition = context
+                let resolved_closure = context
                     .package_caches(type_.closure_scope_path().package_id())?
-                    .closure_structs
+                    .resolved_closures
                     .lock()
                     .get(type_)
                     .context(ErrorLevel::Detailed, "missing closure struct definition")?
                     .clone();
 
                 let Some((field_layouts, size)) = fields_layout(
-                    definition.fields().fields().map(|f| (f.ident(), f.type_())),
+                    resolved_closure
+                        .struct_definition
+                        .fields()
+                        .fields()
+                        .map(|f| (f.ident(), f.type_())),
                     false,
                     0,
                     context,
