@@ -16,7 +16,7 @@ use {
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{EnumType, StructType, Type, syn_type_to_type},
+        type_::{EnumType, StructType, TupleType, Type, syn_type_to_type},
         type_check::UnknownFactory,
     },
     itertools::{EitherOrBoth, Itertools},
@@ -27,7 +27,7 @@ pub fn parse_params(
     ctx: &mut SegmentContext,
     item_params: &[Parameter],
 ) -> Result<Vec<ParameterValue>> {
-    let arguments = match &ctx.segment.arguments {
+    match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
             ErrorId::Internal,
             &ctx.segment.ident,
@@ -35,29 +35,42 @@ pub fn parse_params(
             "no generic arguments here",
             ctx.error_level,
         )),
-        syn::PathArguments::AngleBracketed(arguments) => arguments,
-        syn::PathArguments::Parenthesized(_) => {
-            bail!(unsupported(
-                &ctx.segment.arguments,
-                "parenthesized generics",
-                ctx.error_level
-            ))
+        syn::PathArguments::AngleBracketed(arguments) => parse_param_values(
+            ResolutionContext {
+                definitions: ctx
+                    .interpreter
+                    .require_definitions(ctx.path, ctx.error_level)?,
+                scope_path: ctx.original_scope_path,
+                knowns: ctx.knowns,
+                error_level: ctx.error_level,
+            },
+            ctx.path_context,
+            ctx.unknown_factory.as_deref_mut(),
+            item_params,
+            arguments,
+        ),
+        syn::PathArguments::Parenthesized(arguments) => {
+            // Fn traits only.
+            // TODO: validate trait
+            let mut parsed_arguments = Vec::new();
+            for argument in &arguments.inputs {
+                parsed_arguments.push(syn_type_to_type(
+                    ctx.interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?,
+                    ctx.original_scope_path,
+                    argument,
+                    ctx.path_context,
+                    ctx.knowns,
+                    ctx.unknown_factory.as_deref_mut(),
+                    ctx.error_level,
+                )?);
+            }
+            // TODO: parse and use output type
+            Ok(vec![ParameterValue::Type(
+                TupleType::new(parsed_arguments).into(),
+            )])
         }
-    };
-    parse_param_values(
-        ResolutionContext {
-            definitions: ctx
-                .interpreter
-                .require_definitions(ctx.path, ctx.error_level)?,
-            scope_path: ctx.original_scope_path,
-            knowns: ctx.knowns,
-            error_level: ctx.error_level,
-        },
-        ctx.path_context,
-        ctx.unknown_factory.as_deref_mut(),
-        item_params,
-        arguments,
-    )
+    }
 }
 
 /// Evaluate an explicit generic argument list against a declaration's parameters.
