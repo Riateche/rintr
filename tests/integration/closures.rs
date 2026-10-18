@@ -202,3 +202,27 @@ fn closure_mutates_capture() {
         ",
     );
 }
+
+#[test]
+fn closure_in_generic_fn() {
+    assert_output(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            let mut i = 0;
+            while i < 3 {
+                f(i);
+                i += 1;
+            }
+        }
+
+        fn main() {
+            g(|v| println!("{}", v));
+        }
+        "#,
+        "
+        0
+        1
+        2
+        ",
+    );
+}

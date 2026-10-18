@@ -1581,7 +1581,6 @@ impl<'a> ResolverEnv<'a> {
 /// `Copy`, so it passes like the `&InterpreterContext` it replaced.
 #[derive(Debug, Clone, Copy)]
 pub struct Definitions<'a> {
-    /// Named `scopes` because that is what the vast majority of uses are: scope lookups.
     pub item_graph: ItemGraph<'a>,
     pub memory: &'a Memory,
     pub stack_config: StackConfig,
