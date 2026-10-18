@@ -186,36 +186,19 @@ pub fn resolve_function_or_const(
             match input {
                 syn::FnArg::Receiver(receiver) => {
                     let self_ident = Ident::new("self", receiver.self_token.span.clone());
-                    let self_binding = LocalId::new(self_ident.clone());
+                    let self_local_id = LocalId::new(self_ident.clone());
                     context
                         .binding_frames
                         .last_mut()?
-                        .add_binding(Binding::new(self_binding.clone()));
-                    context.locals.insert(self_binding.clone(), type_.clone());
-                    // `self` is an argument like any other. Giving it a local of its own
-                    // is what lets the body reach the receiver value by position; the
-                    // binding above only exists to resolve names during analysis.
-                    let syn_pattern = syn::PatIdent {
-                        attrs: Vec::new(),
-                        by_ref: None,
-                        // `receiver.mutability` is the `mut` of `&mut self`, which the
-                        // type already carries — it does not make the binding mutable.
-                        mutability: None,
-                        ident: self_ident,
-                        subpat: None,
-                    };
-                    arg_locals.push(Local {
-                        pattern: Pattern::new_binding(
-                            self_binding,
-                            type_.clone(),
-                            syn_pattern,
-                            context.definitions,
-                        ),
-                        type_ascription: Some(type_.clone()),
-                        init_value: Some(LocalInitValue::Argument(pos)),
-                        diverge: None,
-                        span: receiver.span().into_owned(),
-                    });
+                        .add_binding(Binding::new(self_local_id.clone()));
+                    context.locals.insert(self_local_id.clone(), type_.clone());
+                    arg_locals.push(create_self_local(
+                        context.definitions,
+                        self_ident,
+                        self_local_id,
+                        type_.clone(),
+                        receiver.span().into_owned(),
+                    ));
                 }
                 syn::FnArg::Typed(pat_type) => {
                     let local = Local {
@@ -400,4 +383,37 @@ fn resolve_locals_and_block(
     };
     results.add(r);
     results.into()
+}
+
+pub fn create_self_local(
+    definitions: Definitions<'_>,
+    self_ident: Ident,
+    self_local_id: LocalId,
+    self_arg_type: Type,
+    span: Span,
+) -> Local {
+    // `self` is an argument like any other. Giving it a local of its own
+    // is what lets the body reach the receiver value by position; the
+    // binding above only exists to resolve names during analysis.
+    let syn_pattern = syn::PatIdent {
+        attrs: Vec::new(),
+        by_ref: None,
+        // `receiver.mutability` is the `mut` of `&mut self`, which the
+        // type already carries — it does not make the binding mutable.
+        mutability: None,
+        ident: self_ident,
+        subpat: None,
+    };
+    Local {
+        pattern: Pattern::new_binding(
+            self_local_id,
+            self_arg_type.clone(),
+            syn_pattern,
+            definitions,
+        ),
+        type_ascription: Some(self_arg_type),
+        init_value: Some(LocalInitValue::Argument(0)),
+        diverge: None,
+        span,
+    }
 }
