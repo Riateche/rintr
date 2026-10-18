@@ -6,6 +6,7 @@ use {
         execution::MemoryRef,
         layout::MemoryLayout,
         packages::Definitions,
+        type_::ClosureType,
     },
     itertools::Itertools,
     serde::{Deserialize, Serialize},
@@ -80,10 +81,28 @@ impl StructType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
-        let definition = context
-            .item_graph
-            .struct_item(&self.struct_scope_path)?
-            .definition(context, error_level)?;
+        let is_closure = self
+            .struct_scope_path
+            .last()
+            .context(ErrorLevel::Detailed, "empty scope path")?
+            .is_closure();
+
+        let definition = if is_closure {
+            let resolved_closures = context
+                .package_caches(self.struct_scope_path.package_id())?
+                .resolved_closures
+                .lock();
+            resolved_closures
+                .get(&ClosureType::new(self.struct_scope_path.clone()))
+                .context(error_level, "unresolved closure")?
+                .struct_definition
+                .clone()
+        } else {
+            context
+                .item_graph
+                .struct_item(&self.struct_scope_path)?
+                .definition(context, error_level)?
+        };
         let mapping = definition.params().create_mapping(&self.params)?;
         let substitution_context = SubstitutionContext::new(context, &mapping, knowns, error_level);
         // Verified before the cache is consulted, so a failure caused by the caller's knowns is

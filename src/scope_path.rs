@@ -98,6 +98,11 @@ impl ScopePathComponent {
     pub fn is_module(&self) -> bool {
         matches!(self, Self::Module(..))
     }
+
+    #[must_use]
+    pub fn is_closure(&self) -> bool {
+        matches!(self, Self::Closure(..))
+    }
 }
 
 // TODO: cheaper construction and cloning
