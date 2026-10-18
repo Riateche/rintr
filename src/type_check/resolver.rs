@@ -293,7 +293,6 @@ pub fn resolve_function_or_const(
     }
 
     tracing::trace!("resolved: {block_or_expr:#?}");
-    desugar_closures(&mut context, &mut block_or_expr)?;
     drop(context);
     binding_frames.close()?;
 
@@ -382,6 +381,7 @@ fn resolve_locals_and_block(
         }
     };
     results.add(r);
+    results.add(desugar_closures(context, block));
     results.into()
 }
 

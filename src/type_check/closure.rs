@@ -198,6 +198,11 @@ fn desugar_closure(
     let ExpressionKind::Closure(closure) = &mut expr.kind else {
         return Ok(None);
     };
+    if closure.arguments.iter().any(|arg| arg.type_.has_unknowns())
+        || closure.body.type_.has_unknowns()
+    {
+        return Ok(None);
+    }
     // Collect all locals of the closure.
     let closure_locals_without_self_arg = collect_closure_locals(closure)?;
 
@@ -205,6 +210,12 @@ fn desugar_closure(
     // and determine their capture mode and the overall required capture mode.
     let (captures, closure_kind) =
         collect_closure_captures(context, closure, &closure_locals_without_self_arg)?;
+    if captures
+        .values()
+        .any(|(_, field)| field.type_().has_unknowns())
+    {
+        return Ok(None);
+    }
 
     // Create locals for accessing the closure's arguments, just like we do for regular functions.
     let self_ident = Ident::new("self", closure.spans.or1_token.span.clone());
@@ -261,18 +272,17 @@ fn desugar_closure(
         Ok(())
     })?;
 
-    let closure_arg_types = closure
-        .arguments
-        .iter()
-        .map(|arg| arg.type_.clone())
-        .collect_vec();
     let closure_return_type = closure.body.type_.clone();
     // Create `FunctionDefinition` for calling the closure.
     let fn_definition = FunctionDefinition::new_closure(
         &closure_type,
         closure_kind,
         &closure.spans,
-        closure_arg_types.clone(),
+        closure
+            .arguments
+            .iter()
+            .map(|arg| arg.type_.clone())
+            .collect_vec(),
         closure_return_type.clone(),
         context.definitions,
     )?;
@@ -367,14 +377,14 @@ fn desugar_closure(
     // Replace closure expression with struct constructor that stores captures in the closure struct.
     let constructor_fields = captures
         .iter()
-        .map(|(local_id, (mode, field))| {
+        .map(|(local_id, (mode, _field))| {
             let local_value = Expression {
                 kind: LocalBindingValueExpression {
                     local_id: local_id.clone(),
                     span: expr.span.clone(),
                 }
                 .into(),
-                type_: field.type_().clone(),
+                type_: context.local_type(local_id)?,
                 span: expr.span.clone(),
             };
             let field_value = match mode {
@@ -382,13 +392,13 @@ fn desugar_closure(
                 CaptureMode::RefMut => Expression::new_reference(local_value, true),
                 CaptureMode::Move => local_value,
             };
-            FieldValue {
+            Ok(FieldValue {
                 value: Box::new(field_value),
                 member: syn::Member::Named(local_id.ident().clone()),
                 span: expr.span.clone(),
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     expr.kind = ExpressionKind::StructOrVariant(StructOrVariantExpression {
         definition: resolved.struct_definition.clone().into(),
         fields: constructor_fields,
@@ -396,6 +406,12 @@ fn desugar_closure(
         path_span: closure.spans.or1_token.span.clone(),
         span: closure.spans.full.clone(),
     });
+    expr.type_ = resolved.struct_definition.as_type().into();
+    context.new_type_substitutions.insert_type_mapping(
+        closure_type.into(),
+        resolved.struct_definition.as_type().into(),
+    );
+
     Ok(Some(resolved))
 }
 
@@ -554,7 +570,7 @@ pub fn desugar_closures(
     context: &mut AnalysisContext<'_>,
     block_or_expr: &mut BlockOrExpression,
 ) -> Result<()> {
-    let mut closure_impls = IndexMap::new();
+    let mut new_closure_impls = IndexMap::new();
 
     visit_mut(block_or_expr.node_mut(), &mut |node| {
         let NodeMut::Expression(expr) = node else {
@@ -562,7 +578,7 @@ pub fn desugar_closures(
         };
 
         if let Some(impls) = desugar_closure(context, expr)? {
-            closure_impls.insert(impls.closure_scope_path.clone(), impls);
+            new_closure_impls.insert(impls.closure_scope_path.clone(), impls);
         }
         Ok(())
     })?;
@@ -575,7 +591,7 @@ pub fn desugar_closures(
             return Ok(());
         };
         if let Type::Closure(closure_type) = &mut call.callable.type_ {
-            let impls = closure_impls
+            let impls = new_closure_impls
                 .get(closure_type.closure_scope_path())
                 .context(ErrorLevel::Detailed, "missing closure fn")?;
             let main_closure_fn = match impls.kind {
