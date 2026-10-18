@@ -475,6 +475,7 @@ impl FunctionDefinition {
             ClosureKind::FnMut => "call_mut",
             ClosureKind::FnOnce => "call_once",
         };
+        let trait_fn_ident = Ident::new(trait_fn_ident, spans.or1_token.span.clone());
         let trait_item = definitions.item_graph.trait_item(trait_path)?.clone();
 
         // TODO: &self/&mut self/self
@@ -486,9 +487,13 @@ impl FunctionDefinition {
         let fn_args = once(receiver_type)
             .chain(arguments.iter().cloned())
             .collect();
+        // Add an extra path component to disambiguate implementations of different traits (Fn/FnMut/FnOnce).
+        let fn_scope_path = closure_type
+            .closure_scope_path()
+            .join(ScopePathComponent::Function(trait_fn_ident.clone()));
 
         Ok(Self(Arc::new(FunctionDefinitionInner {
-            ident: Ident::new(trait_fn_ident, spans.or1_token.span.clone()),
+            ident: trait_fn_ident,
             // TODO: set real trait params
             impl_or_trait_params: None,
             self_type: Some(closure_type.clone().into()),
@@ -502,7 +507,7 @@ impl FunctionDefinition {
             implementation: FunctionImplementation::Closure(spans.full.clone()),
             has_receiver_argument: true,
             fn_type: FnType::new(fn_args, return_type),
-            fn_scope_path: closure_type.closure_scope_path().clone(),
+            fn_scope_path,
             builtin: None,
         })))
     }

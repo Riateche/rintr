@@ -45,7 +45,9 @@ pub enum CaptureMode {
 pub struct ClosureImpls {
     pub closure_scope_path: ScopePath,
     pub kind: ClosureKind,
-    pub function: FunctionDefinition,
+    pub fn_: Option<FunctionDefinition>,
+    pub fn_mut: Option<FunctionDefinition>,
+    pub fn_once: FunctionDefinition,
 }
 
 fn collect_closure_locals(closure: &ClosureExpression) -> Result<IndexMap<LocalId, Type>> {
@@ -310,7 +312,7 @@ pub fn desugar_closure(
         .definitions
         .package_caches(closure.scope_path.package_id())?
         .function_bodies
-        .insert(closure.scope_path.clone(), body)?;
+        .insert(fn_definition.fn_scope_path().clone(), body)?;
 
     // Replace closure expression with struct constructor that stores captures in the closure struct.
     let constructor_fields = captures
@@ -344,10 +346,33 @@ pub fn desugar_closure(
         path_span: closure.spans.or1_token.span.clone(),
         span: closure.spans.full.clone(),
     });
+    let fn_;
+    let fn_mut;
+    let fn_once;
+    match closure_kind {
+        ClosureKind::Fn => {
+            fn_once = fn_definition.clone(); // TODO
+            fn_mut = Some(fn_definition.clone()); // TODO
+            fn_ = Some(fn_definition);
+        }
+        ClosureKind::FnMut => {
+            fn_once = fn_definition.clone(); // TODO
+            fn_mut = Some(fn_definition);
+            fn_ = None;
+        }
+        ClosureKind::FnOnce => {
+            fn_once = fn_definition;
+            fn_mut = None;
+            fn_ = None;
+        }
+    }
+
     Ok(Some(ClosureImpls {
         closure_scope_path: closure_type.closure_scope_path().clone(),
         kind: closure_kind,
-        function: fn_definition,
+        fn_,
+        fn_mut,
+        fn_once,
     }))
 }
 
@@ -379,10 +404,20 @@ pub fn desugar_closures(
             let impls = closure_impls
                 .get(closure_type.closure_scope_path())
                 .context(ErrorLevel::Detailed, "missing closure fn")?;
+            let main_closure_fn = match impls.kind {
+                ClosureKind::Fn => impls
+                    .fn_
+                    .clone()
+                    .context(ErrorLevel::Detailed, "missing main closure fn")?,
+                ClosureKind::FnMut => impls
+                    .fn_mut
+                    .clone()
+                    .context(ErrorLevel::Detailed, "missing main closure fn")?,
+                ClosureKind::FnOnce => impls.fn_once.clone(),
+            };
             let new_callable = Expression {
-                kind: FunctionPointerExpression::new(impls.function.clone(), &call.callable.span)
-                    .into(),
-                type_: impls.function.fn_type().clone().into(),
+                type_: main_closure_fn.fn_type().clone().into(),
+                kind: FunctionPointerExpression::new(main_closure_fn, &call.callable.span).into(),
                 span: call.callable.span.clone(),
             };
 
