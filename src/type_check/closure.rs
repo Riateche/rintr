@@ -120,6 +120,73 @@ fn collect_closure_captures(
     Ok((captures, closure_kind))
 }
 
+fn desugar_capture_usage(
+    expr: &mut Expression,
+    captures: &CapturesMap,
+    closure_type: &ClosureType,
+    closure_kind: ClosureKind,
+    struct_definition: &StructDefinition,
+    self_local_id: &LocalId,
+    self_arg_type: &Type,
+) -> Result<()> {
+    let ExpressionKind::LocalBindingValue(kind) = &mut expr.kind else {
+        return Ok(());
+    };
+    let Some((mode, field)) = captures.get(&kind.local_id) else {
+        return Ok(());
+    };
+    let self_value_expr = Expression {
+        kind: LocalBindingValueExpression {
+            local_id: self_local_id.clone(),
+            span: expr.span.clone(),
+        }
+        .into(),
+        type_: closure_type.clone().into(),
+        span: expr.span.clone(),
+    };
+    let field_access = ExpressionKind::FieldAccess(FieldAccessExpression {
+        kind: Some(FieldAccessKind::Struct(struct_definition.clone())),
+        base: Box::new(match closure_kind {
+            ClosureKind::Fn | ClosureKind::FnMut => Expression {
+                kind: UnaryExpression {
+                    base: Box::new(self_value_expr),
+                    is_mutable_place: false,
+                    op: syn::UnOp::Deref(Token![*](expr.span.clone())),
+                    span: expr.span.clone(),
+                }
+                .into(),
+                type_: self_arg_type.clone(),
+                span: expr.span.clone(),
+            },
+            ClosureKind::FnOnce => self_value_expr,
+        }),
+        is_mutable_place: false,
+        member: syn::Member::Named(kind.local_id.ident().clone()),
+        base_span: expr.span.clone(),
+        span: expr.span.clone(),
+    });
+    match mode {
+        CaptureMode::Ref | CaptureMode::RefMut => {
+            expr.kind = UnaryExpression {
+                base: Box::new(Expression {
+                    kind: field_access,
+                    type_: field.type_().clone(),
+                    span: expr.span.clone(),
+                }),
+                is_mutable_place: false,
+                op: syn::UnOp::Deref(Token![*](expr.span.clone())),
+                span: expr.span.clone(),
+            }
+            .into()
+        }
+        CaptureMode::Move => {
+            expr.kind = field_access;
+        }
+    }
+
+    Ok(())
+}
+
 pub fn desugar_closure(
     context: &mut AnalysisContext<'_>,
     expr: &mut Expression,
@@ -189,6 +256,24 @@ pub fn desugar_closure(
         ErrorLevel::Detailed,
         "duplicate closure struct"
     );
+
+    // Replace usage of captures with `self.<capture_name>`.
+    visit_mut(NodeMut::Expression(&mut closure.body), &mut |node| {
+        if let NodeMut::Expression(expr) = node {
+            desugar_capture_usage(
+                expr,
+                &captures,
+                &closure_type,
+                closure_kind,
+                &struct_definition,
+                &self_local_id,
+                &self_arg_type,
+            )?;
+        }
+        Ok(())
+    })?;
+
+    // Create `FunctionDefinition` for calling the closure.
     let fn_definition = FunctionDefinition::new_closure(
         &closure_type,
         closure_kind,
@@ -201,65 +286,8 @@ pub fn desugar_closure(
         closure.body.type_.clone(),
         &context.definitions,
     )?;
-    // Replace usage of captures with `self.<capture_name>`.
-    visit_mut(NodeMut::Expression(&mut closure.body), &mut |node| {
-        if let NodeMut::Expression(expr) = node
-            && let ExpressionKind::LocalBindingValue(kind) = &mut expr.kind
-        {
-            if let Some((mode, field)) = captures.get(&kind.local_id) {
-                let self_value_expr = Expression {
-                    kind: LocalBindingValueExpression {
-                        local_id: self_local_id.clone(),
-                        span: expr.span.clone(),
-                    }
-                    .into(),
-                    type_: closure_type.clone().into(),
-                    span: expr.span.clone(),
-                };
-                let field_access = ExpressionKind::FieldAccess(FieldAccessExpression {
-                    kind: Some(FieldAccessKind::Struct(struct_definition.clone())),
-                    base: Box::new(match closure_kind {
-                        ClosureKind::Fn | ClosureKind::FnMut => Expression {
-                            kind: UnaryExpression {
-                                base: Box::new(self_value_expr),
-                                is_mutable_place: false,
-                                op: syn::UnOp::Deref(Token![*](expr.span.clone())),
-                                span: expr.span.clone(),
-                            }
-                            .into(),
-                            type_: self_arg_type.clone(),
-                            span: expr.span.clone(),
-                        },
-                        ClosureKind::FnOnce => self_value_expr,
-                    }),
-                    is_mutable_place: false,
-                    member: syn::Member::Named(kind.local_id.ident().clone()),
-                    base_span: expr.span.clone(),
-                    span: expr.span.clone(),
-                });
-                match mode {
-                    CaptureMode::Ref | CaptureMode::RefMut => {
-                        expr.kind = UnaryExpression {
-                            base: Box::new(Expression {
-                                kind: field_access,
-                                type_: field.type_().clone(),
-                                span: expr.span.clone(),
-                            }),
-                            is_mutable_place: false,
-                            op: syn::UnOp::Deref(Token![*](expr.span.clone())),
-                            span: expr.span.clone(),
-                        }
-                        .into()
-                    }
-                    CaptureMode::Move => {
-                        expr.kind = field_access;
-                    }
-                }
-            }
-        }
-        Ok(())
-    })?;
 
+    // Construct desugared closure body.
     let body = FunctionBody::new(
         closure_locals,
         closure.body.type_.clone(),
@@ -284,32 +312,34 @@ pub fn desugar_closure(
         .function_bodies
         .insert(closure.scope_path.clone(), body)?;
 
-    expr.kind = ExpressionKind::StructOrVariant(StructOrVariantExpression {
-        definition: struct_definition.into(),
-        fields: captures
-            .iter()
-            .map(|(local_id, (mode, field))| {
-                let local_value = Expression {
-                    kind: LocalBindingValueExpression {
-                        local_id: local_id.clone(),
-                        span: expr.span.clone(),
-                    }
-                    .into(),
-                    type_: field.type_().clone(),
-                    span: expr.span.clone(),
-                };
-                let field_value = match mode {
-                    CaptureMode::Ref => Expression::new_reference(local_value, false),
-                    CaptureMode::RefMut => Expression::new_reference(local_value, true),
-                    CaptureMode::Move => local_value,
-                };
-                FieldValue {
-                    value: Box::new(field_value),
-                    member: syn::Member::Named(local_id.ident().clone()),
+    // Replace closure expression with struct constructor that stores captures in the closure struct.
+    let constructor_fields = captures
+        .iter()
+        .map(|(local_id, (mode, field))| {
+            let local_value = Expression {
+                kind: LocalBindingValueExpression {
+                    local_id: local_id.clone(),
                     span: expr.span.clone(),
                 }
-            })
-            .collect(),
+                .into(),
+                type_: field.type_().clone(),
+                span: expr.span.clone(),
+            };
+            let field_value = match mode {
+                CaptureMode::Ref => Expression::new_reference(local_value, false),
+                CaptureMode::RefMut => Expression::new_reference(local_value, true),
+                CaptureMode::Move => local_value,
+            };
+            FieldValue {
+                value: Box::new(field_value),
+                member: syn::Member::Named(local_id.ident().clone()),
+                span: expr.span.clone(),
+            }
+        })
+        .collect();
+    expr.kind = ExpressionKind::StructOrVariant(StructOrVariantExpression {
+        definition: struct_definition.into(),
+        fields: constructor_fields,
         rest: None,
         path_span: closure.spans.or1_token.span.clone(),
         span: closure.spans.full.clone(),
