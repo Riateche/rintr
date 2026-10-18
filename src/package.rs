@@ -15,7 +15,7 @@ use {
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
         type_::{ClosureType, TypeKey},
-        type_check::{ConstBody, FunctionBody},
+        type_check::{ConstBody, FunctionBody, ResolvedClosure},
     },
     indexmap::{IndexMap, IndexSet},
     parking_lot::Mutex,
@@ -109,7 +109,7 @@ pub struct PackageCaches {
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: CycleProtectedCache<ScopePath, Bounds>,
 
-    pub closure_structs: Mutex<IndexMap<ClosureType, StructDefinition>>,
+    pub resolved_closures: Mutex<IndexMap<ClosureType, ResolvedClosure>>,
 }
 
 impl Package {

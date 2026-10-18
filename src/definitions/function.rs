@@ -463,7 +463,7 @@ impl FunctionDefinition {
         spans: &ClosureSpans,
         arguments: Vec<Type>,
         return_type: Type,
-        definitions: &Definitions<'_>,
+        definitions: Definitions<'_>,
     ) -> Result<Self> {
         let trait_path = match closure_kind {
             ClosureKind::Fn => &WELL_KNOWN_TRAITS.fn_,

@@ -30,7 +30,7 @@ mod visit;
 
 pub use self::{
     binding::{Binding, BindingFrameKind, BindingFrames},
-    closure::ClosureKind,
+    closure::{ClosureKind, ResolvedClosure},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
     context::{UnknownFactory, const_substitutions, type_substitutions},
     expression::{CastAction, MacroKind, NumberSource, NumberTarget},

@@ -38,6 +38,8 @@ mod unsize;
 mod while_loop;
 
 pub use self::{
+    call::CallExpression,
+    cast::CastExpression,
     cast::{CastAction, NumberSource, NumberTarget},
     closure::ClosureExpression,
     deref::{coerce_deref, coerce_pointer},
@@ -54,16 +56,16 @@ pub use self::{
 use {
     self::{
         array::ArrayExpression, assign::AssignExpression, binary::BinaryExpression,
-        block::BlockExpression, break_::BreakExpression, call::CallExpression,
-        cast::CastExpression, const_::ConstExpression, const_parameter::ConstParameterExpression,
-        for_loop::ForLoopExpression, group::GroupExpression, if_::IfExpression,
-        if_let::IfLetExpression, index::IndexExpression, literal::LiteralExpression,
-        loop_::LoopExpression, macro_::MacroExpression, match_::MatchExpression,
-        method_call::MethodCallExpression, parenthesized::ParenthesizedExpression,
-        path::parse_path_expression, range::RangeExpression, reference::ReferenceExpression,
-        repeat::RepeatExpression, return_::ReturnExpression, try_::desugar_try_operator,
-        tuple::TupleExpression, unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
-        unsize::UnsizeExpression, while_loop::WhileLoopExpression,
+        block::BlockExpression, break_::BreakExpression, const_::ConstExpression,
+        const_parameter::ConstParameterExpression, for_loop::ForLoopExpression,
+        group::GroupExpression, if_::IfExpression, if_let::IfLetExpression, index::IndexExpression,
+        literal::LiteralExpression, loop_::LoopExpression, macro_::MacroExpression,
+        match_::MatchExpression, method_call::MethodCallExpression,
+        parenthesized::ParenthesizedExpression, path::parse_path_expression,
+        range::RangeExpression, reference::ReferenceExpression, repeat::RepeatExpression,
+        return_::ReturnExpression, try_::desugar_try_operator, tuple::TupleExpression,
+        unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
+        while_loop::WhileLoopExpression,
     },
     crate::{
         bail,
