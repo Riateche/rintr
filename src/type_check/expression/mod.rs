@@ -39,6 +39,7 @@ mod while_loop;
 
 pub use self::{
     cast::{CastAction, NumberSource, NumberTarget},
+    closure::ClosureExpression,
     deref::{coerce_deref, coerce_pointer},
     field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
@@ -54,15 +55,15 @@ use {
     self::{
         array::ArrayExpression, assign::AssignExpression, binary::BinaryExpression,
         block::BlockExpression, break_::BreakExpression, call::CallExpression,
-        cast::CastExpression, const_::ConstExpression, for_loop::ForLoopExpression,
-        group::GroupExpression, if_::IfExpression, if_let::IfLetExpression, index::IndexExpression,
-        literal::LiteralExpression, loop_::LoopExpression, macro_::MacroExpression,
-        match_::MatchExpression, method_call::MethodCallExpression,
-        parenthesized::ParenthesizedExpression, path::parse_path_expression,
-        range::RangeExpression, reference::ReferenceExpression, repeat::RepeatExpression,
-        return_::ReturnExpression, tuple::TupleExpression,
-        unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
-        while_loop::WhileLoopExpression,
+        cast::CastExpression, const_::ConstExpression, const_parameter::ConstParameterExpression,
+        for_loop::ForLoopExpression, group::GroupExpression, if_::IfExpression,
+        if_let::IfLetExpression, index::IndexExpression, literal::LiteralExpression,
+        loop_::LoopExpression, macro_::MacroExpression, match_::MatchExpression,
+        method_call::MethodCallExpression, parenthesized::ParenthesizedExpression,
+        path::parse_path_expression, range::RangeExpression, reference::ReferenceExpression,
+        repeat::RepeatExpression, return_::ReturnExpression, try_::desugar_try_operator,
+        tuple::TupleExpression, unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
+        unsize::UnsizeExpression, while_loop::WhileLoopExpression,
     },
     crate::{
         bail,
@@ -70,13 +71,7 @@ use {
         error::{Result, ResultCollector, WithErrSpan, unsupported},
         scoped,
         type_::{RefType, Type},
-        type_check::{
-            context::AnalysisContext,
-            expression::{
-                closure::ClosureExpression, const_parameter::ConstParameterExpression,
-                try_::desugar_try_operator,
-            },
-        },
+        type_check::context::AnalysisContext,
     },
     derive_more::From,
     proc_macro2::Span,
