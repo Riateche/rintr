@@ -1,13 +1,13 @@
 use {
     crate::{
-        ScopePath,
+        Context, ScopePath,
         definitions::{ParamMapping, SubstitutionContext, TraitInstance},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
-        type_::{Type, syn_type_to_type},
+        type_::{ClosureType, Type, syn_type_to_type},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -302,19 +302,18 @@ fn verify_bound(
     trait_instance: &TraitInstance,
     span: &Span,
 ) -> Result<()> {
+    let trait_ = trait_instance.trait_().trait_path();
     // The sizedness traits are compiler builtins: `core` declares them with
     // `#[rustc_deny_explicit_impl]` and carries no impl for any of them. Every `T: Sized`
     // drags `T: MetaSized` and `T: PointeeSized` along as supertraits, and those two hold
     // for everything rintr can represent, so they are taken on faith.
-    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.pointee_sized
-        || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.meta_sized
-    {
+    if trait_ == &WELL_KNOWN_TRAITS.pointee_sized || trait_ == &WELL_KNOWN_TRAITS.meta_sized {
         return Ok(());
     }
     // `Sized` is decided from the shape of the type rather than from an impl. Deciding it
     // is what keeps a blanket `impl<T: Sized> Pointee for T` from being a candidate for
     // `[u8]`, which the slice impl is for.
-    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized {
+    if trait_ == &WELL_KNOWN_TRAITS.sized {
         ensure!(
             !type_.is_unsized(),
             Error::new_spanless_with_secondary(
@@ -331,38 +330,78 @@ fn verify_bound(
     }
 
     // Every type implements `Destruct`.
-    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.destruct {
+    if trait_ == &WELL_KNOWN_TRAITS.destruct {
         return Ok(());
     }
 
     // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
     // so there is no impl to find.
-    if (trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy
-        || trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.clone)
-        && type_.is_tuple()
+    if (trait_ == &WELL_KNOWN_TRAITS.copy || trait_ == &WELL_KNOWN_TRAITS.clone) && type_.is_tuple()
     {
         return Ok(());
     }
 
-    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.tuple && type_.is_tuple() {
+    if trait_ == &WELL_KNOWN_TRAITS.tuple && type_.is_tuple() {
         return Ok(());
     }
-    if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
-        && let Type::Fn(type_) = &type_
+
+    let fn_traits = [
+        &WELL_KNOWN_TRAITS.fn_,
+        &WELL_KNOWN_TRAITS.fn_mut,
+        &WELL_KNOWN_TRAITS.fn_once,
+    ];
+
+    if fn_traits.contains(&trait_)
         && trait_instance.params().len() == 1
         && let Some(trait_fn_args) = trait_instance.params()[0]
             .as_type()
             .and_then(|t| t.as_tuple())
-        && type_.arguments().len() == trait_fn_args.fields().len()
-        && type_
-            .arguments()
-            .iter()
-            .zip(trait_fn_args.fields())
-            .all(|(type_arg, trait_arg)| type_arg == trait_arg)
     {
-        // TODO: check FnOnce/Fn/FnMut calling requirements,
-        // check return type
-        return Ok(());
+        if let Type::Fn(type_) = &type_
+            && type_.arguments().len() == trait_fn_args.fields().len()
+            && type_
+                .arguments()
+                .iter()
+                .zip(trait_fn_args.fields())
+                .all(|(type_arg, trait_arg)| type_arg == trait_arg)
+        {
+            // TODO: check return type
+            return Ok(());
+        }
+
+        if let Type::Struct(type_) = &type_
+            && type_.is_closure()
+        {
+            let resolved_closures = context
+                .definitions
+                .package_caches(type_.owner_package())?
+                .resolved_closures
+                .lock();
+            let closure = resolved_closures
+                .get(&ClosureType::new(type_.struct_scope_path().clone()))
+                .context(context.error_level, "unresolved closure type")?;
+            let function = if trait_ == &WELL_KNOWN_TRAITS.fn_ {
+                closure.fn_.as_ref()
+            } else if trait_ == &WELL_KNOWN_TRAITS.fn_mut {
+                closure.fn_mut.as_ref()
+            } else {
+                Some(&closure.fn_once)
+            };
+            // Skip first argument (receiver).
+            if let Some(function) = function
+                && function.fn_type().arguments().len() == trait_fn_args.fields().len() + 1
+                && function
+                    .fn_type()
+                    .arguments()
+                    .iter()
+                    .skip(1)
+                    .zip(trait_fn_args.fields())
+                    .all(|(type_arg, trait_arg)| type_arg == trait_arg)
+            {
+                // TODO: check return type
+                return Ok(());
+            }
+        }
     }
 
     if type_.has_unknowns()
@@ -380,7 +419,7 @@ fn verify_bound(
                 .knowns
                 .trait_impls(type_)
                 .iter()
-                .any(|known| known.trait_().trait_path() == trait_instance.trait_().trait_path())
+                .any(|known| known.trait_().trait_path() == trait_)
         {
             // Nothing to decide yet. An inference variable may still turn into anything, and a
             // generic parameter is only filled in per call site -- the bound travels on as a
