@@ -74,6 +74,12 @@ impl StructType {
         self.resolve_definition(context, knowns, error_level)
     }
 
+    pub fn is_closure(&self) -> bool {
+        self.struct_scope_path
+            .last()
+            .is_some_and(|last| last.is_closure())
+    }
+
     /// Resolve the item `self` names and apply `self`'s type arguments to it.
     fn resolve_definition(
         &self,
@@ -81,13 +87,7 @@ impl StructType {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
-        let is_closure = self
-            .struct_scope_path
-            .last()
-            .context(ErrorLevel::Detailed, "empty scope path")?
-            .is_closure();
-
-        let definition = if is_closure {
+        let definition = if self.is_closure() {
             let resolved_closures = context
                 .package_caches(self.struct_scope_path.package_id())?
                 .resolved_closures
@@ -126,7 +126,11 @@ impl StructType {
     }
 
     pub fn description_for_error(&self) -> String {
-        format!("struct `{}`", self)
+        if self.is_closure() {
+            format!("closure struct `{}`", self.struct_scope_path)
+        } else {
+            format!("struct `{}`", self)
+        }
     }
 
     pub fn display_value(
@@ -153,7 +157,11 @@ impl StructType {
 
 impl fmt::Display for StructType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.struct_scope_path)?;
+        if self.is_closure() {
+            write!(f, "ClosureStruct({})", self.struct_scope_path)?;
+        } else {
+            write!(f, "{}", self.struct_scope_path)?;
+        }
         if !self.params.is_empty() {
             write!(f, "<{}>", self.params.iter().format(", "))?;
         }

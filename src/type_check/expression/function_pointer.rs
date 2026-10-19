@@ -31,6 +31,10 @@ impl FunctionPointerExpression {
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+        println!(
+            "ok0 FunctionPointerExpression resolve: context.current_type_substitutions = {:?}",
+            context.current_type_substitutions
+        );
         self.definition = self
             .definition
             .substitute_params(context.substitution(context.current_type_substitutions))
@@ -61,6 +65,7 @@ impl FunctionPointerExpression {
                     err
                 }
             })?;
+        println!("ok0a FunctionPointerExpression resolve: substitution success");
 
         context.equalize_types(
             &Type::Fn(self.definition.fn_type().clone()),
