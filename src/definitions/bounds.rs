@@ -631,6 +631,10 @@ impl Bounds {
     pub fn to_knowns_with(&self, other: &Knowns) -> Knowns {
         self.clone().into_knowns().with(other.clone())
     }
+
+    pub fn items(&self) -> &[Bound] {
+        &self.items
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

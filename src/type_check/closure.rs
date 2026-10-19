@@ -2,7 +2,9 @@ use {
     super::{block, expression::ExpressionKind, local::LocalInitValue, statement::Statement},
     crate::{
         Context, ErrorLevel, Result, ScopePath, bail,
-        definitions::{FieldDefinition, FunctionDefinition, Knowns, StructDefinition},
+        definitions::{
+            FieldDefinition, FunctionDefinition, Knowns, ParamMapping, StructDefinition,
+        },
         ensure,
         packages::Definitions,
         type_::{ClosureType, Type},
@@ -407,10 +409,19 @@ fn desugar_closure(
         span: closure.spans.full.clone(),
     });
     expr.type_ = resolved.struct_definition.as_type().into();
-    context.new_type_substitutions.insert_type_mapping(
+    let mapping = ParamMapping::from_type_pair(
         closure_type.into(),
         resolved.struct_definition.as_type().into(),
     );
+    *context.current_type_substitutions = context
+        .current_type_substitutions
+        .substitute_params(context.substitution(&mapping))?;
+    *context.new_type_substitutions = context
+        .new_type_substitutions
+        .substitute_params(context.substitution(&mapping))?;
+    context.new_type_substitutions.add_from(mapping);
+
+    println!("closure desugar success!");
 
     Ok(Some(resolved))
 }

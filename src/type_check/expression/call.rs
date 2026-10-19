@@ -1,8 +1,11 @@
 use {
     crate::{
         Context,
-        definitions::{MethodDefinition, SubstitutionContext},
+        definitions::{
+            Bound, Bounds, MethodDefinition, ParameterValue, Requirement, SubstitutionContext,
+        },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
+        operators::WELL_KNOWN_TRAITS,
         scoped,
         type_::Type,
         type_check::{
@@ -107,6 +110,53 @@ impl CallExpression {
         let callable_result = self.callable.resolve(context);
         let callable_resolved = callable_result.is_ok();
         results.add(callable_result);
+
+        if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
+            if self.arguments.iter().any(|arg| arg.type_.is_closure()) {
+                for (type_, args_from_bound, bound_span) in
+                    find_fn_bounds(callable.definition.params().bounds())
+                {
+                    if let Some(arg_index) = callable
+                        .definition
+                        .fn_type()
+                        .arguments()
+                        .iter()
+                        .position(|arg| arg == type_)
+                        && let Some(arg) = self.arguments.get(arg_index)
+                        && let Some(arg_type) = arg.type_.as_closure()
+                        && let Some(closure) = context.closures.get(arg_type.closure_scope_path())
+                    {
+                        if closure.arguments.len() == args_from_bound.len() {
+                            let closure_span = closure.spans.or1_token.span.clone();
+                            let closure_args = closure.arguments.clone();
+                            for (closure_arg, arg_from_bound) in
+                                closure_args.iter().zip(args_from_bound)
+                            {
+                                // TODO: better spans
+                                results.add(context.equalize_types(
+                                    closure_arg,
+                                    &closure_span,
+                                    arg_from_bound,
+                                    Some(bound_span),
+                                ));
+                            }
+                        } else {
+                            results.add(Err(Error::new(
+                                ErrorId::InvalidNumberOfArguments,
+                                &self.span,
+                                format!(
+                                    "closure type mismatch: expected a function or closure that accepts {} arguments, provided closure with {} arguments",
+                                    args_from_bound.len(),
+                                    closure.arguments.len(),
+                                ),
+                                "invalid number of arguments",
+                                context.error_level,
+                            )));
+                        }
+                    }
+                }
+            }
+        }
 
         let callable_args_and_return_type = if !callable_resolved {
             None
@@ -215,4 +265,26 @@ impl CallExpression {
             span: self.span.clone(),
         })
     }
+}
+
+fn find_fn_bounds(bounds: &Bounds) -> impl Iterator<Item = (&Type, &[Type], &Span)> {
+    let traits = &WELL_KNOWN_TRAITS;
+    let fn_traits = [&traits.fn_, &traits.fn_mut, &traits.fn_once];
+    bounds.items().iter().flat_map(move |bound| {
+        let Bound::Type {
+            type_,
+            requirements,
+            span,
+        } = bound;
+        requirements.iter().find_map(|requirement| {
+            let Requirement::Trait(requirement) = requirement;
+            if fn_traits.contains(&requirement.trait_().trait_path())
+                && let Some(ParameterValue::Type(Type::Tuple(args))) = requirement.params().first()
+            {
+                Some((type_, args.fields(), span))
+            } else {
+                None
+            }
+        })
+    })
 }

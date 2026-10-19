@@ -536,6 +536,31 @@ impl Type {
             None
         }
     }
+
+    /// Returns `true` if the type is [`Closure`].
+    ///
+    /// [`Closure`]: Type::Closure
+    #[must_use]
+    pub fn is_closure(&self) -> bool {
+        matches!(self, Self::Closure(..))
+    }
+
+    #[allow(dead_code)]
+    pub fn as_struct(&self) -> Option<&StructType> {
+        if let Self::Struct(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_closure(&self) -> Option<&ClosureType> {
+        if let Self::Closure(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 /// Iterator over a type and all types nested inside it. See [`Type::all_inner_types`].

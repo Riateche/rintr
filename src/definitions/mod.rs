@@ -18,7 +18,7 @@ mod type_alias;
 
 #[expect(unused_imports)]
 pub use {
-    bounds::{Bound, Bounds, Knowns, parse_requirements},
+    bounds::{Bound, Bounds, Knowns, Requirement, parse_requirements},
     const_::{ConstDefinition, ConstItem},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
