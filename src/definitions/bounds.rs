@@ -706,4 +706,8 @@ impl Knowns {
     pub fn add(&mut self, bound: Bound) {
         self.0.add(bound);
     }
+
+    pub fn as_bounds(&self) -> &Bounds {
+        &self.0
+    }
 }

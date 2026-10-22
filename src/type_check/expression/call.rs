@@ -2,7 +2,8 @@ use {
     crate::{
         Context,
         definitions::{
-            Bound, Bounds, MethodDefinition, ParameterValue, Requirement, SubstitutionContext,
+            Bound, Bounds, MethodDefinition, ParamMapping, ParameterValue, Requirement,
+            SubstitutionContext,
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         operators::WELL_KNOWN_TRAITS,
@@ -16,8 +17,10 @@ use {
             },
         },
     },
+    itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    std::mem,
     syn::Ident,
 };
 
@@ -112,6 +115,7 @@ impl CallExpression {
         results.add(callable_result);
 
         if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
+            // Propagate argument types from callable's bounds to closures used as arguments.
             if self.arguments.iter().any(|arg| arg.type_.is_closure()) {
                 for (type_, args_from_bound, bound_span) in
                     find_fn_bounds(callable.definition.params().bounds())
@@ -145,7 +149,8 @@ impl CallExpression {
                                 ErrorId::InvalidNumberOfArguments,
                                 &self.span,
                                 format!(
-                                    "closure type mismatch: expected a function or closure that accepts {} arguments, provided closure with {} arguments",
+                                    "closure type mismatch: expected a function or closure \
+                                    that accepts {} arguments, provided closure with {} arguments",
                                     args_from_bound.len(),
                                     closure.arguments.len(),
                                 ),
@@ -156,6 +161,66 @@ impl CallExpression {
                     }
                 }
             }
+        }
+
+        // TODO: support callables with ref type
+        if let Type::Parameter(_) = &self.callable.type_ {
+            let requirements = context
+                .knowns
+                .as_bounds()
+                .items()
+                .iter()
+                .flat_map(|bound| {
+                    let Bound::Type {
+                        type_,
+                        requirements,
+                        ..
+                    } = bound;
+                    if type_ == &self.callable.type_ {
+                        Some(requirements.iter().map(|requirement| {
+                            let Requirement::Trait(requirement) = requirement;
+                            requirement
+                        }))
+                    } else {
+                        None
+                    }
+                    .into_iter()
+                    .flatten()
+                })
+                .collect_vec();
+            if let Some(trait_instance) = requirements
+                .iter()
+                .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_)
+            {
+                let callable_span = self.callable.span.clone();
+                let function = trait_instance
+                    .definition(context.definitions, context.knowns, context.error_level)?
+                    .item(&Ident::new("call", Span::call_site()))?
+                    .as_method()
+                    .context(context.error_level, "fn trait item is not a method")?
+                    .as_function()
+                    .substitute_params(context.substitution(&ParamMapping::from_type_pair(
+                        trait_instance.trait_().self_param().clone().into(),
+                        self.callable.type_.clone(),
+                    )))
+                    .or_err_span(&callable_span)?;
+                let old_callable = mem::replace(
+                    &mut *self.callable,
+                    Expression {
+                        type_: function.fn_type().clone().into(),
+                        kind: ExpressionKind::FunctionPointer(FunctionPointerExpression {
+                            definition: function,
+                            method: None,
+                            span: callable_span.clone(),
+                        }),
+                        span: callable_span,
+                    },
+                );
+                self.arguments
+                    .insert(0, Expression::new_reference(old_callable, false));
+            }
+
+            //...
         }
 
         let callable_args_and_return_type = if !callable_resolved {

@@ -37,6 +37,7 @@ impl UnresolvedAssociatedType {
     }
 
     fn promote(&self, context: SubstitutionContext<'_>) -> Result<Type> {
+        println!("ok51 promote {:?}", self);
         let impl_ = context
             .definitions
             .trait_impl(

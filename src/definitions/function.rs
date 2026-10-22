@@ -6,7 +6,8 @@ use {
         builtins::BuiltinFn,
         definitions::{
             EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
-            StructDefinition, StructOrVariantDefinition, SubstitutionContext, TraitInstance,
+            ParameterValue, StructDefinition, StructOrVariantDefinition, SubstitutionContext,
+            TraitInstance,
             impl_trait::{impl_trait_param_ident, replace_impl_trait},
             parameter::Parameters,
             parse_requirements,
@@ -619,7 +620,7 @@ impl FunctionDefinition {
         let knowns = self.0.knowns.substitute_params(context)?;
         let context = context.with_knowns(&knowns);
 
-        let inner = FunctionDefinitionInner {
+        let mut inner = FunctionDefinitionInner {
             ident: self.0.ident.clone(),
             self_type: self
                 .0
@@ -643,6 +644,40 @@ impl FunctionDefinition {
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
         };
+        if let Some(trait_instance) = &inner.trait_instance
+            && trait_instance.params().len() == 1
+            && let Some(ParameterValue::Type(arg)) = trait_instance.params().first()
+            && !arg.is_parameter()
+            && !arg.is_unknown()
+        {
+            if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_ {
+                let args = arg.as_tuple().with_context(context.error_level, || {
+                    format!(
+                        "invalid trait instance `{}`: expected tuple argument",
+                        trait_instance
+                    )
+                })?;
+
+                let self_arg = inner
+                    .fn_type
+                    .arguments()
+                    .first()
+                    .context(context.error_level, "missing expected self arg")?
+                    .clone();
+
+                inner.fn_type = FnType::new(
+                    once(self_arg)
+                        .chain(args.fields().iter().cloned())
+                        .collect(),
+                    inner.fn_type.return_type().clone(),
+                );
+
+                println!(
+                    "ok41 substitute {:?} => {:?}",
+                    self.0.trait_instance, trait_instance
+                );
+            }
+        }
 
         Ok(Self(Arc::new(inner)))
     }
