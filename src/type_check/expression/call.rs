@@ -3,13 +3,14 @@ use {
         Context,
         definitions::{
             Bound, Bounds, MethodDefinition, ParamMapping, ParameterValue, Requirement,
-            SubstitutionContext,
+            SubstitutionContext, TraitInstance,
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         operators::WELL_KNOWN_TRAITS,
         scoped,
         type_::Type,
         type_check::{
+            ClosureKind,
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression,
@@ -101,6 +102,160 @@ impl CallExpression {
         })
     }
 
+    // Propagate argument types from callable's bounds to closures used as arguments.
+    fn propagate_closure_args_from_callable_bounds(
+        &mut self,
+        results: &mut ResultCollector,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<()> {
+        let ExpressionKind::FunctionPointer(callable) = &self.callable.kind else {
+            return Ok(());
+        };
+        if !self.arguments.iter().any(|arg| arg.type_.is_closure()) {
+            return Ok(());
+        }
+        for (type_, args_from_bound, bound_span) in
+            find_fn_bounds(callable.definition.params().bounds())
+        {
+            if let Some(arg_index) = callable
+                .definition
+                .fn_type()
+                .arguments()
+                .iter()
+                .position(|arg| arg == type_)
+                && let Some(arg) = self.arguments.get(arg_index)
+                && let Some(arg_type) = arg.type_.as_closure()
+                && let Some(closure) = context.closures.get(arg_type.closure_scope_path())
+            {
+                if closure.arguments.len() == args_from_bound.len() {
+                    let closure_span = closure.spans.or1_token.span.clone();
+                    let closure_args = closure.arguments.clone();
+                    for (closure_arg, arg_from_bound) in closure_args.iter().zip(args_from_bound) {
+                        // TODO: better spans
+                        results.add(context.equalize_types(
+                            closure_arg,
+                            &closure_span,
+                            arg_from_bound,
+                            Some(bound_span),
+                        ));
+                    }
+                } else {
+                    results.add(Err(Error::new(
+                        ErrorId::InvalidNumberOfArguments,
+                        &self.span,
+                        format!(
+                            "closure type mismatch: expected a function or closure \
+                                    that accepts {} arguments, provided closure with {} arguments",
+                            args_from_bound.len(),
+                            closure.arguments.len(),
+                        ),
+                        "invalid number of arguments",
+                        context.error_level,
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn promote_generic_fn_call(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
+        // TODO: support callables with ref type
+        if !self.callable.type_.is_parameter() {
+            return Ok(());
+        }
+        let requirements = context
+            .knowns
+            .as_bounds()
+            .items()
+            .iter()
+            .flat_map(|bound| {
+                let Bound::Type {
+                    type_,
+                    requirements,
+                    ..
+                } = bound;
+                if type_ == &self.callable.type_ {
+                    Some(requirements.iter().map(|requirement| {
+                        let Requirement::Trait(requirement) = requirement;
+                        requirement
+                    }))
+                } else {
+                    None
+                }
+                .into_iter()
+                .flatten()
+            })
+            .collect_vec();
+        if let Some(trait_instance) = requirements
+            .iter()
+            .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_)
+        {
+            self.promote_generic_fn_call_single(context, trait_instance, "call", ClosureKind::Fn)?;
+        } else if let Some(trait_instance) = requirements
+            .iter()
+            .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_mut)
+        {
+            self.promote_generic_fn_call_single(
+                context,
+                trait_instance,
+                "call_mut",
+                ClosureKind::FnMut,
+            )?;
+        } else if let Some(trait_instance) = requirements
+            .iter()
+            .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once)
+        {
+            self.promote_generic_fn_call_single(
+                context,
+                trait_instance,
+                "call_once",
+                ClosureKind::FnOnce,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn promote_generic_fn_call_single(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        trait_instance: &TraitInstance,
+        fn_ident: &str,
+        closure_kind: ClosureKind,
+    ) -> Result<()> {
+        let callable_span = self.callable.span.clone();
+        let function = trait_instance
+            .definition(context.definitions, context.knowns, context.error_level)?
+            .item(&Ident::new(fn_ident, Span::call_site()))?
+            .as_method()
+            .context(context.error_level, "fn trait item is not a method")?
+            .as_function()
+            .substitute_params(context.substitution(&ParamMapping::from_type_pair(
+                trait_instance.trait_().self_param().clone().into(),
+                self.callable.type_.clone(),
+            )))
+            .or_err_span(&callable_span)?;
+        let old_callable = mem::replace(
+            &mut *self.callable,
+            Expression {
+                type_: function.fn_type().clone().into(),
+                kind: ExpressionKind::FunctionPointer(FunctionPointerExpression {
+                    definition: function,
+                    method: None,
+                    span: callable_span.clone(),
+                }),
+                span: callable_span,
+            },
+        );
+        let self_arg = match closure_kind {
+            ClosureKind::Fn | ClosureKind::FnMut => {
+                Expression::new_reference(old_callable, closure_kind == ClosureKind::FnMut)
+            }
+            ClosureKind::FnOnce => old_callable,
+        };
+        self.arguments.insert(0, self_arg);
+        Ok(())
+    }
+
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.span);
         for argument in &mut self.arguments {
@@ -114,114 +269,8 @@ impl CallExpression {
         let callable_resolved = callable_result.is_ok();
         results.add(callable_result);
 
-        if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
-            // Propagate argument types from callable's bounds to closures used as arguments.
-            if self.arguments.iter().any(|arg| arg.type_.is_closure()) {
-                for (type_, args_from_bound, bound_span) in
-                    find_fn_bounds(callable.definition.params().bounds())
-                {
-                    if let Some(arg_index) = callable
-                        .definition
-                        .fn_type()
-                        .arguments()
-                        .iter()
-                        .position(|arg| arg == type_)
-                        && let Some(arg) = self.arguments.get(arg_index)
-                        && let Some(arg_type) = arg.type_.as_closure()
-                        && let Some(closure) = context.closures.get(arg_type.closure_scope_path())
-                    {
-                        if closure.arguments.len() == args_from_bound.len() {
-                            let closure_span = closure.spans.or1_token.span.clone();
-                            let closure_args = closure.arguments.clone();
-                            for (closure_arg, arg_from_bound) in
-                                closure_args.iter().zip(args_from_bound)
-                            {
-                                // TODO: better spans
-                                results.add(context.equalize_types(
-                                    closure_arg,
-                                    &closure_span,
-                                    arg_from_bound,
-                                    Some(bound_span),
-                                ));
-                            }
-                        } else {
-                            results.add(Err(Error::new(
-                                ErrorId::InvalidNumberOfArguments,
-                                &self.span,
-                                format!(
-                                    "closure type mismatch: expected a function or closure \
-                                    that accepts {} arguments, provided closure with {} arguments",
-                                    args_from_bound.len(),
-                                    closure.arguments.len(),
-                                ),
-                                "invalid number of arguments",
-                                context.error_level,
-                            )));
-                        }
-                    }
-                }
-            }
-        }
-
-        // TODO: support callables with ref type
-        if let Type::Parameter(_) = &self.callable.type_ {
-            let requirements = context
-                .knowns
-                .as_bounds()
-                .items()
-                .iter()
-                .flat_map(|bound| {
-                    let Bound::Type {
-                        type_,
-                        requirements,
-                        ..
-                    } = bound;
-                    if type_ == &self.callable.type_ {
-                        Some(requirements.iter().map(|requirement| {
-                            let Requirement::Trait(requirement) = requirement;
-                            requirement
-                        }))
-                    } else {
-                        None
-                    }
-                    .into_iter()
-                    .flatten()
-                })
-                .collect_vec();
-            if let Some(trait_instance) = requirements
-                .iter()
-                .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_)
-            {
-                let callable_span = self.callable.span.clone();
-                let function = trait_instance
-                    .definition(context.definitions, context.knowns, context.error_level)?
-                    .item(&Ident::new("call", Span::call_site()))?
-                    .as_method()
-                    .context(context.error_level, "fn trait item is not a method")?
-                    .as_function()
-                    .substitute_params(context.substitution(&ParamMapping::from_type_pair(
-                        trait_instance.trait_().self_param().clone().into(),
-                        self.callable.type_.clone(),
-                    )))
-                    .or_err_span(&callable_span)?;
-                let old_callable = mem::replace(
-                    &mut *self.callable,
-                    Expression {
-                        type_: function.fn_type().clone().into(),
-                        kind: ExpressionKind::FunctionPointer(FunctionPointerExpression {
-                            definition: function,
-                            method: None,
-                            span: callable_span.clone(),
-                        }),
-                        span: callable_span,
-                    },
-                );
-                self.arguments
-                    .insert(0, Expression::new_reference(old_callable, false));
-            }
-
-            //...
-        }
+        self.propagate_closure_args_from_callable_bounds(&mut results, context)?;
+        self.promote_generic_fn_call(context)?;
 
         let callable_args_and_return_type = if !callable_resolved {
             None

@@ -204,7 +204,7 @@ fn closure_mutates_capture() {
 }
 
 #[test]
-fn closure_in_generic_fn() {
+fn closure_in_generic_fn_impl_fn() {
     assert_output(
         r#"
         fn g<F: Fn(u32)>(f: F) {
@@ -223,6 +223,38 @@ fn closure_in_generic_fn() {
         0
         1
         2
+        ",
+    );
+}
+
+#[test]
+fn closure_in_generic_fn_impl_fn_mut() {
+    assert_output(
+        r#"
+        fn g<F: FnMut(u32)>(f: F) {
+            let mut i = 0;
+            while i < 3 {
+                f(i);
+                i += 1;
+            }
+        }
+
+        fn main() {
+            let mut x = 5;
+            g(|v| {
+                x += 1;
+                println!("{}", v);
+                println!("{}", x);
+            });
+        }
+        "#,
+        "
+        0
+        6
+        1
+        7
+        2
+        8
         ",
     );
 }

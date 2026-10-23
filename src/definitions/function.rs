@@ -650,7 +650,9 @@ impl FunctionDefinition {
             && !arg.is_parameter()
             && !arg.is_unknown()
         {
-            if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_ {
+            let traits = &WELL_KNOWN_TRAITS;
+            let fn_traits = [&traits.fn_, &traits.fn_mut, &traits.fn_once];
+            if fn_traits.contains(&trait_instance.trait_().trait_path()) {
                 let args = arg.as_tuple().with_context(context.error_level, || {
                     format!(
                         "invalid trait instance `{}`: expected tuple argument",
