@@ -258,3 +258,162 @@ fn closure_in_generic_fn_impl_fn_mut() {
         ",
     );
 }
+
+#[test]
+fn closure_in_generic_fn_impl_fn_once() {
+    assert_output(
+        r#"
+        fn g<F: FnOnce(u32)>(f: F) {
+            f(1);
+        }
+
+        struct S(u32);
+
+        fn main() {
+            let x = S(5);
+            g(|v| {
+                println!("{}", v);
+                println!("{}", x.0);
+                drop(x);
+            });
+        }
+        "#,
+        "
+        1
+        5
+        ",
+    );
+}
+
+#[test]
+fn fn_bound_doesnt_accept_fn_mut() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            let mut i = 0;
+            while i < 3 {
+                f(i);
+                i += 1;
+            }
+        }
+
+        fn main() {
+            let mut x = 5;
+            g(|v| {
+                x += 1;
+                println!("{}", v);
+                println!("{}", x);
+            });
+        }
+        "#,
+        @"
+    Error: the trait bound `ClosureStruct(crate::main::Closure(0)): core::ops::function::Fn<(u32,)>` is not satisfied
+        ╭─[ main.rs:11:5 ]
+        │
+     11 │     g(|v| {
+        │     ┬
+        │     ╰── unsatisfied trait bound
+        │
+        ├─[ main.rs:11:5 ]
+        │
+      1 │ fn g<F: Fn(u32)>(f: F) {
+        │         ───┬───
+        │            ╰───── trait bound introduced here
+        │
+     11 │     g(|v| {
+        │     ┬
+        │     ╰── trait `core::ops::function::Fn<(u32,)>` is not implemented for closure struct `crate::main::Closure(0)`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn fn_bound_doesnt_accept_fn_once() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            let mut i = 0;
+            while i < 3 {
+                f(i);
+                i += 1;
+            }
+        }
+
+        struct S(u32);
+
+        fn main() {
+            let mut x = S(5);
+            g(|v| {
+                println!("{}", v);
+                println!("{}", x.0);
+                drop(x);
+            });
+        }
+        "#,
+        @"
+    Error: the trait bound `ClosureStruct(crate::main::Closure(0)): core::ops::function::Fn<(u32,)>` is not satisfied
+        ╭─[ main.rs:13:5 ]
+        │
+     13 │     g(|v| {
+        │     ┬
+        │     ╰── unsatisfied trait bound
+        │
+        ├─[ main.rs:13:5 ]
+        │
+      1 │ fn g<F: Fn(u32)>(f: F) {
+        │         ───┬───
+        │            ╰───── trait bound introduced here
+        │
+     13 │     g(|v| {
+        │     ┬
+        │     ╰── trait `core::ops::function::Fn<(u32,)>` is not implemented for closure struct `crate::main::Closure(0)`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn fn_mut_bound_doesnt_accept_fn_once() {
+    assert_error!(
+        r#"
+        fn g<F: FnMut(u32)>(f: F) {
+            let mut i = 0;
+            while i < 3 {
+                f(i);
+                i += 1;
+            }
+        }
+
+        struct S(u32);
+
+        fn main() {
+            let mut x = S(5);
+            g(|v| {
+                println!("{}", v);
+                println!("{}", x.0);
+                drop(x);
+            });
+        }
+        "#,
+        @"
+    Error: the trait bound `ClosureStruct(crate::main::Closure(0)): core::ops::function::FnMut<(u32,)>` is not satisfied
+        ╭─[ main.rs:13:5 ]
+        │
+     13 │     g(|v| {
+        │     ┬
+        │     ╰── unsatisfied trait bound
+        │
+        ├─[ main.rs:13:5 ]
+        │
+      1 │ fn g<F: FnMut(u32)>(f: F) {
+        │         ─────┬────
+        │              ╰────── trait bound introduced here
+        │
+     13 │     g(|v| {
+        │     ┬
+        │     ╰── trait `core::ops::function::FnMut<(u32,)>` is not implemented for closure struct `crate::main::Closure(0)`
+    ────╯
+    "
+    );
+}
