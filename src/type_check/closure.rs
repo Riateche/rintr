@@ -205,6 +205,15 @@ fn desugar_closure(
     {
         return Ok(None);
     }
+
+    let old_ensure_full_resolution = context.ensure_full_resolution;
+    context.ensure_full_resolution = true;
+    let body_result = closure.body.resolve(context);
+    context.ensure_full_resolution = old_ensure_full_resolution;
+    if body_result.is_err() {
+        return Ok(None);
+    }
+
     // Collect all locals of the closure.
     let closure_locals_without_self_arg = collect_closure_locals(closure)?;
 
