@@ -421,8 +421,6 @@ fn desugar_closure(
         .substitute_params(context.substitution(&mapping))?;
     context.new_type_substitutions.add_from(mapping);
 
-    println!("closure desugar success!");
-
     Ok(Some(resolved))
 }
 
