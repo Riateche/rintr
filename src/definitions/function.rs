@@ -671,11 +671,6 @@ impl FunctionDefinition {
                         .collect(),
                     inner.fn_type.return_type().clone(),
                 );
-
-                println!(
-                    "ok41 substitute {:?} => {:?}",
-                    self.0.trait_instance, trait_instance
-                );
             }
         }
 
@@ -702,6 +697,56 @@ impl FunctionDefinition {
         if self_type.has_params() {
             return Ok(self);
         }
+
+        let fn_traits = [
+            &WELL_KNOWN_TRAITS.fn_,
+            &WELL_KNOWN_TRAITS.fn_mut,
+            &WELL_KNOWN_TRAITS.fn_once,
+        ];
+        if fn_traits.contains(&trait_instance.trait_().trait_path())
+            && let Type::Struct(type_) = self_type
+            && type_.is_closure()
+        {
+            let resolved_closures = context
+                .package_caches(type_.struct_scope_path().package_id())?
+                .resolved_closures
+                .lock();
+            let resolved_closure = resolved_closures
+                .get(&ClosureType::new(type_.struct_scope_path().clone()))
+                .context(error_level, "unresolved closure")?;
+            let new_definition = if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_ {
+                resolved_closure.fn_.clone().ok_or_else(|| {
+                    Error::new(
+                        ErrorId::TraitBoundNotSatisfied,
+                        self.ident().span(),
+                        format!("expected a closure that implements `{}`, but provided closure only implements `{:?}`",
+                            trait_instance,
+                            resolved_closure.kind
+                        ),
+                        "trait bound not satisfied",
+                        error_level,
+                    )
+                })?
+            } else if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_mut {
+                resolved_closure.fn_mut.clone().ok_or_else(|| {
+                    Error::new(
+                        ErrorId::TraitBoundNotSatisfied,
+                        self.ident().span(),
+                        format!("expected a closure that implements `{}`, but provided closure only implements `{:?}`",
+                            trait_instance,
+                            resolved_closure.kind
+                        ),
+                        "trait bound not satisfied",
+                        error_level,
+                    )
+                })?
+            } else {
+                // fn_once
+                resolved_closure.fn_once.clone()
+            };
+            return Ok(new_definition);
+        }
+
         // Asking for the impls rather than asserting a single impl: an argument of the trait may
         // still be open, and then more than one of them fits. For example,
         // `S::from(x)` is in that state

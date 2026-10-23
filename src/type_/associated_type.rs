@@ -3,8 +3,9 @@ use {
         PackageId,
         definitions::{SubstitutionContext, TraitInstance},
         error::{Context, Result},
+        operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
-        type_::Type,
+        type_::{ClosureType, Type},
     },
     serde::{Deserialize, Serialize},
     std::fmt::Display,
@@ -37,7 +38,25 @@ impl UnresolvedAssociatedType {
     }
 
     fn promote(&self, context: SubstitutionContext<'_>) -> Result<Type> {
-        println!("ok51 promote {:?}", self);
+        if self.trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
+            && self.ident == "Output"
+            && let Type::Struct(type_) = &*self.self_type
+            && type_.is_closure()
+        {
+            let resolved_closures = context
+                .definitions
+                .package_caches(type_.struct_scope_path().package_id())?
+                .resolved_closures
+                .lock();
+            let return_type = resolved_closures
+                .get(&ClosureType::new(type_.struct_scope_path().clone()))
+                .context(context.error_level, "unresolved closure")?
+                .fn_once
+                .fn_type()
+                .return_type()
+                .clone();
+            return Ok(return_type);
+        }
         let impl_ = context
             .definitions
             .trait_impl(
