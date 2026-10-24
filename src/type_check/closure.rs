@@ -7,7 +7,7 @@ use {
         },
         ensure,
         packages::Definitions,
-        type_::{ClosureType, Type},
+        type_::{ClosureType, StructType, Type},
         type_check::{
             BlockOrExpression, CastAction, FunctionBody, LocalId,
             block::Block,
@@ -128,7 +128,6 @@ fn collect_closure_captures(
 fn desugar_capture_usage(
     expr: &mut Expression,
     captures: &CapturesMap,
-    closure_type: &ClosureType,
     closure_kind: ClosureKind,
     struct_definition: &StructDefinition,
     self_local_id: &LocalId,
@@ -146,7 +145,7 @@ fn desugar_capture_usage(
             span: expr.span.clone(),
         }
         .into(),
-        type_: closure_type.clone().into(),
+        type_: self_arg_type.clone(),
         span: expr.span.clone(),
     };
     let field_access = ExpressionKind::FieldAccess(FieldAccessExpression {
@@ -160,7 +159,7 @@ fn desugar_capture_usage(
                     span: expr.span.clone(),
                 }
                 .into(),
-                type_: self_arg_type.clone(),
+                type_: struct_definition.as_type().into(),
                 span: expr.span.clone(),
             },
             ClosureKind::FnOnce => self_value_expr,
@@ -227,11 +226,22 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         return Ok(());
     }
 
+    // Create and register `StructDefinition` that determines byte representation of the closure
+    // and enables field access.
+    let struct_definition = StructDefinition::new_closure(
+        closure.scope_path.clone(),
+        captures
+            .iter()
+            .map(|(local, (_mode, field))| (local.ident().clone(), field.clone()))
+            .collect(),
+    );
+    let closure_struct_type = struct_definition.as_type();
+
     // Create locals for accessing the closure's arguments, just like we do for regular functions.
     let self_ident = Ident::new("self", closure.spans.or1_token.span.clone());
     let self_local_id = LocalId::new(self_ident.clone());
     let closure_type = ClosureType::new(closure.scope_path.clone());
-    let self_arg_type = self_arg_type(&closure_type, closure_kind);
+    let self_arg_type = self_arg_type(&closure_struct_type, closure_kind);
     let mut closure_locals = closure_locals_without_self_arg.clone();
     closure_locals.insert(self_local_id.clone(), self_arg_type.clone());
     let self_local = create_self_local(
@@ -256,23 +266,12 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         arg_locals.push(local);
     }
 
-    // Create and register `StructDefinition` that determines byte representation of the closure
-    // and enables field access.
-    let struct_definition = StructDefinition::new_closure(
-        closure.scope_path.clone(),
-        captures
-            .iter()
-            .map(|(local, (_mode, field))| (local.ident().clone(), field.clone()))
-            .collect(),
-    );
-
     // Replace usage of captures with `self.<capture_name>`.
     visit_mut(NodeMut::Expression(&mut closure.body), &mut |node| {
         if let NodeMut::Expression(expr) = node {
             desugar_capture_usage(
                 expr,
                 &captures,
-                &closure_type,
                 closure_kind,
                 &struct_definition,
                 &self_local_id,
@@ -285,7 +284,7 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
     let closure_return_type = closure.body.type_.clone();
     // Create `FunctionDefinition` for calling the closure.
     let fn_definition = FunctionDefinition::new_closure(
-        &closure_type,
+        &closure_struct_type,
         closure_kind,
         &closure.spans,
         closure
@@ -330,6 +329,7 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         ClosureKind::Fn => {
             fn_once = create_closure_redirect_fn(
                 closure,
+                &closure_struct_type,
                 closure_kind,
                 &fn_definition,
                 ClosureKind::FnOnce,
@@ -338,6 +338,7 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
             )?;
             fn_mut = Some(create_closure_redirect_fn(
                 closure,
+                &closure_struct_type,
                 closure_kind,
                 &fn_definition,
                 ClosureKind::FnMut,
@@ -349,6 +350,7 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         ClosureKind::FnMut => {
             fn_once = create_closure_redirect_fn(
                 closure,
+                &closure_struct_type,
                 closure_kind,
                 &fn_definition,
                 ClosureKind::FnOnce,
@@ -432,26 +434,26 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
     Ok(())
 }
 
-fn self_arg_type(closure_type: &ClosureType, closure_kind: ClosureKind) -> Type {
-    let closure_type = Type::from(closure_type.clone());
+fn self_arg_type(closure_struct_type: &StructType, closure_kind: ClosureKind) -> Type {
+    let closure_struct_type = Type::from(closure_struct_type.clone());
     match closure_kind {
-        ClosureKind::Fn => Type::new_ref(closure_type),
-        ClosureKind::FnMut => Type::new_ref_mut(closure_type),
-        ClosureKind::FnOnce => closure_type,
+        ClosureKind::Fn => Type::new_ref(closure_struct_type),
+        ClosureKind::FnMut => Type::new_ref_mut(closure_struct_type),
+        ClosureKind::FnOnce => closure_struct_type,
     }
 }
 
 fn create_closure_redirect_fn(
     closure: &ClosureExpression,
+    closure_struct_type: &StructType,
     real_closure_kind: ClosureKind,
     real_fn_definition: &FunctionDefinition,
     redirect_from_kind: ClosureKind,
     arg_locals: &[Local],
     context: &mut AnalysisContext<'_>,
 ) -> Result<FunctionDefinition> {
-    let closure_type = ClosureType::new(closure.scope_path.clone());
     let fn_definition = FunctionDefinition::new_closure(
-        &closure_type,
+        closure_struct_type,
         redirect_from_kind,
         &closure.spans,
         closure
@@ -465,8 +467,7 @@ fn create_closure_redirect_fn(
 
     let self_ident = Ident::new("self", closure.spans.or1_token.span.clone());
     let self_local_id = LocalId::new(self_ident.clone());
-    let closure_type = ClosureType::new(closure.scope_path.clone());
-    let self_arg_type = self_arg_type(&closure_type, redirect_from_kind);
+    let self_arg_type = self_arg_type(closure_struct_type, redirect_from_kind);
     let self_local = create_self_local(
         context.definitions,
         self_ident,
@@ -483,7 +484,7 @@ fn create_closure_redirect_fn(
             span: closure.spans.or1_token.span.clone(),
         }
         .into(),
-        type_: closure_type.clone().into(),
+        type_: self_arg_type.clone(),
         span: closure.spans.or1_token.span.clone(),
     };
     let new_self_arg = match (redirect_from_kind, real_closure_kind) {
@@ -651,10 +652,7 @@ fn promote_closure_calls(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -
         };
 
         let mut old_callable = mem::replace(&mut *call.callable, new_callable);
-        // The synthesized fn takes the closure in its pre-desugar form, and the receiver can
-        // end up inside a body that is about to be cached -- where no later substitution will
-        // reconcile the two -- so name that form rather than whatever the callable held.
-        old_callable.type_ = ClosureType::new(closure_scope_path.clone()).into();
+        old_callable.type_ = resolved.struct_definition.as_type().into();
         let receiver_arg = match resolved.kind {
             ClosureKind::Fn => Expression::new_reference(old_callable, false),
             ClosureKind::FnMut => Expression::new_reference(old_callable, true),
