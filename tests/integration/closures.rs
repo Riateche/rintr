@@ -568,3 +568,19 @@ fn fn_item_declared_in_closure_body() {
         ",
     );
 }
+
+/// The outer closure's body is itself a closure, so its return type is the inner capture struct.
+#[test]
+fn closure_returning_closure() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = || || 7u32;
+            println!("{}", a()());
+        }
+        "#,
+        "
+        7
+        ",
+    );
+}

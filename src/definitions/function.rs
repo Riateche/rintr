@@ -24,7 +24,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scoped::{self, ClosureSpans},
         type_::{
-            ClosureType, FnType, PointerType, TupleType, Type, syn_return_type_to_type,
+            ClosureType, FnType, PointerType, StructType, TupleType, Type, syn_return_type_to_type,
             syn_type_to_type,
         },
         type_check::{ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn},
@@ -459,7 +459,7 @@ impl FunctionDefinition {
     }
 
     pub fn new_closure(
-        closure_type: &ClosureType,
+        closure_struct_type: &StructType,
         closure_kind: ClosureKind,
         spans: &ClosureSpans,
         arguments: Vec<Type>,
@@ -481,23 +481,23 @@ impl FunctionDefinition {
 
         // TODO: &self/&mut self/self
         let receiver_type = match closure_kind {
-            ClosureKind::Fn => Type::new_ref(closure_type.clone().into()),
-            ClosureKind::FnMut => Type::new_ref_mut(closure_type.clone().into()),
-            ClosureKind::FnOnce => closure_type.clone().into(),
+            ClosureKind::Fn => Type::new_ref(closure_struct_type.clone().into()),
+            ClosureKind::FnMut => Type::new_ref_mut(closure_struct_type.clone().into()),
+            ClosureKind::FnOnce => closure_struct_type.clone().into(),
         };
         let fn_args = once(receiver_type)
             .chain(arguments.iter().cloned())
             .collect();
         // Add an extra path component to disambiguate implementations of different traits (Fn/FnMut/FnOnce).
-        let fn_scope_path = closure_type
-            .closure_scope_path()
+        let fn_scope_path = closure_struct_type
+            .struct_scope_path()
             .join(ScopePathComponent::Function(trait_fn_ident.clone()));
 
         Ok(Self(Arc::new(FunctionDefinitionInner {
             ident: trait_fn_ident,
             // TODO: set real trait params
             impl_or_trait_params: None,
-            self_type: Some(closure_type.clone().into()),
+            self_type: Some(closure_struct_type.clone().into()),
             trait_instance: Some(TraitInstance::new(
                 trait_item,
                 vec![Type::Tuple(TupleType::new(arguments)).into()],
