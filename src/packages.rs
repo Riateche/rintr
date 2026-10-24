@@ -1693,15 +1693,17 @@ impl<'a> Definitions<'a> {
 
         // A closure is `Copy` when every capture it holds is: a shared reference to the
         // local, or a `Copy` value moved in. There is no explicit impl.
-        let closure_scope_path = match type_ {
+        let closure_path_and_params = match type_ {
             Type::Struct(struct_type) if struct_type.is_closure() => {
-                Some(struct_type.struct_scope_path())
+                Some((struct_type.struct_scope_path(), Some(struct_type.params())))
             }
-            // Before desugaring the same closure is named by its own type instead.
-            Type::Closure(closure_type) => Some(closure_type.closure_scope_path()),
+            // Before desugaring the same closure is named by its own type instead. It
+            // carries no arguments and requires no substitution because it only exists
+            // in a non-substituted state.
+            Type::Closure(closure_type) => Some((closure_type.closure_scope_path(), None)),
             _ => None,
         };
-        if let Some(closure_scope_path) = closure_scope_path {
+        if let Some((closure_scope_path, params)) = closure_path_and_params {
             // Straight from the registry rather than through `StructType::struct_definition`:
             // this is asked while the closure is still being desugared, and that memo keeps
             // failures, so the "not registered yet" answer would be stored otherwise.
@@ -1720,7 +1722,32 @@ impl<'a> Definitions<'a> {
                 .fields()
                 .map(|field| field.type_().clone())
                 .collect::<Vec<_>>();
+            // The captures are declared in terms of the enclosing item's parameters, so
+            // whether they are `Copy` is a question about this instantiation of them.
+            let mapping = params
+                .map(|params| resolved.struct_definition.params().create_mapping(params))
+                .transpose();
             drop(resolved_closures);
+            let Ok(mapping) = mapping else {
+                return false;
+            };
+            let empty_knowns = Knowns::empty();
+            let field_types = if let Some(mapping) = &mapping {
+                // `Minimal`: the answer is a bool, so nothing here can report what went
+                // wrong.
+                let context =
+                    SubstitutionContext::new(*self, mapping, &empty_knowns, ErrorLevel::Minimal);
+                let Ok(field_types) = field_types
+                    .iter()
+                    .map(|type_| type_.substitute_params(context))
+                    .collect::<Result<Vec<_>>>()
+                else {
+                    return false;
+                };
+                field_types
+            } else {
+                field_types
+            };
             return field_types.iter().all(|type_| self.is_copy(type_, knowns));
         }
 

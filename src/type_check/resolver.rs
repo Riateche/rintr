@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{Knowns, ParamMapping, Parameters, SubstitutionContext},
+        definitions::{Bounds, Knowns, ParamMapping, Parameters, SubstitutionContext},
         ensure,
         error::{ResultCollector, WithErrSpan},
         packages::Definitions,
@@ -129,14 +129,25 @@ pub fn resolve_function_or_const(
     let mut locals = IndexMap::new();
     let mut closures = IndexMap::new();
     let mut details = Vec::new();
-    let known_params = input
+    // Collect parameters of the current function (unless we're analyzing a const)
+    // and parameters of the owning trait or impl block (if any).
+    // Used as params for desugared closure structs.
+    let mut all_bounds = input
         .impl_or_trait_params
         .as_ref()
-        .into_iter()
-        .flat_map(|g| g.params())
-        .chain(input.params.params())
-        .cloned()
-        .collect_vec();
+        .map_or_else(Bounds::empty, |params| params.bounds().clone());
+    all_bounds.append(input.params.bounds());
+    let all_params = Parameters::new(
+        input
+            .impl_or_trait_params
+            .as_ref()
+            .into_iter()
+            .flat_map(|g| g.params())
+            .chain(input.params.params())
+            .cloned()
+            .collect_vec(),
+        all_bounds,
+    );
 
     let mut context = AnalysisContext {
         definitions,
@@ -146,7 +157,7 @@ pub fn resolve_function_or_const(
         closure_return_type: None,
         break_targets: &mut break_targets,
         break_target_min_index: 0,
-        known_params: &known_params,
+        all_params: &all_params,
         knowns: &input.knowns,
         strength: 0,
         pop_frame_on_drop: true,

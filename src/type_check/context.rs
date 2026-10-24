@@ -2,7 +2,7 @@ use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::{
-            ConstParameterValue, Knowns, ParamMapping, Parameter, ParameterValue, Parameters,
+            ConstParameterValue, Knowns, ParamMapping, ParameterValue, Parameters,
             SubstitutionContext, UnknownConstParamValue,
         },
         error::ErrorDetail,
@@ -130,7 +130,9 @@ pub struct AnalysisContext<'a> {
     pub definitions: Definitions<'a>,
     pub syn_repr: &'a SynFnOrConst,
     pub type_: &'a Type,
-    pub known_params: &'a [Parameter],
+    /// Parameters of the current function (unless we're analyzing a const)
+    /// and parameters of the owning trait or impl block (if any).
+    pub all_params: &'a Parameters,
     /// Information from bounds declared on the function or const being analysed
     /// and on the `impl` block or trait it belongs to.
     pub knowns: &'a Knowns,
@@ -361,7 +363,7 @@ impl<'a> AnalysisContext<'a> {
             syn_repr: self.syn_repr,
             type_: self.type_,
             closure_return_type: self.closure_return_type.clone(),
-            known_params: self.known_params,
+            all_params: self.all_params,
             knowns: self.knowns,
             binding_frames: self.binding_frames,
             break_targets: self.break_targets,
@@ -501,7 +503,7 @@ impl<'a> AnalysisContext<'a> {
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,
     /// so that they can be inferred at this use site.
     pub fn insert_unknowns_mapping(&mut self, params: &Parameters) -> ParamMapping {
-        insert_unknowns_mapping(params, self.known_params, self.unknown_factory)
+        insert_unknowns_mapping(params, self.all_params.params(), self.unknown_factory)
     }
 }
 

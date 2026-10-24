@@ -325,41 +325,14 @@ impl MemoryLayout {
                 drop_impl_method: None,
                 kind: MemoryLayoutKind::Single,
             })),
-            Type::Closure(type_) => {
-                let resolved_closure = context
-                    .package_caches(type_.closure_scope_path().package_id())?
-                    .resolved_closures
-                    .lock()
-                    .get(type_)
-                    .context(ErrorLevel::Detailed, "missing closure struct definition")?
-                    .clone();
-
-                let Some((field_layouts, size)) = fields_layout(
-                    resolved_closure
-                        .struct_definition
-                        .fields()
-                        .fields()
-                        .map(|f| (f.ident(), f.type_())),
-                    false,
-                    0,
-                    context,
-                )?
-                else {
-                    return Ok(None);
-                };
-
-                Ok(Some(MemoryLayout {
-                    size,
-                    alignment: 1,
-                    // Closures automatically implement `Copy` if all their captures are `Copy`.
-                    is_copy: field_layouts.iter().all(|item| item.layout.is_copy),
-                    needs_drop: field_layouts.iter().any(|item| item.layout.needs_drop),
-                    drop_impl_method: None,
-                    kind: MemoryLayoutKind::StructOrTuple(StructOrTupleMemoryLayout {
-                        fields: field_layouts,
-                    }),
-                }))
-            }
+            // A closure reaches here only in the form its capture struct takes: desugaring
+            // retires `Type::Closure` into `Type::Struct` before anything asks for a layout,
+            // and the struct is laid out like any other above.
+            Type::Closure(type_) => bail!(Error::new_spanless(
+                ErrorId::Internal,
+                format!("{type_} was not desugared before its layout was needed"),
+                ErrorLevel::Detailed,
+            )),
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 Ok(None)
             }
