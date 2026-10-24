@@ -64,17 +64,16 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
         }
     }
 
-    pub fn insert(&self, key: K, value: V) -> Result<()> {
+    /// Store `value` under `key`, keeping whatever is already there.
+    ///
+    /// For values that are computed outside the cache and rebuilt identically if the work is
+    /// repeated -- the bodies closure desugaring synthesizes. A pass that was interrupted
+    /// after registering one leaves an entry behind, and refusing the second registration
+    /// would report that collision instead of whatever interrupted the first pass.
+    pub fn insert_or_keep(&self, key: K, value: V) {
         let mut entries = self.entries.lock();
-        match entries.entry(key) {
-            hash_map::Entry::Occupied(_) => bail!(
-                ErrorLevel::Detailed,
-                "entry already exists in cache during explicit insert"
-            ),
-            hash_map::Entry::Vacant(entry) => {
-                entry.insert(Slot::Done(value));
-                Ok(())
-            }
+        if let hash_map::Entry::Vacant(entry) = entries.entry(key) {
+            entry.insert(Slot::Done(value));
         }
     }
 

@@ -786,6 +786,11 @@ impl ResultCollector {
         }
     }
 
+    /// Whether anything collected so far failed.
+    pub fn has_errors(&self) -> bool {
+        self.num_errors > 0
+    }
+
     pub fn add(&mut self, result: Result<()>) {
         if let Err(err) = result {
             self.add_error(err);

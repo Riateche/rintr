@@ -34,8 +34,13 @@ pub struct CallExpression {
     /// A call written as `a + b` or `a[i]` reports a failure to resolve it against the
     /// operator rather than the whole expression.
     pub operation_span: Span,
-    /// Whether this came from method-call syntax, whose receiver is an extra argument.
-    pub is_method_call: bool,
+    /// Whether the first argument is a receiver the caller did not write: method-call
+    /// syntax, or a receiver inserted when a closure or a call through an `Fn` bound was
+    /// promoted to a call of the function behind it.
+    ///
+    /// Only the argument-count diagnostic reads this, so that it counts the arguments the
+    /// caller actually wrote.
+    pub has_implicit_receiver: bool,
     pub span: Span,
 }
 
@@ -54,7 +59,7 @@ impl CallExpression {
                 .map(|element| Expression::new(element, context))
                 .collect::<Result<_>>()?,
             operation_span: func_span.clone(),
-            is_method_call: false,
+            has_implicit_receiver: false,
             span: span.clone(),
         })
     }
@@ -71,7 +76,7 @@ impl CallExpression {
         span: &Span,
         operation_span: &Span,
         callable_span: &Span,
-        is_method_call: bool,
+        has_implicit_receiver: bool,
         method_ident: Option<&Ident>,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
@@ -97,7 +102,7 @@ impl CallExpression {
             }),
             arguments,
             operation_span: operation_span.clone(),
-            is_method_call,
+            has_implicit_receiver,
             span: span.clone(),
         })
     }
@@ -253,6 +258,9 @@ impl CallExpression {
             ClosureKind::FnOnce => old_callable,
         };
         self.arguments.insert(0, self_arg);
+        // The caller wrote a call of `f`, not of `Fn::call(&f, ..)`, so the receiver must not
+        // be counted when the argument count is reported back to them.
+        self.has_implicit_receiver = true;
         Ok(())
     }
 
@@ -293,7 +301,7 @@ impl CallExpression {
 
         if let Some((expected_arguments, expected_return)) = callable_args_and_return_type {
             if expected_arguments.len() != self.arguments.len() {
-                let argument_count_adjustment = if self.is_method_call { 1 } else { 0 };
+                let argument_count_adjustment = if self.has_implicit_receiver { 1 } else { 0 };
                 results.add(Err(Error::new(
                     ErrorId::InvalidNumberOfArguments,
                     &self.span,
@@ -375,7 +383,7 @@ impl CallExpression {
                 .map(|argument| argument.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
             operation_span: self.operation_span.clone(),
-            is_method_call: self.is_method_call,
+            has_implicit_receiver: self.has_implicit_receiver,
             span: self.span.clone(),
         })
     }
