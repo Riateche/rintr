@@ -135,9 +135,17 @@ pub struct AnalysisContext<'a> {
     /// and on the `impl` block or trait it belongs to.
     pub knowns: &'a Knowns,
     pub binding_frames: &'a mut BindingFrames,
+    /// The return type of the current closure (if any). Used for handling `return` expressions.
+    pub closure_return_type: Option<Type>,
     /// The loops and labeled blocks enclosing the expression being analysed, innermost
     /// last.
     pub break_targets: &'a mut Vec<BreakTarget>,
+    /// How much of `break_targets` the expression being analysed can reach.
+    ///
+    /// A closure body cannot leave the closure, so the loops around the closure are not
+    /// targets for a `break` inside it. They stay on the stack because the expressions after
+    /// the closure can still reach them.
+    pub break_target_min_index: usize,
     /// ```text
     /// ≥1 - infer left side of binary / base of unary based on return type;
     /// ≥1 - infer right side of binary based on trait impls;
@@ -352,10 +360,12 @@ impl<'a> AnalysisContext<'a> {
             definitions: self.definitions,
             syn_repr: self.syn_repr,
             type_: self.type_,
+            closure_return_type: self.closure_return_type.clone(),
             known_params: self.known_params,
             knowns: self.knowns,
             binding_frames: self.binding_frames,
             break_targets: self.break_targets,
+            break_target_min_index: self.break_target_min_index,
             strength: self.strength,
             had_progress: self.had_progress,
             defer_numeric_fallback: self.defer_numeric_fallback,
@@ -368,6 +378,45 @@ impl<'a> AnalysisContext<'a> {
             ensure_full_resolution: self.ensure_full_resolution,
             error_level: self.error_level,
         }
+    }
+
+    /// Enter the body of a closure: a nested scope, plus the return type a `return` inside
+    /// it has to produce.
+    pub fn enter_closure_scope(
+        &mut self,
+        scope: &ScopePath,
+        return_type: Type,
+    ) -> AnalysisContext<'_> {
+        let mut context = self.enter_scope(scope);
+        context.break_target_min_index = context.break_targets.len();
+        context.closure_return_type = Some(return_type);
+        context
+    }
+
+    /// Whether the expression being analysed is inside a closure body.
+    pub fn in_closure(&self) -> bool {
+        self.closure_return_type.is_some()
+    }
+
+    /// Reject a `break` or `continue` whose only possible target is outside the closure it
+    /// is written in.
+    pub fn reject_jump_out_of_closure(
+        &self,
+        kind: &str,
+        id: ErrorId,
+        label: Option<&Label>,
+        span: &Span,
+    ) -> Result<()> {
+        if !self.in_closure() || self.break_target(label).is_some() {
+            return Ok(());
+        }
+        bail!(Error::new(
+            id,
+            span,
+            format!("`{kind}` in a closure cannot refer to a loop or block outside of the closure"),
+            format!("`{kind}` cannot escape the closure"),
+            self.error_level,
+        ))
     }
 
     /// Enter the body of a loop or of a labeled block: a nested scope, plus the target a
@@ -383,22 +432,36 @@ impl<'a> AnalysisContext<'a> {
         context
     }
 
+    /// The type a `return` in the expression being analysed has to produce: the enclosing
+    /// closure's return type inside a closure, or the function's own otherwise.
+    pub fn return_type(&self) -> Option<Type> {
+        match &self.closure_return_type {
+            Some(type_) => Some(type_.clone()),
+            None => self
+                .type_
+                .as_fn()
+                .map(|fn_type| fn_type.return_type().clone()),
+        }
+    }
+
     /// The construct a `break` carrying `label` hands its value to.
     ///
     /// `None` when nothing enclosing matches: a `break` that targets nothing is reported
     /// during lowering, so there is nothing to check against here.
     pub fn break_target(&self, label: Option<&Label>) -> Option<&BreakTarget> {
+        let reachable_break_targets = self
+            .break_targets
+            .get(self.break_target_min_index..)
+            .unwrap_or_default();
         match label {
-            Some(label) => self
-                .break_targets
+            Some(label) => reachable_break_targets
                 .iter()
                 .rev()
                 .find(|target| target.label.as_ref() == Some(label)),
             // A `break` with no label leaves the innermost construct, and it is not allowed
             // to be a labeled block. One that lands on a labeled block is reported during
             // lowering, so it has nothing to check against here.
-            None => self
-                .break_targets
+            None => reachable_break_targets
                 .last()
                 .filter(|target| !target.is_labeled_block),
         }

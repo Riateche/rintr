@@ -19,7 +19,7 @@ use {
         scope::{Scope, UnnamedScopeId, UnnamedScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
-        type_::{Type, TypeKey, TypeParameter},
+        type_::{ClosureType, Type, TypeKey, TypeParameter},
         type_check::{
             UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
         },
@@ -1689,6 +1689,39 @@ impl<'a> Definitions<'a> {
         // There is no `impl Copy` for tuples in core source, so we have to hardcode it.
         if let Type::Tuple(type_) = type_ {
             return type_.fields().iter().all(|t| self.is_copy(t, knowns));
+        }
+
+        // A closure is `Copy` when every capture it holds is: a shared reference to the
+        // local, or a `Copy` value moved in. There is no explicit impl.
+        let closure_scope_path = match type_ {
+            Type::Struct(struct_type) if struct_type.is_closure() => {
+                Some(struct_type.struct_scope_path())
+            }
+            // Before desugaring the same closure is named by its own type instead.
+            Type::Closure(closure_type) => Some(closure_type.closure_scope_path()),
+            _ => None,
+        };
+        if let Some(closure_scope_path) = closure_scope_path {
+            // Straight from the registry rather than through `StructType::struct_definition`:
+            // this is asked while the closure is still being desugared, and that memo keeps
+            // failures, so the "not registered yet" answer would be stored otherwise.
+            let Ok(caches) = self.package_caches(closure_scope_path.package_id()) else {
+                return false;
+            };
+            let resolved_closures = caches.resolved_closures.lock();
+            let Some(resolved) =
+                resolved_closures.get(&ClosureType::new(closure_scope_path.clone()))
+            else {
+                return false;
+            };
+            let field_types = resolved
+                .struct_definition
+                .fields()
+                .fields()
+                .map(|field| field.type_().clone())
+                .collect::<Vec<_>>();
+            drop(resolved_closures);
+            return field_types.iter().all(|type_| self.is_copy(type_, knowns));
         }
 
         // A bound is the only thing that can answer this for a type parameter: there is no

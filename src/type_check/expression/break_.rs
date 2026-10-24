@@ -1,5 +1,6 @@
 use {
     crate::{
+        ErrorId,
         definitions::SubstitutionContext,
         error::{Result, ResultCollector},
         scoped,
@@ -39,6 +40,13 @@ impl BreakExpression {
         if let Some(value) = &mut self.value {
             results.add(value.resolve(context));
         }
+        let label = self.label.clone().map(Label::from);
+        results.add(context.reject_jump_out_of_closure(
+            "break",
+            ErrorId::BreakOutsideLoop,
+            label.as_ref(),
+            &self.span,
+        ));
         results.add(self.check_value_against_target(context));
         results.add(context.equalize_types(self_type, &self.span, &Type::Never, None));
         results.into()
