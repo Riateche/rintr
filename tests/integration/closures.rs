@@ -584,3 +584,124 @@ fn closure_returning_closure() {
         ",
     );
 }
+
+/// Dereferencing a captured reference is a read of the reference, so the closure stays `Fn`.
+#[test]
+fn closure_reads_through_captured_reference() {
+    assert_output(
+        r#"
+        fn main() {
+            let v = 5u32;
+            let r = &v;
+            let f = || *r;
+            println!("{}", f());
+            println!("{}", f());
+        }
+        "#,
+        "
+        5
+        5
+        ",
+    );
+}
+
+/// An assignment through an index captures the indexed local mutably *and* the index as a
+/// read.
+#[test]
+fn closure_assigns_through_captured_index() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut v = [0u32, 0, 0];
+            let i = 2usize;
+            let mut f = || v[i] = 9;
+            f();
+            println!("{}", v[2]);
+            println!("{}", v[0]);
+        }
+        "#,
+        "
+        9
+        0
+        ",
+    );
+}
+
+#[test]
+fn closure_captures_struct_update_base() {
+    assert_output(
+        r#"
+        struct S {
+            a: u32,
+            b: u32,
+        }
+
+        fn main() {
+            let base = S { a: 1, b: 2 };
+            let n = 5u32;
+            let f = || S { a: n, ..base };
+            let r = f();
+            println!("{}", r.a);
+            println!("{}", r.b);
+        }
+        "#,
+        "
+        5
+        2
+        ",
+    );
+}
+
+#[test]
+fn closure_captures_in_let_else_diverge() {
+    assert_output(
+        r#"
+        fn main() {
+            let o: Option<u32> = None;
+            let k = 10u32;
+            let f = || {
+                let mut total = 0u32;
+                loop {
+                    let Some(x) = o else {
+                        total = k;
+                        break;
+                    };
+                    total += x;
+                    break;
+                }
+                total
+            };
+            println!("{}", f());
+        }
+        "#,
+        "
+        10
+        ",
+    );
+}
+
+/// A field read of a captured struct holds it by reference when the field is `Copy`, so the
+/// struct is still usable afterwards.
+#[test]
+fn closure_captures_field_by_ref() {
+    assert_output(
+        r#"
+        struct S {
+            n: u32,
+        }
+
+        fn main() {
+            let s = S { n: 4 };
+            let f = || s.n + 1;
+            println!("{}", f());
+            println!("{}", f());
+            println!("{}", s.n);
+        }
+        "#,
+        "
+        5
+        5
+        4
+        ",
+    );
+}

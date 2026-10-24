@@ -32,145 +32,151 @@ pub enum NodeMut<'a> {
 /// Visit `node` and every node below it, parents before children.
 pub fn visit(node: Node<'_>, visitor: &mut impl FnMut(Node<'_>) -> Result<()>) -> Result<()> {
     visitor(node)?;
+    visit_direct_children(node, &mut |child| visit(child, visitor))
+}
+
+/// Visit the nodes directly below `node`, without descending any further.
+pub fn visit_direct_children(
+    node: Node<'_>,
+    visitor: &mut impl FnMut(Node<'_>) -> Result<()>,
+) -> Result<()> {
     match node {
         Node::Block(block) => {
             for statement in &block.statements {
                 match statement {
-                    Statement::Local(local) => visit(Node::Local(local), visitor)?,
-                    Statement::Expr(expression, _semi) => {
-                        visit(Node::Expression(expression), visitor)?
-                    }
+                    Statement::Local(local) => visitor(Node::Local(local))?,
+                    Statement::Expr(expression, _semi) => visitor(Node::Expression(expression))?,
                 }
             }
         }
         Node::Local(local) => {
-            visit(Node::Pattern(&local.pattern), visitor)?;
+            visitor(Node::Pattern(&local.pattern))?;
             match &local.init_value {
                 Some(LocalInitValue::Expression(expression)) => {
-                    visit(Node::Expression(expression), visitor)?
+                    visitor(Node::Expression(expression))?
                 }
                 // An argument is bound by the caller, so there is no initializer to walk.
                 Some(LocalInitValue::Argument(_)) | None => {}
             }
             if let Some(diverge) = &local.diverge {
-                visit(Node::Expression(diverge), visitor)?;
+                visitor(Node::Expression(diverge))?;
             }
         }
         Node::Expression(expression) => match &expression.kind {
             ExpressionKind::Array(e) => {
                 for element in &e.elements {
-                    visit(Node::Expression(element), visitor)?;
+                    visitor(Node::Expression(element))?;
                 }
             }
             ExpressionKind::Assign(e) => {
-                visit(Node::Expression(&e.left), visitor)?;
-                visit(Node::Expression(&e.right), visitor)?;
+                visitor(Node::Expression(&e.left))?;
+                visitor(Node::Expression(&e.right))?;
             }
             ExpressionKind::Binary(e) => {
-                visit(Node::Expression(&e.left), visitor)?;
-                visit(Node::Expression(&e.right), visitor)?;
+                visitor(Node::Expression(&e.left))?;
+                visitor(Node::Expression(&e.right))?;
             }
-            ExpressionKind::Block(e) => visit(Node::Block(&e.block), visitor)?,
+            ExpressionKind::Block(e) => visitor(Node::Block(&e.block))?,
             ExpressionKind::Break(e) => {
                 if let Some(value) = &e.value {
-                    visit(Node::Expression(value), visitor)?;
+                    visitor(Node::Expression(value))?;
                 }
             }
             ExpressionKind::Call(e) => {
-                visit(Node::Expression(&e.callable), visitor)?;
+                visitor(Node::Expression(&e.callable))?;
                 for argument in &e.arguments {
-                    visit(Node::Expression(argument), visitor)?;
+                    visitor(Node::Expression(argument))?;
                 }
             }
-            ExpressionKind::Cast(e) => visit(Node::Expression(&e.base), visitor)?,
+            ExpressionKind::Cast(e) => visitor(Node::Expression(&e.base))?,
             ExpressionKind::Closure(e) => {
                 for argument in &e.arguments {
-                    visit(Node::Pattern(argument), visitor)?;
+                    visitor(Node::Pattern(argument))?;
                 }
-                visit(Node::Expression(&e.body), visitor)?;
+                visitor(Node::Expression(&e.body))?;
             }
-            ExpressionKind::FieldAccess(e) => visit(Node::Expression(&e.base), visitor)?,
+            ExpressionKind::FieldAccess(e) => visitor(Node::Expression(&e.base))?,
             ExpressionKind::ForLoop(e) => {
-                visit(Node::Pattern(&e.pattern), visitor)?;
-                visit(Node::Expression(&e.iterator), visitor)?;
-                visit(Node::Block(&e.body), visitor)?;
+                visitor(Node::Pattern(&e.pattern))?;
+                visitor(Node::Expression(&e.iterator))?;
+                visitor(Node::Block(&e.body))?;
             }
-            ExpressionKind::Group(e) => visit(Node::Expression(&e.inner), visitor)?,
+            ExpressionKind::Group(e) => visitor(Node::Expression(&e.inner))?,
             ExpressionKind::If(e) => {
-                visit(Node::Expression(&e.condition), visitor)?;
-                visit(Node::Block(&e.then), visitor)?;
+                visitor(Node::Expression(&e.condition))?;
+                visitor(Node::Block(&e.then))?;
                 if let Some(else_) = &e.else_ {
-                    visit(Node::Expression(else_), visitor)?;
+                    visitor(Node::Expression(else_))?;
                 }
             }
             ExpressionKind::IfLet(e) => {
-                visit(Node::Expression(&e.scrutinee), visitor)?;
-                visit(Node::Pattern(&e.pattern), visitor)?;
-                visit(Node::Block(&e.then), visitor)?;
+                visitor(Node::Expression(&e.scrutinee))?;
+                visitor(Node::Pattern(&e.pattern))?;
+                visitor(Node::Block(&e.then))?;
                 if let Some(else_) = &e.else_ {
-                    visit(Node::Expression(else_), visitor)?;
+                    visitor(Node::Expression(else_))?;
                 }
             }
             ExpressionKind::Index(e) => {
-                visit(Node::Expression(&e.base), visitor)?;
-                visit(Node::Expression(&e.index), visitor)?;
+                visitor(Node::Expression(&e.base))?;
+                visitor(Node::Expression(&e.index))?;
             }
-            ExpressionKind::Loop(e) => visit(Node::Block(&e.body), visitor)?,
+            ExpressionKind::Loop(e) => visitor(Node::Block(&e.body))?,
             ExpressionKind::Macro(e) => {
                 for argument in &e.arguments {
-                    visit(Node::Expression(argument), visitor)?;
+                    visitor(Node::Expression(argument))?;
                 }
             }
             ExpressionKind::Match(e) => {
-                visit(Node::Expression(&e.base), visitor)?;
+                visitor(Node::Expression(&e.base))?;
                 for arm in &e.arms {
-                    visit(Node::Pattern(&arm.pattern), visitor)?;
+                    visitor(Node::Pattern(&arm.pattern))?;
                     if let Some(guard) = &arm.guard {
-                        visit(Node::Expression(guard), visitor)?;
+                        visitor(Node::Expression(guard))?;
                     }
-                    visit(Node::Expression(&arm.body), visitor)?;
+                    visitor(Node::Expression(&arm.body))?;
                 }
             }
             ExpressionKind::MethodCall(e) => {
-                visit(Node::Expression(&e.receiver), visitor)?;
+                visitor(Node::Expression(&e.receiver))?;
                 for argument in &e.arguments {
-                    visit(Node::Expression(argument), visitor)?;
+                    visitor(Node::Expression(argument))?;
                 }
             }
-            ExpressionKind::Parenthesized(e) => visit(Node::Expression(&e.inner), visitor)?,
+            ExpressionKind::Parenthesized(e) => visitor(Node::Expression(&e.inner))?,
             ExpressionKind::Range(e) => {
                 if let Some(start) = &e.start {
-                    visit(Node::Expression(start), visitor)?;
+                    visitor(Node::Expression(start))?;
                 }
                 if let Some(end) = &e.end {
-                    visit(Node::Expression(end), visitor)?;
+                    visitor(Node::Expression(end))?;
                 }
             }
-            ExpressionKind::Reference(e) => visit(Node::Expression(&e.base), visitor)?,
-            ExpressionKind::Repeat(e) => visit(Node::Expression(&e.value), visitor)?,
+            ExpressionKind::Reference(e) => visitor(Node::Expression(&e.base))?,
+            ExpressionKind::Repeat(e) => visitor(Node::Expression(&e.value))?,
             ExpressionKind::Return(e) => {
                 if let Some(value) = &e.value {
-                    visit(Node::Expression(value), visitor)?;
+                    visitor(Node::Expression(value))?;
                 }
             }
             ExpressionKind::StructOrVariant(e) => {
                 for field in &e.fields {
-                    visit(Node::Expression(&field.value), visitor)?;
+                    visitor(Node::Expression(&field.value))?;
                 }
                 if let Some(rest) = &e.rest {
-                    visit(Node::Expression(rest), visitor)?;
+                    visitor(Node::Expression(rest))?;
                 }
             }
             ExpressionKind::Tuple(e) => {
                 for field in &e.fields {
-                    visit(Node::Expression(field), visitor)?;
+                    visitor(Node::Expression(field))?;
                 }
             }
-            ExpressionKind::Unary(e) => visit(Node::Expression(&e.base), visitor)?,
-            ExpressionKind::Unsize(e) => visit(Node::Expression(&e.base), visitor)?,
+            ExpressionKind::Unary(e) => visitor(Node::Expression(&e.base))?,
+            ExpressionKind::Unsize(e) => visitor(Node::Expression(&e.base))?,
             ExpressionKind::WhileLoop(e) => {
-                visit(Node::Expression(&e.condition), visitor)?;
-                visit(Node::Block(&e.body), visitor)?;
+                visitor(Node::Expression(&e.condition))?;
+                visitor(Node::Block(&e.body))?;
             }
             ExpressionKind::Const(_)
             | ExpressionKind::ConstParameter(_)
@@ -183,37 +189,37 @@ pub fn visit(node: Node<'_>, visitor: &mut impl FnMut(Node<'_>) -> Result<()>) -
         Node::Pattern(pattern) => match pattern.kind() {
             PatternKind::NewBinding(p) => {
                 if let Some(subpattern) = p.subpattern() {
-                    visit(Node::Pattern(subpattern), visitor)?;
+                    visitor(Node::Pattern(subpattern))?;
                 }
             }
             PatternKind::Or(p) => {
                 for case in &p.cases {
-                    visit(Node::Pattern(case), visitor)?;
+                    visitor(Node::Pattern(case))?;
                 }
             }
-            PatternKind::Parenthesized(p) => visit(Node::Pattern(&p.inner), visitor)?,
+            PatternKind::Parenthesized(p) => visitor(Node::Pattern(&p.inner))?,
             PatternKind::Range(p) => {
                 if let Some(start) = &p.start {
-                    visit(Node::Expression(start), visitor)?;
+                    visitor(Node::Expression(start))?;
                 }
                 if let Some(end) = &p.end {
-                    visit(Node::Expression(end), visitor)?;
+                    visitor(Node::Expression(end))?;
                 }
             }
-            PatternKind::Reference(p) => visit(Node::Pattern(&p.inner), visitor)?,
+            PatternKind::Reference(p) => visitor(Node::Pattern(&p.inner))?,
             PatternKind::Slice(p) => {
                 for element in &p.elements {
-                    visit(Node::Pattern(element), visitor)?;
+                    visitor(Node::Pattern(element))?;
                 }
             }
             PatternKind::StructOrVariant(p) => {
                 for field in p.fields.fields() {
-                    visit(Node::Pattern(&field.pattern), visitor)?;
+                    visitor(Node::Pattern(&field.pattern))?;
                 }
             }
             PatternKind::Tuple(p) => {
                 for field in &p.fields {
-                    visit(Node::Pattern(field), visitor)?;
+                    visitor(Node::Pattern(field))?;
                 }
             }
             PatternKind::Const(_)
