@@ -6,10 +6,11 @@ use {
             FieldDefinition, FunctionDefinition, Knowns, ParamMapping, StructDefinition,
         },
         ensure,
+        error::unsupported,
         packages::Definitions,
         type_::{ClosureType, StructType, Type},
         type_check::{
-            BlockOrExpression, CastAction, FunctionBody, LocalId,
+            BlockOrExpression, CastAction, FunctionBody, LocalId, Pattern,
             block::Block,
             context::{AnalysisContext, MAX_STRENGTH},
             expression::{
@@ -231,6 +232,13 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
     // Desugar nested closures first.
     desugar_closures_in_expr(context, &mut closure.body)?;
 
+    // Before anything is built: a parameter that binds no local cannot be forwarded, and
+    // the failure is far clearer against the parameter than against the lowered body.
+    // TODO: support arbitrary patterns in args.
+    for argument in &closure.arguments {
+        closure_argument_local(argument, context.error_level)?;
+    }
+
     // Collect all locals of the closure.
     let closure_locals_without_self_arg = collect_closure_locals(closure)?;
 
@@ -243,6 +251,21 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         .any(|(_, field)| field.type_().has_unknowns())
     {
         return Ok(());
+    }
+
+    // TODO: support closures in generic fns.
+    if captures
+        .values()
+        .map(|(_, field)| field.type_())
+        .chain(closure.arguments.iter().map(|argument| &argument.type_))
+        .chain(once(&closure_return_type))
+        .any(mentions_type_parameter)
+    {
+        bail!(unsupported(
+            &closure.spans.full,
+            "closure that uses a type parameter of the item around it",
+            context.error_level,
+        ));
     }
 
     // Create and register `StructDefinition` that determines byte representation of the closure
@@ -459,6 +482,27 @@ struct DesugaredClosure<'a> {
     arg_locals: &'a [Local],
 }
 
+/// Whether `type_` mentions a type parameter of the item the closure is written in.
+fn mentions_type_parameter(type_: &Type) -> bool {
+    type_
+        .all_inner_types()
+        .any(|type_| matches!(type_, Type::Parameter(_)))
+}
+
+/// The local a closure parameter binds.
+///
+/// One local per parameter is the only form supported for now.
+fn closure_argument_local(argument: &Pattern, error_level: ErrorLevel) -> Result<LocalId> {
+    let PatternKind::NewBinding(binding) = argument.kind() else {
+        bail!(unsupported(
+            &argument.syn_repr.span(),
+            "closure parameter bound by a pattern",
+            error_level,
+        ));
+    };
+    Ok(binding.local_id().clone())
+}
+
 fn create_closure_redirect_fn(
     real: &DesugaredClosure<'_>,
     redirect_from_kind: ClosureKind,
@@ -540,24 +584,18 @@ fn create_closure_redirect_fn(
     };
     let mut call_args = vec![new_self_arg];
 
-    for arg in &closure.arguments {
-        visit(Node::Pattern(arg), &mut |node| {
-            if let Node::Pattern(pattern) = node
-                && let PatternKind::NewBinding(kind) = pattern.kind()
-            {
-                closure_locals.insert(kind.local_id().clone(), pattern.type_.clone());
-                call_args.push(Expression {
-                    kind: ExpressionKind::LocalBindingValue(LocalBindingValueExpression {
-                        local_id: kind.local_id().clone(),
-                        span: pattern.syn_repr.span().clone().into_owned(),
-                    }),
-                    type_: pattern.type_.clone(),
-                    span: pattern.syn_repr.span().clone().into_owned(),
-                });
-            }
-
-            Ok(())
-        })?;
+    for argument in &closure.arguments {
+        let local_id = closure_argument_local(argument, ErrorLevel::Detailed)?;
+        let span = argument.syn_repr.span().clone().into_owned();
+        closure_locals.insert(local_id.clone(), argument.type_.clone());
+        call_args.push(Expression {
+            kind: ExpressionKind::LocalBindingValue(LocalBindingValueExpression {
+                local_id,
+                span: span.clone(),
+            }),
+            type_: argument.type_.clone(),
+            span,
+        });
     }
 
     let redirect_call = Expression {

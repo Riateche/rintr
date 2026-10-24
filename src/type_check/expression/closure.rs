@@ -43,12 +43,25 @@ impl ClosureExpression {
         };
         let mut new_context = context.enter_scope(scope_path);
         let mut arguments = Vec::new();
+        let mut argument_types = Vec::new();
         for argument in inputs {
-            arguments.push(Pattern::new(argument.clone(), &mut new_context)?);
+            // A closure parameter carries its own type annotation.
+            // The annotation goes to the descriptor, which `resolve`
+            // equalizes the pattern against -- so an annotated parameter needs no inferring,
+            // and a wrong argument is reported against the annotation.
+            let (pattern, declared_type) = match argument {
+                syn::Pat::Type(argument) => {
+                    (&*argument.pat, Some(new_context.parse_type(&argument.ty)?))
+                }
+                argument => (argument, None),
+            };
+            let pattern = Pattern::new(pattern.clone(), &mut new_context)?;
+            argument_types.push(declared_type.unwrap_or_else(|| pattern.type_.clone()));
+            arguments.push(pattern);
         }
         let closure = Closure {
             type_: ClosureType::new(scope_path.clone()),
-            arguments: arguments.iter().map(|arg| arg.type_.clone()).collect(),
+            arguments: argument_types,
             return_type,
             move_: move_.cloned(),
             spans: spans.clone(),
