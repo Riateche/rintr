@@ -9,6 +9,7 @@ use {
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
+        operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         path_resolver::{
             PathContext, ResolutionContext,
@@ -23,9 +24,15 @@ use {
     syn::spanned::Spanned,
 };
 
+/// Evaluate the generic arguments written on the current segment against `item_params`.
+///
+/// `trait_` is the trait the segment resolved to (if any). Parenthesized arguments
+/// are sugar for the `Fn` family, and only the resolved trait can say whether this is one of
+/// them -- the name at the use site may be an alias or a trait of the user's own.
 pub fn parse_params(
     ctx: &mut SegmentContext,
     item_params: &[Parameter],
+    trait_: Option<&TraitItem>,
 ) -> Result<Vec<ParameterValue>> {
     match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
@@ -50,8 +57,20 @@ pub fn parse_params(
             arguments,
         ),
         syn::PathArguments::Parenthesized(arguments) => {
-            // Fn traits only.
-            // TODO: validate trait
+            // `Trait(A, B) -> R` is sugar for the `Fn` family only, and accepting it for
+            // anything else would silently turn its arguments into one tuple parameter.
+            let fn_traits = [
+                &WELL_KNOWN_TRAITS.fn_,
+                &WELL_KNOWN_TRAITS.fn_mut,
+                &WELL_KNOWN_TRAITS.fn_once,
+            ];
+            if !trait_.is_some_and(|trait_| fn_traits.contains(&trait_.trait_path())) {
+                bail!(unsupported(
+                    &ctx.segment,
+                    "parenthesized arguments for anything but an `Fn` trait",
+                    ctx.error_level,
+                ));
+            }
             let mut parsed_arguments = Vec::new();
             for argument in &arguments.inputs {
                 parsed_arguments.push(syn_type_to_type(
@@ -210,14 +229,14 @@ pub fn apply_generic_arguments(
     let output = match &resolved {
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
-                let new_args = parse_params(ctx, item.params())?;
+                let new_args = parse_params(ctx, item.params(), None)?;
                 ResolvedPath::Type(Type::Enum(EnumType::new(
                     item.enum_scope_path().clone(),
                     new_args,
                 )))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let arguments = parse_params(ctx, item.enum_params())?;
+                let arguments = parse_params(ctx, item.enum_params(), None)?;
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
                     type_
@@ -232,7 +251,7 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let new_args = parse_params(ctx, item.params())?;
+                let new_args = parse_params(ctx, item.params(), None)?;
                 ResolvedPath::Type(Type::Struct(StructType::new(
                     item.struct_scope_path().clone(),
                     new_args,
@@ -251,7 +270,7 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::Trait(item) => {
-                let arguments = parse_params(ctx, item.explicit_params())?;
+                let arguments = parse_params(ctx, item.explicit_params(), Some(item))?;
                 ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
             }
             TypeNamespaceItemKind::TraitAlias(_) => {
@@ -274,7 +293,7 @@ pub fn apply_generic_arguments(
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
             )?;
-            let arguments = parse_params(ctx, params.params())?;
+            let arguments = parse_params(ctx, params.params(), None)?;
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
@@ -322,7 +341,7 @@ pub fn apply_generic_arguments(
                 .params()
                 .map(|params| params.params())
                 .unwrap_or_default();
-            let arguments = parse_params(ctx, params)?;
+            let arguments = parse_params(ctx, params, None)?;
 
             match item {
                 ImplItemDefinition::Method(method) => {

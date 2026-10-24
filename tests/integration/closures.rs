@@ -1058,3 +1058,300 @@ fn closure_with_args_called_with_too_many_arguments() {
         @"invalid number of arguments: expected 1, provided 2"
     );
 }
+
+/// A closure parameter carries its own type annotation.
+#[test]
+fn closure_with_annotated_parameter() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = |x: u32| x + 1;
+            println!("{}", a(2));
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+#[test]
+fn closure_with_annotated_parameters_and_return_type() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = |x: u32, y: u32| -> u32 { x + y };
+            println!("{}", a(2, 3));
+        }
+        "#,
+        "
+        5
+        ",
+    );
+}
+
+/// An annotated parameter needs nothing inferred, so the closure can be held somewhere that
+/// never calls it.
+#[test]
+fn annotated_closure_in_struct_field() {
+    assert_output(
+        r#"
+        struct H<F> {
+            f: F,
+        }
+
+        fn main() {
+            let h = H { f: |x: u32| x * 2 };
+            println!("{}", (h.f)(3));
+        }
+        "#,
+        "
+        6
+        ",
+    );
+}
+
+/// The annotation and the bound have to agree, and the bound is what the closure is checked
+/// against -- see [`closure_in_generic_fn_impl_fn`] for the inferred form.
+#[test]
+fn annotated_closure_passed_to_fn_bound() {
+    assert_output(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            f(1);
+        }
+
+        fn main() {
+            g(|v: u32| println!("{}", v));
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
+
+/// The annotation fixes the parameter type, so a wrong argument is reported against it.
+#[test]
+fn annotated_closure_rejects_wrong_argument() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = |x: u32| x;
+            println!("{}", a(1u8));
+        }
+        "#,
+        @r#"
+    Error: type mismatch: expected `u32`, provided `u8`
+       ╭─[ main.rs:3:22 ]
+       │
+     3 │     println!("{}", a(1u8));
+       │                      ─┬─
+       │                       ╰─── type mismatch
+    ───╯
+    "#
+    );
+}
+
+// TODO: support
+#[test]
+fn closure_with_wildcard_parameter() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = |_| 5u32;
+            println!("{}", a(1u32));
+        }
+        "#,
+        @"
+    Error: unsupported closure parameter bound by a pattern
+       ╭─[ main.rs:2:14 ]
+       │
+     2 │     let a = |_| 5u32;
+       │              ┬
+       │              ╰── unsupported
+    ───╯
+    "
+    );
+}
+
+/// `Trait(A) -> R` is sugar for the `Fn` family only.
+#[test]
+fn parenthesized_arguments_on_other_trait() {
+    assert_error!(
+        r#"
+        trait Tr {
+            fn m(&self) -> u32;
+        }
+
+        struct S;
+
+        impl Tr for S {
+            fn m(&self) -> u32 {
+                1
+            }
+        }
+
+        fn g<F: Tr(u32)>(f: F) -> u32 {
+            f.m()
+        }
+
+        fn main() {
+            println!("{}", g(S));
+        }
+        "#,
+        @"
+    Error: unsupported parenthesized arguments for anything but an `Fn` trait
+        ╭─[ main.rs:13:9 ]
+        │
+     13 │ fn g<F: Tr(u32)>(f: F) -> u32 {
+        │         ───┬───
+        │            ╰───── unsupported
+    ────╯
+    "
+    );
+}
+
+/// A closure's capture struct and functions are built with no parameters of their own, so a
+/// type parameter reaching them has nothing to substitute it at a call site.
+// TODO: support
+#[test]
+fn closure_using_type_parameter_of_enclosing_fn() {
+    assert_error!(
+        r#"
+        fn f<T>(t: T) -> T {
+            let c = || t;
+            c()
+        }
+
+        fn main() {
+            println!("{}", f(1u32));
+        }
+        "#,
+        @"
+    Error: unsupported closure that uses a type parameter of the item around it
+       ╭─[ main.rs:2:13 ]
+       │
+     2 │     let c = || t;
+       │             ──┬─
+       │               ╰─── unsupported
+    ───╯
+    "
+    );
+}
+
+/// The companion to [`closure_using_type_parameter_of_enclosing_fn`]: a generic function is
+/// no obstacle as long as the closure itself stays free of its parameters.
+#[test]
+fn closure_in_generic_fn_without_type_parameters() {
+    assert_output(
+        r#"
+        fn f<T>(t: T) -> u32 {
+            let c = || 1u32;
+            c() + 1
+        }
+
+        fn main() {
+            println!("{}", f(5u32));
+        }
+        "#,
+        "
+        2
+        ",
+    );
+}
+
+/// One bound per parameter, each matched to its own argument position.
+#[test]
+fn two_closures_through_separate_bounds() {
+    assert_output(
+        r#"
+        fn g<F: Fn(u32), G: Fn(u32)>(a: F, b: G) {
+            a(1);
+            b(2);
+        }
+
+        fn main() {
+            g(|x| println!("{}", x), |y| println!("{}", y + 10));
+        }
+        "#,
+        "
+        1
+        12
+        ",
+    );
+}
+
+/// The return type of an `Fn(..) -> R` bound is parsed and dropped, so the result of calling
+/// `F` is an unresolved `FnOnce::Output` rather than `u32`. It only works where an expected
+/// type pins it down, as in [`closure_in_generic_fn_impl_fn_once`].
+#[test]
+#[ignore = "`Fn(..) -> R` does not bind `FnOnce::Output`; needs associated type bindings in bounds"]
+fn fn_bound_return_type_is_usable() {
+    assert_output(
+        r#"
+        fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
+            f(1) + f(2)
+        }
+
+        fn main() {
+            println!("{}", g(|x| x));
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+/// The trait the bound resolved to is what decides whether `Trait(..)` is the `Fn` sugar, not
+/// the name written at the use site -- which can be an alias.
+#[test]
+fn parenthesized_arguments_through_alias() {
+    assert_output(
+        r#"
+        use core::ops::Fn as Fn2;
+
+        fn g<F: Fn2(u32)>(f: F) {
+            f(1);
+        }
+
+        fn main() {
+            g(|x| println!("{}", x));
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
+
+/// The other half of [`parenthesized_arguments_through_alias`]: a trait of the user's own
+/// that happens to be called `Fn` is not the `Fn` sugar.
+#[test]
+fn parenthesized_arguments_on_user_trait_named_fn() {
+    assert_error!(
+        r#"
+        trait Fn {}
+
+        struct S;
+
+        impl Fn for S {}
+
+        fn g<F: Fn(u32)>(f: F) {}
+
+        fn main() {
+            g(S);
+        }
+        "#,
+        @"
+    Error: unsupported parenthesized arguments for anything but an `Fn` trait
+       ╭─[ main.rs:7:9 ]
+       │
+     7 │ fn g<F: Fn(u32)>(f: F) {}
+       │         ───┬───
+       │            ╰───── unsupported
+    ───╯
+    "
+    );
+}
