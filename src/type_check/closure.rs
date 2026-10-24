@@ -1,7 +1,7 @@
 use {
     super::{expression::ExpressionKind, local::LocalInitValue, statement::Statement},
     crate::{
-        Context, ErrorLevel, Result, ScopePath, bail,
+        Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::{
             FieldDefinition, FunctionDefinition, Knowns, ParamMapping, StructDefinition,
         },
@@ -337,7 +337,7 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         .definitions
         .package_caches(closure.scope_path.package_id())?
         .function_bodies
-        .insert(fn_definition.fn_scope_path().clone(), body)?;
+        .insert_or_keep(fn_definition.fn_scope_path().clone(), body);
 
     // Construct redirect impls.
     let real = DesugaredClosure {
@@ -379,17 +379,15 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         fn_mut,
         fn_once,
     };
-    let old = context
+    // Overwriting rather than refusing: a repeat means an earlier pass was interrupted after
+    // registering, and what it registered is what this pass just rebuilt. Refusing would
+    // report the collision in place of whatever interrupted that pass.
+    context
         .definitions
         .package_caches(closure.scope_path.package_id())?
         .resolved_closures
         .lock()
         .insert(closure_type.clone(), resolved.clone());
-    ensure!(
-        old.is_none(),
-        ErrorLevel::Detailed,
-        "duplicate closure struct"
-    );
 
     // Replace closure expression with struct constructor that stores captures in the closure struct.
     let constructor_fields = captures
@@ -575,7 +573,8 @@ fn create_closure_redirect_fn(
             }),
             arguments: call_args,
             operation_span: closure.spans.or1_token.span.clone(),
-            is_method_call: false,
+            // The receiver is this redirect's own `self`, not something a caller wrote.
+            has_implicit_receiver: true,
             span: closure.spans.or1_token.span.clone(),
         }),
         type_: closure_return_type.clone(),
@@ -601,7 +600,7 @@ fn create_closure_redirect_fn(
         .definitions
         .package_caches(closure.scope_path.package_id())?
         .function_bodies
-        .insert(fn_definition.fn_scope_path().clone(), body)?;
+        .insert_or_keep(fn_definition.fn_scope_path().clone(), body);
 
     Ok(fn_definition)
 }
@@ -686,8 +685,40 @@ fn promote_closure_calls(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -
             ClosureKind::FnOnce => old_callable,
         };
         call.arguments.insert(0, receiver_arg);
+        // The caller wrote `c(..)`, not `Closure::call(&c, ..)`, so the receiver must not be
+        // counted when the argument count is reported back to them.
+        call.has_implicit_receiver = true;
         Ok(())
     })
+}
+
+/// Report any closure the resolution loop never managed to desugar.
+///
+/// Lowering has nothing to say about one of these but that it should not be there, so the
+/// closure is named here instead, where its span is still at hand. Only worth calling once
+/// the loop has given up and nothing else failed -- otherwise whatever stopped the
+/// desugaring is already the error being reported.
+pub fn report_undesugared_closures(block_or_expr: &BlockOrExpression) -> Result<()> {
+    let mut result = Ok(());
+    visit(block_or_expr.node(), &mut |node| {
+        let Node::Expression(expr) = node else {
+            return Ok(());
+        };
+        let ExpressionKind::Closure(closure) = &expr.kind else {
+            return Ok(());
+        };
+        if result.is_ok() {
+            result = Err(Error::new(
+                ErrorId::CannotInferType,
+                &closure.spans.full,
+                "cannot infer the types of this closure",
+                "unknown type",
+                ErrorLevel::Detailed,
+            ));
+        }
+        Ok(())
+    })?;
+    result
 }
 
 /// The scope path of the closure `type_` denotes, in either of the two forms a closure type

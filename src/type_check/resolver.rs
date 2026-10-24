@@ -10,7 +10,7 @@ use {
         type_check::{
             Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
             LocalId, SynFn, UnknownFactory,
-            closure::desugar_closures,
+            closure::{desugar_closures, report_undesugared_closures},
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
             expression::Expression,
@@ -384,6 +384,12 @@ fn resolve_locals_and_block(
     };
     results.add(r);
     results.add(desugar_closures(context, block));
+    // `ensure_full_resolution` means the loop has given up, so no later pass will desugar
+    // what is left. Reporting it only when nothing else failed: a closure stays undesugared
+    // because of something, and that something is the error already being reported.
+    if context.ensure_full_resolution && !results.has_errors() {
+        results.add(report_undesugared_closures(block));
+    }
     results.into()
 }
 

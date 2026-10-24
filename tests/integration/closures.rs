@@ -971,3 +971,90 @@ fn break_inside_loop_inside_closure() {
         ",
     );
 }
+
+/// The receiver inserted when the call is promoted is not one the caller wrote, so it must
+/// not be counted: this used to report "expected 1, provided 2".
+#[test]
+fn closure_called_with_too_many_arguments() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = || 1u32;
+            println!("{}", a(5u32));
+        }
+        "#,
+        @r#"
+    Error: invalid number of arguments: expected 0, provided 1
+       ╭─[ main.rs:3:20 ]
+       │
+     3 │     println!("{}", a(5u32));
+       │                    ───┬───
+       │                       ╰───── invalid number of arguments
+    ───╯
+    "#
+    );
+}
+
+/// Same count, through an `Fn` bound rather than a closure of its own.
+#[test]
+fn fn_bound_called_with_too_many_arguments() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            f(1, 2);
+        }
+
+        fn main() {
+            g(|x| println!("{}", x));
+        }
+        "#,
+        @"
+    Error: invalid number of arguments: expected 1, provided 2
+       ╭─[ main.rs:2:5 ]
+       │
+     2 │     f(1, 2);
+       │     ───┬───
+       │        ╰───── invalid number of arguments
+    ───╯
+    "
+    );
+}
+
+/// A closure the resolution loop cannot finish is reported against the closure.
+#[test]
+fn closure_with_uninferable_types() {
+    assert_error!(
+        r#"
+        fn main() {
+            let f = || loop {};
+            let _ = &f;
+        }
+        "#,
+        @"
+    Error: cannot infer the types of this closure
+       ╭─[ main.rs:2:13 ]
+       │
+     2 │     let f = || loop {};
+       │             ─────┬────
+       │                  ╰────── unknown type
+    ───╯
+    "
+    );
+}
+
+/// A wrong-arity call of a closure with parameters reports the inference failure it causes
+/// rather than the arity itself: the `let` fails before the call that would have given the
+/// parameter its type is reached.
+#[test]
+#[ignore = "reports `cannot infer type` for the parameter instead of the argument count"]
+fn closure_with_args_called_with_too_many_arguments() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = |x| x;
+            println!("{}", a(1u32, 2u32));
+        }
+        "#,
+        @"invalid number of arguments: expected 1, provided 2"
+    );
+}
