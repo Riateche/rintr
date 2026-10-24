@@ -48,14 +48,22 @@ impl UnresolvedAssociatedType {
                 .package_caches(type_.struct_scope_path().package_id())?
                 .resolved_closures
                 .lock();
-            let return_type = resolved_closures
+            let resolved_closure = resolved_closures
                 .get(&ClosureType::new(type_.struct_scope_path().clone()))
-                .context(context.error_level, "unresolved closure")?
-                .fn_once
-                .fn_type()
-                .return_type()
-                .clone();
-            return Ok(return_type);
+                .context(context.error_level, "unresolved closure")?;
+            let return_type = resolved_closure.fn_once.fn_type().return_type().clone();
+            // The registry holds the closure generically, and a closure in a generic item
+            // can return one of that item's parameters, so the final output type
+            // is the result of the substitution.
+            let mapping = resolved_closure
+                .struct_definition
+                .params()
+                .create_mapping(type_.params())?;
+            drop(resolved_closures);
+            return return_type.substitute_params(SubstitutionContext {
+                mapping: &mapping,
+                ..context
+            });
         }
         let impl_ = context
             .definitions

@@ -1212,12 +1212,12 @@ fn parenthesized_arguments_on_other_trait() {
     );
 }
 
-/// A closure's capture struct and functions are built with no parameters of their own, so a
-/// type parameter reaching them has nothing to substitute it at a call site.
-// TODO: support
+/// A closure's capture struct and functions are generic over the parameters of the item the
+/// closure is written in, so a capture can be one of them and each call site substitutes its
+/// own.
 #[test]
 fn closure_using_type_parameter_of_enclosing_fn() {
-    assert_error!(
+    assert_output(
         r#"
         fn f<T>(t: T) -> T {
             let c = || t;
@@ -1228,20 +1228,14 @@ fn closure_using_type_parameter_of_enclosing_fn() {
             println!("{}", f(1u32));
         }
         "#,
-        @"
-    Error: unsupported closure that uses a type parameter of the item around it
-       ╭─[ main.rs:2:13 ]
-       │
-     2 │     let c = || t;
-       │             ──┬─
-       │               ╰─── unsupported
-    ───╯
-    "
+        "
+        1
+        ",
     );
 }
 
-/// The companion to [`closure_using_type_parameter_of_enclosing_fn`]: a generic function is
-/// no obstacle as long as the closure itself stays free of its parameters.
+/// A closure in a generic function that names none of its parameters: the parameter list is
+/// still attached, but unused.
 #[test]
 fn closure_in_generic_fn_without_type_parameters() {
     assert_output(
@@ -1353,5 +1347,243 @@ fn parenthesized_arguments_on_user_trait_named_fn() {
        │            ╰───── unsupported
     ───╯
     "
+    );
+}
+
+/// Each instantiation of the enclosing function gets its own closure: the capture struct is
+/// generic over `T`, so `Closure<u32>` and `Closure<bool>` are laid out and called
+/// separately. Mirrors [`generic_fn`](super::generics) in shape.
+#[test]
+fn closure_in_generic_fn_instantiated_twice() {
+    assert_output(
+        r#"
+        fn f<T: Copy + core::fmt::Display>(t: T) {
+            let c = || t;
+            println!("{}", c());
+            println!("{}", c());
+        }
+
+        fn main() {
+            f(1u32);
+            f(true);
+        }
+        "#,
+        "
+        1
+        1
+        true
+        true
+        ",
+    );
+}
+
+/// A parameter of the enclosing function in the closure's own signature, not just in a
+/// capture.
+#[test]
+fn closure_with_generic_parameter_in_signature() {
+    assert_output(
+        r#"
+        fn f<T>(t: T) -> T {
+            let c = |x: T| x;
+            c(t)
+        }
+
+        fn main() {
+            println!("{}", f(1u32));
+            println!("{}", f(7u8));
+        }
+        "#,
+        "
+        1
+        7
+        ",
+    );
+}
+
+/// The closure's functions carry the enclosing item's `knowns`, so the closure's body can
+/// call a method through a bound on `T`.
+#[test]
+fn closure_uses_bound_of_enclosing_fn() {
+    assert_output(
+        r#"
+        trait Doubled {
+            fn doubled(&self) -> u32;
+        }
+
+        impl Doubled for u32 {
+            fn doubled(&self) -> u32 {
+                *self * 2
+            }
+        }
+
+        fn f<T: Doubled>(t: T) -> u32 {
+            let c = || t.doubled();
+            c()
+        }
+
+        fn main() {
+            println!("{}", f(4u32));
+        }
+        "#,
+        "
+        8
+        ",
+    );
+}
+
+/// An `impl`'s parameters are in scope too, so a closure in a generic method capturing
+/// `self` is generic over them.
+#[test]
+fn closure_in_generic_impl_method() {
+    assert_output(
+        r#"
+        struct S<T> {
+            v: T,
+        }
+
+        impl<T: Copy + core::fmt::Display> S<T> {
+            fn go(&self) {
+                let c = || self.v;
+                println!("{}", c());
+            }
+        }
+
+        fn main() {
+            let s = S { v: 3u32 };
+            s.go();
+            let t = S { v: false };
+            t.go();
+        }
+        "#,
+        "
+        3
+        false
+        ",
+    );
+}
+
+/// Closure can use a const parameter of the outer function.
+#[test]
+fn closure_uses_const_parameter_of_enclosing_fn() {
+    assert_output(
+        r#"
+        fn f<const N: u32>() -> u32 {
+            let c = || N;
+            c() + 1
+        }
+
+        fn main() {
+            println!("{}", f::<5>());
+            println!("{}", f::<9>());
+        }
+        "#,
+        "
+        6
+        10
+        ",
+    );
+}
+
+/// Same shape as [`closure_uses_const_parameter_of_enclosing_fn`]: `T` reaches the body
+/// through an associated function rather than through any of the closure's types.
+#[test]
+fn closure_calls_associated_fn_of_type_parameter() {
+    assert_output(
+        r#"
+        fn f<T: Default + core::fmt::Display>() {
+            let c = || {
+                let v: T = T::default();
+                println!("{}", v);
+            };
+            c();
+        }
+
+        fn main() {
+            f::<u32>();
+            f::<bool>();
+        }
+        "#,
+        "
+        0
+        false
+        ",
+    );
+}
+
+/// A closure from a generic function satisfying an `Fn` bound. The bound is checked against
+/// the capture struct, whose argument types are declared in terms of the enclosing
+/// function's parameters, so the check has to compare the instantiation rather than the
+/// generic form.
+#[test]
+fn closure_from_generic_fn_passed_to_fn_bound() {
+    assert_output(
+        r#"
+        fn apply<A, F: Fn(A)>(a: A, f: F) {
+            f(a);
+        }
+
+        fn outer<T: Copy + core::fmt::Display>(t: T) {
+            apply(t, |x: T| println!("{}", x));
+        }
+
+        fn main() {
+            outer(5u32);
+            outer(true);
+        }
+        "#,
+        "
+        5
+        true
+        ",
+    );
+}
+
+/// `Copy`-ness of a generic closure is a question about the instantiation: the capture is a
+/// `T` moved in, and `u32` is `Copy`, so the closure is too and survives being copied.
+#[test]
+fn generic_closure_is_copy_when_its_captures_are() {
+    assert_output(
+        r#"
+        fn f<T: Copy + core::fmt::Display>(t: T) {
+            let c = move || t;
+            let d = c;
+            println!("{}", c());
+            println!("{}", d());
+        }
+
+        fn main() {
+            f(5u32);
+        }
+        "#,
+        "
+        5
+        5
+        ",
+    );
+}
+
+/// The closure's return type is one of the enclosing function's parameters, so the
+/// `FnOnce::Output` the bound's caller sees has to be the instantiated one.
+#[test]
+fn generic_closure_return_type_through_fn_bound() {
+    assert_output(
+        r#"
+        fn g<A, F: Fn() -> A>(f: F) -> A {
+            f()
+        }
+
+        fn outer<T: Copy + core::fmt::Display>(t: T) -> T {
+            g(|| t)
+        }
+
+        fn main() {
+            println!("{}", outer(5u32));
+            println!("{}", outer(false));
+        }
+        "#,
+        "
+        5
+        false
+        ",
     );
 }

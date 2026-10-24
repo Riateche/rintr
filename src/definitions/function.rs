@@ -279,6 +279,17 @@ static DROP_IN_PLACE_SCOPE_PATH: LazyLock<ScopePath> = LazyLock::new(|| {
         )))
 });
 
+/// What a closure inherits from the item it is written in.
+///
+/// Its capture struct and its `Fn`/`FnMut`/`FnOnce` methods are generic over the same
+/// parameters, and its body relies on the same bounds, so each call site instantiates the
+/// closure the way it instantiates the item around it.
+#[derive(Debug, Clone)]
+pub struct EnclosingGenerics {
+    pub params: Parameters,
+    pub knowns: Knowns,
+}
+
 impl FunctionDefinition {
     pub fn parse(
         context: Definitions<'_>,
@@ -458,14 +469,17 @@ impl FunctionDefinition {
         }))
     }
 
+    /// One of the `Fn`/`FnMut`/`FnOnce` methods of a closure.
     pub fn new_closure(
         closure_struct_type: &StructType,
         closure_kind: ClosureKind,
         spans: &ClosureSpans,
         arguments: Vec<Type>,
         return_type: Type,
+        generics: EnclosingGenerics,
         definitions: Definitions<'_>,
     ) -> Result<Self> {
+        let EnclosingGenerics { params, knowns } = generics;
         let trait_path = match closure_kind {
             ClosureKind::Fn => &WELL_KNOWN_TRAITS.fn_,
             ClosureKind::FnMut => &WELL_KNOWN_TRAITS.fn_mut,
@@ -495,6 +509,9 @@ impl FunctionDefinition {
 
         Ok(Self(Arc::new(FunctionDefinitionInner {
             ident: trait_fn_ident,
+            // Every parameter in scope is in `params`, so one mapping covers them and
+            // `instantiation_mapping` has a single source. However, technically this
+            // function should have trait params -- params of the corresponding `Fn*` trait.
             // TODO: set real trait params
             impl_or_trait_params: None,
             self_type: Some(closure_struct_type.clone().into()),
@@ -502,8 +519,8 @@ impl FunctionDefinition {
                 trait_item,
                 vec![Type::Tuple(TupleType::new(arguments)).into()],
             )),
-            params: Parameters::empty(),
-            knowns: Knowns::EMPTY,
+            params,
+            knowns,
             is_test: false,
             implementation: FunctionImplementation::Closure(spans.full.clone()),
             has_receiver_argument: true,
@@ -582,12 +599,15 @@ impl FunctionDefinition {
             .map(|params| params.substitute_params(context))
             .transpose()?;
         let params = self.0.params.substitute_params(context)?;
-        // Only a declared function is identified by its scope path, which is what the key
-        // assumes. The synthetic ones are not: every variant constructor of an enum carries the
-        // enum's own path (`EnumVariantDefinition::as_function`), and every drop-code function
-        // shares `DROP_IN_PLACE_SCOPE_PATH`. They have no body to substitute, so they simply
-        // skip the cache.
-        if !matches!(self.0.implementation, FunctionImplementation::Regular(_)) {
+        // Only a function or closure identified by its scope path can use the cache.
+        // Some synthetic functions cannot use the cache: every variant constructor of an enum carries
+        // the enum's own path (`EnumVariantDefinition::as_function`), and every drop-code
+        // function shares `DROP_IN_PLACE_SCOPE_PATH`. They have no body to substitute, so
+        // they simply skip the cache.
+        if !matches!(
+            self.0.implementation,
+            FunctionImplementation::Regular(_) | FunctionImplementation::Closure(_)
+        ) {
             return self.substitute_params_inner(context, params, new_impl_or_trait_params);
         }
         let key = FunctionBodyInstantiation {
@@ -746,7 +766,23 @@ impl FunctionDefinition {
                 // fn_once
                 resolved_closure.fn_once.clone()
             };
-            return Ok(new_definition);
+            // The registry holds the closure in its generic form, so the instantiation the
+            // struct type names has to be applied -- the same step the trait-impl path below
+            // takes for a method of a generic impl. The guard above this one has already
+            // established that the struct type carries no parameters of its own, so the
+            // mapping is concrete.
+            let mapping = resolved_closure
+                .struct_definition
+                .params()
+                .create_mapping(type_.params())?;
+            // Substitution reads the registry again, and this lock is not reentrant.
+            drop(resolved_closures);
+            return new_definition.substitute_params_only(SubstitutionContext::new(
+                context,
+                &mapping,
+                &self.0.knowns,
+                error_level,
+            ));
         }
 
         // Asking for the impls rather than asserting a single impl: an argument of the trait may

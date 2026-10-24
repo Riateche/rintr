@@ -3,7 +3,8 @@ use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::{
-            FieldDefinition, FunctionDefinition, Knowns, ParamMapping, StructDefinition,
+            EnclosingGenerics, FieldDefinition, FunctionDefinition, Knowns, ParamMapping,
+            StructDefinition,
         },
         ensure,
         error::unsupported,
@@ -253,29 +254,17 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         return Ok(());
     }
 
-    // TODO: support closures in generic fns.
-    if captures
-        .values()
-        .map(|(_, field)| field.type_())
-        .chain(closure.arguments.iter().map(|argument| &argument.type_))
-        .chain(once(&closure_return_type))
-        .any(mentions_type_parameter)
-    {
-        bail!(unsupported(
-            &closure.spans.full,
-            "closure that uses a type parameter of the item around it",
-            context.error_level,
-        ));
-    }
-
     // Create and register `StructDefinition` that determines byte representation of the closure
-    // and enables field access.
+    // and enables field access. The closure is generic over every parameter the enclosing
+    // item declares, so a capture, an argument, the return type or the body can name any of
+    // them and still be substituted at each call site.
     let struct_definition = StructDefinition::new_closure(
         closure.scope_path.clone(),
         captures
             .iter()
             .map(|(local, (_mode, field))| (local.ident().clone(), field.clone()))
             .collect(),
+        context.all_params.clone(),
     );
     let closure_struct_type = struct_definition.as_type();
 
@@ -334,6 +323,10 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
             .map(|arg| arg.type_.clone())
             .collect_vec(),
         closure_return_type.clone(),
+        EnclosingGenerics {
+            params: context.all_params.clone(),
+            knowns: context.knowns.clone(),
+        },
         context.definitions,
     )?;
 
@@ -482,13 +475,6 @@ struct DesugaredClosure<'a> {
     arg_locals: &'a [Local],
 }
 
-/// Whether `type_` mentions a type parameter of the item the closure is written in.
-fn mentions_type_parameter(type_: &Type) -> bool {
-    type_
-        .all_inner_types()
-        .any(|type_| matches!(type_, Type::Parameter(_)))
-}
-
 /// The local a closure parameter binds.
 ///
 /// One local per parameter is the only form supported for now.
@@ -526,6 +512,10 @@ fn create_closure_redirect_fn(
             .map(|arg| arg.type_.clone())
             .collect_vec(),
         closure_return_type.clone(),
+        EnclosingGenerics {
+            params: context.all_params.clone(),
+            knowns: context.knowns.clone(),
+        },
         context.definitions,
     )?;
 

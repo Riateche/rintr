@@ -195,15 +195,21 @@ impl StructDefinition {
         })))
     }
 
+    /// Desugared representation of a closure.
+    ///
+    /// `params` are the parameters of the outer item that are carried over to this struct.
+    /// A capture, an argument or the return type can name any of
+    /// them, and so can the body. For a closure in a non-generic item they are empty.
     pub fn new_closure(
         closure_scope_path: ScopePath,
         fields: IndexMap<Ident, FieldDefinition>,
+        params: Parameters,
     ) -> Self {
         Self(Arc::new(StructDefinitionInner {
             struct_scope_path: closure_scope_path,
             kind: StructDefinitionKind::Closure,
             fields: FieldsDefinitionKind::Named(fields),
-            params: Parameters::empty(),
+            params,
         }))
     }
 

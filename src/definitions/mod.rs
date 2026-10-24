@@ -25,7 +25,10 @@ pub use {
         EnumVariantItem, EnumVariantValueItem,
     },
     fields::{FieldDefinition, FieldsDefinitionKind},
-    function::{FunctionDefinition, FunctionImplementation, FunctionItem, FunctionItemKind},
+    function::{
+        EnclosingGenerics, FunctionDefinition, FunctionImplementation, FunctionItem,
+        FunctionItemKind,
+    },
     impl_::{InherentImpl, ResolvedInherentImpl},
     impl_trait::{impl_trait_param_ident, impl_trait_params},
     method::MethodDefinition,

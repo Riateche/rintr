@@ -387,19 +387,35 @@ fn verify_bound(
             } else {
                 Some(&closure.fn_once)
             };
-            // Skip first argument (receiver).
-            if let Some(function) = function
-                && function.fn_type().arguments().len() == trait_fn_args.fields().len() + 1
-                && function
-                    .fn_type()
-                    .arguments()
-                    .iter()
-                    .skip(1)
-                    .zip(trait_fn_args.fields())
-                    .all(|(type_arg, trait_arg)| type_arg == trait_arg)
+            // The registry holds the closure in its original (unsubstituted) form,
+            // so first we need to apply the type's current parameter values.
+            let mapping = closure
+                .struct_definition
+                .params()
+                .create_mapping(type_.params())?;
+            let arguments = function.map(|function| {
+                // Skip first argument (receiver).
+                function.fn_type().arguments()[1..].to_vec()
+            });
+            drop(resolved_closures);
+            if let Some(arguments) = arguments
+                && arguments.len() == trait_fn_args.fields().len()
             {
-                // TODO: check return type
-                return Ok(());
+                let substitution = SubstitutionContext {
+                    mapping: &mapping,
+                    ..context
+                };
+                let matches = arguments
+                    .iter()
+                    .zip(trait_fn_args.fields())
+                    .map(|(type_arg, trait_arg)| {
+                        Ok(type_arg.substitute_params(substitution)? == *trait_arg)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                if matches.into_iter().all(|matched| matched) {
+                    // TODO: check return type
+                    return Ok(());
+                }
             }
         }
     }
