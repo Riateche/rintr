@@ -8,7 +8,7 @@ use {
         type_::{ClosureType, Type},
         type_check::{
             Pattern,
-            context::{AnalysisContext, Closure},
+            context::{AnalysisContext, Closure, MAX_STRENGTH},
             expression::Expression,
         },
     },
@@ -76,7 +76,8 @@ impl ClosureExpression {
             .get(&self.scope_path)
             .context(context.error_level, "missing registered closure")?
             .clone();
-        let mut new_context = context.enter_scope(&self.scope_path);
+        let mut new_context =
+            context.enter_closure_scope(&self.scope_path, closure.return_type.clone());
         for (argument, arg_type) in self.arguments.iter_mut().zip(&closure.arguments) {
             results.add(argument.resolve(&mut new_context));
             new_context.equalize_types(
@@ -87,12 +88,29 @@ impl ClosureExpression {
             )?;
         }
         results.add(self.body.resolve(&mut new_context));
-        new_context.equalize_types(
-            &self.body.type_,
-            &self.body.span,
-            &closure.return_type,
-            None,
-        )?;
+        // `!` coerces to every type, so a diverging body says nothing about what the closure
+        // returns: in `|| { return 3u32; }` the `return` is what says `u32`, and pinning the
+        // return type to `!` here would leave the two disagreeing. Only once inference has
+        // run out of other sources, `!` can be selected.
+        // Two inference variables are no more informative: unifying them
+        // would let whichever resolves first speak for both.
+        let body_decides_return_type = if self.body.type_.is_never() {
+            // Committing at the point the loop commits its other defaults, so that the
+            // iteration which does it still counts as progress and the closure gets a pass
+            // to settle in. Waiting for the last one would report the return type as
+            // uninferable instead.
+            new_context.strength >= MAX_STRENGTH || new_context.ensure_full_resolution
+        } else {
+            !self.body.type_.is_inference_variable() || !closure.return_type.is_inference_variable()
+        };
+        if body_decides_return_type {
+            new_context.equalize_types(
+                &self.body.type_,
+                &self.body.span,
+                &closure.return_type,
+                None,
+            )?;
+        }
         new_context.equalize_types(
             &closure.type_.clone().into(),
             &self.spans.full,

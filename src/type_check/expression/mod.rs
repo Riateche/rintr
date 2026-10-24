@@ -68,12 +68,12 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        bail,
+        ErrorId, bail,
         definitions::SubstitutionContext,
         error::{Result, ResultCollector, WithErrSpan, unsupported},
         scoped,
         type_::{RefType, Type},
-        type_check::context::AnalysisContext,
+        type_check::{context::AnalysisContext, label::Label},
     },
     derive_more::From,
     proc_macro2::Span,
@@ -386,6 +386,18 @@ impl Expression {
         }
     }
 
+    /// Whether this expression leaves the construct it is in no matter what, by its shape
+    /// alone.
+    ///
+    /// Its type is `Never`, but only once the inference that says so has run, and a block's
+    /// type depends on knowing which of its statements diverge before then.
+    pub fn always_diverges(&self) -> bool {
+        matches!(
+            self.kind,
+            ExpressionKind::Return(_) | ExpressionKind::Break(_) | ExpressionKind::Continue(_)
+        )
+    }
+
     pub fn type_(&self) -> &Type {
         &self.type_
     }
@@ -451,7 +463,12 @@ impl Expression {
             ExpressionKind::Cast(e) => e.resolve(context, &self.type_),
             ExpressionKind::Closure(e) => e.resolve(context, &self.type_),
             // TODO: verify label
-            ExpressionKind::Continue(_e) => Ok(()),
+            ExpressionKind::Continue(e) => context.reject_jump_out_of_closure(
+                "continue",
+                ErrorId::ContinueOutsideLoop,
+                e.label.clone().map(Label::from).as_ref(),
+                &e.span,
+            ),
             ExpressionKind::FieldAccess(e) => e.resolve(context, &self.type_),
             ExpressionKind::ForLoop(e) => e.resolve(context, &self.type_),
             ExpressionKind::Group(e) => e.resolve(context, &self.type_),

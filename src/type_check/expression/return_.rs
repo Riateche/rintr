@@ -37,9 +37,9 @@ impl ReturnExpression {
         if let Some(value) = &mut self.value {
             results.add(value.resolve(context));
         }
-        // Whatever is returned has to match the return type of the enclosing function.
-        if let Some(fn_type) = context.type_.as_fn() {
-            let return_type = fn_type.return_type().clone();
+        // Whatever is returned has to match the return type
+        // of the enclosing closure or the function itself.
+        if let Some(return_type) = context.return_type() {
             results.add(self.check_value_against_return_type(context, &return_type));
         }
         results.add(context.equalize_types(self_type, &self.span, &Type::Never, None));

@@ -11,7 +11,7 @@ use {
         type_check::{
             BlockOrExpression, CastAction, FunctionBody, LocalId,
             block::Block,
-            context::AnalysisContext,
+            context::{AnalysisContext, MAX_STRENGTH},
             expression::{
                 CallExpression, CastExpression, ClosureExpression, Expression,
                 FieldAccessExpression, FieldAccessKind, FieldValue, FunctionPointerExpression,
@@ -195,16 +195,35 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
     let ExpressionKind::Closure(closure) = &mut expr.kind else {
         return Ok(());
     };
+    // The declared return type rather than the body's: a body that only diverges has type
+    // `!` while the closure returns whatever its `return` expressions hand back.
+    let closure_return_type = context
+        .closures
+        .get(&closure.scope_path)
+        .context(ErrorLevel::Detailed, "missing registered closure")?
+        .return_type
+        .clone();
+    // Desugaring runs after the body has resolved, so the descriptor is a pass behind what
+    // the resolve just worked out.
+    let closure_return_type = substituted_type(context, &closure_return_type)?;
     if closure.arguments.iter().any(|arg| arg.type_.has_unknowns())
         || closure.body.type_.has_unknowns()
+        || closure_return_type.has_unknowns()
     {
         return Ok(());
     }
 
-    let old_ensure_full_resolution = context.ensure_full_resolution;
-    context.ensure_full_resolution = true;
-    let body_result = closure.body.resolve(context);
-    context.ensure_full_resolution = old_ensure_full_resolution;
+    // The body has to be completely resolved before it is moved into the cache, because
+    // nothing resolves it again afterwards -- so this runs at the settings of the resolution
+    // loop's own final pass, which is what makes the promotions an operator or an index needs
+    // happen.
+    let body_result = {
+        let mut closure_context =
+            context.enter_closure_scope(&closure.scope_path, closure_return_type.clone());
+        closure_context.ensure_full_resolution = true;
+        closure_context.strength = MAX_STRENGTH;
+        closure.body.resolve(&mut closure_context)
+    };
     if body_result.is_err() {
         return Ok(());
     }
@@ -281,7 +300,6 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         Ok(())
     })?;
 
-    let closure_return_type = closure.body.type_.clone();
     // Create `FunctionDefinition` for calling the closure.
     let fn_definition = FunctionDefinition::new_closure(
         &closure_struct_type,
@@ -299,7 +317,7 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
     // Construct desugared closure body.
     let body = FunctionBody::new(
         closure_locals,
-        closure.body.type_.clone(),
+        closure_return_type.clone(),
         Block {
             close_brace: closure.body.span.clone(),
             statements: once(self_local)
@@ -322,41 +340,29 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         .insert(fn_definition.fn_scope_path().clone(), body)?;
 
     // Construct redirect impls.
+    let real = DesugaredClosure {
+        expression: closure,
+        struct_type: &closure_struct_type,
+        return_type: &closure_return_type,
+        kind: closure_kind,
+        fn_definition: &fn_definition,
+        arg_locals: &arg_locals,
+    };
     let fn_;
     let fn_mut;
     let fn_once;
     match closure_kind {
         ClosureKind::Fn => {
-            fn_once = create_closure_redirect_fn(
-                closure,
-                &closure_struct_type,
-                closure_kind,
-                &fn_definition,
-                ClosureKind::FnOnce,
-                &arg_locals,
-                context,
-            )?;
+            fn_once = create_closure_redirect_fn(&real, ClosureKind::FnOnce, context)?;
             fn_mut = Some(create_closure_redirect_fn(
-                closure,
-                &closure_struct_type,
-                closure_kind,
-                &fn_definition,
+                &real,
                 ClosureKind::FnMut,
-                &arg_locals,
                 context,
             )?);
             fn_ = Some(fn_definition);
         }
         ClosureKind::FnMut => {
-            fn_once = create_closure_redirect_fn(
-                closure,
-                &closure_struct_type,
-                closure_kind,
-                &fn_definition,
-                ClosureKind::FnOnce,
-                &arg_locals,
-                context,
-            )?;
+            fn_once = create_closure_redirect_fn(&real, ClosureKind::FnOnce, context)?;
             fn_mut = Some(fn_definition);
             fn_ = None;
         }
@@ -443,15 +449,31 @@ fn self_arg_type(closure_struct_type: &StructType, closure_kind: ClosureKind) ->
     }
 }
 
+/// The desugared closure a redirect function forwards to.
+struct DesugaredClosure<'a> {
+    expression: &'a ClosureExpression,
+    struct_type: &'a StructType,
+    return_type: &'a Type,
+    /// The `Fn`/`FnMut`/`FnOnce` the closure itself implements, which is the one
+    /// `fn_definition` belongs to.
+    kind: ClosureKind,
+    fn_definition: &'a FunctionDefinition,
+    arg_locals: &'a [Local],
+}
+
 fn create_closure_redirect_fn(
-    closure: &ClosureExpression,
-    closure_struct_type: &StructType,
-    real_closure_kind: ClosureKind,
-    real_fn_definition: &FunctionDefinition,
+    real: &DesugaredClosure<'_>,
     redirect_from_kind: ClosureKind,
-    arg_locals: &[Local],
     context: &mut AnalysisContext<'_>,
 ) -> Result<FunctionDefinition> {
+    let DesugaredClosure {
+        expression: closure,
+        struct_type: closure_struct_type,
+        return_type: closure_return_type,
+        kind: real_closure_kind,
+        fn_definition: real_fn_definition,
+        arg_locals,
+    } = *real;
     let fn_definition = FunctionDefinition::new_closure(
         closure_struct_type,
         redirect_from_kind,
@@ -461,7 +483,7 @@ fn create_closure_redirect_fn(
             .iter()
             .map(|arg| arg.type_.clone())
             .collect_vec(),
-        closure.body.type_.clone(),
+        closure_return_type.clone(),
         context.definitions,
     )?;
 
@@ -556,13 +578,13 @@ fn create_closure_redirect_fn(
             is_method_call: false,
             span: closure.spans.or1_token.span.clone(),
         }),
-        type_: closure.body.type_.clone(),
+        type_: closure_return_type.clone(),
         span: closure.spans.or1_token.span.clone(),
     };
 
     let body = FunctionBody::new(
         closure_locals,
-        closure.body.type_.clone(),
+        closure_return_type.clone(),
         Block {
             close_brace: closure.body.span.clone(),
             statements: once(self_local)
@@ -632,8 +654,13 @@ fn promote_closure_calls(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -
             .resolved_closures
             .lock()
             .get(&ClosureType::new(closure_scope_path.clone()))
-            .cloned()
-            .context(ErrorLevel::Detailed, "missing closure fn")?;
+            .cloned();
+        // The closure has not been desugared yet, which means its own types are not all
+        // known. Leaving the call alone lets whatever stopped the closure be reported
+        // against the closure, instead of being masked here.
+        let Some(resolved) = resolved else {
+            return Ok(());
+        };
         let main_closure_fn = match resolved.kind {
             ClosureKind::Fn => resolved
                 .fn_

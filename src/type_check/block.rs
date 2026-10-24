@@ -86,7 +86,7 @@ impl Block {
             .iter()
             .filter_map(|statement| statement.as_expr())
             .map(|(expr, _semi)| expr)
-            .find(|expr| expr.type_().is_never())
+            .find(|expr| expr.type_().is_never() || expr.always_diverges())
         {
             return ReturnedValue::Diverging(expr);
         }

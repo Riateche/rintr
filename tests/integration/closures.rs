@@ -705,3 +705,269 @@ fn closure_captures_field_by_ref() {
         ",
     );
 }
+
+/// A `return` in a closure body leaves the closure, not the function around it.
+#[test]
+fn closure_returns_from_itself() {
+    assert_output(
+        r#"
+        fn main() {
+            let f = || {
+                return 3u32;
+            };
+            println!("{}", f());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+/// The closure's return type is inferred from the `return` even though the body diverges, and
+/// the tail expression agrees with it.
+#[test]
+fn closure_returns_early() {
+    assert_output(
+        r#"
+        fn main() {
+            let x = 1u32;
+            let f = || {
+                if x > 0 {
+                    return 3u32;
+                }
+                4u32
+            };
+            println!("{}", f());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+/// A declared return type is what the `return` is checked against, and the enclosing function
+/// returning something else makes no difference.
+#[test]
+fn closure_returns_with_declared_type() {
+    assert_output(
+        r#"
+        fn g() -> u32 {
+            let f = || -> u32 { return 3 };
+            f()
+        }
+
+        fn main() {
+            println!("{}", g());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+/// A capture-free closure is `Copy`, so passing it to a bound twice is not a double move.
+#[test]
+fn capture_free_closure_is_copy() {
+    assert_output(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            f(1);
+        }
+
+        fn main() {
+            let a = |x| println!("{}", x);
+            g(a);
+            g(a);
+        }
+        "#,
+        "
+        1
+        1
+        ",
+    );
+}
+
+/// A closure holding only shared references to `Copy` locals is `Copy` too.
+#[test]
+fn closure_with_copy_captures_is_copy() {
+    assert_output(
+        r#"
+        fn main() {
+            let k = 5u32;
+            let a = || k + 1;
+            let b = a;
+            println!("{}", a());
+            println!("{}", b());
+        }
+        "#,
+        "
+        6
+        6
+        ",
+    );
+}
+
+/// The other side of [`closure_with_copy_captures_is_copy`]: a capture held by mutable
+/// reference is not `Copy`, so the closure is not `Copy` either.
+#[test]
+fn closure_with_mutable_capture_is_not_copy() {
+    assert_error!(
+        r#"
+        fn g<F: FnMut(u32)>(mut f: F) {
+            f(1);
+        }
+
+        fn main() {
+            let mut k = 0u32;
+            let a = |v| k += v;
+            g(a);
+            g(a);
+        }
+        "#,
+        @"
+    Error: attempt to use binding `a` without initializing it
+       ╭─[ main.rs:9:7 ]
+       │
+     9 │     g(a);
+       │       ┬
+       │       ╰── uninitialized
+    ───╯
+    "
+    );
+}
+
+/// `break` cannot leave a closure, so the loop around the closure is not a target for it --
+/// and neither is a labeled one.
+#[test]
+fn break_inside_closure() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut i = 0u32;
+            while i < 3 {
+                let f = || {
+                    break;
+                };
+                f();
+                i += 1;
+            }
+        }
+        "#,
+        @"
+    Error: `break` in a closure cannot refer to a loop or block outside of the closure
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │             break;
+       │             ──┬──
+       │               ╰──── `break` cannot escape the closure
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn break_with_label_inside_closure() {
+    assert_error!(
+        r#"
+        fn main() {
+            'a: loop {
+                let f = || {
+                    break 'a;
+                };
+                f();
+            }
+        }
+        "#,
+        @"
+    Error: `break` in a closure cannot refer to a loop or block outside of the closure
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │             break 'a;
+       │             ────┬───
+       │                 ╰───── `break` cannot escape the closure
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn continue_inside_closure() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut i = 0u32;
+            'a: while i < 3 {
+                let f = || {
+                    continue 'a;
+                };
+                f();
+                i += 1;
+            }
+        }
+        "#,
+        @"
+    Error: `continue` in a closure cannot refer to a loop or block outside of the closure
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │             continue 'a;
+       │             ─────┬─────
+       │                  ╰─────── `continue` cannot escape the closure
+    ───╯
+    "
+    );
+}
+
+/// Reported even though the closure is never called: a closure body is analysed with the
+/// function that contains it, so this does not wait for the body to be lowered.
+#[test]
+fn break_inside_uncalled_closure() {
+    assert_error!(
+        r#"
+        fn main() {
+            let v = loop {
+                let f = || {
+                    break 5u32;
+                };
+                break true;
+            };
+            println!("{}", v);
+        }
+        "#,
+        @"
+    Error: `break` in a closure cannot refer to a loop or block outside of the closure
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │             break 5u32;
+       │             ─────┬────
+       │                  ╰────── `break` cannot escape the closure
+    ───╯
+    "
+    );
+}
+
+/// A loop written inside the closure is a target like any other.
+#[test]
+fn break_inside_loop_inside_closure() {
+    assert_output(
+        r#"
+        fn main() {
+            let f = || {
+                let mut i = 0u32;
+                loop {
+                    i += 1;
+                    if i > 2 {
+                        break i;
+                    }
+                }
+            };
+            println!("{}", f());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
