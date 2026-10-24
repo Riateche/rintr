@@ -417,3 +417,154 @@ fn fn_mut_bound_doesnt_accept_fn_once() {
     "
     );
 }
+
+/// A closure whose body type needs no inference round is desugared in the very first
+/// iteration.
+#[test]
+fn closure_with_suffixed_literal_body() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = || 1u32;
+            println!("{}", a());
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
+
+#[test]
+fn closure_with_fully_known_body_type() {
+    assert_output(
+        r#"
+        struct S {
+            v: u32,
+        }
+
+        fn f() -> u32 {
+            7
+        }
+
+        fn main() {
+            let flag = || true;
+            let call = || f();
+            let struct_ = || S { v: 9 };
+            println!("{}", flag());
+            println!("{}", call());
+            println!("{}", struct_().v);
+        }
+        "#,
+        "
+        true
+        7
+        9
+        ",
+    );
+}
+
+/// The closure's own body carries a call to another closure, so the rewrite has to happen before the body is
+/// moved into the cache -- nothing walks it afterwards.
+#[test]
+fn closure_calls_captured_closure() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = || 1u32;
+            let b = || a() + 1;
+            println!("{}", b());
+        }
+        "#,
+        "
+        2
+        ",
+    );
+}
+
+#[test]
+fn nested_closure() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = || {
+                let b = || 2u32;
+                b() + 1
+            };
+            println!("{}", a());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+/// A nested closure that captures a local of the enclosing closure rather than of the
+/// function, so the inner capture is rewritten twice: once into the inner closure's field,
+/// then as part of the outer body.
+#[test]
+fn nested_closure_captures_outer_closure_local() {
+    assert_output(
+        r#"
+        fn main() {
+            let k = 10u32;
+            let a = || {
+                let t = k + 1;
+                let b = || t * 2;
+                b()
+            };
+            println!("{}", a());
+        }
+        "#,
+        "
+        22
+        ",
+    );
+}
+
+#[test]
+fn closure_in_method_captures_self() {
+    assert_output(
+        r#"
+        struct S {
+            n: u32,
+        }
+
+        impl S {
+            fn go(&self) -> u32 {
+                let c = || self.n + 1;
+                c()
+            }
+        }
+
+        fn main() {
+            let s = S { n: 3 };
+            println!("{}", s.go());
+        }
+        "#,
+        "
+        4
+        ",
+    );
+}
+
+#[test]
+fn fn_item_declared_in_closure_body() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = || {
+                fn inner() -> u32 {
+                    9
+                }
+                inner()
+            };
+            println!("{}", a());
+        }
+        "#,
+        "
+        9
+        ",
+    );
+}
