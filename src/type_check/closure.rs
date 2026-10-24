@@ -46,7 +46,6 @@ pub enum CaptureMode {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedClosure {
-    pub closure_scope_path: ScopePath,
     pub struct_definition: StructDefinition,
     pub kind: ClosureKind,
     pub fn_: Option<FunctionDefinition>,
@@ -193,17 +192,14 @@ fn desugar_capture_usage(
     Ok(())
 }
 
-fn desugar_closure(
-    context: &mut AnalysisContext<'_>,
-    expr: &mut Expression,
-) -> Result<Option<ResolvedClosure>> {
+fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> Result<()> {
     let ExpressionKind::Closure(closure) = &mut expr.kind else {
-        return Ok(None);
+        return Ok(());
     };
     if closure.arguments.iter().any(|arg| arg.type_.has_unknowns())
         || closure.body.type_.has_unknowns()
     {
-        return Ok(None);
+        return Ok(());
     }
 
     let old_ensure_full_resolution = context.ensure_full_resolution;
@@ -211,8 +207,11 @@ fn desugar_closure(
     let body_result = closure.body.resolve(context);
     context.ensure_full_resolution = old_ensure_full_resolution;
     if body_result.is_err() {
-        return Ok(None);
+        return Ok(());
     }
+
+    // Desugar nested closures first.
+    desugar_closures_in_expr(context, &mut closure.body)?;
 
     // Collect all locals of the closure.
     let closure_locals_without_self_arg = collect_closure_locals(closure)?;
@@ -225,7 +224,7 @@ fn desugar_closure(
         .values()
         .any(|(_, field)| field.type_().has_unknowns())
     {
-        return Ok(None);
+        return Ok(());
     }
 
     // Create locals for accessing the closure's arguments, just like we do for regular functions.
@@ -366,7 +365,6 @@ fn desugar_closure(
         }
     }
     let resolved = ResolvedClosure {
-        closure_scope_path: closure_type.closure_scope_path().clone(),
         struct_definition,
         kind: closure_kind,
         fn_,
@@ -410,6 +408,7 @@ fn desugar_closure(
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    *context.had_progress = true;
     expr.kind = ExpressionKind::StructOrVariant(StructOrVariantExpression {
         definition: resolved.struct_definition.clone().into(),
         fields: constructor_fields,
@@ -430,7 +429,7 @@ fn desugar_closure(
         .substitute_params(context.substitution(&mapping))?;
     context.new_type_substitutions.add_from(mapping);
 
-    Ok(Some(resolved))
+    Ok(())
 }
 
 fn self_arg_type(closure_type: &ClosureType, closure_kind: ClosureKind) -> Type {
@@ -588,58 +587,106 @@ pub fn desugar_closures(
     context: &mut AnalysisContext<'_>,
     block_or_expr: &mut BlockOrExpression,
 ) -> Result<()> {
-    let mut new_closure_impls = IndexMap::new();
+    desugar_closure_exprs(context, block_or_expr.node_mut())?;
+    promote_closure_calls(context, block_or_expr.node_mut())
+}
 
-    visit_mut(block_or_expr.node_mut(), &mut |node| {
-        let NodeMut::Expression(expr) = node else {
-            return Ok(());
-        };
+/// Both passes over a single expression, used for a closure's body before it is moved out of
+/// the tree. See the call site in [`desugar_closure`].
+fn desugar_closures_in_expr(
+    context: &mut AnalysisContext<'_>,
+    expr: &mut Expression,
+) -> Result<()> {
+    desugar_closure_exprs(context, NodeMut::Expression(expr))?;
+    promote_closure_calls(context, NodeMut::Expression(expr))
+}
 
-        if let Some(impls) = desugar_closure(context, expr)? {
-            new_closure_impls.insert(impls.closure_scope_path.clone(), impls);
+/// Replace every closure expression with the constructor of its capture struct.
+fn desugar_closure_exprs(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -> Result<()> {
+    visit_mut(node, &mut |node| {
+        if let NodeMut::Expression(expr) = node {
+            desugar_closure(context, expr)
+        } else {
+            Ok(())
         }
-        Ok(())
-    })?;
-    // Replace closure callables with function pointer callables.
-    visit_mut(block_or_expr.node_mut(), &mut |node| {
+    })
+}
+
+/// Replace closure callables with function pointer callables.
+fn promote_closure_calls(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -> Result<()> {
+    visit_mut(node, &mut |node| {
         let NodeMut::Expression(expr) = node else {
             return Ok(());
         };
         let ExpressionKind::Call(call) = &mut expr.kind else {
             return Ok(());
         };
-        if let Type::Closure(closure_type) = &mut call.callable.type_ {
-            let impls = new_closure_impls
-                .get(closure_type.closure_scope_path())
-                .context(ErrorLevel::Detailed, "missing closure fn")?;
-            let main_closure_fn = match impls.kind {
-                ClosureKind::Fn => impls
-                    .fn_
-                    .clone()
-                    .context(ErrorLevel::Detailed, "missing main closure fn")?,
-                ClosureKind::FnMut => impls
-                    .fn_mut
-                    .clone()
-                    .context(ErrorLevel::Detailed, "missing main closure fn")?,
-                ClosureKind::FnOnce => impls.fn_once.clone(),
-            };
-            let new_callable = Expression {
-                type_: main_closure_fn.fn_type().clone().into(),
-                kind: FunctionPointerExpression::new(main_closure_fn, &call.callable.span).into(),
-                span: call.callable.span.clone(),
-            };
+        let callable_type = substituted_type(context, &call.callable.type_)?;
+        let Some(closure_scope_path) = closure_scope_path(&callable_type) else {
+            return Ok(());
+        };
+        let resolved = context
+            .definitions
+            .package_caches(closure_scope_path.package_id())?
+            .resolved_closures
+            .lock()
+            .get(&ClosureType::new(closure_scope_path.clone()))
+            .cloned()
+            .context(ErrorLevel::Detailed, "missing closure fn")?;
+        let main_closure_fn = match resolved.kind {
+            ClosureKind::Fn => resolved
+                .fn_
+                .clone()
+                .context(ErrorLevel::Detailed, "missing main closure fn")?,
+            ClosureKind::FnMut => resolved
+                .fn_mut
+                .clone()
+                .context(ErrorLevel::Detailed, "missing main closure fn")?,
+            ClosureKind::FnOnce => resolved.fn_once.clone(),
+        };
+        let new_callable = Expression {
+            type_: main_closure_fn.fn_type().clone().into(),
+            kind: FunctionPointerExpression::new(main_closure_fn, &call.callable.span).into(),
+            span: call.callable.span.clone(),
+        };
 
-            let old_callable = mem::replace(&mut *call.callable, new_callable);
-            let receiver_arg = match impls.kind {
-                ClosureKind::Fn => Expression::new_reference(old_callable, false),
-                ClosureKind::FnMut => Expression::new_reference(old_callable, true),
-                ClosureKind::FnOnce => old_callable,
-            };
-            call.arguments.insert(0, receiver_arg);
-        }
+        let mut old_callable = mem::replace(&mut *call.callable, new_callable);
+        // The synthesized fn takes the closure in its pre-desugar form, and the receiver can
+        // end up inside a body that is about to be cached -- where no later substitution will
+        // reconcile the two -- so name that form rather than whatever the callable held.
+        old_callable.type_ = ClosureType::new(closure_scope_path.clone()).into();
+        let receiver_arg = match resolved.kind {
+            ClosureKind::Fn => Expression::new_reference(old_callable, false),
+            ClosureKind::FnMut => Expression::new_reference(old_callable, true),
+            ClosureKind::FnOnce => old_callable,
+        };
+        call.arguments.insert(0, receiver_arg);
         Ok(())
-    })?;
-    Ok(())
+    })
+}
+
+/// The scope path of the closure `type_` denotes, in either of the two forms a closure type
+/// takes: [`Type::Closure`] before desugaring and the capture struct after it.
+fn closure_scope_path(type_: &Type) -> Option<&ScopePath> {
+    match type_ {
+        Type::Closure(closure_type) => Some(closure_type.closure_scope_path()),
+        Type::Struct(struct_type) if struct_type.is_closure() => {
+            Some(struct_type.struct_scope_path())
+        }
+        _ => None,
+    }
+}
+
+/// The type `type_` will hold once this iteration's substitutions are applied.
+///
+/// An expression's `type_` lags the inference state: a callable reading a local still carries
+/// the inference variable the closure type was equalized with, because the local itself only
+/// catches up at the start of the next iteration. Matching on the field as written would
+/// therefore miss every closure desugared during this iteration.
+fn substituted_type(context: &AnalysisContext<'_>, type_: &Type) -> Result<Type> {
+    let type_ =
+        type_.substitute_params(context.substitution(context.current_type_substitutions))?;
+    type_.substitute_params(context.substitution(context.new_type_substitutions))
 }
 
 #[derive(Debug, Default)]
