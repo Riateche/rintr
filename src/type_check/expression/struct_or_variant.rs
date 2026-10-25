@@ -212,6 +212,30 @@ impl StructOrVariantExpression {
             seen.push(definition.index());
         }
 
+        // Exactly one field of a union is initialized, so there is neither a set of
+        // missing fields to report nor anything for `..rest` to fill in.
+        if self.definition.is_union() {
+            if let Some(rest) = &self.rest {
+                bail!(Error::new(
+                    ErrorId::InvalidUnionFields,
+                    &rest.span,
+                    "functional record update syntax requires a struct".to_owned(),
+                    "not a struct",
+                    context.error_level,
+                ));
+            }
+            if seen.len() != 1 {
+                bail!(Error::new(
+                    ErrorId::InvalidUnionFields,
+                    &self.path_span,
+                    "union expressions should have exactly one field".to_owned(),
+                    "needs exactly one field",
+                    context.error_level,
+                ));
+            }
+            return Ok(());
+        }
+
         // `..rest` supplies whatever was left out.
         if self.rest.is_some() {
             return Ok(());
@@ -253,6 +277,9 @@ impl StructOrVariantExpression {
                     format!("closure `{}`", definition.struct_scope_path())
                 }
             },
+            StructVariantOrUnionDefinition::Union(definition) => {
+                format!("union `{}`", definition.ident())
+            }
             StructVariantOrUnionDefinition::Variant(definition) => format!(
                 "enum variant `{}::{}`",
                 definition

@@ -307,6 +307,7 @@ pub enum ErrorId {
     AmbiguousAssociatedItem,
     GenericParamFromOuterItem,
     EmptyUnion,
+    InvalidUnionFields,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

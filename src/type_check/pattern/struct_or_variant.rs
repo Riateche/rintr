@@ -95,6 +95,9 @@ impl StructOrVariantPattern {
                     .context(ErrorLevel::Detailed, "struct memory layout kind mismatch")?;
                 struct_memory_layout.fields.clone()
             }
+            StructVariantOrUnionDefinition::Union(_) => {
+                bail!(ErrorLevel::Detailed, "union patterns are not implemented")
+            }
             StructVariantOrUnionDefinition::Variant(definition) => {
                 let memory_layout =
                     Type::Enum(definition.as_type()).memory_layout(context.definitions)?;

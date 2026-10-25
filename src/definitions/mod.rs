@@ -378,7 +378,7 @@ impl StructOrVariantDefinition {
 pub enum StructVariantOrUnionDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
-    // TODO: union
+    Union(UnionDefinition),
 }
 
 impl StructVariantOrUnionDefinition {
@@ -386,6 +386,7 @@ impl StructVariantOrUnionDefinition {
         match self {
             Self::Struct(definition) => Type::Struct(definition.as_type().clone()),
             Self::Variant(definition) => Type::Enum(definition.enum_().as_type().clone()),
+            Self::Union(definition) => Type::Union(definition.as_type()),
         }
     }
 
@@ -393,6 +394,7 @@ impl StructVariantOrUnionDefinition {
         match self {
             Self::Struct(item) => format!("struct `{}`", item.struct_scope_path()),
             Self::Variant(item) => item.description_for_error(),
+            Self::Union(item) => item.description_for_error(),
         }
     }
 
@@ -400,6 +402,7 @@ impl StructVariantOrUnionDefinition {
         match self {
             Self::Struct(definition) => definition.fields(),
             Self::Variant(definition) => definition.fields(),
+            Self::Union(definition) => definition.fields(),
         }
     }
 
@@ -407,6 +410,7 @@ impl StructVariantOrUnionDefinition {
         match self {
             Self::Struct(definition) => definition.params(),
             Self::Variant(definition) => definition.enum_().params(),
+            Self::Union(definition) => definition.params(),
         }
     }
 
@@ -414,6 +418,7 @@ impl StructVariantOrUnionDefinition {
         match self {
             Self::Struct(definition) => definition.substitute_params(context).map(Self::from),
             Self::Variant(definition) => definition.substitute_params(context).map(Self::from),
+            Self::Union(definition) => definition.substitute_params(context).map(Self::from),
         }
     }
 
@@ -423,6 +428,10 @@ impl StructVariantOrUnionDefinition {
         } else {
             None
         }
+    }
+
+    pub fn is_union(&self) -> bool {
+        matches!(self, Self::Union(_))
     }
 }
 
