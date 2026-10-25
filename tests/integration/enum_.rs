@@ -585,3 +585,61 @@ fn discriminant_containing_block() {
         ",
     );
 }
+
+// An enum is as wide as its largest variant, so a smaller one writes only part of it. The
+// rest is never initialized -- a union is the only way to look at it, since the discriminant
+// keeps a pattern from reaching bytes the live variant does not own.
+
+#[test]
+fn smaller_variant_leaves_its_padding_uninitialized() {
+    assert_error!(
+        r#"
+        enum E {
+            Small,
+            Big(u64),
+        }
+
+        union Raw {
+            e: E,
+            bits: u128,
+        }
+
+        fn main() {
+            let r = Raw { e: E::Small };
+            println!("{}", unsafe { r.bits });
+        }
+        "#,
+        @r#"
+    Error: attempt to read uninitialized memory
+        ╭─[ main.rs:13:20 ]
+        │
+     13 │     println!("{}", unsafe { r.bits });
+        │                    ────────┬────────
+        │                            ╰────────── uninitialized
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn largest_variant_initializes_the_whole_enum() {
+    assert_output(
+        r#"
+        enum E {
+            Small,
+            Big(u64),
+        }
+
+        union Raw {
+            e: E,
+            bits: u128,
+        }
+
+        fn main() {
+            let r = Raw { e: E::Big(0) };
+            println!("{}", unsafe { r.bits });
+        }
+        "#,
+        "1",
+    );
+}

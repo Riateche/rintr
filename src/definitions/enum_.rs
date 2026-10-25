@@ -749,8 +749,6 @@ impl EnumVariantDefinition {
             .variants
             .get(self.info.index)
             .context(ErrorLevel::Detailed, "invalid enum variant index")?;
-        // TODO: leave extra space uninitialized.
-        output_memory.fill(0)?;
         if let Some(discriminant_byte_range) = enum_memory_layout.discriminant_byte_range.clone() {
             output_memory
                 .slice(discriminant_byte_range)?

@@ -510,3 +510,32 @@ fn struct_with_overaligned_field() {
         ",
     );
 }
+
+/// Fields are packed end to end with no padding, so a struct literal initializes every byte
+/// of the struct -- unlike an enum, whose smaller variants leave the rest untouched.
+#[test]
+fn struct_literal_initializes_every_byte() {
+    assert_output(
+        r#"
+        struct S {
+            a: u8,
+            b: u8,
+        }
+
+        union Raw {
+            s: S,
+            bits: u16,
+        }
+
+        fn main() {
+            println!("{}", core::mem::size_of::<S>());
+            let r = Raw { s: S { a: 1, b: 2 } };
+            println!("{}", unsafe { r.bits });
+        }
+        "#,
+        "
+        2
+        513
+        ",
+    );
+}

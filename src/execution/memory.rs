@@ -92,6 +92,38 @@ impl ByteStateTracker {
         all_set
     }
 
+    /// The state of `range`, for carrying onto another range of the same length.
+    ///
+    /// `None` means every byte is initialized -- the common case, which
+    /// [`Self::apply_state`] can then record in one pass of masks rather than byte by byte.
+    fn read_state(&self, range: Range<usize>) -> Result<Option<Vec<bool>>> {
+        self.ensure_in_bounds(&range)?;
+        if self.is_initialized(range.clone()) {
+            return Ok(None);
+        }
+        Ok(Some(
+            range
+                .map(|byte| self.is_initialized(byte..byte + 1))
+                .collect(),
+        ))
+    }
+
+    /// Record onto `range` a state read by [`Self::read_state`] from a range of equal length.
+    fn apply_state(&mut self, range: Range<usize>, state: Option<Vec<bool>>) -> Result<()> {
+        let Some(bytes) = state else {
+            return self.set_initialized(range);
+        };
+        self.ensure_in_bounds(&range)?;
+        for (initialized, byte) in bytes.into_iter().zip(range) {
+            if initialized {
+                self.set_initialized(byte..byte + 1)?;
+            } else {
+                self.set_uninitialized(byte..byte + 1)?;
+            }
+        }
+        Ok(())
+    }
+
     fn ensure_initialized(&self, range: Range<usize>) -> Result<()> {
         ensure!(
             self.is_initialized(range),
@@ -429,20 +461,25 @@ impl MemoryRef {
         if self.len() == 0 {
             return Ok(());
         }
+        // A copy does not read the bytes it moves, so an uninitialized one arrives
+        // uninitialized rather than failing here: whether a byte holds a value belongs to
+        // the byte. That is what carries the padding of a smaller enum variant, and of a
+        // union field narrower than its union, along with the value. Reading a value out of
+        // those bytes is what fails, in `load_value` and the comparisons below.
         if Weak::ptr_eq(&self.buffer, &other.buffer) {
             let mut buffer = self.lock_buffer()?;
-            buffer.state.ensure_initialized(other.range.clone())?;
+            let state = buffer.state.read_state(other.range.clone())?;
             buffer
                 .data
                 .copy_within(other.range.clone(), self.range.start);
-            buffer.state.set_initialized(self.range.clone())?;
+            buffer.state.apply_state(self.range.clone(), state)?;
         } else {
             let mut self_buffer = self.lock_buffer()?;
             let other_buffer = other.lock_buffer()?;
-            other_buffer.state.ensure_initialized(other.range.clone())?;
+            let state = other_buffer.state.read_state(other.range.clone())?;
             self_buffer.data[self.range.clone()]
                 .copy_from_slice(&other_buffer.data[other.range.clone()]);
-            self_buffer.state.set_initialized(self.range.clone())?;
+            self_buffer.state.apply_state(self.range.clone(), state)?;
         }
         Ok(())
     }
