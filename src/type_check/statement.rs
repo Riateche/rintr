@@ -16,21 +16,13 @@ pub enum Statement {
 }
 
 impl Statement {
-    pub fn new(
-        node: &scoped::Stmt,
-        context: &mut AnalysisContext<'_>,
-    ) -> Result<Option<Statement>> {
+    pub fn new(node: &scoped::Stmt, context: &mut AnalysisContext<'_>) -> Result<Statement> {
         match node {
-            scoped::Stmt::Local(local) => {
-                Ok(Some(Self::Local(Box::new(Local::new(local, context)?))))
-            }
-            // An item declared in a block has its own scope and namespace entry, both made
-            // during scope initialization. There is nothing to analyse here.
-            scoped::Stmt::Item => Ok(None),
-            scoped::Stmt::Expr { expr, semi_token } => Ok(Some(Self::Expr(
+            scoped::Stmt::Local(local) => Ok(Self::Local(Box::new(Local::new(local, context)?))),
+            scoped::Stmt::Expr { expr, semi_token } => Ok(Self::Expr(
                 Box::new(Expression::new(expr, context)?),
                 semi_token.clone(),
-            ))),
+            )),
         }
     }
 

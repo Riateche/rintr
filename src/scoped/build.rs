@@ -102,7 +102,7 @@ pub fn build_block(
 ) -> Result<Block> {
     let mut statements = Vec::with_capacity(block.stmts.len());
     for statement in &block.stmts {
-        statements.push(build_stmt(context, scope_path, statement)?);
+        statements.extend(build_stmt(context, scope_path, statement)?);
     }
     Ok(Block {
         span: span_of(block),
@@ -124,12 +124,13 @@ fn build_block_scope(
     Ok((block_scope_path, built))
 }
 
+/// Build one statement, or nothing for a statement that is only a declaration.
 fn build_stmt(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     statement: &syn::Stmt,
-) -> Result<Stmt> {
-    Ok(match statement {
+) -> Result<Option<Stmt>> {
+    Ok(Some(match statement {
         syn::Stmt::Local(local) => Stmt::Local(Box::new(Local {
             span: span_of(local),
             pat: Arc::new(local.pat.clone()),
@@ -145,9 +146,11 @@ fn build_stmt(
                 .map(|(_else, diverge)| build_expr(context, scope_path, diverge))
                 .transpose()?,
         })),
+        // An item declares something and evaluates to nothing: scope initialization gives it
+        // its scope and its namespace entry, and there is no statement left to run.
         syn::Stmt::Item(item) => {
             init_scopes_for_item(context, scope_path, item.clone())?;
-            Stmt::Item
+            return Ok(None);
         }
         syn::Stmt::Expr(expr, semi) => Stmt::Expr {
             expr: build_box_expr(context, scope_path, expr)?,
@@ -164,7 +167,7 @@ fn build_stmt(
             }),
             semi_token: statement.semi_token.clone(),
         },
-    })
+    }))
 }
 
 /// Build `expr` as part of `scope_path`, opening scopes for the constructs inside it.
