@@ -26,7 +26,9 @@ use {
         while_loop::WhileLoopExpression,
     },
     crate::{
-        bail, ensure,
+        bail,
+        definitions::StructVariantOrUnionDefinition,
+        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
@@ -939,8 +941,18 @@ impl StructOrVariantExpression {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        // Narrowed here rather than carried: an aggregate names the form it builds, and
+        // the braced syntax this came from covers more than an aggregate kind does.
+        let kind = match &self.definition {
+            StructVariantOrUnionDefinition::Struct(definition) => {
+                AggregateKind::StructOrVariant(definition.clone().into())
+            }
+            StructVariantOrUnionDefinition::Variant(definition) => {
+                AggregateKind::StructOrVariant(definition.clone().into())
+            }
+        };
         Ok(Lowered::Value(Rvalue::Aggregate {
-            kind: AggregateKind::StructOrVariant(self.definition.clone()),
+            kind,
             type_: self_type.clone(),
             memory_layout: self_type.try_memory_layout(ctx.definitions())?,
             variant_index: self.definition.as_variant().map(|v| v.index()),

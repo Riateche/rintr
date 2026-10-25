@@ -193,7 +193,7 @@ impl Pattern {
             is_copy: context.definitions.is_copy(&type_, &Knowns::EMPTY),
             type_,
             kind: PatternKind::StructOrVariant(StructOrVariantPattern {
-                definition,
+                definition: definition.into(),
                 fields: PatternFields::Unnamed {
                     fields: pattern_fields,
                     syn_repr: span.clone().into(),

@@ -2,8 +2,8 @@ use {
     crate::{
         bail,
         definitions::{
-            FieldDefinition, FieldsDefinitionKind, StructDefinitionKind, StructOrVariantDefinition,
-            SubstitutionContext,
+            FieldDefinition, FieldsDefinitionKind, StructDefinitionKind,
+            StructVariantOrUnionDefinition, SubstitutionContext,
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
         path_resolver::PathContext,
@@ -64,7 +64,7 @@ impl FieldValue {
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct StructOrVariantExpression {
-    pub definition: StructOrVariantDefinition,
+    pub definition: StructVariantOrUnionDefinition,
     pub fields: Vec<FieldValue>,
     pub rest: Option<Box<Expression>>,
     /// Span of the struct or variant path, which a missing field is reported against.
@@ -247,13 +247,13 @@ impl StructOrVariantExpression {
 
     fn error_text(&self) -> String {
         match &self.definition {
-            StructOrVariantDefinition::Struct(definition) => match definition.kind() {
+            StructVariantOrUnionDefinition::Struct(definition) => match definition.kind() {
                 StructDefinitionKind::Regular(ident) => format!("struct `{}`", ident),
                 StructDefinitionKind::Closure => {
                     format!("closure `{}`", definition.struct_scope_path())
                 }
             },
-            StructOrVariantDefinition::Variant(definition) => format!(
+            StructVariantOrUnionDefinition::Variant(definition) => format!(
                 "enum variant `{}::{}`",
                 definition
                     .enum_scope_path()

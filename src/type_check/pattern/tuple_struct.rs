@@ -71,6 +71,6 @@ pub fn parse_tuple_struct_pattern(
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
         syn_repr: Arc::new(syn_repr.clone()).into(),
         fields: PatternFields::from_tuple_struct_pattern(Arc::new(syn_repr), &definition, context)?,
-        definition,
+        definition: definition.into(),
     }))
 }

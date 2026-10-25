@@ -338,13 +338,6 @@ impl StructOrVariantDefinition {
         }
     }
 
-    pub fn params(&self) -> &Parameters {
-        match self {
-            StructOrVariantDefinition::Struct(definition) => definition.params(),
-            StructOrVariantDefinition::Variant(definition) => definition.enum_().params(),
-        }
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         match self {
             StructOrVariantDefinition::Struct(definition) => {
@@ -374,8 +367,71 @@ impl StructOrVariantDefinition {
     }
 }
 
-// Unions are not supported yet.
-pub type StructVariantOrUnionDefinition = StructOrVariantDefinition;
+/// What a braced literal or pattern (`Foo { .. }`) can refer to.
+///
+/// [`StructOrVariantDefinition`] is the narrower set, for the
+/// contexts a union cannot occur in: a tuple or unit form, which is reached through the
+/// value namespace that a union never enters.
+#[derive(Debug, Clone, From, Serialize, Deserialize)]
+pub enum StructVariantOrUnionDefinition {
+    Struct(StructDefinition),
+    Variant(EnumVariantDefinition),
+    // TODO: union
+}
+
+impl StructVariantOrUnionDefinition {
+    pub fn as_type(&self) -> Type {
+        match self {
+            Self::Struct(definition) => Type::Struct(definition.as_type().clone()),
+            Self::Variant(definition) => Type::Enum(definition.enum_().as_type().clone()),
+        }
+    }
+
+    pub fn description_for_error(&self) -> String {
+        match self {
+            Self::Struct(item) => format!("struct `{}`", item.struct_scope_path()),
+            Self::Variant(item) => item.description_for_error(),
+        }
+    }
+
+    pub fn fields(&self) -> &FieldsDefinitionKind {
+        match self {
+            Self::Struct(definition) => definition.fields(),
+            Self::Variant(definition) => definition.fields(),
+        }
+    }
+
+    pub fn params(&self) -> &Parameters {
+        match self {
+            Self::Struct(definition) => definition.params(),
+            Self::Variant(definition) => definition.enum_().params(),
+        }
+    }
+
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        match self {
+            Self::Struct(definition) => definition.substitute_params(context).map(Self::from),
+            Self::Variant(definition) => definition.substitute_params(context).map(Self::from),
+        }
+    }
+
+    pub fn as_variant(&self) -> Option<&EnumVariantDefinition> {
+        if let Self::Variant(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+}
+
+impl From<StructOrVariantDefinition> for StructVariantOrUnionDefinition {
+    fn from(value: StructOrVariantDefinition) -> Self {
+        match value {
+            StructOrVariantDefinition::Struct(definition) => Self::Struct(definition),
+            StructOrVariantDefinition::Variant(definition) => Self::Variant(definition),
+        }
+    }
+}
 
 pub struct ImplOrTraitInfo<'a> {
     self_type: &'a Type,
