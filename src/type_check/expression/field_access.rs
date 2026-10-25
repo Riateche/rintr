@@ -1,6 +1,8 @@
 use {
     crate::{
-        definitions::{FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext},
+        definitions::{
+            FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext, UnionDefinition,
+        },
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
         scoped,
@@ -25,6 +27,7 @@ use {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FieldAccessKind {
     Struct(StructDefinition),
+    Union(UnionDefinition),
     Tuple(TupleType),
 }
 
@@ -33,6 +36,9 @@ impl FieldAccessKind {
         Ok(match self {
             FieldAccessKind::Struct(definition) => {
                 FieldAccessKind::Struct(definition.substitute_params(context)?)
+            }
+            FieldAccessKind::Union(definition) => {
+                FieldAccessKind::Union(definition.substitute_params(context)?)
             }
             FieldAccessKind::Tuple(type_) => {
                 FieldAccessKind::Tuple(type_.substitute_params(context)?)
@@ -130,7 +136,7 @@ impl FieldAccessExpression {
             match self.base.type_() {
                 // Nothing to say yet: the base is still being inferred.
                 Type::Unknown(_) => {}
-                Type::Struct(_) | Type::Tuple(_) => {
+                Type::Struct(_) | Type::Union(_) | Type::Tuple(_) => {
                     results.add(Err(Error::new(
                         ErrorId::UnresolvedName,
                         &self.base_span,
@@ -219,6 +225,19 @@ fn field_of(
                 FieldsDefinitionKind::Unit => None,
             };
             field_type.map(|field_type| (FieldAccessKind::Struct(definition.clone()), field_type))
+        }
+        Type::Union(type_) => {
+            let definition = type_.union_definition(context, knowns, error_level)?;
+            // A union's fields are always named, so a numbered member never matches one.
+            let field_type = match member {
+                syn::Member::Named(ident) => definition
+                    .fields()
+                    .as_named()
+                    .and_then(|fields| fields.get(ident))
+                    .map(|field| field.type_().clone()),
+                syn::Member::Unnamed(_) => None,
+            };
+            field_type.map(|field_type| (FieldAccessKind::Union(definition.clone()), field_type))
         }
         Type::Tuple(type_) => {
             let field_type = match member {

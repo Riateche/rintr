@@ -217,7 +217,23 @@ impl Statement {
             Statement::Assign { place, value, span } => {
                 context.frame.ensure_place_writable(place, span)?;
                 let (memory, type_) = place.resolve(body, span, context)?;
-                context.execute_drop_for_place(place, &type_, &memory)?;
+                // Assigning to a union field must not drop what was there: nothing knows
+                // which field was live, so there is no old value to run drop code for. Rust
+                // keeps this out of reach by requiring union fields to be `Copy` or
+                // `ManuallyDrop`, which rintr does not check yet -- so the question is asked
+                // here, and only once a drop would otherwise happen, which is rare enough to
+                // afford resolving the parent place.
+                let mut drop_old_value = true;
+                if type_.memory_layout(context.definitions)?.needs_drop
+                    && matches!(place.projections.last(), Some(Projection::Field { .. }))
+                    && let Some(parent) = place.parent()
+                {
+                    let (_, parent_type) = parent.resolve(body, span, context)?;
+                    drop_old_value = !matches!(parent_type, Type::Union(_));
+                }
+                if drop_old_value {
+                    context.execute_drop_for_place(place, &type_, &memory)?;
+                }
                 // The statement's span is not attached here: an rvalue that fails already
                 // reports where, and adding the assignment on top buries it.
                 value.execute(body, &memory, &type_, span, context)?;
