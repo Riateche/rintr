@@ -6,9 +6,9 @@ use {
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, call_function},
         layout::MemoryLayoutKind,
-        operators::WELL_KNOWN_TRAITS,
         packages::{Definitions, TraitRequest},
         type_::{Type, load_pointee},
+        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
     std::borrow::Cow,
@@ -124,7 +124,7 @@ pub fn find_drop_impl(
     context
         .find_trait_impl(
             type_,
-            TraitRequest::Path(&WELL_KNOWN_TRAITS.drop),
+            TraitRequest::Path(&WELL_KNOWN.traits.drop),
             knowns,
             error_level,
         )

@@ -20,10 +20,10 @@ use {
         error::{
             Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported_spanless,
         },
-        operators::WELL_KNOWN_TRAITS,
         scoped,
         type_::{EnumType, FloatType, IntegerType, NumericType, RefType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
+        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -352,7 +352,7 @@ fn is_known_thin(pointee: &Type, knowns: &Knowns) -> bool {
         Type::Parameter(_) | Type::AssociatedType(_) => knowns
             .trait_impls(pointee)
             .iter()
-            .any(|known| known.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized),
+            .any(|known| known.trait_().trait_path() == &WELL_KNOWN.traits.sized),
         _ => !pointee.is_unsized(),
     }
 }

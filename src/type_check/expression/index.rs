@@ -13,7 +13,6 @@ use {
         bail,
         definitions::{MethodDefinition, ParameterValue, SubstitutionContext, TraitInstance},
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
-        operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
         scoped,
         type_::{RefType, Type, UnresolvedAssociatedType},
@@ -29,6 +28,7 @@ use {
                 unary::UnaryExpression,
             },
         },
+        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -85,9 +85,9 @@ fn index_trait(
     index_type: &Type,
 ) -> Result<TraitInstance> {
     let path = if mutable {
-        &WELL_KNOWN_TRAITS.index_mut
+        &WELL_KNOWN.traits.index_mut
     } else {
-        &WELL_KNOWN_TRAITS.index
+        &WELL_KNOWN.traits.index
     };
     Ok(TraitInstance::new(
         context.definitions.item_graph.trait_item(path)?.clone(),
@@ -222,7 +222,7 @@ fn index_lookup(
         // `IndexMut<Idx>: Index<Idx>`, so a mutable bound proves the shared one as well.
         // The two are deduplicated because a body may well declare both, and a pair of
         // identical candidates would look as ambiguous as two genuinely different ones.
-        if path != &WELL_KNOWN_TRAITS.index && path != &WELL_KNOWN_TRAITS.index_mut {
+        if path != &WELL_KNOWN.traits.index && path != &WELL_KNOWN.traits.index_mut {
             continue;
         }
         if let Some(ParameterValue::Type(param)) = instance.params().first()
@@ -273,7 +273,7 @@ fn index_lookup(
     // caller may simply be looking one `Deref` step further along.
     let Ok(impls) = context.definitions.trait_impls(
         type_,
-        TraitRequest::Path(&WELL_KNOWN_TRAITS.index),
+        TraitRequest::Path(&WELL_KNOWN.traits.index),
         context.knowns,
         ErrorLevel::Minimal,
     ) else {

@@ -10,7 +10,6 @@ use {
     crate::{
         definitions::{MethodDefinition, TraitInstance},
         error::{Context, ErrorLevel, Result},
-        operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
         type_::{PointerType, RefType, Type, UnresolvedAssociatedType},
         type_check::{
@@ -23,6 +22,7 @@ use {
                 unsize::UnsizeExpression,
             },
         },
+        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
     syn::Ident,
@@ -87,9 +87,9 @@ pub enum TypeDerefInfo {
 /// `Deref` or `DerefMut` with no arguments -- neither takes any besides `Self`.
 fn deref_trait(context: &AnalysisContext<'_>, mutable: bool) -> Result<TraitInstance> {
     let path = if mutable {
-        &WELL_KNOWN_TRAITS.deref_mut
+        &WELL_KNOWN.traits.deref_mut
     } else {
-        &WELL_KNOWN_TRAITS.deref
+        &WELL_KNOWN.traits.deref
     };
     Ok(TraitInstance::new(
         context.definitions.item_graph.trait_item(path)?.clone(),
