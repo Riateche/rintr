@@ -14,6 +14,7 @@ use {
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
+        scoped,
         type_::{ClosureType, FnType, TypeKey},
         type_check::{ClosureKind, ConstBody, FunctionBody, ResolvedClosure},
     },
@@ -24,6 +25,7 @@ use {
     serde_rc::SerdeRc,
     std::{
         collections::{BTreeMap, btree_map},
+        mem,
         sync::Arc,
     },
     syn::Ident,
@@ -74,6 +76,16 @@ pub struct Package {
     /// block, match arm and loop. Entries stay until all their imports resolve, so a later load
     /// that brings new items into scope still gets another chance at them.
     pending_import_scopes: IndexSet<ScopePath>,
+    /// `impl` blocks scope initialization found, waiting for impl registration.
+    ///
+    /// Collected here rather than returned, because an `impl` can sit anywhere a body can --
+    /// a fn, a closure, a match arm, a const initializer -- and threading a return value
+    /// out of every `scoped::build` function would mean touching all of them.
+    ///
+    /// Not serialized: registration drains this before the package is cached, and the
+    /// registered impls keep the `AssociatedItems` it holds.
+    #[serde(skip)]
+    pending_impl_blocks: Vec<scoped::ImplBlock>,
     /// Definitions resolved so far for this package's items.
     ///
     /// Not serialized: the package cache stores the result of the eager stages only, and a
@@ -144,6 +156,7 @@ impl Package {
             impls_by_scope: IndexMap::new(),
             failed_impls_by_item_name: IndexMap::new(),
             pending_import_scopes: IndexSet::new(),
+            pending_impl_blocks: Vec::new(),
             caches: PackageCaches::default(),
         })
     }
@@ -158,6 +171,14 @@ impl Package {
 
     pub fn set_pending_import_scopes(&mut self, scope_paths: IndexSet<ScopePath>) {
         self.pending_import_scopes = scope_paths;
+    }
+
+    pub fn add_pending_impl_block(&mut self, impl_block: scoped::ImplBlock) {
+        self.pending_impl_blocks.push(impl_block);
+    }
+
+    pub fn take_pending_impl_blocks(&mut self) -> Vec<scoped::ImplBlock> {
+        mem::take(&mut self.pending_impl_blocks)
     }
 
     pub fn id(&self) -> &PackageId {

@@ -208,6 +208,9 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                 let scope = ctx.interpreter.item_graph().scope(current_scope_path)?;
                 // Type parameters take precedence over items in scope.
                 if ctx.is_first_segment
+                    && ctx
+                        .original_scope_path
+                        .inherits_params_from(current_scope_path)
                     && let Some(param) = scope.find_type_param(&ctx.segment.ident)
                 {
                     return Ok(ResolvedPath::Type(Type::Parameter(param.clone())));
@@ -249,6 +252,9 @@ fn lookup_explicit_segment_in_type_params_and_namespace(
                 let scope = ctx.interpreter.item_graph().scope(current_scope_path)?;
                 // Const parameters take precedence over items in scope.
                 if ctx.is_first_segment
+                    && ctx
+                        .original_scope_path
+                        .inherits_params_from(current_scope_path)
                     && let Some(param) = scope.find_const_param(&ctx.segment.ident)
                 {
                     return Ok(ResolvedPath::ConstParameter(param.clone()));
@@ -463,8 +469,55 @@ fn resolve_regular_segment(
             || d.id() == ErrorId::ConflictingTraitImpl
     }) {
         Err(Error::from_details(error_details))
+    } else if let Some(error) = outer_item_param_error(ctx) {
+        Err(error)
     } else {
         Err(unresolved_name_error(pos, ctx).with_details(&error_details))
+    }
+}
+
+/// The error for a path that names a generic parameter of an item it is written inside.
+///
+/// Only reached once resolution has failed, so the parameter is not shadowed by anything
+/// nameable here: in `fn f<T>() { struct T; fn g(x: T) {} }`, `T` resolves to the struct and
+/// never gets this far.
+fn outer_item_param_error(ctx: &mut SegmentContext<'_>) -> Option<Error> {
+    if !ctx.is_first_segment {
+        return None;
+    }
+    let item_graph = ctx.interpreter.item_graph();
+    let mut walker = item_graph.walker(ctx.original_scope_path.clone());
+    loop {
+        if !ctx
+            .original_scope_path
+            .inherits_params_from(walker.current_path())
+        {
+            let scope = walker.current().ok()?;
+            let declared = match ctx.segment_namespace {
+                NamespaceKind::Type => scope
+                    .find_type_param(&ctx.segment.ident)
+                    .map(|param| param.ident().clone()),
+                NamespaceKind::Value => scope
+                    .find_const_param(&ctx.segment.ident)
+                    .map(|param| param.ident().clone()),
+                NamespaceKind::Macro => None,
+            };
+            if let Some(declared) = declared {
+                return Some(
+                    Error::new(
+                        ErrorId::GenericParamFromOuterItem,
+                        &ctx.segment.ident,
+                        "can't use generic parameters from outer item",
+                        "use of generic parameter from outer item",
+                        ctx.error_level,
+                    )
+                    .with_detail(&declared, "outer item's generic parameter declared here"),
+                );
+            }
+        }
+        if !walker.go_to_parent() {
+            return None;
+        }
     }
 }
 

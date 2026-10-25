@@ -4,7 +4,7 @@ use {
         definitions::{InherentImpl, Knowns, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
-        scoped::{ImplBlock, TopItem},
+        scoped::ImplBlock,
         type_::syn_type_to_type,
     },
     quote::ToTokens,
@@ -13,13 +13,12 @@ use {
 
 /// Registers `impl` blocks, skipping the ones we can't parse.
 ///
-/// Walks the blocks [scope initialization](crate::init_scopes) collected.
-pub fn register_impls(context: &mut InterpreterContext, items: &[TopItem]) -> Result<()> {
-    for item in items {
-        match item {
-            TopItem::Impl(impl_block) => register_impl(context, impl_block)?,
-            TopItem::Mod { items, .. } => register_impls(context, items)?,
-        }
+/// Walks the blocks [scope initialization](crate::init_scopes) collected, wherever they were
+/// declared: an `impl` inside a function body is registered exactly like a top-level one, so
+/// what it implements is available throughout the program.
+pub fn register_impls(context: &mut InterpreterContext, impl_blocks: &[ImplBlock]) -> Result<()> {
+    for impl_block in impl_blocks {
+        register_impl(context, impl_block)?;
     }
     Ok(())
 }
