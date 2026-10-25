@@ -996,12 +996,9 @@ impl MatchExpression {
 
         let mut arms = Vec::new();
         for (arm, lowered_pattern) in self.arms.iter().zip(patterns?) {
+            // Only the temporaries the arm's body needed: an arm's pattern bindings are
+            // not among them, since execution drops those from the pattern itself.
             ctx.push_temp_scope();
-
-            let mut arm_temporaries = Vec::new();
-            arm.pattern
-                .for_each_binding(&mut |ident| arm_temporaries.push(ident.clone()));
-
             let result = self.lower_arm(arm, ctx, place.as_ref());
             let arm_temporaries = ctx.pop_temp_scope()?;
 

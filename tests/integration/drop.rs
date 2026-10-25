@@ -1944,6 +1944,46 @@ fn match_arm_binding_is_dropped_at_the_end_of_the_arm() {
     );
 }
 
+// A match arm is a terminating scope: a temporary its body needed is dropped when the arm
+// ends, and an arm that never ran leaves nothing behind. These are the arm's own
+// temporaries, which its body's block owns -- not the pattern's bindings.
+#[test]
+fn match_arm_temporary_is_dropped_at_the_end_of_the_arm() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn size(s: &S) -> u32 {
+            50
+        }
+
+        enum E {
+            A,
+            B,
+        }
+
+        fn main() {
+            let e = E::B;
+            let n = match e {
+                E::A => size(&S(1)),
+                E::B => size(&S(2)),
+            };
+            println!("{}", n);
+        }
+        "#,
+        "
+        2
+        50
+        ",
+    );
+}
+
 // Returning a local moves it out of the callee: it is dropped by the caller, not on return.
 #[test]
 fn returning_a_local_moves_it_to_the_caller() {

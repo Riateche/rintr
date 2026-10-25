@@ -308,11 +308,9 @@ impl Statement {
                 let (memory, _) = scrutinee.resolve(body, context)?;
                 let mut output = None;
                 for arm in arms {
-                    let result = arm.execute(body, context, &scrutinee.place, &memory);
-                    for binding in arm.body.temporaries.iter().rev() {
-                        context.execute_drop(binding)?;
-                    }
-                    match result? {
+                    // An arm drops what it owns itself: its body's locals when the body's
+                    // block ends, its pattern's bindings once the body is done.
+                    match arm.execute(body, context, &scrutinee.place, &memory)? {
                         ArmOutput::Matched(flow) => {
                             output = Some(flow);
                             break;
