@@ -1362,6 +1362,33 @@ fn for_loop_over_generic_iterator() {
     );
 }
 
+/// Iterating an adapter in a generic function: the item type comes from
+/// `<Enumerate<I> as Iterator>::Item`, a projection on a self type that contains a
+/// parameter, and the tuple pattern can only bind once that resolves.
+#[test]
+fn for_loop_over_generic_adapter() {
+    assert_counter_output(
+        r#"
+        fn indexed<I: Iterator<Item = u32>>(it: I) {
+            for (i, x) in it.enumerate() {
+                println!("{}", i);
+                println!("{}", x);
+            }
+        }
+
+        indexed(counter());
+        "#,
+        "
+        0
+        1
+        1
+        2
+        2
+        3
+        ",
+    );
+}
+
 /// The iterable is evaluated before the pattern binds anything, so it reads the outer `x`.
 #[test]
 fn for_loop_shadows_the_iterable() {

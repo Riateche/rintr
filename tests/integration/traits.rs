@@ -1501,6 +1501,43 @@ fn supertrait_associated_type_through_self() {
     );
 }
 
+/// A self type that merely *contains* a parameter still picks its impl out by shape, so the
+/// projection resolves and the tuple it names can be destructured. Only a self type that is
+/// nothing but a parameter has to wait for an equality constraint.
+#[test]
+fn associated_type_projected_through_parameterized_self_type() {
+    assert_output(
+        r#"
+        trait Pair {
+            type Item;
+
+            fn get(&self) -> Self::Item;
+        }
+
+        struct W<T>(T);
+
+        impl<T: Clone> Pair for W<T> {
+            type Item = (u32, T);
+
+            fn get(&self) -> (u32, T) {
+                (7, self.0.clone())
+            }
+        }
+
+        fn first<T: Clone>(w: &W<T>) -> u32 {
+            let p: <W<T> as Pair>::Item = w.get();
+            let (i, _) = p;
+            i
+        }
+
+        fn main() {
+            println!("{}", first(&W(1u32)));
+        }
+        "#,
+        "7",
+    );
+}
+
 #[test]
 fn associated_type_projected_through_generic_impl() {
     assert_output(

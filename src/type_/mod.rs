@@ -570,6 +570,11 @@ impl Type {
             None
         }
     }
+
+    #[must_use]
+    pub fn is_associated_type(&self) -> bool {
+        matches!(self, Self::AssociatedType(..))
+    }
 }
 
 /// Iterator over a type and all types nested inside it. See [`Type::all_inner_types`].
