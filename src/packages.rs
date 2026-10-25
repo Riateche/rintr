@@ -1,6 +1,6 @@
 use {
     crate::{
-        CORE_PACKAGE_ID, bail,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, STD_PACKAGE_ID, bail,
         definitions::{
             Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
             ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping, Parameter,
@@ -602,10 +602,15 @@ impl Packages {
     fn associated_item(&self, query: &mut AssociatedItemQuery<'_>) -> Result<ImplItemDefinition> {
         let receiver_owner_package = query.self_type.owner_package();
         let mut possible_packages = vec![receiver_owner_package];
-        if (receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID || query.self_type.is_pointer())
-            && receiver_owner_package != &*CORE_PACKAGE_ID
-        {
-            possible_packages.push(&*CORE_PACKAGE_ID);
+        // A primitive type belongs to no package of its own, and its inherent impls are
+        // spread over the ones the compiler lets write them: `[T]::len` is in `core`,
+        // `[T]::to_vec` in `alloc`. A pointer is in the same position.
+        if receiver_owner_package == &*LANGUAGE_PRELUDE_PACKAGE_ID || query.self_type.is_pointer() {
+            possible_packages.extend(
+                [&*CORE_PACKAGE_ID, &*ALLOC_PACKAGE_ID, &*STD_PACKAGE_ID]
+                    .into_iter()
+                    .filter(|id| *id != receiver_owner_package && self.0.contains_key(*id)),
+            );
         }
         let self_key = TypeKey::of(query.self_type);
         let mut candidates = Vec::new();
@@ -718,12 +723,25 @@ impl Packages {
         }
 
         if candidates.is_empty() {
-            let mut keys_to_search = vec![self_key.clone()];
-            if query.only_methods_with_receiver
-                && let Some(referent) = self_key.referent()
-            {
-                keys_to_search.push(referent.clone());
+            // The same key expansion the inherent search uses: an impl for `[T]` is
+            // registered under the key its parameter erases to, not under `[u8]`.
+            //
+            // Only the first impl of a trait that turns up is considered, so the keys are
+            // ordered by how much they erase: the receiver's own keys and the referent's
+            // are interleaved, which puts `[T]`'s `ToOwned` ahead of the blanket
+            // `impl<T: Clone> ToOwned for T` and `i32`'s `Clone` ahead of
+            // `impl<T: Clone> Clone for &T`.
+            let self_keys = self_key.lookup_keys();
+            let referent_keys = match self_key.referent() {
+                Some(referent) if query.only_methods_with_receiver => referent.lookup_keys(),
+                _ => Vec::new(),
+            };
+            let mut keys_to_search = Vec::with_capacity(self_keys.len() + referent_keys.len());
+            for index in 0..self_keys.len().max(referent_keys.len()) {
+                keys_to_search.extend(self_keys.get(index).cloned());
+                keys_to_search.extend(referent_keys.get(index).cloned());
             }
+            keys_to_search.dedup();
             // Blanket impls are registered under `Any`.
             if !keys_to_search.contains(&TypeKey::Any) {
                 keys_to_search.push(TypeKey::Any);
@@ -734,10 +752,13 @@ impl Packages {
             // `From<T> for T` all have a `from`.
             #[allow(clippy::mutable_key_type)]
             let mut by_trait = IndexMap::<TraitPath, Vec<TraitImplItem>>::new();
-            for package in self.0.values() {
-                let items = keys_to_search
-                    .iter()
-                    .flat_map(|key| package.trait_impls().get(key))
+            // The key is the outer loop: which impl of a trait is reached first has to be
+            // decided by how well its self type fits, not by the order of the packages.
+            for key in &keys_to_search {
+                let items = self
+                    .0
+                    .values()
+                    .flat_map(|package| package.trait_impls().get(key))
                     .flatten()
                     .flat_map(|impl_| impl_.item(query.ident));
                 for item in items {
