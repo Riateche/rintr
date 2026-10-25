@@ -1,0 +1,709 @@
+//! Tests for `union`.
+//!
+//! Three deliberate departures from `rustc` show up in the expectations here:
+//!
+//! * `unsafe` is not tracked at all yet, so reading a union field or binding one in a pattern
+//!   needs no `unsafe` block. The tests write `unsafe` anyway.
+//! * A union literal zero-fills the whole value before writing its one field, so the bytes
+//!   a narrower field leaves behind read as zero rather than as whatever was there. Real
+//!   Rust leaves them uninitialized.
+//! * Rust requires every union field to be `Copy` or wrapped in `ManuallyDrop<_>` (E0740).
+//!   That is not checked yet, so a field whose type has drop glue is accepted -- and never
+//!   dropped, which is what `union_fields_are_never_dropped` pins down.
+
+use crate::{assert_error, runner::assert_output};
+
+#[test]
+fn union_type_punning() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        fn main() {
+            let b = Bits { i: 1069547520 };
+            println!("{}", unsafe { b.f });
+            let c = Bits { f: 1.5 };
+            println!("{}", unsafe { c.i });
+        }
+        "#,
+        "
+        1.5
+        1069547520
+        ",
+    );
+}
+
+#[test]
+fn union_punning_between_signed_and_unsigned() {
+    assert_output(
+        r#"
+        union S {
+            a: u32,
+            b: i32,
+        }
+
+        fn main() {
+            let s = S { a: 4294967295 };
+            println!("{}", unsafe { s.b });
+        }
+        "#,
+        "-1",
+    );
+}
+
+/// A literal writes one field, and the rest of the value is zeroed rather than left
+/// uninitialized -- the one place this diverges from Rust, and what makes reading a wider
+/// field afterwards deterministic here.
+#[test]
+fn union_literal_zero_fills_the_unwritten_bytes() {
+    assert_output(
+        r#"
+        union Wide {
+            a: u8,
+            b: u64,
+        }
+
+        fn main() {
+            let w = Wide { a: 1 };
+            println!("{}", unsafe { w.b });
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn union_field_assignment() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        fn main() {
+            let mut b = Bits { i: 0 };
+            b.f = 1.5;
+            println!("{}", unsafe { b.i });
+        }
+        "#,
+        "1069547520",
+    );
+}
+
+/// Every field starts at offset 0, so a union is as wide as its widest field.
+#[test]
+fn union_size_is_the_largest_field() {
+    assert_output(
+        r#"
+        union Wide {
+            a: u8,
+            b: u64,
+        }
+        union Same {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            println!("{}", core::mem::size_of::<Wide>());
+            println!("{}", core::mem::size_of::<Same>());
+        }
+        "#,
+        "
+        8
+        4
+        ",
+    );
+}
+
+#[test]
+fn generic_union() {
+    assert_output(
+        r#"
+        union U<T: Copy> {
+            v: T,
+            n: u64,
+        }
+
+        fn main() {
+            let u: U<u32> = U { v: 7 };
+            println!("{}", unsafe { u.v });
+            println!("{}", core::mem::size_of::<U<u32>>());
+            println!("{}", core::mem::size_of::<U<u128>>());
+        }
+        "#,
+        "
+        7
+        8
+        16
+        ",
+    );
+}
+
+#[test]
+fn generic_union_inferred_from_an_argument() {
+    assert_output(
+        r#"
+        union U<T: Copy> {
+            v: T,
+            n: u64,
+        }
+
+        fn first<T: Copy>(value: T) -> U<T> {
+            U { v: value }
+        }
+
+        fn main() {
+            let u = first(5_u32);
+            println!("{}", unsafe { u.v });
+        }
+        "#,
+        "5",
+    );
+}
+
+/// A bound on a union's own parameter has to be enforced, which means the union's generics
+/// have to be reachable from its scope.
+#[test]
+fn generic_union_bound_is_checked() {
+    assert_error!(
+        r#"
+        union U<T: Copy> {
+            v: T,
+            n: u64,
+        }
+        struct NotCopy(u32);
+
+        fn main() {
+            println!("{}", core::mem::size_of::<U<NotCopy>>());
+        }
+        "#,
+        @"
+    Error: the trait bound `crate::NotCopy: core::marker::Copy` is not satisfied
+            ╭─[ core.rs:999:9 ]
+            │
+            │         const SIZE: usize = intrinsics::size_of::<Self>();
+            │                             ──────────────┬──────────────
+            │                                           ╰──────────────── unsatisfied trait bound
+            │
+            ├─[ main.rs:1:12 ]
+            │
+          1 │ union U<T: Copy> {
+            │            ──┬─
+            │              ╰─── trait bound introduced here
+            │
+            ├─[ core.rs:999:9 ]
+            │
+            │         const SIZE: usize = intrinsics::size_of::<Self>();
+            │                             ──────────────┬──────────────
+            │                                           ╰──────────────── trait `core::marker::Copy` is not implemented for struct `crate::NotCopy`
+    ────────╯
+    "
+    );
+}
+
+#[test]
+fn inherent_impl_on_a_union() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        impl Bits {
+            fn from_int(i: u32) -> Bits {
+                Bits { i: i }
+            }
+
+            fn as_int(&self) -> u32 {
+                unsafe { self.i }
+            }
+        }
+
+        fn main() {
+            let b = Bits::from_int(5);
+            println!("{}", b.as_int());
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn trait_impl_on_a_union() {
+    assert_output(
+        r#"
+        trait AsBits {
+            fn bits(&self) -> u32;
+        }
+
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        impl AsBits for Bits {
+            fn bits(&self) -> u32 {
+                unsafe { self.i }
+            }
+        }
+
+        fn show<T: AsBits>(value: &T) {
+            println!("{}", value.bits());
+        }
+
+        fn main() {
+            let b = Bits { i: 9 };
+            println!("{}", b.bits());
+            show(&b);
+        }
+        "#,
+        "
+        9
+        9
+        ",
+    );
+}
+
+/// A union takes `Copy` from its impl, like any other nominal type.
+#[test]
+fn copy_union_is_not_moved_by_a_call() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        impl Clone for Bits {
+            fn clone(&self) -> Bits {
+                Bits { i: unsafe { self.i } }
+            }
+        }
+
+        impl Copy for Bits {}
+
+        fn take(b: Bits) -> u32 {
+            unsafe { b.i }
+        }
+
+        fn main() {
+            let b = Bits { i: 3 };
+            println!("{}", take(b));
+            println!("{}", take(b));
+        }
+        "#,
+        "
+        3
+        3
+        ",
+    );
+}
+
+#[test]
+fn union_pattern_binds_one_field() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        fn main() {
+            let b = Bits { i: 1069547520 };
+            unsafe {
+                let Bits { f } = b;
+                println!("{}", f);
+                match b {
+                    Bits { i } => println!("{}", i),
+                }
+                let Bits { i: raw } = b;
+                println!("{}", raw);
+            }
+        }
+        "#,
+        "
+        1.5
+        1069547520
+        1069547520
+        ",
+    );
+}
+
+#[test]
+fn union_drop_impl_runs() {
+    assert_output(
+        r#"
+        union D {
+            a: u32,
+            b: u64,
+        }
+
+        impl Drop for D {
+            fn drop(&mut self) {
+                println!("{}", 1);
+            }
+        }
+
+        fn main() {
+            let d = D { a: 1 };
+            println!("{}", 0);
+        }
+        "#,
+        "
+        0
+        1
+        ",
+    );
+}
+
+/// Nothing knows which field is live, so no field is ever dropped -- neither when another
+/// field overwrites it nor when the union goes out of scope. The union here has no `Drop`
+/// impl of its own, so nothing at all should be printed but the `0`.
+#[test]
+fn union_fields_are_never_dropped() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        union U {
+            s: S,
+            n: u64,
+        }
+
+        fn main() {
+            let mut u = U { s: S(1) };
+            u.s = S(2);
+            println!("{}", 0);
+        }
+        "#,
+        "0",
+    );
+}
+
+#[test]
+fn union_nested_in_a_struct() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        struct Tagged {
+            bits: Bits,
+            tag: u8,
+        }
+
+        fn main() {
+            let t = Tagged { bits: Bits { f: 1.5 }, tag: 1 };
+            println!("{}", unsafe { t.bits.f });
+            println!("{}", t.tag);
+        }
+        "#,
+        "
+        1.5
+        1
+        ",
+    );
+}
+
+#[test]
+fn union_as_argument_and_return() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        fn make(i: u32) -> Bits {
+            Bits { i: i }
+        }
+
+        fn as_float(b: Bits) -> f32 {
+            unsafe { b.f }
+        }
+
+        fn main() {
+            println!("{}", as_float(make(1069547520)));
+        }
+        "#,
+        "1.5",
+    );
+}
+
+/// Rust gives a union no `Display` or `Debug`. rintr prints a placeholder rather than
+/// erroring, so a struct holding a union stays printable; it never guesses which field is
+/// live.
+#[test]
+fn union_displays_as_a_placeholder() {
+    assert_output(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        struct Tagged {
+            bits: Bits,
+            tag: u8,
+        }
+
+        fn main() {
+            println!("{}", Bits { i: 1 });
+            println!("{}", Tagged { bits: Bits { i: 1 }, tag: 2 });
+        }
+        "#,
+        "
+        Bits { .. }
+        Tagged { bits: Bits { .. }, tag: 2 }
+        ",
+    );
+}
+
+#[test]
+fn empty_union_is_rejected() {
+    assert_error!(
+        r#"
+        union U {}
+
+        fn main() {
+            println!("{}", core::mem::size_of::<U>());
+        }
+        "#,
+        @"
+    Error: unions cannot have zero fields
+       ╭─[ main.rs:1:7 ]
+       │
+     1 │ union U {}
+       │       ┬
+       │       ╰── no fields
+    ───╯
+    "
+    );
+}
+
+/// Unlike a struct, whose last field may be unsized, no field of a union may be. The check
+/// happens when the layout is needed, so an unused declaration is accepted.
+#[test]
+fn union_field_must_be_sized() {
+    assert_error!(
+        r#"
+        union U {
+            s: str,
+            n: u64,
+        }
+
+        fn main() {
+            println!("{}", core::mem::size_of::<U>());
+        }
+        "#,
+        @"
+    Error: the size for values of primitive type `str` cannot be known at compilation time
+            ╭─[ core.rs:999:9 ]
+            │
+            │         const SIZE: usize = intrinsics::size_of::<Self>();
+            │                             ──────────────┬──────────────
+            │                                           ╰──────────────── no field of a union may have a dynamically sized type
+    ────────╯
+    "
+    );
+}
+
+#[test]
+fn union_literal_with_two_fields() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let u = U { a: 1, b: 2.0 };
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: union expressions should have exactly one field
+       ╭─[ main.rs:7:13 ]
+       │
+     7 │     let u = U { a: 1, b: 2.0 };
+       │             ┬
+       │             ╰── needs exactly one field
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn union_literal_with_no_fields() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let u = U {};
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: union expressions should have exactly one field
+       ╭─[ main.rs:7:13 ]
+       │
+     7 │     let u = U {};
+       │             ┬
+       │             ╰── needs exactly one field
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn union_literal_with_rest() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let base = U { a: 1 };
+            let u = U { b: 2.0, ..base };
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: functional record update syntax requires a struct
+       ╭─[ main.rs:8:27 ]
+       │
+     8 │     let u = U { b: 2.0, ..base };
+       │                           ──┬─
+       │                             ╰─── not a struct
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn union_literal_with_unknown_field() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let u = U { z: 1 };
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: union `U` has no field named `z`
+       ╭─[ main.rs:7:17 ]
+       │
+     7 │     let u = U { z: 1 };
+       │                 ┬
+       │                 ╰── no such field
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn union_pattern_with_two_fields() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let u = U { a: 1 };
+            let U { a, b } = u;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: union patterns should have exactly one field
+       ╭─[ main.rs:8:9 ]
+       │
+     8 │     let U { a, b } = u;
+       │         ─────┬────
+       │              ╰────── needs exactly one field
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn union_pattern_with_rest() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let u = U { a: 1 };
+            let U { a, .. } = u;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: `..` cannot be used in union patterns
+       ╭─[ main.rs:8:9 ]
+       │
+     8 │     let U { a, .. } = u;
+       │         ─────┬─────
+       │              ╰─────── not allowed here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn union_pattern_with_unknown_field() {
+    assert_error!(
+        r#"
+        union U {
+            a: u32,
+            b: f32,
+        }
+
+        fn main() {
+            let u = U { a: 1 };
+            let U { z } = u;
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: union `U` has no field `z`
+       ╭─[ main.rs:8:13 ]
+       │
+     8 │     let U { z } = u;
+       │             ┬
+       │             ╰── no such field
+    ───╯
+    "
+    );
+}

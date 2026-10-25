@@ -1141,3 +1141,36 @@ fn if_let() {
     "
     );
 }
+
+/// A union literal carries one operand and the field it initializes, so the rendering has
+/// to name that field rather than the first one.
+#[test]
+fn union_literal() {
+    assert_body!(
+        r#"
+        union Bits {
+            i: u32,
+            f: f32,
+        }
+
+        fn build() -> Bits {
+            Bits { f: 1.5 }
+        }
+
+        fn main() {}
+        "#,
+        "build",
+        @"
+    fn build() -> crate::Bits {
+        let _return: crate::Bits;
+        let _low1: f32;
+
+        {
+            _low1 = 1.5;
+            _return = crate::Bits { f: _low1 };
+            drop _low1;
+        }
+    }
+    "
+    );
+}
