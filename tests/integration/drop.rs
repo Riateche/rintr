@@ -1781,6 +1781,90 @@ fn move_out_of_type_implementing_drop() {
     );
 }
 
+/// Handing on a `&mut` field reborrows it rather than moving it, so the value it was read
+/// out of is still whole when its own `Drop` runs.
+#[test]
+fn passing_on_a_mutable_reference_field_leaves_the_value_whole() {
+    assert_output(
+        r#"
+        struct S {
+            n: u32,
+        }
+
+        impl S {
+            fn get(&mut self) -> u32 {
+                self.n
+            }
+        }
+
+        struct G<'a> {
+            r: &'a mut S,
+        }
+
+        impl<'a> Drop for G<'a> {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn take(r: &mut S) -> u32 {
+            r.n
+        }
+
+        fn main() {
+            let mut s = S { n: 1 };
+            let g = G { r: &mut s };
+            println!("{}", take(g.r));
+            println!("{}", g.r.get());
+        }
+        "#,
+        "
+        1
+        1
+        9
+        ",
+    );
+}
+
+/// A `&mut` field really moved out is still rejected: `let` without a coercion site moves
+/// the reference.
+#[test]
+fn moving_a_mutable_reference_field_out_of_a_drop_type_is_rejected() {
+    assert_error!(
+        r#"
+        struct S {
+            n: u32,
+        }
+
+        struct G<'a> {
+            r: &'a mut S,
+        }
+
+        impl<'a> Drop for G<'a> {
+            fn drop(&mut self) {
+                println!("{}", 9);
+            }
+        }
+
+        fn main() {
+            let mut s = S { n: 1 };
+            let g = G { r: &mut s };
+            let moved = g.r;
+            println!("{}", moved.n);
+        }
+        "#,
+        @"
+    Error: cannot partially move out of struct `crate::G` that implements `Drop`
+        ╭─[ main.rs:18:17 ]
+        │
+     18 │     let moved = g.r;
+        │                 ─┬─
+        │                  ╰─── partially uninitialized
+    ────╯
+    "
+    );
+}
+
 /// Assigning a field of a value that is whole is not taking it apart: the old field is dropped,
 /// the new one takes its place, and the value is still whole when its own `Drop` runs.
 #[test]

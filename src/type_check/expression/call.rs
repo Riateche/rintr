@@ -13,7 +13,7 @@ use {
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression,
-                deref::{coerce_deref, coerce_pointer},
+                deref::{coerce_deref, coerce_pointer, coerce_reborrow},
             },
         },
         well_known::WELL_KNOWN,
@@ -386,6 +386,13 @@ impl CallExpression {
                         .add_value(coerce_pointer(&self.arguments[index], expected))
                         .flatten();
                     if let Some(coerced) = coerced {
+                        self.arguments[index] = coerced;
+                        *context.had_progress = true;
+                    }
+                    // Passing a `&mut` on reborrows it rather than moving it.
+                    if expected == &self.arguments[index].type_
+                        && let Some(coerced) = coerce_reborrow(&self.arguments[index])
+                    {
                         self.arguments[index] = coerced;
                         *context.had_progress = true;
                     }
