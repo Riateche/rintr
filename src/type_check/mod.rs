@@ -17,6 +17,7 @@ mod closure;
 mod const_;
 mod context;
 mod expression;
+mod fn_pointer;
 mod function;
 mod init_flags;
 mod label;
@@ -34,6 +35,7 @@ pub use self::{
     const_::{ConstAnalysisInput, ConstBody, SynConst},
     context::{UnknownFactory, const_substitutions, type_substitutions},
     expression::{CastAction, MacroKind, NumberSource, NumberTarget},
+    fn_pointer::fn_pointer_redirect_fn,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
     init_flags::collect_init_flags,
     label::Label,

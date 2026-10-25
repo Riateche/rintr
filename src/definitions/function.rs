@@ -27,7 +27,9 @@ use {
             ClosureType, FnType, PointerType, StructType, TupleType, Type, syn_return_type_to_type,
             syn_type_to_type,
         },
-        type_check::{ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn},
+        type_check::{
+            ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn, fn_pointer_redirect_fn,
+        },
     },
     derive_more::From,
     proc_macro2::Span,
@@ -480,20 +482,12 @@ impl FunctionDefinition {
         definitions: Definitions<'_>,
     ) -> Result<Self> {
         let EnclosingGenerics { params, knowns } = generics;
-        let trait_path = match closure_kind {
-            ClosureKind::Fn => &WELL_KNOWN_TRAITS.fn_,
-            ClosureKind::FnMut => &WELL_KNOWN_TRAITS.fn_mut,
-            ClosureKind::FnOnce => &WELL_KNOWN_TRAITS.fn_once,
-        };
-        let trait_fn_ident = match closure_kind {
-            ClosureKind::Fn => "call",
-            ClosureKind::FnMut => "call_mut",
-            ClosureKind::FnOnce => "call_once",
-        };
-        let trait_fn_ident = Ident::new(trait_fn_ident, spans.or1_token.span.clone());
-        let trait_item = definitions.item_graph.trait_item(trait_path)?.clone();
+        let trait_fn_ident = Ident::new(closure_kind.trait_fn_name(), spans.or1_token.span.clone());
+        let trait_item = definitions
+            .item_graph
+            .trait_item(closure_kind.trait_path())?
+            .clone();
 
-        // TODO: &self/&mut self/self
         let receiver_type = match closure_kind {
             ClosureKind::Fn => Type::new_ref(closure_struct_type.clone().into()),
             ClosureKind::FnMut => Type::new_ref_mut(closure_struct_type.clone().into()),
@@ -525,6 +519,57 @@ impl FunctionDefinition {
             implementation: FunctionImplementation::Closure(spans.full.clone()),
             has_receiver_argument: true,
             fn_type: FnType::new(fn_args, return_type),
+            fn_scope_path,
+            builtin: None,
+        })))
+    }
+
+    /// One of the `Fn`/`FnMut`/`FnOnce` methods of a function pointer.
+    ///
+    /// The receiver is the pointer, so the body of this function is a call of its own
+    /// receiver -- see [`fn_pointer_redirect_fn`](crate::type_check::fn_pointer_redirect_fn),
+    /// which builds it. `fn_scope_path` comes from the caller: a function pointer has no
+    /// declaration of its own to take a path from, and the path is the key the body is
+    /// cached under.
+    pub fn new_fn_pointer_call(
+        fn_type: &FnType,
+        closure_kind: ClosureKind,
+        fn_scope_path: ScopePath,
+        span: &Span,
+        definitions: Definitions<'_>,
+    ) -> Result<Self> {
+        let trait_fn_ident = Ident::new(closure_kind.trait_fn_name(), span.clone());
+        let trait_item = definitions
+            .item_graph
+            .trait_item(closure_kind.trait_path())?
+            .clone();
+        let pointer_type = Type::Fn(fn_type.clone());
+        let receiver_type = match closure_kind {
+            ClosureKind::Fn => Type::new_ref(pointer_type.clone()),
+            ClosureKind::FnMut => Type::new_ref_mut(pointer_type.clone()),
+            ClosureKind::FnOnce => pointer_type.clone(),
+        };
+        let fn_args = once(receiver_type)
+            .chain(fn_type.arguments().iter().cloned())
+            .collect();
+
+        Ok(Self(Arc::new(FunctionDefinitionInner {
+            ident: trait_fn_ident,
+            // TODO: fill in Fn* trait params.
+            impl_or_trait_params: None,
+            self_type: Some(pointer_type),
+            trait_instance: Some(TraitInstance::new(
+                trait_item,
+                vec![Type::Tuple(TupleType::new(fn_type.arguments().to_vec())).into()],
+            )),
+            // The signature is concrete: a pointer only reaches this point once its type is
+            // known, and the redirect is one function per signature.
+            params: Parameters::empty(),
+            knowns: Knowns::EMPTY,
+            is_test: false,
+            implementation: FunctionImplementation::Closure(span.clone()),
+            has_receiver_argument: true,
+            fn_type: FnType::new(fn_args, fn_type.return_type().clone()),
             fn_scope_path,
             builtin: None,
         })))
@@ -720,6 +765,14 @@ impl FunctionDefinition {
             return Ok(self);
         }
 
+        // Resolve built-in `Fn*` impl for a function pointer type.
+        if let Some(fn_type) = self_type.as_fn()
+            && let Some(kind) = ClosureKind::from_trait_path(trait_instance.trait_().trait_path())
+        {
+            return fn_pointer_redirect_fn(context, fn_type, kind, self.ident().span());
+        }
+
+        // Resolve built-in `Fn*` impl for a desugared closure type.
         let fn_traits = [
             &WELL_KNOWN_TRAITS.fn_,
             &WELL_KNOWN_TRAITS.fn_mut,
