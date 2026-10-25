@@ -97,7 +97,13 @@ impl MethodCallExpression {
                     Some(is_mutable) => RefType::new(current.clone(), is_mutable).into(),
                 };
                 let method = match find_matching_method(
-                    context.definitions,
+                    // Whether this step's candidate applies is decided here and never
+                    // revisited: the walk moves on to the next autoref or deref either way.
+                    // So a `where` clause has to be decided rather than taken on faith --
+                    // otherwise `(&mut [T]).len()` binds to `ExactSizeIterator::len`, which
+                    // `[T]: ExactSizeIterator` would have ruled out, instead of derefing to
+                    // the inherent `[T]::len`.
+                    context.definitions.with_strict_bounds(),
                     &context.scope_path,
                     &receiver_type,
                     &self.method,
