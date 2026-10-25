@@ -97,8 +97,10 @@ pub fn visit_direct_children(
             }
             ExpressionKind::FieldAccess(e) => visitor(Node::Expression(&e.base))?,
             ExpressionKind::ForLoop(e) => {
+                visitor(Node::Expression(&e.iterable))?;
+                visitor(Node::Expression(&e.into_iter))?;
+                visitor(Node::Expression(&e.next))?;
                 visitor(Node::Pattern(&e.pattern))?;
-                visitor(Node::Expression(&e.iterator))?;
                 visitor(Node::Block(&e.body))?;
             }
             ExpressionKind::Group(e) => visitor(Node::Expression(&e.inner))?,
@@ -303,8 +305,10 @@ pub fn visit_mut(
                     visit_mut(NodeMut::Expression(&mut e.base), visitor)?
                 }
                 ExpressionKind::ForLoop(e) => {
+                    visit_mut(NodeMut::Expression(&mut e.iterable), visitor)?;
+                    visit_mut(NodeMut::Expression(&mut e.into_iter), visitor)?;
+                    visit_mut(NodeMut::Expression(&mut e.next), visitor)?;
                     visit_mut(NodeMut::Pattern(&mut e.pattern), visitor)?;
-                    visit_mut(NodeMut::Expression(&mut e.iterator), visitor)?;
                     visit_mut(NodeMut::Block(&mut e.body), visitor)?;
                 }
                 ExpressionKind::Group(e) => visit_mut(NodeMut::Expression(&mut e.inner), visitor)?,

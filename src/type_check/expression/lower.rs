@@ -11,6 +11,7 @@ use {
         call::CallExpression,
         cast::CastExpression,
         field_access::{FieldAccessExpression, FieldAccessKind},
+        for_loop::ForLoopExpression,
         if_::IfExpression,
         if_let::IfLetExpression,
         loop_::LoopExpression,
@@ -27,18 +28,19 @@ use {
     },
     crate::{
         bail,
-        definitions::StructVariantOrUnionDefinition,
+        definitions::{FunctionDefinition, Knowns, StructVariantOrUnionDefinition},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
-        type_::Type,
+        type_::{RefType, Type},
         type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
     },
     itertools::Itertools,
     proc_macro2::Span,
     std::iter::once,
+    syn::Ident,
 };
 
 type Out = Vec<execution::Statement>;
@@ -122,6 +124,7 @@ impl Expression {
                 expression.lower(ctx, destination, &span, &self.type_, out)
             }
             ExpressionKind::WhileLoop(expression) => expression.lower(ctx, out),
+            ExpressionKind::ForLoop(expression) => expression.lower(ctx, out),
             ExpressionKind::Assign(expression) => expression.lower(ctx, out),
             ExpressionKind::Binary(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Break(expression) => expression.lower(ctx, out),
@@ -191,9 +194,6 @@ impl Expression {
             )),
             ExpressionKind::Range(_) => {
                 bail!(unsupported(&span, "range expression", ErrorLevel::Detailed))
-            }
-            ExpressionKind::ForLoop(_) => {
-                bail!(unsupported(&span, "`for` loop", ErrorLevel::Detailed))
             }
         }
     }
@@ -695,6 +695,173 @@ impl WhileLoopExpression {
         });
         Ok(Lowered::Written(None))
     }
+}
+
+impl ForLoopExpression {
+    /// `for p in e { body }` is
+    /// `let iter = into_iter(e); loop { match next(&mut iter) { Some(p) => body, _ => break } }`.
+    ///
+    /// Analysis bound the two calls and nothing else, so the local, the borrow, the
+    /// `Some(..)` and the match are all built here. The `_ => break` arm is what ends the
+    /// loop, which leaves no `for` in the representation and no new statement to execute.
+    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        let label: Option<Label> = self.label.clone().map(Into::into);
+        let span = self.iterable.span.clone();
+        let (into_iter, iterator_type) = callee(&self.into_iter)?;
+        let (next, option_type) = callee(&self.next)?;
+
+        // The iterable and the iterator both live as long as the loop does, so they belong
+        // to a frame of their own rather than to the statement around it.
+        ctx.push_temp_scope();
+        let mut statements = Vec::new();
+        // The iterable is evaluated once, and before the loop is pushed -- so a `break` in
+        // it targets the loop around the `for` rather than this one.
+        let iterable = self.iterable.lower_operand(ctx, &mut statements)?;
+        let iter = Place::local(ctx.new_temp(span.clone(), iterator_type.clone()));
+        statements.push(Statement::Assign {
+            place: iter.clone(),
+            value: Rvalue::Call {
+                callee: Callee::Function(into_iter),
+                arguments: vec![iterable],
+            },
+            span: span.clone(),
+        });
+
+        // A `for` loop never produces a value, so a `break` inside it cannot carry one.
+        ctx.push_loop(label.clone(), None);
+
+        // The `Option` is used for matching, so it has to outlive the arm: it is dropped at
+        // the end of the iteration, unlike the borrow the call needed.
+        ctx.push_temp_scope();
+        let scrutinee = Place::local(ctx.new_temp(span.clone(), option_type.clone()));
+        ctx.push_temp_scope();
+        let receiver_type = Type::from(RefType::new(iterator_type.clone(), true));
+        let receiver = Place::local(ctx.new_temp(span.clone(), receiver_type.clone()));
+        let call_temporaries = ctx.pop_temp_scope()?;
+        let next_statements = vec![
+            Statement::Assign {
+                place: receiver.clone(),
+                value: Rvalue::Ref {
+                    place: Operand::new(iter, span.clone(), iterator_type, ctx.definitions()),
+                    mutable: true,
+                },
+                span: span.clone(),
+            },
+            Statement::Assign {
+                place: scrutinee.clone(),
+                value: Rvalue::Call {
+                    callee: Callee::Function(next),
+                    arguments: vec![Operand::new(
+                        receiver,
+                        span.clone(),
+                        receiver_type,
+                        ctx.definitions(),
+                    )],
+                },
+                span: span.clone(),
+            },
+        ];
+        let mut loop_body = vec![Statement::TemporaryFrame {
+            statements: next_statements,
+            temporaries: call_temporaries,
+        }];
+
+        ctx.push_temp_scope();
+        let mut pattern_statements = Vec::new();
+        let pattern = self
+            .item_pattern(&option_type, ctx)
+            .and_then(|pattern| pattern.lower(ctx, &mut pattern_statements));
+        let pattern_temporaries = ctx.pop_temp_scope()?;
+
+        // The item the pattern bound needs no temporary of its own: an arm drops its
+        // pattern's bindings once its body is done, which is the end of the iteration.
+        ctx.push_temp_scope();
+        let body = ctx.lower_block(&self.body, None);
+        let body_temporaries = ctx.pop_temp_scope()?;
+        ctx.pop_jump_frame()?;
+        let pattern = pattern?;
+        let mut body = body?;
+        body.temporaries.extend(body_temporaries);
+
+        let scrutinee = Operand::new(scrutinee, span.clone(), option_type, ctx.definitions());
+        let arms = vec![
+            execution::Arm {
+                pattern,
+                guard: None,
+                body,
+            },
+            execution::Arm {
+                pattern: Pattern::new_wild(scrutinee.type_.clone(), &self.span, ctx.definitions()),
+                guard: None,
+                body: execution::Block::new(
+                    vec![Statement::Break {
+                        label: label.clone(),
+                        span: self.span.clone(),
+                    }],
+                    vec![],
+                ),
+            },
+        ];
+        let match_statements = pattern_statements
+            .into_iter()
+            .chain(once(Statement::Match { scrutinee, arms }))
+            .collect_vec();
+        if pattern_temporaries.is_empty() {
+            loop_body.extend(match_statements);
+        } else {
+            loop_body.push(Statement::TemporaryFrame {
+                statements: match_statements,
+                temporaries: pattern_temporaries,
+            });
+        }
+        let loop_body_temporaries = ctx.pop_temp_scope()?;
+
+        statements.push(Statement::Loop {
+            label,
+            body: execution::Block::new(loop_body, loop_body_temporaries),
+        });
+        let temporaries = ctx.pop_temp_scope()?;
+        out.push(Statement::TemporaryFrame {
+            statements,
+            temporaries,
+        });
+        Ok(Lowered::Written(None))
+    }
+
+    /// `Some(p)`: what each iteration matches against.
+    ///
+    /// Not kept in the analysed tree: the `Option` the match destructures is whatever
+    /// `next` returns, so the pattern follows from that type.
+    fn item_pattern(&self, option_type: &Type, ctx: &mut LoweringContext) -> Result<Pattern> {
+        let Type::Enum(option) = option_type else {
+            bail!(
+                ErrorLevel::Detailed,
+                "`Iterator::next` does not return an enum"
+            );
+        };
+        let some = option
+            .enum_definition(ctx.definitions(), &Knowns::EMPTY, ErrorLevel::Detailed)?
+            .variant(&Ident::new("Some", Span::call_site()))?;
+        Pattern::new_tuple_struct_or_variant_with_patterns(
+            some.into(),
+            vec![self.pattern.clone()],
+            &self.pattern.syn_repr.span(),
+            ctx.definitions(),
+            ErrorLevel::Detailed,
+        )
+    }
+}
+
+/// The function a callable analysis bound names, and the type it returns.
+fn callee(callable: &Expression) -> Result<(FunctionDefinition, Type)> {
+    let ExpressionKind::FunctionPointer(callable) = &callable.kind else {
+        bail!(
+            ErrorLevel::Detailed,
+            "`for` loop callable was not bound during analysis"
+        );
+    };
+    let return_type = callable.definition.fn_type().return_type().clone();
+    Ok((callable.definition.clone(), return_type))
 }
 
 impl IfExpression {

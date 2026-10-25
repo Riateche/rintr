@@ -1268,6 +1268,107 @@ fn labeled_break_drops_locals_of_every_loop_it_leaves() {
     );
 }
 
+/// The item is moved out of the `Option` that `next` returned, so it is the binding that
+/// owns it and the binding is what gets dropped -- once per iteration, and before the
+/// iterator the loop is done with.
+#[test]
+fn for_loop_drops_the_item_each_iteration() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct Gen(u32);
+
+        impl Iterator for Gen {
+            type Item = S;
+
+            fn next(&mut self) -> Option<S> {
+                if self.0 == 2 {
+                    return None;
+                }
+                self.0 = self.0 + 1;
+                Some(S(self.0))
+            }
+        }
+
+        impl Drop for Gen {
+            fn drop(&mut self) {
+                println!("{}", 90);
+            }
+        }
+
+        fn main() {
+            for s in Gen(0) {
+                println!("{}", 50);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        50
+        2
+        90
+        100
+        ",
+    );
+}
+
+/// A `break` leaves the loop without asking `next` again, so the item in hand and the
+/// iterator are both dropped on the way out.
+#[test]
+fn break_out_of_for_loop_drops_the_item_and_the_iterator() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        struct Gen(u32);
+
+        impl Iterator for Gen {
+            type Item = S;
+
+            fn next(&mut self) -> Option<S> {
+                self.0 = self.0 + 1;
+                Some(S(self.0))
+            }
+        }
+
+        impl Drop for Gen {
+            fn drop(&mut self) {
+                println!("{}", 90);
+            }
+        }
+
+        fn main() {
+            for s in Gen(0) {
+                println!("{}", 50);
+                break;
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        1
+        90
+        100
+        ",
+    );
+}
+
 #[test]
 fn early_return_drops_only_initialized_locals() {
     assert_output(
