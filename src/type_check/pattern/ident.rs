@@ -4,7 +4,7 @@
 use {
     crate::{
         bail,
-        definitions::StructOrVariantDefinition,
+        definitions::StructVariantOrUnionDefinition,
         error::{Error, ErrorId, Result, WithErrSpan},
         path_resolver::ValueDefinition,
         type_check::{
@@ -91,8 +91,8 @@ pub fn parse_ident_pattern(
     {
         let item_text = match kind {
             PatternKind::StructOrVariant(pattern) => match &pattern.definition {
-                StructOrVariantDefinition::Struct(_) => "unit structs",
-                StructOrVariantDefinition::Variant(_) => "unit variants",
+                StructVariantOrUnionDefinition::Struct(_) => "unit structs",
+                StructVariantOrUnionDefinition::Variant(_) => "unit variants",
             },
             PatternKind::Const(_) => "consts",
             _ => unreachable!(),

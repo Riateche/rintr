@@ -2,7 +2,8 @@ use {
     crate::{
         Context, ErrorLevel, bail,
         definitions::{
-            FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition, SubstitutionContext,
+            FieldDefinition, FieldsDefinitionKind, StructOrVariantDefinition,
+            StructVariantOrUnionDefinition, SubstitutionContext,
         },
         error::{Error, ErrorId, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
@@ -56,7 +57,7 @@ impl SynPatStructOrVariant {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StructOrVariantPattern {
-    pub definition: StructOrVariantDefinition,
+    pub definition: StructVariantOrUnionDefinition,
     pub fields: PatternFields,
     pub syn_repr: SynPatStructOrVariant,
 }
@@ -85,7 +86,7 @@ impl StructOrVariantPattern {
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         let fields_layout = match &self.definition {
-            StructOrVariantDefinition::Struct(definition) => {
+            StructVariantOrUnionDefinition::Struct(definition) => {
                 let memory_layout =
                     Type::Struct(definition.as_type()).memory_layout(context.definitions)?;
                 let struct_memory_layout = memory_layout
@@ -94,7 +95,7 @@ impl StructOrVariantPattern {
                     .context(ErrorLevel::Detailed, "struct memory layout kind mismatch")?;
                 struct_memory_layout.fields.clone()
             }
-            StructOrVariantDefinition::Variant(definition) => {
+            StructVariantOrUnionDefinition::Variant(definition) => {
                 let memory_layout =
                     Type::Enum(definition.as_type()).memory_layout(context.definitions)?;
                 let enum_memory_layout = memory_layout
@@ -304,7 +305,7 @@ impl PatternFields {
 
     pub fn from_struct_pattern(
         syn_repr: Arc<syn::PatStruct>,
-        definition: &StructOrVariantDefinition,
+        definition: &StructVariantOrUnionDefinition,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
         match definition.fields() {
