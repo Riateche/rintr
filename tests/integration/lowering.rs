@@ -308,6 +308,43 @@ fn for_loop_desugars_to_loop_and_match() {
     );
 }
 
+/// Handing a `&mut` on reborrows it: what the call gets is a fresh borrow of the referent,
+/// so the place the reference was read out of remains initialized.
+#[test]
+fn passing_a_mutable_reference_reborrows_it() {
+    assert_body!(
+        r#"
+        struct S {
+            n: u32,
+        }
+
+        fn take(r: &mut S) -> u32 {
+            r.n
+        }
+
+        fn forward(s: &mut S) -> u32 {
+            take(s)
+        }
+
+        fn main() {}
+        "#,
+        "forward",
+        @"
+    fn forward(s: &mut crate::S) -> u32 {
+        let _return: u32;
+        let _low1: &mut crate::S;
+
+        {
+            _low1 = &mut (*s);
+            _return = crate::take(_low1);
+            drop _low1;
+        }
+        drop s;
+    }
+    "
+    );
+}
+
 #[test]
 fn short_circuit_becomes_an_if() {
     assert_body!(

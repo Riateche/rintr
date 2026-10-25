@@ -371,9 +371,8 @@ impl MemoryLayout {
             Type::Ref(type_) => Ok(Some(MemoryLayout {
                 size: Some(pointer_byte_size(type_.target())),
                 alignment: 1,
-                // NOTE: mutable references are not Copy, but we can model them as Copy
-                // until we implement automatic reborrowing.
-                is_copy: true,
+                // `&T` is `Copy`; `&mut T` is not `Copy`.
+                is_copy: !type_.is_mutable(),
                 needs_drop: false,
                 drop_impl_method: None,
                 kind: MemoryLayoutKind::Single,

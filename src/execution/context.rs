@@ -47,12 +47,6 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
 
     /// Mark the place as uninitialized unless it's `Copy`, without dropping the value.
     pub fn consume_place(&mut self, place: &Place, memory: &MemoryRef, type_: &Type) -> Result<()> {
-        // `&mut T` is not `Copy`. However, using the same `&mut T` multiple times work because
-        // Rust inserts an implicit reborrow wherever a `&mut` is handed on.
-        // For now, instead of implementing this reborrow, we just skip dropping it.
-        if type_.is_ref_mut() {
-            return Ok(());
-        }
         if !type_.memory_layout(self.definitions)?.is_copy {
             self.frame.set_place_initialized(place, false)?;
             memory.unset()?;

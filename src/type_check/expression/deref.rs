@@ -294,6 +294,46 @@ pub fn deref_steps_to_expression(
     Ok(base)
 }
 
+/// `x` -> `&mut *x`: the reborrow Rust inserts where a `&mut T` is passed on as a `&mut T`.
+///
+/// Without it, handing on a `&mut` that was read out of a place would move it, and moving a
+/// field out of a value that implements `Drop` is rejected -- while in Rust
+/// `f(guard.field)` leaves `guard` whole, because what it passes is a fresh borrow of the
+/// referent rather than the reference itself. `rustc` records the same adjustment, and it is
+/// also how `guard.field.method()` reaches a method of the referent.
+///
+/// A borrow that was only just taken is skipped: it has nothing to leave behind, and
+/// rewriting it would put `&mut *&mut x` in every lowered body.
+pub fn coerce_reborrow(provided: &Expression) -> Option<Expression> {
+    if matches!(provided.kind, ExpressionKind::Reference(_)) {
+        return None;
+    }
+    let Type::Ref(reference) = &provided.type_ else {
+        return None;
+    };
+    // Coercing against a type still being inferred would commit to a rewrite a later
+    // iteration could contradict, and the argument has already been replaced.
+    if !reference.is_mutable() || provided.type_.has_inference_variables() {
+        return None;
+    }
+    let span = provided.span.clone();
+    let mut base = provided.clone();
+    // The reborrow writes through the reference, so any `*` inside it wants `DerefMut`.
+    base.mark_mutable_place();
+    let deref = Expression {
+        type_: reference.target().clone(),
+        span: span.clone(),
+        kind: UnaryExpression {
+            base: Box::new(base),
+            is_mutable_place: true,
+            op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+            span: span.clone(),
+        }
+        .into(),
+    };
+    Some(Expression::new_reference(deref, true))
+}
+
 /// Coerce `provided` to a raw pointer:
 /// * from `&T` to `*const T`
 /// * from `&mut T` to `*mut T` or `*const T`
