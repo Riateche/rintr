@@ -4,7 +4,7 @@ use {
         definitions::{
             ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping, Parameter,
             ParameterValue, StructItem, SubstitutionContext, TraitAliasItem, TraitInstance,
-            TraitItem, TypeAliasItem, evaluate_const_param_expr,
+            TraitItem, TypeAliasItem, UnionItem, evaluate_const_param_expr,
             evaluate_const_param_expr_from_syn_type,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
@@ -17,7 +17,7 @@ use {
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{EnumType, StructType, TupleType, Type, syn_type_to_type},
+        type_::{EnumType, StructType, TupleType, Type, UnionType, syn_type_to_type},
         type_check::UnknownFactory,
     },
     itertools::{EitherOrBoth, Itertools},
@@ -257,8 +257,12 @@ pub fn apply_generic_arguments(
                     new_args,
                 )))
             }
-            TypeNamespaceItemKind::Union(_) => {
-                bail!(unsupported(segment, "union generic arguments", error_level));
+            TypeNamespaceItemKind::Union(item) => {
+                let new_args = parse_params(ctx, item.params(), None)?;
+                ResolvedPath::Type(Type::Union(UnionType::new(
+                    item.union_scope_path().clone(),
+                    new_args,
+                )))
             }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
@@ -484,6 +488,42 @@ pub fn struct_to_type(
     Ok(StructType::new(item.struct_scope_path().clone(), arguments))
 }
 
+/// Construct a type from a union type namespace item.
+///
+/// If `evaluate_default` is true, optional type parameters
+/// will be set to their default value. Other parameters are set
+/// to `Infer` (unknown type).
+pub fn union_to_type(
+    ctx: Definitions<'_>,
+    item: &UnionItem,
+    evaluate_default: bool,
+    knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
+    error_level: ErrorLevel,
+) -> Result<UnionType> {
+    let mut arguments = Vec::new();
+    for param in item.params() {
+        let arg = if evaluate_default && param.has_default() {
+            param.default(ctx, knowns, error_level)?
+        } else {
+            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+                Error::new_spanless_with_secondary(
+                    ErrorId::MissingGenerics,
+                    format!(
+                        "missing generic arguments for {}",
+                        item.description_for_error()
+                    ),
+                    "missing generics",
+                    error_level,
+                )
+            })?;
+            param.unknown_value(unknown_factory)
+        };
+        arguments.push(arg);
+    }
+    Ok(UnionType::new(item.union_scope_path().clone(), arguments))
+}
+
 /// Construct a type from a struct type namespace item.
 ///
 /// If `evaluate_default` is true, optional type parameters
@@ -594,6 +634,14 @@ pub fn scope_to_type(
             error_level,
         )?))),
         TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
+            ctx,
+            item,
+            false,
+            knowns,
+            unknown_factory,
+            error_level,
+        )?))),
+        TypeNamespaceItemKind::Union(item) => Ok(Some(Type::Union(union_to_type(
             ctx,
             item,
             false,

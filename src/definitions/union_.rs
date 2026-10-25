@@ -62,7 +62,6 @@ impl UnionItem {
         &self.0.item.generics
     }
 
-    #[expect(dead_code)]
     pub fn params(&self) -> &[Parameter] {
         &self.0.params
     }
