@@ -284,12 +284,19 @@ pub fn apply_generic_arguments(
                     error_level
                 ));
             }
-            TypeNamespaceItemKind::TypeAlias(_scope_path) => {
-                bail!(unsupported(
-                    segment,
-                    "type alias generic arguments",
-                    error_level
-                ));
+            TypeNamespaceItemKind::TypeAlias(item) => {
+                let new_args = parse_params(ctx, item.params(), None)?;
+                ResolvedPath::Type(
+                    type_alias_to_type_with_args(
+                        ctx.interpreter
+                            .require_definitions(ctx.path, ctx.error_level)?,
+                        item,
+                        new_args,
+                        ctx.knowns,
+                        error_level,
+                    )
+                    .or_err_span(segment)?,
+                )
             }
         },
         ResolvedPath::ValueNamespaceItem(item) => {
@@ -524,7 +531,7 @@ pub fn union_to_type(
     Ok(UnionType::new(item.union_scope_path().clone(), arguments))
 }
 
-/// Construct a type from a struct type namespace item.
+/// Construct a type from a type alias type namespace item.
 ///
 /// If `evaluate_default` is true, optional type parameters
 /// will be set to their default value. Other parameters are set
@@ -537,7 +544,7 @@ pub fn type_alias_to_type(
     mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
-    let mut mapping = ParamMapping::new();
+    let mut arguments = Vec::new();
     for param in item.params() {
         let arg = if evaluate_default && param.has_default() {
             param.default(ctx, knowns, error_level)?
@@ -555,6 +562,23 @@ pub fn type_alias_to_type(
             })?;
             param.unknown_value(unknown_factory)
         };
+        arguments.push(arg);
+    }
+    type_alias_to_type_with_args(ctx, item, arguments, knowns, error_level)
+}
+
+/// Construct a type from a type alias item and the generic arguments written at the use site.
+///
+/// `arguments` must have one value per parameter declared by the alias.
+pub fn type_alias_to_type_with_args(
+    ctx: Definitions<'_>,
+    item: &TypeAliasItem,
+    arguments: Vec<ParameterValue>,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Type> {
+    let mut mapping = ParamMapping::new();
+    for (param, arg) in item.params().iter().zip(arguments) {
         mapping.insert_param_mapping(param.clone(), arg);
     }
     item.definition(ctx, error_level)?
