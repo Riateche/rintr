@@ -152,15 +152,17 @@ impl UnresolvedAssociatedType {
         let Type::AssociatedType(new_associated_type) = &new_type else {
             unreachable!("constructed above");
         };
-        // Promoting a projection on a parameter or on another projection could recurse
-        // forever, and a self type that is nothing but an inference variable is just as
-        // bad: a blanket `impl<T> Trait for T` matches it, and the associated type that
-        // impl declares in terms of `T` only asks the same question again. An inference
-        // variable *inside* the self type is fine -- its shape already picks the impl out,
-        // and promoting is how the variable gets pinned down.
-        if new_associated_type
-            .self_type
-            .has_real_params_or_associated_types()
+        // Promoting a projection whose self type is *nothing but* a parameter, another
+        // projection or an inference variable could recurse forever: a blanket
+        // `impl<T> Trait for T` matches it, and the associated type that impl declares in
+        // terms of `T` only asks the same question again. One of those *inside* the self
+        // type is fine -- the shape around it already picks the impl out, so
+        // `<Enumerate<I> as Iterator>::Item` resolves to `(usize, <I as Iterator>::Item)`
+        // and asks a smaller question, and an inference variable gets pinned down by being
+        // promoted. Should the impl turn out not to be selectable after all, the `Err`
+        // branch below puts the projection back.
+        if new_associated_type.self_type.is_parameter()
+            || new_associated_type.self_type.is_associated_type()
             || new_associated_type.self_type.is_inference_variable()
         {
             // In generic context (e.g. `T: Iterator<Item = u8>`) no concrete impl can be chosen,
