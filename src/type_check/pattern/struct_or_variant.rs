@@ -40,7 +40,7 @@ pub enum SynPatStructOrVariant {
         #[debug(skip)]
         Arc<syn::PatTupleStruct>,
     ),
-    Try(Span),
+    Generated(Span),
 }
 
 impl SynPatStructOrVariant {
@@ -50,7 +50,7 @@ impl SynPatStructOrVariant {
             SynPatStructOrVariant::Path(v) => v.span(),
             SynPatStructOrVariant::Struct(v) => v.span(),
             SynPatStructOrVariant::Tuple(v) => v.span(),
-            SynPatStructOrVariant::Try(v) => v.span(),
+            SynPatStructOrVariant::Generated(v) => v.span(),
         }
     }
 }
@@ -221,7 +221,7 @@ pub enum SynPatOrPatField {
         #[debug(skip)]
         Arc<syn::FieldPat>,
     ),
-    Try(Span),
+    Generated(Span),
 }
 
 impl SynPatOrPatField {
@@ -229,7 +229,7 @@ impl SynPatOrPatField {
         match self {
             SynPatOrPatField::Pat(pat) => pat.span(),
             SynPatOrPatField::PatField(pat) => pat.span(),
-            SynPatOrPatField::Try(span) => Cow::Borrowed(span),
+            SynPatOrPatField::Generated(span) => Cow::Borrowed(span),
         }
     }
 }
@@ -262,7 +262,7 @@ pub enum SynPatTupleOrNamedStruct {
         #[debug(skip)]
         Arc<syn::PatStruct>,
     ),
-    Try(Span),
+    Generated(Span),
 }
 
 impl PatternFields {

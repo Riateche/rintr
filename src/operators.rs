@@ -59,6 +59,8 @@ pub struct WellKnownTraits {
     pub fn_once: TraitPath,
     pub index: TraitPath,
     pub index_mut: TraitPath,
+    pub into_iterator: TraitPath,
+    pub iterator: TraitPath,
     pub mul: TraitPath,
     pub mul_assign: TraitPath,
     pub neg: TraitPath,
@@ -87,6 +89,7 @@ pub struct WellKnownTraits {
     pub try_: TraitPath,
     pub from_residual: TraitPath,
     pub control_flow: ScopePath,
+    pub option: ScopePath,
 }
 
 impl WellKnownTraits {
@@ -114,6 +117,8 @@ impl WellKnownTraits {
             fn_once: trait_("core::ops::function::FnOnce"),
             index: trait_("core::ops::index::Index"),
             index_mut: trait_("core::ops::index::IndexMut"),
+            into_iterator: trait_("core::iter::traits::collect::IntoIterator"),
+            iterator: trait_("core::iter::traits::iterator::Iterator"),
             mul: trait_("core::ops::arith::Mul"),
             mul_assign: trait_("core::ops::arith::MulAssign"),
             neg: trait_("core::ops::arith::Neg"),
@@ -142,6 +147,7 @@ impl WellKnownTraits {
             try_: trait_("core::ops::try_trait::Try"),
             from_residual: trait_("core::ops::try_trait::FromResidual"),
             control_flow: type_("core::ops::control_flow::ControlFlow"),
+            option: type_("core::option::Option"),
         }
     }
 
@@ -171,6 +177,8 @@ impl WellKnownTraits {
             ("fn_once", &self.fn_once),
             ("index", &self.index),
             ("index_mut", &self.index_mut),
+            ("into_iterator", &self.into_iterator),
+            ("iterator", &self.iterator),
             ("mul", &self.mul),
             ("mul_assign", &self.mul_assign),
             ("neg", &self.neg),

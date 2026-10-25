@@ -40,7 +40,7 @@ use {
         Context, bail,
         definitions::{Knowns, StructOrVariantDefinition, SubstitutionContext},
         ensure,
-        error::{Error, ErrorId, Result, WithErrSpan, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::Type,
@@ -87,7 +87,9 @@ pub enum SynPat {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
-    Try(Span),
+    /// A pattern a desugaring built -- the arms of `?`, the `Some(p)` of a `for` loop.
+    /// There is no source to quote, so a span is all it carries.
+    Generated(Span),
 }
 
 impl From<syn::PatIdent> for SynPat {
@@ -101,7 +103,7 @@ impl quote::ToTokens for SynPat {
         match self {
             SynPat::Pat(pat) => pat.to_tokens(tokens),
             SynPat::Temporary(expr) => expr.to_tokens(tokens),
-            SynPat::Try(span) => Ident::new("__builtin__", span.clone()).to_tokens(tokens),
+            SynPat::Generated(span) => Ident::new("__builtin__", span.clone()).to_tokens(tokens),
         }
     }
 }
@@ -111,7 +113,7 @@ impl SynPat {
         match self {
             SynPat::Pat(pat) => pat.span(),
             SynPat::Temporary(expr) => expr.span(),
-            SynPat::Try(span) => Cow::Borrowed(span),
+            SynPat::Generated(span) => Cow::Borrowed(span),
         }
     }
 }
@@ -165,7 +167,6 @@ impl Pattern {
         span: &Span,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
-        let type_ = definition.as_type();
         let fields = definition.fields().as_unnamed().context(
             context.error_level,
             "only unnamed fields are supported here",
@@ -175,22 +176,58 @@ impl Pattern {
             context.error_level,
             "field number mismatch"
         );
-        let mut pattern_fields = Vec::new();
-        for (field, ident) in fields.iter().zip(idents) {
-            pattern_fields.push(PatternField {
-                pattern: Box::new(Pattern::new_binding(
+        let patterns = fields
+            .iter()
+            .zip(idents)
+            .map(|(field, ident)| {
+                Pattern::new_binding(
                     ident,
                     field.type_().clone(),
                     span.clone(),
                     context.definitions,
-                )),
+                )
+            })
+            .collect();
+        Self::new_tuple_struct_or_variant_with_patterns(
+            definition,
+            patterns,
+            span,
+            context.definitions,
+            context.error_level,
+        )
+    }
+
+    /// A tuple struct or variant pattern whose fields are patterns rather than plain
+    /// bindings, for a desugaring that wraps a pattern the source wrote: the `Some(pat)`
+    /// a `for` loop matches each item against.
+    pub fn new_tuple_struct_or_variant_with_patterns(
+        definition: StructOrVariantDefinition,
+        patterns: Vec<Pattern>,
+        span: &Span,
+        definitions: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let type_ = definition.as_type();
+        let fields = definition
+            .fields()
+            .as_unnamed()
+            .context(error_level, "only unnamed fields are supported here")?;
+        ensure!(
+            fields.len() == patterns.len(),
+            error_level,
+            "field number mismatch"
+        );
+        let mut pattern_fields = Vec::new();
+        for (field, pattern) in fields.iter().zip(patterns) {
+            pattern_fields.push(PatternField {
+                pattern: Box::new(pattern),
                 field_definition: field.clone(),
                 syn_repr: span.clone().into(),
             });
         }
 
         Ok(Self {
-            is_copy: context.definitions.is_copy(&type_, &Knowns::EMPTY),
+            is_copy: definitions.is_copy(&type_, &Knowns::EMPTY),
             type_,
             kind: PatternKind::StructOrVariant(StructOrVariantPattern {
                 definition: definition.into(),

@@ -1136,3 +1136,394 @@ fn continue_pointing_to_labeled_block() {
     "
     );
 }
+
+/// What a `for` loop iterates has to implement `Iterator`: `core`'s own iterators reach
+/// their `next` through specialization, which the interpreter does not support yet, so the
+/// `for` tests below supply their own.
+const COUNTER: &str = "\
+struct Counter {
+    n: u32,
+}
+
+impl Iterator for Counter {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.n == 3 {
+            return None;
+        }
+        self.n = self.n + 1;
+        Some(self.n)
+    }
+}
+
+fn counter() -> Counter {
+    Counter { n: 0 }
+}
+";
+
+/// Run `body` as the whole of `main`, with [`COUNTER`] declared above it.
+#[track_caller]
+fn assert_counter_output(body: &str, stdout: &str) {
+    assert_output(&format!("{COUNTER}fn main() {{{body}}}\n"), stdout);
+}
+
+#[test]
+fn for_loop() {
+    assert_counter_output(
+        r#"
+        for x in counter() {
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        2
+        3
+        ",
+    );
+}
+
+#[test]
+fn for_loop_empty_iterator() {
+    assert_counter_output(
+        r#"
+        println!("{}", 1);
+        for x in (Counter { n: 3 }) {
+            println!("{}", x);
+        }
+        println!("{}", 2);
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn for_loop_break() {
+    assert_counter_output(
+        r#"
+        for x in counter() {
+            if x == 3 {
+                break;
+            }
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn for_loop_continue() {
+    assert_counter_output(
+        r#"
+        for x in counter() {
+            if x == 2 {
+                continue;
+            }
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        3
+        ",
+    );
+}
+
+#[test]
+fn for_loop_break_same_label() {
+    assert_counter_output(
+        r#"
+        'a: for x in counter() {
+            if x == 3 {
+                break 'a;
+            }
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+/// A labeled `break` and a labeled `continue` from an inner `for` both reach the outer one.
+#[test]
+fn for_loop_nested_labels() {
+    assert_counter_output(
+        r#"
+        'a: for x in counter() {
+            for y in counter() {
+                if y == 2 {
+                    continue 'a;
+                }
+                if x == 3 {
+                    break 'a;
+                }
+                println!("{}", x * 10 + y);
+            }
+        }
+        "#,
+        "
+        11
+        21
+        ",
+    );
+}
+
+/// The label a `for` loop carries is the same kind of target as any other loop's, so a
+/// `break` inside it can name a `while` outside it.
+#[test]
+fn for_loop_inside_while_breaks_outer_label() {
+    assert_counter_output(
+        r#"
+        let mut i = 0;
+        'a: while i < 3 {
+            i = i + 1;
+            for y in counter() {
+                if y == 2 {
+                    break 'a;
+                }
+                println!("{}", y);
+            }
+        }
+        println!("{}", i);
+        "#,
+        "
+        1
+        1
+        ",
+    );
+}
+
+#[test]
+fn for_loop_destructuring_pattern() {
+    assert_output(
+        r#"
+        struct Pairs {
+            n: u32,
+        }
+
+        impl Iterator for Pairs {
+            type Item = (u32, bool);
+
+            fn next(&mut self) -> Option<(u32, bool)> {
+                if self.n == 2 {
+                    return None;
+                }
+                self.n = self.n + 1;
+                Some((self.n, self.n == 1))
+            }
+        }
+
+        fn main() {
+            for (a, b) in (Pairs { n: 0 }) {
+                println!("{}", a);
+                println!("{}", b);
+            }
+        }
+        "#,
+        "
+        1
+        true
+        2
+        false
+        ",
+    );
+}
+
+/// In a generic function no impl can be picked, so the item type comes from the bound's
+/// equality constraint instead.
+#[test]
+fn for_loop_over_generic_iterator() {
+    assert_counter_output(
+        r#"
+        fn each<I: Iterator<Item = u32>>(i: I) {
+            for x in i {
+                println!("{}", x);
+            }
+        }
+
+        each(counter());
+        "#,
+        "
+        1
+        2
+        3
+        ",
+    );
+}
+
+/// The iterable is evaluated before the pattern binds anything, so it reads the outer `x`.
+#[test]
+fn for_loop_shadows_the_iterable() {
+    assert_counter_output(
+        r#"
+        let x = counter();
+        for x in x {
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        2
+        3
+        ",
+    );
+}
+
+/// A `for` loop always produces `()`, so a `break` leaving it has nothing to hand a value
+/// to -- the same as a `while`.
+#[test]
+fn for_loop_break_with_value_not_allowed() {
+    assert_error!(
+        r#"
+        struct Counter;
+
+        impl Iterator for Counter {
+            type Item = u32;
+
+            fn next(&mut self) -> Option<u32> {
+                None
+            }
+        }
+
+        fn main() {
+            for x in Counter {
+                break 5;
+            }
+        }
+        "#,
+        @"
+    Error: this loop cannot produce a value
+        ╭─[ main.rs:13:9 ]
+        │
+     13 │         break 5;
+        │         ───┬───
+        │            ╰───── unexpected value
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn for_loop_body_disallows_non_unit_value() {
+    assert_error!(
+        r#"
+        struct Counter;
+
+        impl Iterator for Counter {
+            type Item = u32;
+
+            fn next(&mut self) -> Option<u32> {
+                None
+            }
+        }
+
+        fn main() {
+            for x in Counter {
+                5
+            }
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `()`, provided `i32`
+        ╭─[ main.rs:13:9 ]
+        │
+     13 │         5
+        │         ┬
+        │         ╰── type mismatch
+    ────╯
+    "
+    );
+}
+
+/// A pattern that cannot hold the item is caught, though as an item type nobody could infer
+/// rather than as a mismatch: the pattern and the `next` call share the one variable that
+/// would have to be two for the two sides to disagree. `if let Some((a, b)) = ..` on an
+/// `Option<u32>` reports the same way.
+#[test]
+fn for_loop_pattern_type_mismatch() {
+    assert_error!(
+        r#"
+        struct Counter;
+
+        impl Iterator for Counter {
+            type Item = u32;
+
+            fn next(&mut self) -> Option<u32> {
+                None
+            }
+        }
+
+        fn main() {
+            for (a, b) in Counter {
+                println!("{}", a);
+            }
+        }
+        "#,
+        @r#"
+    Error: cannot fully infer type `(_unknown4_, _unknown6_)`
+        ╭─[ main.rs:12:9 ]
+        │
+     12 │     for (a, b) in Counter {
+        │         ─┬─┬──
+        │          │ ╰──── unknown type
+        │          │
+        │          ╰────── cannot infer type of this expression
+     13 │         println!("{}", a);
+        │                        ┬
+        │                        ╰── cannot infer type of this expression
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn for_loop_over_non_iterator() {
+    assert_error!(
+        r#"
+        fn main() {
+            for x in 1 {
+                println!("{}", x);
+            }
+        }
+        "#,
+        @r#"
+    Error: cannot resolve associated type: missing `impl core::iter::traits::collect::IntoIterator for i32`
+            ╭─[ main.rs:2:14 ]
+            │
+          2 │     for x in 1 {
+            │              ┬
+            │              ╰── missing trait implementation
+            │              │
+            │              ╰── the trait bound `i32: core::iter::traits::iterator::Iterator` is not satisfied
+            │
+            ├─[ core.rs:999:9 ]
+            │
+            │             impl<I: Iterator> IntoIterator for I {
+            │                     ────┬───
+            │                         ╰───── trait bound introduced here
+            │
+            ├─[ main.rs:2:14 ]
+            │
+          2 │     for x in 1 {
+            │         ┬    ┬
+            │         │    ╰── trait `core::iter::traits::iterator::Iterator` is not implemented for primitive type `i32`
+            │         │
+            │         ╰─────── cannot infer type of this expression
+          3 │         println!("{}", x);
+            │                        ┬
+            │                        ╰── cannot infer type of this expression
+    ────────╯
+    "#
+    );
+}

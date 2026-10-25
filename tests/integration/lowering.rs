@@ -234,6 +234,80 @@ fn while_loop_reevaluates_its_condition() {
     );
 }
 
+/// A `for` loop is the iterator protocol written out: `into_iter` once, `next` once per
+/// iteration, and a two-armed match whose second arm is what ends the loop. The first arm's
+/// pattern is the generated `Some(x)`, which has no source to quote and so renders as
+/// `__builtin__`, the same as the arms `?` generates.
+#[test]
+fn for_loop_desugars_to_loop_and_match() {
+    assert_body!(
+        r#"
+        struct Counter {
+            n: u32,
+        }
+
+        impl Iterator for Counter {
+            type Item = u32;
+
+            fn next(&mut self) -> Option<u32> {
+                None
+            }
+        }
+
+        fn sum(c: Counter) -> u32 {
+            let mut total = 0u32;
+            for x in c {
+                total = total + x;
+            }
+            total
+        }
+
+        fn main() {}
+        "#,
+        "sum",
+        @"
+    fn sum(c: crate::Counter) -> u32 {
+        let total: u32;
+        let x: u32;
+        let _return: u32;
+        let _low1: crate::Counter;
+        let _low2: core::option::Option<u32>;
+        let _low3: &mut crate::Counter;
+        let _low4: u32;
+        flags _low2.0;
+
+        total = 0u32;
+        {
+            _low1 = core::iter::traits::collect::{impl}::into_iter(c);
+            loop {
+                {
+                    _low3 = &mut _low1;
+                    _low2 = crate::{impl}::next(_low3);
+                    drop _low3;
+                }
+                match _low2 {
+                    __builtin__ => {
+                        {
+                            _low4 = core::ops::arith::{impl}::add(total, x);
+                            total = _low4;
+                            drop _low4;
+                        }
+                    },
+                    _ => {
+                        break;
+                    },
+                }
+                drop _low2;
+            }
+            drop _low1;
+        }
+        _return = total;
+        drop total, c;
+    }
+    "
+    );
+}
+
 #[test]
 fn short_circuit_becomes_an_if() {
     assert_body!(

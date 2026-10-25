@@ -26,7 +26,7 @@ pub enum SynPatIdent {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
-    Try(Span),
+    Generated(Span),
 }
 
 impl From<syn::PatIdent> for SynPatIdent {
@@ -40,7 +40,7 @@ impl SynPatIdent {
         match self {
             SynPatIdent::PatIdent(pat) => pat.span(),
             SynPatIdent::Temporary(expr) => expr.span(),
-            SynPatIdent::Try(expr) => expr.span(),
+            SynPatIdent::Generated(expr) => expr.span(),
         }
     }
 }
