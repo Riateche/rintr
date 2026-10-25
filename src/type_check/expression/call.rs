@@ -107,8 +107,9 @@ impl CallExpression {
         })
     }
 
-    // Propagate argument types from callable's bounds to closures used as arguments.
-    fn propagate_closure_args_from_callable_bounds(
+    // Propagate argument types from callable's bounds to the closures and function
+    // pointers used as arguments.
+    fn propagate_fn_args_from_callable_bounds(
         &mut self,
         results: &mut ResultCollector,
         context: &mut AnalysisContext<'_>,
@@ -116,48 +117,69 @@ impl CallExpression {
         let ExpressionKind::FunctionPointer(callable) = &self.callable.kind else {
             return Ok(());
         };
-        if !self.arguments.iter().any(|arg| arg.type_.is_closure()) {
+        if !self
+            .arguments
+            .iter()
+            .any(|arg| arg.type_.is_closure() || arg.type_.as_fn().is_some())
+        {
             return Ok(());
         }
         for (type_, args_from_bound, bound_span) in
             find_fn_bounds(callable.definition.params().bounds())
         {
-            if let Some(arg_index) = callable
+            let Some(arg_index) = callable
                 .definition
                 .fn_type()
                 .arguments()
                 .iter()
                 .position(|arg| arg == type_)
-                && let Some(arg) = self.arguments.get(arg_index)
-                && let Some(arg_type) = arg.type_.as_closure()
-                && let Some(closure) = context.closures.get(arg_type.closure_scope_path())
-            {
-                if closure.arguments.len() == args_from_bound.len() {
-                    let closure_span = closure.spans.or1_token.span.clone();
-                    let closure_args = closure.arguments.clone();
-                    for (closure_arg, arg_from_bound) in closure_args.iter().zip(args_from_bound) {
-                        // TODO: better spans
-                        results.add(context.equalize_types(
-                            closure_arg,
-                            &closure_span,
-                            arg_from_bound,
-                            Some(bound_span),
-                        ));
-                    }
+            else {
+                continue;
+            };
+            let Some(arg) = self.arguments.get(arg_index) else {
+                continue;
+            };
+            // A closure keeps its argument types in the registry, a function pointer
+            // carries them in its own type.
+            let (provided_args, provided_span, provided_description) = {
+                if let Some(arg_type) = arg.type_.as_closure()
+                    && let Some(closure) = context.closures.get(arg_type.closure_scope_path())
+                {
+                    (
+                        closure.arguments.clone(),
+                        closure.spans.or1_token.span.clone(),
+                        "closure",
+                    )
+                } else if let Some(fn_type) = arg.type_.as_fn() {
+                    (fn_type.arguments().to_vec(), arg.span.clone(), "function")
                 } else {
-                    results.add(Err(Error::new(
-                        ErrorId::InvalidNumberOfArguments,
-                        &self.span,
-                        format!(
-                            "closure type mismatch: expected a function or closure \
-                                    that accepts {} arguments, provided closure with {} arguments",
-                            args_from_bound.len(),
-                            closure.arguments.len(),
-                        ),
-                        "invalid number of arguments",
-                        context.error_level,
-                    )));
+                    continue;
                 }
+            };
+            if provided_args.len() == args_from_bound.len() {
+                for (provided_arg, arg_from_bound) in provided_args.iter().zip(args_from_bound) {
+                    // TODO: better spans
+                    results.add(context.equalize_types(
+                        provided_arg,
+                        &provided_span,
+                        arg_from_bound,
+                        Some(bound_span),
+                    ));
+                }
+            } else {
+                results.add(Err(Error::new(
+                    ErrorId::InvalidNumberOfArguments,
+                    &self.span,
+                    format!(
+                        "closure type mismatch: expected a function or closure \
+                                that accepts {} arguments, provided {} with {} arguments",
+                        args_from_bound.len(),
+                        provided_description,
+                        provided_args.len(),
+                    ),
+                    "invalid number of arguments",
+                    context.error_level,
+                )));
             }
         }
         Ok(())
@@ -298,7 +320,7 @@ impl CallExpression {
         let callable_resolved = callable_result.is_ok();
         results.add(callable_result);
 
-        self.propagate_closure_args_from_callable_bounds(&mut results, context)?;
+        self.propagate_fn_args_from_callable_bounds(&mut results, context)?;
         self.promote_generic_fn_call(context)?;
 
         let callable_args_and_return_type = if !callable_resolved {

@@ -1668,3 +1668,23 @@ fn angle_bracket_fn_bound_constrains_no_output() {
         ",
     );
 }
+
+/// A trait method passed as a function pointer takes its `Self` from the `Fn` bound of the
+/// parameter it is passed to, and calling it goes through the compiler-generated impl of
+/// that bound's trait for function pointers.
+#[test]
+fn trait_method_as_fn_pointer_through_fn_bound() {
+    assert_output(
+        r#"
+        fn apply<F: FnOnce(&u32) -> u32>(f: F, value: &u32) -> u32 {
+            f(value)
+        }
+
+        fn main() {
+            let value = 21;
+            println!("{}", apply(core::clone::Clone::clone, &value));
+        }
+        "#,
+        "21",
+    );
+}

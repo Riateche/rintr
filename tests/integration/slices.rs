@@ -852,3 +852,29 @@ fn index_slice_directly() {
         ",
     );
 }
+
+/// An impl for `[T]` is registered under the key its parameter erases to, so the method
+/// lookup for a `&[u8]` receiver has to search that key as well as `[u8]`'s own.
+#[test]
+fn generic_trait_impl_for_slice_is_found_by_method_call() {
+    assert_output(
+        r#"
+        trait Count {
+            fn count(&self) -> usize;
+        }
+
+        impl<T> Count for [T] {
+            fn count(&self) -> usize {
+                self.len()
+            }
+        }
+
+        fn main() {
+            let a = [1u8, 2u8];
+            let s: &[u8] = &a;
+            println!("{}", s.count());
+        }
+        "#,
+        "2",
+    );
+}
