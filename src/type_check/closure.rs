@@ -4,10 +4,11 @@ use {
         Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         definitions::{
             EnclosingGenerics, FieldDefinition, FunctionDefinition, Knowns, ParamMapping,
-            StructDefinition,
+            StructDefinition, TraitPath,
         },
         ensure,
         error::unsupported,
+        operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         type_::{ClosureType, StructType, Type},
         type_check::{
@@ -31,11 +32,37 @@ use {
     syn::{Ident, Token},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClosureKind {
     Fn,
     FnMut,
     FnOnce,
+}
+
+impl ClosureKind {
+    pub fn trait_path(self) -> &'static TraitPath {
+        match self {
+            ClosureKind::Fn => &WELL_KNOWN_TRAITS.fn_,
+            ClosureKind::FnMut => &WELL_KNOWN_TRAITS.fn_mut,
+            ClosureKind::FnOnce => &WELL_KNOWN_TRAITS.fn_once,
+        }
+    }
+
+    /// The kind `trait_path` names, if it is one of the `Fn` traits.
+    pub fn from_trait_path(trait_path: &TraitPath) -> Option<Self> {
+        [ClosureKind::Fn, ClosureKind::FnMut, ClosureKind::FnOnce]
+            .into_iter()
+            .find(|kind| kind.trait_path() == trait_path)
+    }
+
+    /// The name of the one method the trait declares.
+    pub fn trait_fn_name(self) -> &'static str {
+        match self {
+            ClosureKind::Fn => "call",
+            ClosureKind::FnMut => "call_mut",
+            ClosureKind::FnOnce => "call_once",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

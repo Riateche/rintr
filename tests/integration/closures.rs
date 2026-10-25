@@ -1688,3 +1688,45 @@ fn trait_method_as_fn_pointer_through_fn_bound() {
         "21",
     );
 }
+
+/// A function pointer implements every `Fn` trait, and the pointer it holds is what the
+/// call goes to -- two functions with one signature share the redirect, not the target.
+#[test]
+fn fn_pointer_through_fn_bounds() {
+    assert_output(
+        r#"
+        fn apply<F: Fn(u32) -> u32>(f: F, v: u32) -> u32 {
+            f(v) + f(v)
+        }
+
+        fn apply_mut<F: FnMut(u32) -> u32>(mut f: F, v: u32) -> u32 {
+            f(v)
+        }
+
+        fn apply_once<F: FnOnce(u32) -> u32>(f: F, v: u32) -> u32 {
+            f(v)
+        }
+
+        fn inc(x: u32) -> u32 {
+            x + 1
+        }
+
+        fn dec(x: u32) -> u32 {
+            x - 1
+        }
+
+        fn main() {
+            println!("{}", apply(inc, 1));
+            println!("{}", apply_mut(inc, 2));
+            println!("{}", apply_once(inc, 3));
+            println!("{}", apply(dec, 10));
+        }
+        "#,
+        "
+        4
+        3
+        4
+        18
+        ",
+    );
+}

@@ -14,8 +14,8 @@ use {
         package_id::PackageId,
         scope::{Scope, ScopeKind},
         scope_path::ScopePath,
-        type_::{ClosureType, TypeKey},
-        type_check::{ConstBody, FunctionBody, ResolvedClosure},
+        type_::{ClosureType, FnType, TypeKey},
+        type_check::{ClosureKind, ConstBody, FunctionBody, ResolvedClosure},
     },
     indexmap::{IndexMap, IndexSet},
     parking_lot::Mutex,
@@ -110,6 +110,9 @@ pub struct PackageCaches {
     pub bounds: CycleProtectedCache<ScopePath, Bounds>,
 
     pub resolved_closures: Mutex<IndexMap<ClosureType, ResolvedClosure>>,
+    /// The `Fn`/`FnMut`/`FnOnce` methods generated for function pointers, one per signature
+    /// and trait. Created on first use, with the body of each in `function_bodies`.
+    pub fn_pointer_redirects: Mutex<IndexMap<(FnType, ClosureKind), FunctionDefinition>>,
 }
 
 impl Package {
