@@ -156,7 +156,6 @@ impl UnionDefinition {
         })))
     }
 
-    #[expect(dead_code)]
     pub fn fields(&self) -> &FieldsDefinitionKind {
         &self.0.fields
     }

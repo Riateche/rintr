@@ -601,6 +601,9 @@ impl Rvalue {
                                     .context(ErrorLevel::Detailed, "unsized aggregate item")?,
                             )
                         }
+                        MemoryLayoutKind::Union(_) => {
+                            bail!(ErrorLevel::Detailed, "union literals are not implemented");
+                        }
                         MemoryLayoutKind::Single => {
                             bail!(ErrorLevel::Detailed, "non-aggregate memory layout");
                         }

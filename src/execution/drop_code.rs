@@ -104,6 +104,10 @@ pub fn execute_drop_code(
                 context.call_drop_code(&field_memory, &field.type_, span)?;
             }
         }
+        // Nothing knows which field is live, so Rust never drops one -- which is why it
+        // requires them to be `Copy` or `ManuallyDrop`. Any `Drop` impl on the union itself
+        // has already run above.
+        MemoryLayoutKind::Union(_) => {}
         MemoryLayoutKind::Single => {}
     }
 
