@@ -550,6 +550,7 @@ pub fn resolve_path_as_import(
             | Type::Tuple(_)
             | Type::Enum(..)
             | Type::Struct(..)
+            | Type::Union(..)
             | Type::Fn(..)
             | Type::Ref(_)
             | Type::Pointer(_)

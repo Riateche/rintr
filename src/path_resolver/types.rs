@@ -203,8 +203,8 @@ impl ResolvedPath {
                 TypeNamespaceItemKind::Struct(item) => {
                     ResolutionPos::Scope(item.struct_scope_path().clone())
                 }
-                TypeNamespaceItemKind::Union(scope_path) => {
-                    ResolutionPos::Scope(scope_path.clone())
+                TypeNamespaceItemKind::Union(item) => {
+                    ResolutionPos::Scope(item.union_scope_path().clone())
                 }
                 TypeNamespaceItemKind::Trait(item) => {
                     ResolutionPos::Scope(item.trait_path().clone().into())

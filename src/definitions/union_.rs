@@ -1,9 +1,5 @@
 //! `union` types.
 
-// Nothing reaches these until the type namespace carries a `UnionItem` and a `Type::Union`
-// can be resolved; both land in the following steps.
-#![expect(dead_code)]
-
 use {
     crate::{
         bail,
@@ -16,6 +12,9 @@ use {
     std::sync::Arc,
     syn::Ident,
 };
+
+// Some accessors below are `expect(dead_code)` until the steps that consume them land: the
+// resolver, the layout, literals, field access and patterns each reach for a different one.
 
 #[derive(derive_more::Debug, Serialize, Deserialize)]
 struct UnionItemInner {
@@ -63,6 +62,7 @@ impl UnionItem {
         &self.0.item.generics
     }
 
+    #[expect(dead_code)]
     pub fn params(&self) -> &[Parameter] {
         &self.0.params
     }
@@ -157,6 +157,7 @@ impl UnionDefinition {
         })))
     }
 
+    #[expect(dead_code)]
     pub fn fields(&self) -> &FieldsDefinitionKind {
         &self.0.fields
     }
@@ -169,6 +170,7 @@ impl UnionDefinition {
         &self.0.params
     }
 
+    #[expect(dead_code)]
     pub fn union_scope_path(&self) -> &ScopePath {
         &self.0.union_scope_path
     }
@@ -186,6 +188,7 @@ impl UnionDefinition {
         })))
     }
 
+    #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         format!("union `{}`", self.0.ident)
     }

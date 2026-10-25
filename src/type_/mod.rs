@@ -12,6 +12,7 @@ mod slice;
 mod struct_;
 mod tuple;
 mod type_parameter;
+mod union_;
 
 pub use self::{
     array::ArrayType,
@@ -28,6 +29,7 @@ pub use self::{
     struct_::StructType,
     tuple::TupleType,
     type_parameter::TypeParameter,
+    union_::UnionType,
 };
 
 use {
@@ -58,6 +60,7 @@ pub enum Type {
     Tuple(TupleType),
     Enum(EnumType),
     Struct(StructType),
+    Union(UnionType),
     Fn(FnType),
     Ref(RefType),
     Pointer(PointerType),
@@ -154,6 +157,7 @@ impl Type {
             Type::Tuple(type_) => (&[], type_.fields(), &[], &[]),
             Type::Enum(type_) => (type_.params(), &[], &[], &[]),
             Type::Struct(type_) => (type_.params(), &[], &[], &[]),
+            Type::Union(type_) => (type_.params(), &[], &[], &[]),
             Type::Fn(type_) => (
                 &[],
                 type_.arguments(),
@@ -189,6 +193,7 @@ impl Type {
             Type::Numeric(type_) => type_.type_scope_path(),
             Type::Enum(type_) => Some(type_.type_scope_path()),
             Type::Struct(type_) => Some(type_.type_scope_path()),
+            Type::Union(type_) => Some(type_.type_scope_path()),
             Type::Closure(type_) => Some(type_.type_scope_path()),
             Type::Str => Some(lang_type_scope("str")),
             Type::Parameter(_)
@@ -218,6 +223,7 @@ impl Type {
             | Type::Infer => &LANGUAGE_PRELUDE_PACKAGE_ID,
             Type::Enum(type_) => type_.owner_package(),
             Type::Struct(type_) => type_.owner_package(),
+            Type::Union(type_) => type_.owner_package(),
             Type::Ref(type_) => type_.owner_package(),
             Type::Pointer(type_) => type_.owner_package(),
             Type::Parameter(param) => param.owner_package(),
@@ -266,6 +272,7 @@ impl Type {
             Type::Tuple(type_) => type_.substitute_params(context)?.into(),
             Type::Enum(type_) => type_.substitute_params(context)?.into(),
             Type::Struct(type_) => type_.substitute_params(context)?.into(),
+            Type::Union(type_) => type_.substitute_params(context)?.into(),
             Type::Fn(type_) => type_.substitute_params(context)?.into(),
             Type::Ref(type_) => type_.substitute_params(context)?.into(),
             Type::Pointer(type_) => type_.substitute_params(context)?.into(),
@@ -287,6 +294,7 @@ impl Type {
             Type::Tuple(type_) => type_.description_for_error(),
             Type::Enum(type_) => type_.description_for_error(),
             Type::Struct(type_) => type_.description_for_error(),
+            Type::Union(type_) => type_.description_for_error(),
             Type::Fn(type_) => type_.description_for_error(),
             Type::Ref(type_) => type_.description_for_error(),
             Type::Pointer(type_) => type_.description_for_error(),
@@ -482,6 +490,7 @@ impl Type {
                 let layout = self.memory_layout(context)?;
                 type_.display_value(&layout, memory, context)
             }
+            Type::Union(type_) => type_.display_value(context),
             Type::Fn(type_) => type_.display_value(memory, context),
             Type::Ref(type_) => type_.display_value(memory, context),
             Type::Pointer(type_) => type_.display_value(memory, context),
@@ -678,6 +687,7 @@ impl fmt::Display for Type {
             Type::Tuple(type_) => write!(f, "{type_}"),
             Type::Enum(type_) => write!(f, "{type_}"),
             Type::Struct(type_) => write!(f, "{type_}"),
+            Type::Union(type_) => write!(f, "{type_}"),
             Type::Fn(type_) => write!(f, "{type_}"),
             Type::Ref(type_) => write!(f, "{type_}"),
             Type::Pointer(type_) => write!(f, "{type_}"),

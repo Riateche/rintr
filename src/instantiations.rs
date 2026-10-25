@@ -13,13 +13,13 @@ use {
         cache::Cache,
         definitions::{
             ConstDefinition, EnumDefinition, FunctionDefinition, ParameterValue, ResolvedTraitImpl,
-            StructDefinition, TraitDefinition, TraitInstance, TraitPath,
+            StructDefinition, TraitDefinition, TraitInstance, TraitPath, UnionDefinition,
         },
         error::ErrorDetail,
         execution::{self, OwnedMemoryBuffer},
         layout::MemoryLayout,
         scope_path::ScopePath,
-        type_::{EnumType, StructType, Type},
+        type_::{EnumType, StructType, Type, UnionType},
     },
     std::{fmt, sync::Arc},
     syn::Ident,
@@ -79,6 +79,7 @@ pub struct ConstBodyInstantiation {
 pub struct Instantiations {
     pub structs: Cache<StructType, StructDefinition>,
     pub enums: Cache<EnumType, EnumDefinition>,
+    pub unions: Cache<UnionType, UnionDefinition>,
     pub traits: Cache<TraitInstance, TraitDefinition>,
     pub trait_impls: Cache<TraitImplInstantiation, ResolvedTraitImpl>,
     /// Candidate impls per lookup, with the details explaining any near-miss that was rejected.
@@ -111,6 +112,7 @@ impl Instantiations {
         let Self {
             structs,
             enums,
+            unions,
             traits,
             trait_impls,
             trait_impl_queries,
@@ -125,6 +127,7 @@ impl Instantiations {
         } = self;
         structs.clear();
         enums.clear();
+        unions.clear();
         traits.clear();
         trait_impls.clear();
         trait_impl_queries.clear();
@@ -142,10 +145,11 @@ impl fmt::Display for Instantiations {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "structs: {}, enums: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
+            "structs: {}, enums: {}, unions: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
              bodies: {}, const bodies: {}, const values: {}, memory layouts: {}",
             self.structs.len(),
             self.enums.len(),
+            self.unions.len(),
             self.traits.len(),
             self.trait_impls.len(),
             self.trait_impl_queries.len(),

@@ -31,9 +31,10 @@ pub enum TypeKey {
     Array(Box<TypeKey>),
     Tuple(Vec<TypeKey>),
     /// Generic arguments are deliberately dropped --
-    /// the path alone identifies the enum or struct.
+    /// the path alone identifies the enum, struct or union.
     Enum(ScopePath),
     Struct(ScopePath),
+    Union(ScopePath),
     Fn {
         arguments: Vec<TypeKey>,
         return_type: Box<TypeKey>,
@@ -60,6 +61,7 @@ impl TypeKey {
             Type::Tuple(type_) => TypeKey::Tuple(type_.fields().iter().map(TypeKey::of).collect()),
             Type::Enum(type_) => TypeKey::Enum(type_.enum_scope_path().clone()),
             Type::Struct(type_) => TypeKey::Struct(type_.struct_scope_path().clone()),
+            Type::Union(type_) => TypeKey::Union(type_.union_scope_path().clone()),
             Type::Fn(type_) => TypeKey::Fn {
                 arguments: type_.arguments().iter().map(TypeKey::of).collect(),
                 return_type: Box::new(TypeKey::of(type_.return_type())),
@@ -151,7 +153,8 @@ impl TypeKey {
             | TypeKey::Str
             | TypeKey::Never
             | TypeKey::Enum(_)
-            | TypeKey::Struct(_) => self.clone(),
+            | TypeKey::Struct(_)
+            | TypeKey::Union(_) => self.clone(),
         }
     }
 
@@ -171,7 +174,8 @@ impl TypeKey {
             | TypeKey::Str
             | TypeKey::Never
             | TypeKey::Enum(_)
-            | TypeKey::Struct(_) => Box::new(std::iter::empty()),
+            | TypeKey::Struct(_)
+            | TypeKey::Union(_) => Box::new(std::iter::empty()),
         }
     }
 }
