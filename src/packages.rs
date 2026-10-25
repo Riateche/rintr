@@ -5,7 +5,7 @@ use {
             Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
             ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping, Parameter,
             ParameterValue, ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl,
-            TraitImplItem, TraitInstance, TraitItem, TraitItemItem, TraitPath,
+            TraitImplItem, TraitInstance, TraitItem, TraitItemItem, TraitPath, UnionItem,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -549,6 +549,14 @@ impl Packages {
                 Type::Enum(self_type) => insert_unknowns_mapping(
                     self_type
                         .enum_definition(query.ctx, query.knowns, query.error_level)
+                        .or_err_span(query.ident.span())?
+                        .params(),
+                    &[],
+                    query.unknown_factory.as_deref_mut().unwrap(),
+                ),
+                Type::Union(self_type) => insert_unknowns_mapping(
+                    self_type
+                        .union_definition(query.ctx, query.knowns, query.error_level)
                         .or_err_span(query.ident.span())?
                         .params(),
                     &[],
@@ -1330,6 +1338,20 @@ impl Packages {
             .context(ErrorLevel::Detailed, "invalid struct path (not a struct)")
     }
 
+    pub fn union_item(&self, union_scope_path: &ScopePath) -> Result<&UnionItem> {
+        let Some((parent_path, ScopePathComponent::Type(ident))) = union_scope_path.split_last()
+        else {
+            bail!(ErrorLevel::Detailed, "invalid union path");
+        };
+        self.scope(&parent_path)?
+            .type_namespace
+            .get(&ident)
+            .context(ErrorLevel::Detailed, "invalid union path (not found)")?
+            .kind
+            .as_union()
+            .context(ErrorLevel::Detailed, "invalid union path (not a union)")
+    }
+
     pub fn enum_item(&self, enum_scope_path: &ScopePath) -> Result<&EnumItem> {
         let Some((parent_path, ScopePathComponent::Type(ident))) = enum_scope_path.split_last()
         else {
@@ -1551,6 +1573,10 @@ impl<'a> ItemGraph<'a> {
 
     pub fn enum_item(&self, enum_scope_path: &ScopePath) -> Result<&'a EnumItem> {
         self.0.enum_item(enum_scope_path)
+    }
+
+    pub fn union_item(&self, union_scope_path: &ScopePath) -> Result<&'a UnionItem> {
+        self.0.union_item(union_scope_path)
     }
 
     pub fn trait_item(&self, trait_path: &TraitPath) -> Result<&'a TraitItem> {
@@ -2200,6 +2226,15 @@ fn infer_params_from_type_point(
         }
         (Type::Struct(expected), Type::Struct(provided)) => {
             if expected.struct_scope_path() == provided.struct_scope_path()
+                && expected.params().len() == provided.params().len()
+            {
+                for (expected, provided) in expected.params().iter().zip(provided.params()) {
+                    infer_params_from_param_point(expected, provided, out, error_level)?;
+                }
+            }
+        }
+        (Type::Union(expected), Type::Union(provided)) => {
+            if expected.union_scope_path() == provided.union_scope_path()
                 && expected.params().len() == provided.params().len()
             {
                 for (expected, provided) in expected.params().iter().zip(provided.params()) {

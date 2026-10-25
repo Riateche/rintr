@@ -664,6 +664,9 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
         (Type::Struct(type1), Type::Struct(type2)) => {
             param_iter_substitutions(type1.params(), type2.params())
         }
+        (Type::Union(type1), Type::Union(type2)) => {
+            param_iter_substitutions(type1.params(), type2.params())
+        }
         (Type::Fn(type1), Type::Fn(type2)) => type_substitutions_multi(
             once(type1.return_type()).chain(type1.arguments()),
             once(type2.return_type()).chain(type2.arguments()),

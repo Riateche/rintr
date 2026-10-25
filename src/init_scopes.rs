@@ -5,7 +5,7 @@ use {
         definitions::{
             ConstItem, ConstParameter, EnumItem, EnumVariantItem, EnumVariantValueItem,
             FunctionItem, FunctionItemKind, Parameter, StaticItem, StructItem, StructValueItem,
-            TraitAliasItem, TraitItem, TraitPath, TypeAliasItem, impl_trait_params,
+            TraitAliasItem, TraitItem, TraitPath, TypeAliasItem, UnionItem, impl_trait_params,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
@@ -625,6 +625,8 @@ fn init_scopes_for_non_impl_item(
             let union_scope_path = context
                 .scopes
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
+            let params =
+                register_params(context.scopes.scope_mut(&union_scope_path)?, &item.generics)?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -635,8 +637,12 @@ fn init_scopes_for_non_impl_item(
             scope.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
-                    visibility: visibility.clone(),
-                    kind: TypeNamespaceItemKind::Union(union_scope_path.clone()),
+                    visibility,
+                    kind: TypeNamespaceItemKind::Union(UnionItem::new(
+                        union_scope_path,
+                        params,
+                        Arc::new(item.clone()),
+                    )),
                 },
             )?;
             // Unions always have named fields, so they do not appear in value namespace.

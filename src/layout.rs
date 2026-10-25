@@ -299,6 +299,7 @@ impl MemoryLayout {
                     }),
                 }))
             }
+            Type::Union(_) => bail!(ErrorLevel::Detailed, "union layout is not implemented"),
             Type::Fn(_) => Ok(Some(MemoryLayout {
                 size: Some(size_of::<usize>()),
                 alignment: 1,

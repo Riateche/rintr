@@ -4,6 +4,7 @@ use {
         definitions::{
             ConstItem, EnumItem, EnumVariantItem, EnumVariantValueItem, FunctionItem, Parameters,
             StaticItem, StructItem, StructValueItem, TraitAliasItem, TraitItem, TypeAliasItem,
+            UnionItem,
         },
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
@@ -28,7 +29,7 @@ pub enum TypeNamespaceItemKind {
     Module(ScopePath),
     Enum(EnumItem),
     Struct(StructItem),
-    Union(ScopePath),
+    Union(UnionItem),
     PrimitiveType(Type),
     Trait(TraitItem),
     TraitAlias(TraitAliasItem),
@@ -74,7 +75,7 @@ impl TypeNamespaceItemKind {
             TypeNamespaceItemKind::Struct(item) => {
                 format!("struct `{}`", item.struct_scope_path())
             }
-            TypeNamespaceItemKind::Union(scope_path) => format!("union `{scope_path}`"),
+            TypeNamespaceItemKind::Union(item) => item.description_for_error(),
             TypeNamespaceItemKind::Enum(item) => format!("enum `{}`", item.enum_scope_path()),
             TypeNamespaceItemKind::PrimitiveType(type_) => {
                 format!("primitive type `{type_}`")
@@ -105,6 +106,7 @@ impl TypeNamespaceItemKind {
             TypeNamespaceItemKind::Struct(item) => Some(item.syn_generics().clone()),
             TypeNamespaceItemKind::Enum(item) => Some(item.syn_generics().clone()),
             TypeNamespaceItemKind::TypeAlias(item) => Some(item.syn_generics().clone()),
+            TypeNamespaceItemKind::Union(item) => Some(item.syn_generics().clone()),
             _ => None,
         }
     }
@@ -127,6 +129,14 @@ impl TypeNamespaceItemKind {
 
     pub fn as_enum(&self) -> Option<&EnumItem> {
         if let Self::Enum(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_union(&self) -> Option<&UnionItem> {
+        if let Self::Union(v) = self {
             Some(v)
         } else {
             None
