@@ -40,11 +40,9 @@ impl Block {
     }
 
     pub fn new(node: &scoped::Block, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let mut statements = Vec::new();
+        let mut statements = Vec::with_capacity(node.statements.len());
         for statement in &node.statements {
-            if let Some(statement) = Statement::new(statement, context)? {
-                statements.push(statement);
-            }
+            statements.push(Statement::new(statement, context)?);
         }
         Ok(Self {
             statements,

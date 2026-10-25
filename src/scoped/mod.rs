@@ -325,13 +325,6 @@ pub enum Stmt {
         /// takes its value from a final expression without one.
         semi_token: Option<Token![;]>,
     },
-    /// An item declared inside a block.
-    ///
-    /// Analysis drops these: scope initialization already gave the item its scope and its
-    /// namespace entry, and collected it for impl registration if it is an `impl`. The
-    /// marker hangs here rather than leaving the block with a statement nothing accounts
-    /// for.
-    Item,
 }
 
 /// The associated items of an `impl` block or a `trait`, with the scope each one opens and
