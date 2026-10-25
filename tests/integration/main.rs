@@ -50,6 +50,7 @@ mod try_operator;
 mod tuples;
 mod type_alias;
 mod type_inference;
+mod unions;
 mod visibility;
 
 #[test]
