@@ -6,7 +6,7 @@ use {
         definitions::{
             Bounds, ConstDefinition, EnumDefinition, FunctionDefinition, ImplRef, InherentImpl,
             ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitAliasDefinition,
-            TraitDefinition, TraitImpl, TypeAliasDefinition,
+            TraitDefinition, TraitImpl, TypeAliasDefinition, UnionDefinition,
         },
         error::{ErrorLevel, Result},
         execution,
@@ -103,6 +103,7 @@ pub struct Package {
 pub struct PackageCaches {
     pub structs: CycleProtectedCache<ScopePath, StructDefinition>,
     pub enums: CycleProtectedCache<ScopePath, EnumDefinition>,
+    pub unions: CycleProtectedCache<ScopePath, UnionDefinition>,
     pub functions: CycleProtectedCache<ScopePath, FunctionDefinition>,
     pub type_aliases: CycleProtectedCache<ScopePath, TypeAliasDefinition>,
     pub trait_aliases: CycleProtectedCache<ScopePath, TraitAliasDefinition>,

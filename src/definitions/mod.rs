@@ -15,6 +15,7 @@ mod trait_;
 mod trait_alias;
 mod trait_impl;
 mod type_alias;
+mod union_;
 
 #[expect(unused_imports)]
 pub use {
@@ -47,6 +48,7 @@ pub use {
         ResolvedTraitImpl, TraitImpl, TraitImplItem, TraitImplItemInfo, TraitImplItemKind,
     },
     type_alias::{TypeAliasDefinition, TypeAliasItem},
+    union_::{UnionDefinition, UnionItem},
 };
 
 use {

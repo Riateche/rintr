@@ -306,6 +306,7 @@ pub enum ErrorId {
     MissingQSelf,
     AmbiguousAssociatedItem,
     GenericParamFromOuterItem,
+    EmptyUnion,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
