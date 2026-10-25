@@ -571,3 +571,22 @@ fn method_on_pointer_to_primitive() {
         ",
     );
 }
+
+/// A candidate whose `where` clause cannot hold is discarded and the search moves on.
+#[test]
+fn method_on_mutable_slice_skips_a_candidate_whose_bound_cannot_hold() {
+    assert_output(
+        r#"
+        fn count<T>(s: &mut [T]) -> usize {
+            s.len()
+        }
+
+        fn main() {
+            let mut a = [10u32, 20, 30];
+            let s: &mut [u32] = &mut a;
+            println!("{}", count(s));
+        }
+        "#,
+        "3",
+    );
+}
