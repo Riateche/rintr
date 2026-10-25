@@ -10,7 +10,7 @@
 
 use {
     crate::{
-        cache::Cache,
+        cache::{Cache, CycleProtectedCache},
         definitions::{
             ConstDefinition, EnumDefinition, FunctionDefinition, ParameterValue, ResolvedTraitImpl,
             StructDefinition, TraitDefinition, TraitInstance, TraitPath, UnionDefinition,
@@ -81,7 +81,10 @@ pub struct Instantiations {
     pub enums: Cache<EnumType, EnumDefinition>,
     pub unions: Cache<UnionType, UnionDefinition>,
     pub traits: Cache<TraitInstance, TraitDefinition>,
-    pub trait_impls: Cache<TraitImplInstantiation, ResolvedTraitImpl>,
+    /// Cycle-protected: substituting an impl's items verifies their bounds, and proving one
+    /// can ask for this very instantiation again. See
+    /// [`ResolvedTraitImpl::substitute_params`].
+    pub trait_impls: CycleProtectedCache<TraitImplInstantiation, ResolvedTraitImpl>,
     /// Candidate impls per lookup, with the details explaining any near-miss that was rejected.
     /// Only for lookups with empty `Knowns`.
     pub trait_impl_queries: Cache<TraitImplQuery, (Vec<ResolvedTraitImpl>, Vec<ErrorDetail>)>,

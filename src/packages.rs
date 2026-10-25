@@ -1079,11 +1079,22 @@ impl Packages {
             type_: new_type,
             trait_instance: new_trait_instance,
         };
-        ctx.instantiations
-            .trait_impls
-            .get_or_compute(&key, error_level, || {
-                trait_impl.substitute_params(substitution_context)
-            })
+        ctx.instantiations.trait_impls.get_or_compute_partial(
+            &key,
+            || {
+                Error::new(
+                    ErrorId::CyclicDefinition,
+                    &trait_impl.syn_item().impl_token,
+                    format!(
+                        "cannot instantiate `impl {} for {}` because it depends on itself",
+                        key.trait_instance, key.type_
+                    ),
+                    "cyclic definition",
+                    error_level,
+                )
+            },
+            |partial| trait_impl.substitute_params(substitution_context, Some(partial)),
+        )
     }
 
     /// Search for trait implementations on `type_` matching the specified trait instance or path.
