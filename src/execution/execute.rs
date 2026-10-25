@@ -559,8 +559,6 @@ impl Rvalue {
                     ErrorLevel::Detailed,
                     "memory length mismatch"
                 );
-                // TODO: leave padding uninitialized
-                memory.fill(0)?;
 
                 if let MemoryLayoutKind::Enum(enum_layout) = &memory_layout.kind
                     && let Some(range) = enum_layout.discriminant_byte_range.clone()

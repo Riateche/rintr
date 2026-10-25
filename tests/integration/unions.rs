@@ -4,9 +4,9 @@
 //!
 //! * `unsafe` is not tracked at all yet, so reading a union field or binding one in a pattern
 //!   needs no `unsafe` block. The tests write `unsafe` anyway.
-//! * A union literal zero-fills the whole value before writing its one field, so the bytes
-//!   a narrower field leaves behind read as zero rather than as whatever was there. Real
-//!   Rust leaves them uninitialized.
+//! * Reading a union field wider than the one that was written reports an uninitialized
+//!   read, where in Rust it's undefined behavior. An aggregate
+//!   writes only the bytes of the named field, so other bytes have never been initialized.
 //! * Rust requires every union field to be `Copy` or wrapped in `ManuallyDrop<_>` (E0740).
 //!   That is not checked yet, so a field whose type has drop glue is accepted -- and never
 //!   dropped, which is what `union_fields_are_never_dropped` pins down.
@@ -54,12 +54,11 @@ fn union_punning_between_signed_and_unsigned() {
     );
 }
 
-/// A literal writes one field, and the rest of the value is zeroed rather than left
-/// uninitialized -- the one place this diverges from Rust, and what makes reading a wider
-/// field afterwards deterministic here.
+/// A literal writes the bytes of its one field and no others, so a wider field reads bytes
+/// that were never initialized. Rust would hand back whatever they held.
 #[test]
-fn union_literal_zero_fills_the_unwritten_bytes() {
-    assert_output(
+fn reading_past_the_written_union_field_is_uninitialized() {
+    assert_error!(
         r#"
         union Wide {
             a: u8,
@@ -71,7 +70,73 @@ fn union_literal_zero_fills_the_unwritten_bytes() {
             println!("{}", unsafe { w.b });
         }
         "#,
-        "1",
+        @r#"
+    Error: attempt to read uninitialized memory
+       ╭─[ main.rs:8:20 ]
+       │
+     8 │     println!("{}", unsafe { w.b });
+       │                    ───────┬──────
+       │                           ╰──────── uninitialized
+    ───╯
+    "#
+    );
+}
+
+/// A copy or move carries the bytes' initializedness along.
+#[test]
+fn copying_a_union_carries_its_uninitialized_bytes() {
+    assert_output(
+        r#"
+        union Wide {
+            a: u8,
+            b: u64,
+        }
+
+        fn take(w: Wide) -> u8 {
+            unsafe { w.a }
+        }
+
+        fn main() {
+            let w = Wide { a: 7 };
+            let moved = w;
+            println!("{}", take(moved));
+        }
+        "#,
+        "7",
+    );
+}
+
+/// Nesting does not launder it either: the struct's own field is readable, the union's
+/// unwritten bytes are not.
+#[test]
+fn union_inside_a_struct_keeps_its_uninitialized_bytes() {
+    assert_error!(
+        r#"
+        union Wide {
+            a: u8,
+            b: u64,
+        }
+
+        struct Tagged {
+            wide: Wide,
+            tag: u8,
+        }
+
+        fn main() {
+            let t = Tagged { wide: Wide { a: 1 }, tag: 2 };
+            println!("{}", t.tag);
+            println!("{}", unsafe { t.wide.b });
+        }
+        "#,
+        @r#"
+    Error: attempt to read uninitialized memory
+        ╭─[ main.rs:14:20 ]
+        │
+     14 │     println!("{}", unsafe { t.wide.b });
+        │                    ─────────┬─────────
+        │                             ╰─────────── uninitialized
+    ────╯
+    "#
     );
 }
 
