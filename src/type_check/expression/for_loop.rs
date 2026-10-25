@@ -4,7 +4,6 @@ use {
         definitions::{SubstitutionContext, TraitPath},
         ensure,
         error::{ErrorLevel, ResultCollector},
-        operators::WELL_KNOWN_TRAITS,
         scope_path::ScopePath,
         scoped,
         type_::{FnType, RefType, Type},
@@ -14,6 +13,7 @@ use {
             expression::{Expression, call::CallExpression},
             pattern::Pattern,
         },
+        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -57,12 +57,12 @@ impl ForLoopExpression {
         // implement the traits, so it is what a failure to resolve them should point at.
         let callable_span = iterable.span.clone();
         let into_iter = bind_trait_method(
-            &WELL_KNOWN_TRAITS.into_iterator,
+            &WELL_KNOWN.traits.into_iterator,
             "into_iter",
             &callable_span,
             context,
         )?;
-        let next = bind_trait_method(&WELL_KNOWN_TRAITS.iterator, "next", &callable_span, context)?;
+        let next = bind_trait_method(&WELL_KNOWN.traits.iterator, "next", &callable_span, context)?;
 
         let mut new_context = context.enter_scope(scope);
         let pattern = Pattern::new(pat.clone(), &mut new_context)?;
@@ -198,7 +198,7 @@ fn item_type(next_return_type: &Type, error_level: ErrorLevel) -> Result<&Type> 
         bail!(error_level, "`Iterator::next` does not return an enum");
     };
     ensure!(
-        option.enum_scope_path() == &WELL_KNOWN_TRAITS.option,
+        option.enum_scope_path() == &WELL_KNOWN.types.option,
         error_level,
         "`Iterator::next` does not return `Option`"
     );

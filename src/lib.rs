@@ -55,6 +55,7 @@ mod scoped;
 pub mod tracing;
 mod type_;
 mod type_check;
+mod well_known;
 
 #[doc(hidden)]
 /// `IndexMap` with a fast, non-DoS-resistant hasher.

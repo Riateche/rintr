@@ -15,13 +15,13 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore},
         namespace::{TypeNamespaceItem, TypeNamespaceItemKind, Visibility},
-        operators::WELL_KNOWN_TRAITS,
         package::Package,
         package_config::PackageConfig,
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         path_resolver::{PathContext, resolve_path_as_module},
         scope_path::{ScopePath, ScopePathComponent},
         type_::{FnType, Type, TypeKey},
+        well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -428,7 +428,7 @@ impl TraitImplOverride {
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + BitAnd<Output = T> + Copy,
     {
         Self::binary_assign(
-            &WELL_KNOWN_TRAITS.bit_and_assign,
+            &WELL_KNOWN.traits.bit_and_assign,
             vec![T::RINTR_TYPE],
             "bitand_assign",
             |a: &T, b: &T| a.bitand(*b),
@@ -441,7 +441,7 @@ impl TraitImplOverride {
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + BitOr<Output = T> + Copy,
     {
         Self::binary_assign(
-            &WELL_KNOWN_TRAITS.bit_or_assign,
+            &WELL_KNOWN.traits.bit_or_assign,
             vec![T::RINTR_TYPE],
             "bitor_assign",
             |a: &T, b: &T| a.bitor(*b),
@@ -454,7 +454,7 @@ impl TraitImplOverride {
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + BitXor<Output = T> + Copy,
     {
         Self::binary_assign(
-            &WELL_KNOWN_TRAITS.bit_xor_assign,
+            &WELL_KNOWN.traits.bit_xor_assign,
             vec![T::RINTR_TYPE],
             "bitxor_assign",
             |a: &T, b: &T| a.bitxor(*b),
@@ -463,7 +463,7 @@ impl TraitImplOverride {
 
     /// Override the type's `Clone` implementation.
     fn clone<T: MemoryLoad + MemoryStore + TypeToConstRintrType + Clone>() -> Self {
-        Self::unary_ref(&WELL_KNOWN_TRAITS.clone, Vec::new(), "clone", |v: &T| {
+        Self::unary_ref(&WELL_KNOWN.traits.clone, Vec::new(), "clone", |v: &T| {
             v.clone()
         })
     }
@@ -471,7 +471,7 @@ impl TraitImplOverride {
     /// Override the type's `PartialEq` implementation.
     fn partial_eq<T: MemoryLoad + MemoryStore + TypeToConstRintrType + PartialEq>() -> Self {
         Self::multi_method(
-            &WELL_KNOWN_TRAITS.partial_eq,
+            &WELL_KNOWN.traits.partial_eq,
             vec![T::RINTR_TYPE],
             T::RINTR_TYPE,
             vec![
@@ -484,7 +484,7 @@ impl TraitImplOverride {
     /// Override the type's `PartialOrd` implementation.
     fn partial_ord<T: MemoryLoad + MemoryStore + TypeToConstRintrType + PartialOrd>() -> Self {
         Self::multi_method(
-            &WELL_KNOWN_TRAITS.partial_ord,
+            &WELL_KNOWN.traits.partial_ord,
             vec![T::RINTR_TYPE],
             T::RINTR_TYPE,
             vec![
@@ -503,7 +503,7 @@ impl TraitImplOverride {
         <T as BitAnd>::Output: MemoryStore,
     {
         Self::binary(
-            &WELL_KNOWN_TRAITS.bit_and,
+            &WELL_KNOWN.traits.bit_and,
             vec![T::RINTR_TYPE],
             "bitand",
             |a: &T, b: &T| a.bitand(*b),
@@ -517,7 +517,7 @@ impl TraitImplOverride {
         <T as BitOr>::Output: MemoryStore,
     {
         Self::binary(
-            &WELL_KNOWN_TRAITS.bit_or,
+            &WELL_KNOWN.traits.bit_or,
             vec![T::RINTR_TYPE],
             "bitor",
             |a: &T, b: &T| a.bitor(*b),
@@ -531,7 +531,7 @@ impl TraitImplOverride {
         <T as BitXor>::Output: MemoryStore,
     {
         Self::binary(
-            &WELL_KNOWN_TRAITS.bit_xor,
+            &WELL_KNOWN.traits.bit_xor,
             vec![T::RINTR_TYPE],
             "bitxor",
             |a: &T, b: &T| a.bitxor(*b),
@@ -544,7 +544,7 @@ impl TraitImplOverride {
         T: MemoryLoad + TypeToConstRintrType + Not + Copy,
         <T as Not>::Output: MemoryStore,
     {
-        Self::unary(&WELL_KNOWN_TRAITS.not, Vec::new(), "not", |a: &T| a.not())
+        Self::unary(&WELL_KNOWN.traits.not, Vec::new(), "not", |a: &T| a.not())
     }
 
     /// Override the type's `Div<Self>` implementation.
@@ -554,7 +554,7 @@ impl TraitImplOverride {
         <T as Div>::Output: MemoryStore,
     {
         Self::binary(
-            &WELL_KNOWN_TRAITS.div,
+            &WELL_KNOWN.traits.div,
             vec![T::RINTR_TYPE],
             "div",
             |a: &T, b: &T| a.div(*b),
@@ -571,7 +571,7 @@ impl TraitImplOverride {
     where
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.add;
+        let trait_ = &WELL_KNOWN.traits.add;
         let trait_args = vec![T::RINTR_TYPE];
         let method = "add";
         if overflow_checks {
@@ -595,7 +595,7 @@ impl TraitImplOverride {
     where
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.sub;
+        let trait_ = &WELL_KNOWN.traits.sub;
         let trait_args = vec![T::RINTR_TYPE];
         let method = "sub";
         if overflow_checks {
@@ -619,7 +619,7 @@ impl TraitImplOverride {
     where
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.mul;
+        let trait_ = &WELL_KNOWN.traits.mul;
         let trait_args = vec![T::RINTR_TYPE];
         let method = "mul";
         if overflow_checks {
@@ -643,7 +643,7 @@ impl TraitImplOverride {
     where
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.div;
+        let trait_ = &WELL_KNOWN.traits.div;
         let trait_args = vec![T::RINTR_TYPE];
         let method = "div";
         if overflow_checks {
@@ -667,7 +667,7 @@ impl TraitImplOverride {
     where
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.rem;
+        let trait_ = &WELL_KNOWN.traits.rem;
         let trait_args = vec![T::RINTR_TYPE];
         let method = "rem";
         if overflow_checks {
@@ -692,7 +692,7 @@ impl TraitImplOverride {
         T1: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
         T2: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.shl;
+        let trait_ = &WELL_KNOWN.traits.shl;
         let trait_args = vec![T2::RINTR_TYPE];
         let method = "shl";
         if overflow_checks {
@@ -717,7 +717,7 @@ impl TraitImplOverride {
         T1: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
         T2: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.shr;
+        let trait_ = &WELL_KNOWN.traits.shr;
         let trait_args = vec![T2::RINTR_TYPE];
         let method = "shr";
         if overflow_checks {
@@ -741,7 +741,7 @@ impl TraitImplOverride {
     where
         T: MemoryLoad + MemoryStore + TypeToConstRintrType + Copy,
     {
-        let trait_ = &WELL_KNOWN_TRAITS.neg;
+        let trait_ = &WELL_KNOWN.traits.neg;
         let method = "neg";
         if overflow_checks {
             Self::unary(trait_, vec![], method, move |a: &T| {
@@ -751,36 +751,6 @@ impl TraitImplOverride {
             Self::unary(trait_, vec![], method, move |a: &T| wrapping(*a))
         }
     }
-}
-
-/// Check that every path in [`WELL_KNOWN_TRAITS`] names the module its trait is *defined*
-/// in, rather than one that re-exports it.
-///
-/// A re-export path still resolves -- the re-exporting scope's namespace holds the item --
-/// so a wrong path fails silently rather than loudly: [`TraitRequest::Path`] compares a path
-/// for equality against the canonical one an impl carries, and so simply matches nothing.
-/// That is how the `*Assign` and `Index` paths stayed wrong while looking fine.
-///
-/// [`TraitRequest::Path`]: crate::packages::TraitRequest::Path
-fn validate_well_known_trait_paths(context: &InterpreterContext) -> Result<()> {
-    let mut wrong = Vec::new();
-    for (name, path) in WELL_KNOWN_TRAITS.all() {
-        match context.scopes.trait_item(path) {
-            Ok(item) if item.trait_path() == path => {}
-            Ok(item) => wrong.push(format!(
-                "`{name}`: declared as `{path}`, but the trait is defined at `{}`",
-                item.trait_path()
-            )),
-            Err(err) => wrong.push(format!("`{name}`: `{path}` does not resolve: {err}")),
-        }
-    }
-    ensure!(
-        wrong.is_empty(),
-        ErrorLevel::Detailed,
-        "invalid well-known trait paths:\n{}",
-        wrong.join("\n")
-    );
-    Ok(())
 }
 
 fn override_fn(
@@ -882,7 +852,7 @@ pub fn override_builtins(
     overflow_checks: bool,
     ub_checks: bool,
 ) -> Result<()> {
-    validate_well_known_trait_paths(context)?;
+    WELL_KNOWN.validate(context)?;
 
     macro_rules! integer_builtins {
         ($ty:ty) => {
@@ -931,7 +901,7 @@ pub fn override_builtins(
                 ),
                 // Compound assignments:
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.add_assign,
+                    &WELL_KNOWN.traits.add_assign,
                     "add_assign",
                     "attempt to add with overflow",
                     overflow_checks,
@@ -939,7 +909,7 @@ pub fn override_builtins(
                     <$ty>::wrapping_add,
                 ),
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.sub_assign,
+                    &WELL_KNOWN.traits.sub_assign,
                     "sub_assign",
                     "attempt to subtract with overflow",
                     overflow_checks,
@@ -947,7 +917,7 @@ pub fn override_builtins(
                     <$ty>::wrapping_sub,
                 ),
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.mul_assign,
+                    &WELL_KNOWN.traits.mul_assign,
                     "mul_assign",
                     "attempt to multiply with overflow",
                     overflow_checks,
@@ -955,7 +925,7 @@ pub fn override_builtins(
                     <$ty>::wrapping_mul,
                 ),
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.div_assign,
+                    &WELL_KNOWN.traits.div_assign,
                     "div_assign",
                     "attempt to divide by zero or with overflow",
                     overflow_checks,
@@ -963,7 +933,7 @@ pub fn override_builtins(
                     <$ty>::wrapping_div,
                 ),
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.rem_assign,
+                    &WELL_KNOWN.traits.rem_assign,
                     "rem_assign",
                     "attempt to calculate the remainder with a divisor of zero",
                     overflow_checks,
@@ -971,7 +941,7 @@ pub fn override_builtins(
                     <$ty>::wrapping_rem,
                 ),
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.shl_assign,
+                    &WELL_KNOWN.traits.shl_assign,
                     "shl_assign",
                     "attempt to shift left with overflow",
                     overflow_checks,
@@ -979,7 +949,7 @@ pub fn override_builtins(
                     |a, b| <$ty>::wrapping_shl(a, b as u32),
                 ),
                 TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN_TRAITS.shr_assign,
+                    &WELL_KNOWN.traits.shr_assign,
                     "shr_assign",
                     "attempt to shift right with overflow",
                     overflow_checks,
@@ -1005,7 +975,7 @@ pub fn override_builtins(
                             |a, b| <$ty>::wrapping_shr(a, b as u32),
                         ),
                         TraitImplOverride::assign_alt::<$ty, i32>(
-                            &WELL_KNOWN_TRAITS.shl_assign,
+                            &WELL_KNOWN.traits.shl_assign,
                             "shl_assign",
                             "attempt to shift left with overflow",
                             overflow_checks,
@@ -1013,7 +983,7 @@ pub fn override_builtins(
                             |a, b| <$ty>::wrapping_shl(a, b as u32),
                         ),
                         TraitImplOverride::assign_alt::<$ty, i32>(
-                            &WELL_KNOWN_TRAITS.shr_assign,
+                            &WELL_KNOWN.traits.shr_assign,
                             "shr_assign",
                             "attempt to shift right with overflow",
                             overflow_checks,
@@ -1072,8 +1042,8 @@ pub fn override_builtins(
     // rather than delegated, and this is the outermost point where it can be: overriding
     // here leaves every `SliceIndex` impl running its own real code.
     for (trait_path, method) in [
-        (&WELL_KNOWN_TRAITS.index, "index"),
-        (&WELL_KNOWN_TRAITS.index_mut, "index_mut"),
+        (&WELL_KNOWN.traits.index, "index"),
+        (&WELL_KNOWN.traits.index_mut, "index_mut"),
     ] {
         overrides.push(TraitImplOverride::new(
             trait_path,

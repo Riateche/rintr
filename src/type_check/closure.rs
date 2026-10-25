@@ -8,7 +8,6 @@ use {
         },
         ensure,
         error::unsupported,
-        operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         type_::{ClosureType, StructType, Type},
         type_check::{
@@ -25,6 +24,7 @@ use {
             resolver::create_self_local,
             visit::{Node, NodeMut, visit, visit_direct_children, visit_mut},
         },
+        well_known::WELL_KNOWN,
     },
     indexmap::{IndexMap, map::Entry},
     itertools::Itertools,
@@ -42,9 +42,9 @@ pub enum ClosureKind {
 impl ClosureKind {
     pub fn trait_path(self) -> &'static TraitPath {
         match self {
-            ClosureKind::Fn => &WELL_KNOWN_TRAITS.fn_,
-            ClosureKind::FnMut => &WELL_KNOWN_TRAITS.fn_mut,
-            ClosureKind::FnOnce => &WELL_KNOWN_TRAITS.fn_once,
+            ClosureKind::Fn => &WELL_KNOWN.traits.fn_,
+            ClosureKind::FnMut => &WELL_KNOWN.traits.fn_mut,
+            ClosureKind::FnOnce => &WELL_KNOWN.traits.fn_once,
         }
     }
 

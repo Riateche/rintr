@@ -16,7 +16,6 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
         instantiations::FunctionBodyInstantiation,
-        operators::WELL_KNOWN_TRAITS,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
         parser::ItemFnNoBody,
@@ -30,6 +29,7 @@ use {
         type_check::{
             ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn, fn_pointer_redirect_fn,
         },
+        well_known::WELL_KNOWN,
     },
     derive_more::From,
     proc_macro2::Span,
@@ -715,9 +715,11 @@ impl FunctionDefinition {
             && !arg.is_parameter()
             && !arg.is_unknown()
         {
-            let traits = &WELL_KNOWN_TRAITS;
-            let fn_traits = [&traits.fn_, &traits.fn_mut, &traits.fn_once];
-            if fn_traits.contains(&trait_instance.trait_().trait_path()) {
+            if WELL_KNOWN
+                .traits
+                .all_fn_traits
+                .contains(trait_instance.trait_().trait_path())
+            {
                 let args = arg.as_tuple().with_context(context.error_level, || {
                     format!(
                         "invalid trait instance `{}`: expected tuple argument",
@@ -773,12 +775,10 @@ impl FunctionDefinition {
         }
 
         // Resolve built-in `Fn*` impl for a desugared closure type.
-        let fn_traits = [
-            &WELL_KNOWN_TRAITS.fn_,
-            &WELL_KNOWN_TRAITS.fn_mut,
-            &WELL_KNOWN_TRAITS.fn_once,
-        ];
-        if fn_traits.contains(&trait_instance.trait_().trait_path())
+        if WELL_KNOWN
+            .traits
+            .all_fn_traits
+            .contains(trait_instance.trait_().trait_path())
             && let Type::Struct(type_) = self_type
             && type_.is_closure()
         {
@@ -789,7 +789,7 @@ impl FunctionDefinition {
             let resolved_closure = resolved_closures
                 .get(&ClosureType::new(type_.struct_scope_path().clone()))
                 .context(error_level, "unresolved closure")?;
-            let new_definition = if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_ {
+            let new_definition = if trait_instance.trait_().trait_path() == &WELL_KNOWN.traits.fn_ {
                 resolved_closure.fn_.clone().ok_or_else(|| {
                     Error::new(
                         ErrorId::TraitBoundNotSatisfied,
@@ -802,7 +802,7 @@ impl FunctionDefinition {
                         error_level,
                     )
                 })?
-            } else if trait_instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_mut {
+            } else if trait_instance.trait_().trait_path() == &WELL_KNOWN.traits.fn_mut {
                 resolved_closure.fn_mut.clone().ok_or_else(|| {
                     Error::new(
                         ErrorId::TraitBoundNotSatisfied,

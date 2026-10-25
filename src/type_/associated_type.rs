@@ -3,9 +3,9 @@ use {
         PackageId,
         definitions::{SubstitutionContext, TraitInstance},
         error::{Context, ErrorLevel, Result},
-        operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
         type_::{ClosureType, Type},
+        well_known::WELL_KNOWN,
     },
     serde::{Deserialize, Serialize},
     std::fmt::Display,
@@ -40,13 +40,13 @@ impl UnresolvedAssociatedType {
     fn promote(&self, context: SubstitutionContext<'_>) -> Result<Type> {
         // A function pointer has no `impl FnOnce` to look at -- `verify_bound` decides those
         // bounds from the shape of the type -- so its `Output` is read off the type itself.
-        if self.trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
+        if self.trait_.trait_().trait_path() == &WELL_KNOWN.traits.fn_once
             && self.ident == "Output"
             && let Type::Fn(type_) = &*self.self_type
         {
             return Ok(type_.return_type().clone());
         }
-        if self.trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
+        if self.trait_.trait_().trait_path() == &WELL_KNOWN.traits.fn_once
             && self.ident == "Output"
             && let Type::Struct(type_) = &*self.self_type
             && type_.is_closure()

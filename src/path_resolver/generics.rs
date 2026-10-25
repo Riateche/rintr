@@ -9,7 +9,6 @@ use {
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
-        operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         path_resolver::{
             PathContext, ResolutionContext,
@@ -19,6 +18,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         type_::{EnumType, StructType, TupleType, Type, UnionType, syn_type_to_type},
         type_check::UnknownFactory,
+        well_known::WELL_KNOWN,
     },
     itertools::{EitherOrBoth, Itertools},
     syn::spanned::Spanned,
@@ -59,12 +59,12 @@ pub fn parse_params(
         syn::PathArguments::Parenthesized(arguments) => {
             // `Trait(A, B) -> R` is sugar for the `Fn` family only, and accepting it for
             // anything else would silently turn its arguments into one tuple parameter.
-            let fn_traits = [
-                &WELL_KNOWN_TRAITS.fn_,
-                &WELL_KNOWN_TRAITS.fn_mut,
-                &WELL_KNOWN_TRAITS.fn_once,
-            ];
-            if !trait_.is_some_and(|trait_| fn_traits.contains(&trait_.trait_path())) {
+            if !trait_.is_some_and(|trait_| {
+                WELL_KNOWN
+                    .traits
+                    .all_fn_traits
+                    .contains(trait_.trait_path())
+            }) {
                 bail!(unsupported(
                     &ctx.segment,
                     "parenthesized arguments for anything but an `Fn` trait",

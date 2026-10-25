@@ -12,7 +12,6 @@ use {
         execution::{Memory, StackConfig},
         instantiations::{Instantiations, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
-        operators::WELL_KNOWN_TRAITS,
         package::{Package, PackageCaches},
         package_config::PackageDependencyConfig,
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
@@ -24,6 +23,7 @@ use {
         type_check::{
             UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
         },
+        well_known::WELL_KNOWN,
     },
     derive_more::From,
     indexmap::IndexMap,
@@ -1832,7 +1832,7 @@ impl<'a> Definitions<'a> {
         if knowns
             .trait_impls(type_)
             .iter()
-            .any(|instance| instance.trait_().trait_path() == &WELL_KNOWN_TRAITS.copy)
+            .any(|instance| instance.trait_().trait_path() == &WELL_KNOWN.traits.copy)
         {
             return true;
         }
@@ -1840,7 +1840,7 @@ impl<'a> Definitions<'a> {
         // `Minimal`: the answer is a bool, so nothing here can report what went wrong.
         self.find_trait_impl(
             type_,
-            TraitRequest::Path(&WELL_KNOWN_TRAITS.copy),
+            TraitRequest::Path(&WELL_KNOWN.traits.copy),
             knowns,
             ErrorLevel::Minimal,
         )

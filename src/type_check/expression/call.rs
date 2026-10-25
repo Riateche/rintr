@@ -6,7 +6,6 @@ use {
             SubstitutionContext, TraitInstance,
         },
         error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
-        operators::WELL_KNOWN_TRAITS,
         scoped,
         type_::Type,
         type_check::{
@@ -17,6 +16,7 @@ use {
                 deref::{coerce_deref, coerce_pointer},
             },
         },
+        well_known::WELL_KNOWN,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -221,12 +221,12 @@ impl CallExpression {
             .collect_vec();
         if let Some(trait_instance) = requirements
             .iter()
-            .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_)
+            .find(|r| r.trait_().trait_path() == &WELL_KNOWN.traits.fn_)
         {
             self.promote_generic_fn_call_single(context, trait_instance, "call", ClosureKind::Fn)?;
         } else if let Some(trait_instance) = requirements
             .iter()
-            .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_mut)
+            .find(|r| r.trait_().trait_path() == &WELL_KNOWN.traits.fn_mut)
         {
             self.promote_generic_fn_call_single(
                 context,
@@ -236,7 +236,7 @@ impl CallExpression {
             )?;
         } else if let Some(trait_instance) = requirements
             .iter()
-            .find(|r| r.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once)
+            .find(|r| r.trait_().trait_path() == &WELL_KNOWN.traits.fn_once)
         {
             self.promote_generic_fn_call_single(
                 context,
@@ -433,8 +433,6 @@ impl CallExpression {
 }
 
 fn find_fn_bounds(bounds: &Bounds) -> impl Iterator<Item = (&Type, &[Type], &Span)> {
-    let traits = &WELL_KNOWN_TRAITS;
-    let fn_traits = [&traits.fn_, &traits.fn_mut, &traits.fn_once];
     bounds.items().iter().flat_map(move |bound| {
         let Bound::Type {
             type_,
@@ -446,7 +444,10 @@ fn find_fn_bounds(bounds: &Bounds) -> impl Iterator<Item = (&Type, &[Type], &Spa
         };
         requirements.iter().find_map(|requirement| {
             let Requirement::Trait(requirement) = requirement;
-            if fn_traits.contains(&requirement.trait_().trait_path())
+            if WELL_KNOWN
+                .traits
+                .all_fn_traits
+                .contains(requirement.trait_().trait_path())
                 && let Some(ParameterValue::Type(Type::Tuple(args))) = requirement.params().first()
             {
                 Some((type_, args.fields(), span))

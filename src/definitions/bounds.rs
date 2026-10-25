@@ -4,12 +4,12 @@ use {
         definitions::{ParamMapping, SubstitutionContext, TraitInstance},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
         type_::{
             ClosureType, Type, UnresolvedAssociatedType, syn_return_type_to_type, syn_type_to_type,
         },
+        well_known::WELL_KNOWN,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -428,7 +428,7 @@ pub fn parse_bound(
 
 /// Whether the trait is `core::marker::Sized`.
 fn is_sized_trait(trait_: &TraitInstance) -> bool {
-    trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.sized
+    trait_.trait_().trait_path() == &WELL_KNOWN.traits.sized
 }
 
 /// Whether the trait is one of the three that say how wide a pointer to the type is.
@@ -439,8 +439,8 @@ fn is_sized_trait(trait_: &TraitInstance) -> bool {
 fn is_sizedness_trait(trait_: &TraitInstance) -> bool {
     let path = trait_.trait_().trait_path();
     is_sized_trait(trait_)
-        || path == &WELL_KNOWN_TRAITS.meta_sized
-        || path == &WELL_KNOWN_TRAITS.pointee_sized
+        || path == &WELL_KNOWN.traits.meta_sized
+        || path == &WELL_KNOWN.traits.pointee_sized
 }
 
 /// The `Sized` trait, which takes no parameters.
@@ -448,7 +448,7 @@ fn sized_trait(context: Definitions<'_>) -> Result<TraitInstance> {
     Ok(TraitInstance::new(
         context
             .item_graph
-            .trait_item(&WELL_KNOWN_TRAITS.sized)?
+            .trait_item(&WELL_KNOWN.traits.sized)?
             .clone(),
         Vec::new(),
     ))
@@ -512,13 +512,13 @@ fn verify_bound(
     // `#[rustc_deny_explicit_impl]` and carries no impl for any of them. Every `T: Sized`
     // drags `T: MetaSized` and `T: PointeeSized` along as supertraits, and those two hold
     // for everything rintr can represent, so they are taken on faith.
-    if trait_ == &WELL_KNOWN_TRAITS.pointee_sized || trait_ == &WELL_KNOWN_TRAITS.meta_sized {
+    if trait_ == &WELL_KNOWN.traits.pointee_sized || trait_ == &WELL_KNOWN.traits.meta_sized {
         return Ok(());
     }
     // `Sized` is decided from the shape of the type rather than from an impl. Deciding it
     // is what keeps a blanket `impl<T: Sized> Pointee for T` from being a candidate for
     // `[u8]`, which the slice impl is for.
-    if trait_ == &WELL_KNOWN_TRAITS.sized {
+    if trait_ == &WELL_KNOWN.traits.sized {
         ensure!(
             !type_.is_unsized(),
             Error::new_spanless_with_secondary(
@@ -535,25 +535,25 @@ fn verify_bound(
     }
 
     // Every type implements `Destruct`.
-    if trait_ == &WELL_KNOWN_TRAITS.destruct {
+    if trait_ == &WELL_KNOWN.traits.destruct {
         return Ok(());
     }
 
     // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
     // so there is no impl to find.
-    if (trait_ == &WELL_KNOWN_TRAITS.copy || trait_ == &WELL_KNOWN_TRAITS.clone) && type_.is_tuple()
+    if (trait_ == &WELL_KNOWN.traits.copy || trait_ == &WELL_KNOWN.traits.clone) && type_.is_tuple()
     {
         return Ok(());
     }
 
-    if trait_ == &WELL_KNOWN_TRAITS.tuple && type_.is_tuple() {
+    if trait_ == &WELL_KNOWN.traits.tuple && type_.is_tuple() {
         return Ok(());
     }
 
     let fn_traits = [
-        &WELL_KNOWN_TRAITS.fn_,
-        &WELL_KNOWN_TRAITS.fn_mut,
-        &WELL_KNOWN_TRAITS.fn_once,
+        &WELL_KNOWN.traits.fn_,
+        &WELL_KNOWN.traits.fn_mut,
+        &WELL_KNOWN.traits.fn_once,
     ];
 
     if fn_traits.contains(&trait_)
@@ -585,9 +585,9 @@ fn verify_bound(
             let closure = resolved_closures
                 .get(&ClosureType::new(type_.struct_scope_path().clone()))
                 .context(context.error_level, "unresolved closure type")?;
-            let function = if trait_ == &WELL_KNOWN_TRAITS.fn_ {
+            let function = if trait_ == &WELL_KNOWN.traits.fn_ {
                 closure.fn_.as_ref()
-            } else if trait_ == &WELL_KNOWN_TRAITS.fn_mut {
+            } else if trait_ == &WELL_KNOWN.traits.fn_mut {
                 closure.fn_mut.as_ref()
             } else {
                 Some(&closure.fn_once)

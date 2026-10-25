@@ -3,7 +3,6 @@ use {
         Context, Result,
         definitions::{Knowns, ParamMapping, SubstitutionContext},
         ensure,
-        operators::WELL_KNOWN_TRAITS,
         scope::UnnamedScopeKind,
         scoped,
         type_::{Type, UnresolvedAssociatedType},
@@ -18,6 +17,7 @@ use {
                 return_::ReturnExpression,
             },
         },
+        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
     syn::Ident,
@@ -42,7 +42,7 @@ pub fn desugar_try_operator(
     let try_trait = context
         .definitions
         .item_graph
-        .trait_item(&WELL_KNOWN_TRAITS.try_)?
+        .trait_item(&WELL_KNOWN.traits.try_)?
         .definition(context.definitions, context.error_level)?;
     let try_branch_method = try_trait
         .item(&Ident::new("branch", Span::call_site()))?
@@ -64,7 +64,7 @@ pub fn desugar_try_operator(
     let control_flow = context
         .definitions
         .item_graph
-        .enum_item(&WELL_KNOWN_TRAITS.control_flow)?;
+        .enum_item(&WELL_KNOWN.types.control_flow)?;
     // `Try::branch` returns `ControlFlow<Self::Residual, Self::Output>`, so the enum
     // parameters are pinned to the associated types rather than left to inference.
     ensure!(
@@ -93,7 +93,7 @@ pub fn desugar_try_operator(
     let from_residual_trait = context
         .definitions
         .item_graph
-        .trait_item(&WELL_KNOWN_TRAITS.from_residual)?;
+        .trait_item(&WELL_KNOWN.traits.from_residual)?;
     ensure!(
         from_residual_trait.explicit_params().len() == 1,
         context.error_level,
