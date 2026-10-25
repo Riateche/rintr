@@ -7,6 +7,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
+        type_::UnionType,
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -168,9 +169,17 @@ impl UnionDefinition {
         &self.0.params
     }
 
+    // Reached when the lowered-body formatter renders a union literal.
     #[expect(dead_code)]
     pub fn union_scope_path(&self) -> &ScopePath {
         &self.0.union_scope_path
+    }
+
+    pub fn as_type(&self) -> UnionType {
+        UnionType::new(
+            self.0.union_scope_path.clone(),
+            self.0.params.values().to_vec(),
+        )
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
@@ -186,7 +195,6 @@ impl UnionDefinition {
         })))
     }
 
-    #[expect(dead_code)]
     pub fn description_for_error(&self) -> String {
         format!("union `{}`", self.0.ident)
     }

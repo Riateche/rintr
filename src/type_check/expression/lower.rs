@@ -950,6 +950,9 @@ impl StructOrVariantExpression {
             StructVariantOrUnionDefinition::Variant(definition) => {
                 AggregateKind::StructOrVariant(definition.clone().into())
             }
+            StructVariantOrUnionDefinition::Union(_) => {
+                bail!(ErrorLevel::Detailed, "union literals are not implemented")
+            }
         };
         Ok(Lowered::Value(Rvalue::Aggregate {
             kind,

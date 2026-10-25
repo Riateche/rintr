@@ -16,6 +16,7 @@ use {
             errors::expected_x_got_y_error,
             generics::{
                 struct_to_type, trait_alias_to_traits, trait_to_instance, type_alias_to_type,
+                union_to_type,
             },
             resolve_path, resolve_path_as_type_both_stages,
             types::{ResolvePathArgs, ResolvedPath},
@@ -141,6 +142,19 @@ impl<'a> ResolutionContext<'a> {
                     .struct_definition(context, knowns, error_level)
                     .or_err_span(&path.span())?,
                 )),
+                TypeNamespaceItemKind::Union(item) => Ok(StructVariantOrUnionDefinition::Union(
+                    union_to_type(
+                        context,
+                        item,
+                        false,
+                        knowns,
+                        Some(unknown_factory),
+                        error_level,
+                    )
+                    .or_err_span(path)?
+                    .union_definition(context, knowns, error_level)
+                    .or_err_span(&path.span())?,
+                )),
                 TypeNamespaceItemKind::EnumVariant(item) => {
                     let enum_item = context.item_graph.enum_item(&item.path().enum_scope)?;
                     Ok(StructVariantOrUnionDefinition::Variant(
@@ -165,6 +179,11 @@ impl<'a> ResolutionContext<'a> {
                                 .struct_definition(context, knowns, error_level)
                                 .or_err_span(&path.span())?,
                         )),
+                        Type::Union(union_type) => Ok(StructVariantOrUnionDefinition::Union(
+                            union_type
+                                .union_definition(context, knowns, error_level)
+                                .or_err_span(&path.span())?,
+                        )),
                         _ => Err(expected_x_got_y_error(
                             ErrorId::ExpectedStructVariantOrUnion,
                             "struct, variant or union",
@@ -186,6 +205,11 @@ impl<'a> ResolutionContext<'a> {
                 Type::Struct(struct_type) => Ok(StructVariantOrUnionDefinition::Struct(
                     struct_type
                         .struct_definition(context, knowns, error_level)
+                        .or_err_span(&path.span())?,
+                )),
+                Type::Union(union_type) => Ok(StructVariantOrUnionDefinition::Union(
+                    union_type
+                        .union_definition(context, knowns, error_level)
                         .or_err_span(&path.span())?,
                 )),
                 _ => Err(expected_x_got_y_error(

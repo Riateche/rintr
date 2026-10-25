@@ -93,6 +93,9 @@ pub fn parse_ident_pattern(
             PatternKind::StructOrVariant(pattern) => match &pattern.definition {
                 StructVariantOrUnionDefinition::Struct(_) => "unit structs",
                 StructVariantOrUnionDefinition::Variant(_) => "unit variants",
+                // Unreachable: an ident pattern resolves through the value namespace, which
+                // a union never enters.
+                StructVariantOrUnionDefinition::Union(_) => "unions",
             },
             PatternKind::Const(_) => "consts",
             _ => unreachable!(),
