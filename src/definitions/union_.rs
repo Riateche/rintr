@@ -14,9 +14,6 @@ use {
     syn::Ident,
 };
 
-// Some accessors below are `expect(dead_code)` until the steps that consume them land: the
-// resolver, the layout, literals, field access and patterns each reach for a different one.
-
 #[derive(derive_more::Debug, Serialize, Deserialize)]
 struct UnionItemInner {
     union_scope_path: ScopePath,
@@ -169,8 +166,6 @@ impl UnionDefinition {
         &self.0.params
     }
 
-    // Reached when the lowered-body formatter renders a union literal.
-    #[expect(dead_code)]
     pub fn union_scope_path(&self) -> &ScopePath {
         &self.0.union_scope_path
     }

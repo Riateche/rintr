@@ -899,8 +899,30 @@ impl MatchExpression {
 
 impl StructOrVariantExpression {
     fn lower(&self, ctx: &mut LoweringContext, self_type: &Type, out: &mut Out) -> Result<Lowered> {
-        // Operands go in declaration order, whatever order the literal listed them in.
         let fields = self.definition.fields();
+        // A union literal names exactly one field, checked during analysis, and only that
+        // field's bytes are written. The other fields are the same bytes read differently,
+        // so there is nothing else to fill in.
+        if let StructVariantOrUnionDefinition::Union(definition) = &self.definition {
+            let field = self
+                .fields
+                .first()
+                .context(ErrorLevel::Detailed, "union literal without a field")?;
+            let field_index = fields.field_index(&field.member)?;
+            let operand = field.value.lower_operand(ctx, out)?;
+            return Ok(Lowered::Value(Rvalue::Aggregate {
+                kind: AggregateKind::Union {
+                    definition: definition.clone(),
+                    field_index,
+                },
+                type_: self_type.clone(),
+                memory_layout: self_type.try_memory_layout(ctx.definitions())?,
+                variant_index: None,
+                operands: vec![operand],
+            }));
+        }
+
+        // Operands go in declaration order, whatever order the literal listed them in.
         let mut operands: Vec<Option<Operand>> = vec![None; fields.len()];
         for field in &self.fields {
             let index = fields.field_index(&field.member)?;
@@ -951,7 +973,10 @@ impl StructOrVariantExpression {
                 AggregateKind::StructOrVariant(definition.clone().into())
             }
             StructVariantOrUnionDefinition::Union(_) => {
-                bail!(ErrorLevel::Detailed, "union literals are not implemented")
+                bail!(
+                    ErrorLevel::Detailed,
+                    "union aggregate reached struct lowering"
+                )
             }
         };
         Ok(Lowered::Value(Rvalue::Aggregate {

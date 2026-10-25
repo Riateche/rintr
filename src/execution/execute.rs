@@ -13,7 +13,7 @@ use {
             Block, Body, CallFrame, ExecutionContext, FrameLayout, MemoryRef, StackFrame,
             Statement, call_function, cast_value, evaluate_const,
             place::{Operand, Place, Projection, field_at},
-            rvalue::{Callee, Rvalue},
+            rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
         },
         layout::MemoryLayoutKind,
@@ -526,6 +526,7 @@ impl Rvalue {
                 context.consume_operand(operand, &value)?;
             }
             Rvalue::Aggregate {
+                kind,
                 memory_layout,
                 variant_index,
                 operands,
@@ -601,8 +602,26 @@ impl Rvalue {
                                     .context(ErrorLevel::Detailed, "unsized aggregate item")?,
                             )
                         }
-                        MemoryLayoutKind::Union(_) => {
-                            bail!(ErrorLevel::Detailed, "union literals are not implemented");
+                        MemoryLayoutKind::Union(layout) => {
+                            // `index` is the operand's position, which for a union is always
+                            // 0 and says nothing about which field it initializes.
+                            let AggregateKind::Union { field_index, .. } = kind else {
+                                bail!(
+                                    ErrorLevel::Detailed,
+                                    "union memory layout for a non-union aggregate"
+                                );
+                            };
+                            let layout = layout
+                                .fields
+                                .get(*field_index)
+                                .context(ErrorLevel::Detailed, "invalid union field index")?;
+                            (
+                                layout.offset,
+                                layout
+                                    .layout
+                                    .size
+                                    .context(ErrorLevel::Detailed, "unsized union field")?,
+                            )
                         }
                         MemoryLayoutKind::Single => {
                             bail!(ErrorLevel::Detailed, "non-aggregate memory layout");
