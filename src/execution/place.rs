@@ -291,6 +291,14 @@ pub(super) fn field_type_at(
                 .map(|index| fields.field_type(index).cloned())
                 .collect::<Result<_>>()?
         }
+        Type::Union(union_type) => {
+            // Type should be concrete - no `Knowns` needed.
+            let definition = union_type.union_definition(context, &Knowns::EMPTY, error_level)?;
+            let fields = definition.fields();
+            (0..fields.len())
+                .map(|index| fields.field_type(index).cloned())
+                .collect::<Result<_>>()?
+        }
         Type::Tuple(tuple) => tuple.fields().to_vec(),
         Type::Array(array) => {
             return Ok(array.item().clone());

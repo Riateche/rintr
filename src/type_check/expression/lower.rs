@@ -328,6 +328,7 @@ impl FieldAccessExpression {
         // Resolve the name to a position once, here, rather than on every access at run time.
         let index = match kind {
             FieldAccessKind::Struct(definition) => definition.fields().field_index(member)?,
+            FieldAccessKind::Union(definition) => definition.fields().field_index(member)?,
             FieldAccessKind::Tuple(type_) => type_.field_index(member)?,
         };
         Ok(Lowered::Place(base.place.project(match member {
