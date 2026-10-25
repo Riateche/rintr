@@ -40,25 +40,7 @@ impl FieldsDefinitionKind {
     ) -> Result<Self> {
         match item {
             syn::Fields::Named(fields) => {
-                // NOTE: collect in declaration order.
-                let fields = fields
-                    .named
-                    .iter()
-                    .enumerate()
-                    .map(|(index, f)| {
-                        FieldDefinition::parse(
-                            context,
-                            enum_scope_path,
-                            f,
-                            index,
-                            knowns,
-                            error_level,
-                        )
-                        .map(|f| (f.ident().expect("missing name for named field").clone(), f))
-                    })
-                    .collect::<Result<IndexMap<_, _>>>()?;
-
-                Ok(Self::Named(fields))
+                Self::parse_named(context, enum_scope_path, fields, knowns, error_level)
             }
             syn::Fields::Unnamed(fields) => Ok(Self::Unnamed(
                 fields
@@ -79,6 +61,27 @@ impl FieldsDefinitionKind {
             )),
             syn::Fields::Unit => Ok(Self::Unit),
         }
+    }
+
+    pub fn parse_named(
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        item: &syn::FieldsNamed,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        // NOTE: collect in declaration order.
+        let fields = item
+            .named
+            .iter()
+            .enumerate()
+            .map(|(index, f)| {
+                FieldDefinition::parse(context, scope_path, f, index, knowns, error_level)
+                    .map(|f| (f.ident().expect("missing name for named field").clone(), f))
+            })
+            .collect::<Result<IndexMap<_, _>>>()?;
+
+        Ok(Self::Named(fields))
     }
 
     pub fn fields<'a>(&'a self) -> Box<dyn Iterator<Item = &'a FieldDefinition> + 'a> {
