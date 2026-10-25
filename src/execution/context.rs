@@ -231,6 +231,10 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                     self.drop_value(&field_place, span, &field_memory, &field.type_)?;
                 }
             }
+            // Unreachable: a union's `needs_drop` is its own `Drop` impl and nothing else,
+            // so it either returned above or was rejected as a partially initialized type
+            // with a `Drop` impl.
+            MemoryLayoutKind::Union(_) => {}
             MemoryLayoutKind::Single => {}
         }
 

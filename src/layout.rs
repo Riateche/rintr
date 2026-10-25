@@ -31,6 +31,7 @@ pub enum MemoryLayoutKind {
     StructOrTuple(StructOrTupleMemoryLayout),
     Array(ArrayMemoryLayout),
     Enum(EnumMemoryLayout),
+    Union(UnionMemoryLayout),
     Single,
 }
 
@@ -58,10 +59,24 @@ impl MemoryLayoutKind {
             None
         }
     }
+
+    pub fn as_union(&self) -> Option<&UnionMemoryLayout> {
+        if let Self::Union(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StructOrTupleMemoryLayout {
+    pub fields: Vec<FieldMemoryLayout>,
+}
+
+/// Every field starts at offset 0 and the whole is as wide as the widest of them.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UnionMemoryLayout {
     pub fields: Vec<FieldMemoryLayout>,
 }
 
@@ -299,7 +314,52 @@ impl MemoryLayout {
                     }),
                 }))
             }
-            Type::Union(_) => bail!(ErrorLevel::Detailed, "union layout is not implemented"),
+            Type::Union(union_type) => {
+                let definition =
+                    union_type.union_definition(context, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+                let mut field_layouts = Vec::new();
+                let mut size = 0;
+                for field in definition.fields().fields() {
+                    let Some(layout) = field.type_().try_memory_layout(context)? else {
+                        return Ok(None);
+                    };
+                    let field_size = layout.size.ok_or_else(|| {
+                        Error::new_spanless_with_secondary(
+                            ErrorId::UnsizedType,
+                            format!(
+                                "the size for values of {} cannot be known at compilation time",
+                                field.type_().description_for_error()
+                            ),
+                            "no field of a union may have a dynamically sized type",
+                            ErrorLevel::Detailed,
+                        )
+                    })?;
+                    size = max(size, field_size);
+                    field_layouts.push(FieldMemoryLayout {
+                        name: field.ident().cloned(),
+                        offset: 0,
+                        type_: field.type_().clone(),
+                        layout,
+                    });
+                }
+                let drop_impl_method =
+                    find_drop_impl_fn(context, type_, &Knowns::EMPTY, ErrorLevel::Detailed)?;
+
+                Ok(Some(MemoryLayout {
+                    size: Some(size),
+                    alignment: 1,
+                    // Same as a struct or enum: nominal, so `Copy` is whatever the impl says.
+                    is_copy: context.is_copy(type_, &Knowns::EMPTY),
+                    // Deliberately not derived from the fields, unlike every other kind here:
+                    // nothing knows which field is live, so a union's fields are never
+                    // dropped automatically and only its own `Drop` impl can be called.
+                    needs_drop: drop_impl_method.is_some(),
+                    drop_impl_method,
+                    kind: MemoryLayoutKind::Union(UnionMemoryLayout {
+                        fields: field_layouts,
+                    }),
+                }))
+            }
             Type::Fn(_) => Ok(Some(MemoryLayout {
                 size: Some(size_of::<usize>()),
                 alignment: 1,

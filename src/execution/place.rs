@@ -254,6 +254,13 @@ pub(super) fn field_at(
                 .context(error_level, "invalid field index")?;
             Ok((field.offset, field.layout.size, field.type_.clone()))
         }
+        MemoryLayoutKind::Union(layout) => {
+            let field = layout
+                .fields
+                .get(index)
+                .context(error_level, "invalid field index")?;
+            Ok((field.offset, field.layout.size, field.type_.clone()))
+        }
         MemoryLayoutKind::Array(layout) => {
             let offset = layout.stride * index;
             let size = layout
