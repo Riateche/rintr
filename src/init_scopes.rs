@@ -31,28 +31,29 @@ use {
 /// Assign scope paths to items and convert them to a scoped representation.
 ///
 /// The items are taken by value: an item that is kept is moved into its namespace entry
-/// rather than cloned into it, and an `impl` block is moved into the [`scoped::TopItem`] that
-/// impl registration later reads its scope from.
+/// rather than cloned into it, and an `impl` block is moved into the [`scoped::ImplBlock`]
+/// that impl registration later reads its scope from.
 pub fn init_scopes_for_items(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     items: Vec<syn::Item>,
-) -> Result<Vec<scoped::TopItem>> {
-    let mut impls = Vec::new();
+) -> Result<()> {
     for item in items {
-        if let Some(item) = init_scopes_for_item(context, scope_path, item)? {
-            impls.push(item);
-        }
+        init_scopes_for_item(context, scope_path, item)?;
     }
-    Ok(impls)
+    Ok(())
 }
 
-/// Initialize one item's scopes, returning it if impl registration has to visit it.
+/// Initialize one item's scopes, wherever the item is declared.
+///
+/// An item is an item in any scope: `scope_path` is as readily a function, a block or a
+/// match arm as it is a module. An `impl` found here is collected for impl registration no
+/// matter which of those it sits in, which is what makes a body-local `impl` take effect.
 pub fn init_scopes_for_item(
     context: &mut InterpreterContext,
     scope_path: &ScopePath,
     item: syn::Item,
-) -> Result<Option<scoped::TopItem>> {
+) -> Result<()> {
     match item {
         syn::Item::Impl(item) => {
             let scope = context
@@ -63,11 +64,14 @@ pub fn init_scopes_for_item(
             for impl_item in &item.items {
                 init_scopes_for_impl_item(context, &scope, impl_item, &mut items)?;
             }
-            Ok(Some(scoped::TopItem::Impl(scoped::ImplBlock {
-                syn: Arc::new(item),
-                scope,
-                items: Arc::new(items),
-            })))
+            context.scopes.add_pending_impl_block(
+                scope_path.package_id(),
+                scoped::ImplBlock {
+                    syn: Arc::new(item),
+                    scope,
+                    items: Arc::new(items),
+                },
+            )
         }
         syn::Item::Mod(item) => {
             let mod_scope_path = context
@@ -94,16 +98,9 @@ pub fn init_scopes_for_item(
                     ErrorLevel::Detailed
                 ));
             };
-            let items = init_scopes_for_items(context, &mod_scope_path, content)?;
-            Ok(Some(scoped::TopItem::Mod {
-                scope: mod_scope_path,
-                items,
-            }))
+            init_scopes_for_items(context, &mod_scope_path, content)
         }
-        item => {
-            init_scopes_for_non_impl_item(context, scope_path, &item)?;
-            Ok(None)
-        }
+        item => init_scopes_for_non_impl_item(context, scope_path, &item),
     }
 }
 
@@ -226,6 +223,10 @@ fn init_scopes_for_non_impl_item(
 ) -> Result<()> {
     match item {
         syn::Item::Const(item) => {
+            // Built even for `const _`, which is nameable from nowhere and never evaluated:
+            // the items declared in its initializer are declarations like any others, and
+            // `const _: () = { impl .. };` is common in derive expansions.
+            let body = build_expr(context, scope_path, &item.expr)?;
             if item.ident != "_" {
                 let visibility = parse_visibility(
                     ItemGraph::new(&context.scopes),
@@ -233,7 +234,6 @@ fn init_scopes_for_non_impl_item(
                     &item.vis,
                     ErrorLevel::Detailed,
                 )?;
-                let body = build_expr(context, scope_path, &item.expr)?;
                 context.scopes.scope_mut(scope_path)?.value_namespace.add(
                     &item.ident,
                     ValueNamespaceItem {

@@ -19,6 +19,7 @@ use {
         scope::{Scope, UnnamedScopeId, UnnamedScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
+        scoped,
         type_::{ClosureType, Type, TypeKey, TypeParameter},
         type_check::{
             UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
@@ -379,6 +380,23 @@ impl Packages {
                 format!("unknown package id: {package_id:?}")
             })?;
         package.add_trait_impl(trait_impl)
+    }
+
+    pub fn add_pending_impl_block(
+        &mut self,
+        package_id: &PackageId,
+        impl_block: scoped::ImplBlock,
+    ) -> Result<()> {
+        self.package_mut(package_id)?
+            .add_pending_impl_block(impl_block);
+        Ok(())
+    }
+
+    pub fn take_pending_impl_blocks(
+        &mut self,
+        package_id: &PackageId,
+    ) -> Result<Vec<scoped::ImplBlock>> {
+        Ok(self.package_mut(package_id)?.take_pending_impl_blocks())
     }
 
     pub fn add_failed_impl(
@@ -1392,8 +1410,8 @@ impl Packages {
             }
             ScopePathComponent::Impl(_) => {
                 let Some(impl_ref) = self.impl_by_scope(scope_path) else {
-                    // Impls inside function bodies are not registered yet, so there is
-                    // nothing to look up. See the TODO in `InterpreterContext::load_parsed_file`.
+                    // An `impl` whose self type we could not parse never made it into the
+                    // registry, so there is nothing to read its generics off.
                     return Ok(Bounds::empty());
                 };
                 let Some(syn_item) = impl_ref.syn_item() else {

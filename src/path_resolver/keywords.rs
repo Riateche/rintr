@@ -1,7 +1,7 @@
 use {
     crate::{
         bail, ensure,
-        error::{Error, ErrorId, Result, WithErrSpan, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         packages::Definitions,
         path_resolver::{
@@ -24,11 +24,30 @@ use {
 /// Inside trait declarations, `Self` is the trait's implicit type parameter.
 /// Inside `impl` blocks, `Self` is the type that owns the implementation.
 /// In other places, `Self` is not available.
-fn self_type(context: Definitions<'_>, original_scope_path: &ScopePath) -> Result<Option<Type>> {
+///
+/// An item declared inside a body is not one of those places: it gets no `Self` from the
+/// item around it, for the same reason it gets none of its generic parameters.
+fn self_type(
+    context: Definitions<'_>,
+    original_scope_path: &ScopePath,
+    span: &impl Spanned,
+    error_level: ErrorLevel,
+) -> Result<Option<Type>> {
     let mut walker = context.item_graph.walker(original_scope_path.clone());
     loop {
+        let inherited = original_scope_path.inherits_params_from(walker.current_path());
         let scope = walker.current()?;
         if let Some(self_type) = &scope.self_type {
+            ensure!(
+                inherited,
+                Error::new(
+                    ErrorId::GenericParamFromOuterItem,
+                    span,
+                    "can't use `Self` from outer item",
+                    "use of `Self` from outer item",
+                    error_level,
+                )
+            );
             return Ok(Some(self_type.clone()));
         }
         match scope.kind {
@@ -110,6 +129,8 @@ fn resolve_self_type_segment(ctx: &mut SegmentContext<'_>) -> Result<ResolvedPat
         ctx.interpreter
             .require_definitions(ctx.path, ctx.error_level)?,
         ctx.original_scope_path,
+        &ctx.segment,
+        ctx.error_level,
     )?
     .ok_or_else(|| {
         Error::new(

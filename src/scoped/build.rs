@@ -146,8 +146,6 @@ fn build_stmt(
                 .transpose()?,
         })),
         syn::Stmt::Item(item) => {
-            // An `impl` declared in a body is still not registered -- see the TODO in
-            // `InterpreterContext::load_parsed_file` -- so whatever this returns is dropped.
             init_scopes_for_item(context, scope_path, item.clone())?;
             Stmt::Item
         }

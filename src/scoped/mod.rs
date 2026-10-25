@@ -327,8 +327,10 @@ pub enum Stmt {
     },
     /// An item declared inside a block.
     ///
-    /// Analysis drops these, but their scopes exist, and they hang here rather than being
-    /// children of the block that nothing accounts for.
+    /// Analysis drops these: scope initialization already gave the item its scope and its
+    /// namespace entry, and collected it for impl registration if it is an `impl`. The
+    /// marker hangs here rather than leaving the block with a statement nothing accounts
+    /// for.
     Item,
 }
 
@@ -371,27 +373,17 @@ impl AssociatedItems {
     }
 }
 
-/// An item that impl registration has to visit: an `impl` block, or a module holding more.
-///
-/// Scope initialization collects these so that registration reads each block's scope off the
-/// node instead of re-deriving it from the block's syntax.
-#[derive(Debug, Serialize, Deserialize)]
-pub enum TopItem {
-    Impl(ImplBlock),
-    Mod {
-        scope: ScopePath,
-        items: Vec<TopItem>,
-    },
-}
-
 /// An `impl` block, with the scope it opens and the items inside it.
-#[derive(Debug, Serialize, Deserialize)]
+///
+/// Scope initialization collects these into
+/// [`Package::pending_impl_blocks`](crate::package::Package::add_pending_impl_block) so that
+/// registration reads each block's scope off the node instead of re-deriving it from the
+/// block's syntax.
+#[derive(Debug)]
 pub struct ImplBlock {
-    #[serde(with = "serde_rc")]
     pub syn: Arc<syn::ItemImpl>,
     pub scope: ScopePath,
     /// Shared so that the registered `impl` can keep it once this collection is dropped.
-    #[serde(with = "serde_rc")]
     pub items: Arc<AssociatedItems>,
 }
 

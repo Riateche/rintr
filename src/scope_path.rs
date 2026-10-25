@@ -103,6 +103,32 @@ impl ScopePathComponent {
     pub fn is_closure(&self) -> bool {
         matches!(self, Self::Closure(..))
     }
+
+    /// Whether this scope declares generic parameters of its own.
+    #[must_use]
+    fn declares_generics(&self) -> bool {
+        matches!(
+            self,
+            Self::Type(..) | Self::Trait(..) | Self::Impl(..) | Self::Function(..)
+        )
+    }
+
+    /// Whether this scope holds statements and expressions rather than items.
+    ///
+    /// A function is both: it declares the generics its body runs under, and it is the body.
+    #[must_use]
+    fn is_body(&self) -> bool {
+        matches!(
+            self,
+            Self::Function(..)
+                | Self::Closure(..)
+                | Self::Block(..)
+                | Self::MatchArm(..)
+                | Self::ForLoop(..)
+                | Self::IfThen(..)
+                | Self::WhileLoop(..)
+        )
+    }
 }
 
 // TODO: cheaper construction and cloning
@@ -297,6 +323,26 @@ impl ScopePath {
     pub fn is_within(&self, other: &ScopePath) -> bool {
         other.is_ancestor_of(self)
     }
+
+    /// Whether the generic parameters `scope` declares are in scope at `self`.
+    ///
+    /// An item declared inside a body starts a fresh generics context: `fn f<T>() { struct
+    /// S(T); }` names a parameter it cannot use. A method does inherit its `impl`'s, and a
+    /// closure does inherit its function's, because neither of those crosses an item
+    /// declared in a body.
+    ///
+    /// `true` for a `scope` that is not an ancestor of `self`, which leaves a lookup in an
+    /// unrelated scope -- a qualified path's `Self` type, say -- behaving as it did.
+    pub fn inherits_params_from(&self, scope: &ScopePath) -> bool {
+        if !scope.is_ancestor_of(self) {
+            return true;
+        }
+        // An item whose parent is a body declares all of its own generics, so a `scope` any
+        // shallower than that one declares none of the parameters in scope here.
+        !(scope.components.len()..self.components.len()).any(|i| {
+            i > 0 && self.components[i].declares_generics() && self.components[i - 1].is_body()
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -313,7 +359,60 @@ impl Display for EnumVariantPath {
 
 #[cfg(test)]
 mod tests {
-    use {super::*, proc_macro2::Span};
+    use {
+        super::*,
+        crate::scope::{UnnamedScopeId, UnnamedScopeKind},
+        proc_macro2::Span,
+    };
+
+    fn ident(name: &str) -> Ident {
+        Ident::new(name, Span::call_site())
+    }
+
+    fn unnamed(kind: UnnamedScopeKind) -> ScopePathComponent {
+        ScopePathComponent::unnamed(kind, UnnamedScopeId::Child(0))
+    }
+
+    #[test]
+    fn test_inherits_params_from() {
+        let root = ScopePath::new_package_root(PackageId::new("test".into(), "test".into()));
+        let module = root.join(ScopePathComponent::Module(ident("m")));
+        let impl_ = module.join(unnamed(UnnamedScopeKind::Impl));
+        let method = impl_.join(ScopePathComponent::Function(ident("method")));
+        let fn_ = module.join(ScopePathComponent::Function(ident("f")));
+        let block = fn_.join(unnamed(UnnamedScopeKind::Block));
+        let closure = fn_.join(unnamed(UnnamedScopeKind::Closure));
+
+        // Everything an item's own signature and body sits in.
+        assert!(impl_.inherits_params_from(&module));
+        assert!(method.inherits_params_from(&impl_));
+        assert!(method.inherits_params_from(&module));
+        assert!(block.inherits_params_from(&fn_));
+        assert!(closure.inherits_params_from(&fn_));
+        assert!(fn_.inherits_params_from(&fn_));
+
+        // Items declared inside a body: their own generics only.
+        let local_type = fn_.join(ScopePathComponent::Type(ident("S")));
+        assert!(!local_type.inherits_params_from(&fn_));
+        assert!(local_type.inherits_params_from(&local_type));
+
+        let local_fn = block.join(ScopePathComponent::Function(ident("g")));
+        assert!(!local_fn.inherits_params_from(&fn_));
+        assert!(!local_fn.inherits_params_from(&block));
+
+        let local_impl = closure.join(unnamed(UnnamedScopeKind::Impl));
+        assert!(!local_impl.inherits_params_from(&fn_));
+        let local_impl_method = local_impl.join(ScopePathComponent::Function(ident("m")));
+        assert!(local_impl_method.inherits_params_from(&local_impl));
+        assert!(!local_impl_method.inherits_params_from(&fn_));
+
+        // A fn nested in a method does not reach the impl's generics either.
+        let nested_in_method = method.join(ScopePathComponent::Function(ident("g")));
+        assert!(!nested_in_method.inherits_params_from(&impl_));
+
+        // An unrelated scope is left alone.
+        assert!(fn_.inherits_params_from(&impl_));
+    }
 
     #[test]
     fn test_scope_path_parent() {

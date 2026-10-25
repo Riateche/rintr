@@ -30,6 +30,7 @@ mod lowering;
 mod macros;
 mod matching;
 mod methods;
+mod nested_items;
 mod operators;
 mod option;
 mod paths;
