@@ -151,3 +151,250 @@ fn type_alias_as_trait_impl_self_type() {
         "7",
     );
 }
+
+#[test]
+fn type_alias_generic_params() {
+    assert_output(
+        r#"
+        struct S<T> { value: T }
+        type A<T> = S<T>;
+
+        fn main() {
+            let a: A<u32> = S { value: 1 };
+            println!("{}", a.value);
+            let b = A::<bool> { value: true };
+            println!("{}", b.value);
+        }
+        "#,
+        "
+        1
+        true
+        ",
+    );
+}
+
+#[test]
+fn type_alias_generic_params_reordered() {
+    assert_output(
+        r#"
+        struct Two<A, B> { a: A, b: B }
+        type Swapped<A, B> = Two<B, A>;
+
+        fn main() {
+            let s: Swapped<u32, bool> = Two { a: true, b: 2 };
+            println!("{}", s.a);
+            println!("{}", s.b);
+        }
+        "#,
+        "
+        true
+        2
+        ",
+    );
+}
+
+#[test]
+fn type_alias_generic_params_partially_applied() {
+    assert_output(
+        r#"
+        struct Two<A, B> { a: A, b: B }
+        type HalfApplied<B> = Two<u8, B>;
+
+        fn main() {
+            let s: HalfApplied<bool> = Two { a: 3, b: false };
+            println!("{}", s.a);
+            println!("{}", s.b);
+        }
+        "#,
+        "
+        3
+        false
+        ",
+    );
+}
+
+#[test]
+fn type_alias_generic_params_nested() {
+    assert_output(
+        r#"
+        struct S<T> { value: T }
+        type A<T> = S<T>;
+        type Nested<T> = A<T>;
+
+        fn main() {
+            let n: Nested<u32> = S { value: 4 };
+            println!("{}", n.value);
+        }
+        "#,
+        "4",
+    );
+}
+
+#[test]
+fn type_alias_generic_param_of_tuple() {
+    assert_output(
+        r#"
+        type Pair<T> = (T, T);
+
+        fn main() {
+            let p: Pair<u32> = (5, 6);
+            println!("{}", p.0);
+            println!("{}", p.1);
+        }
+        "#,
+        "
+        5
+        6
+        ",
+    );
+}
+
+#[test]
+fn type_alias_const_generic_param() {
+    assert_output(
+        r#"
+        type Arr<const N: usize> = [u32; N];
+
+        fn main() {
+            let a: Arr<3> = [7, 8, 9];
+            println!("{}", a[2]);
+        }
+        "#,
+        "9",
+    );
+}
+
+#[test]
+fn type_alias_generic_param_default() {
+    assert_output(
+        r#"
+        struct S<T> { value: T }
+        type A<T = u32> = S<T>;
+
+        fn main() {
+            let a: A = S { value: 10 };
+            println!("{}", a.value);
+            let b: A<bool> = S { value: true };
+            println!("{}", b.value);
+        }
+        "#,
+        "
+        10
+        true
+        ",
+    );
+}
+
+#[test]
+fn type_alias_generic_param_in_associated_function_call() {
+    assert_output(
+        r#"
+        struct S<T> { value: T }
+
+        impl<T> S<T> {
+            fn new(value: T) -> Self {
+                S { value }
+            }
+        }
+
+        type A<T> = S<T>;
+
+        fn main() {
+            let a = A::<u32>::new(11);
+            println!("{}", a.value);
+        }
+        "#,
+        "11",
+    );
+}
+
+#[test]
+fn type_alias_generic_param_from_outer_param() {
+    assert_output(
+        r#"
+        struct S<T> { value: T }
+        type A<T> = S<T>;
+
+        fn unwrap<T>(x: A<T>) -> T {
+            x.value
+        }
+
+        fn main() {
+            println!("{}", unwrap(S { value: 12 }));
+        }
+        "#,
+        "12",
+    );
+}
+
+#[test]
+fn type_alias_generic_param_as_trait_impl_self_type() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+        type A<T> = S<T>;
+
+        trait Get {
+            fn get(&self) -> u32;
+        }
+
+        impl Get for A<u32> {
+            fn get(&self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let a: A<u32> = S(13);
+            println!("{}", a.get());
+        }
+        "#,
+        "13",
+    );
+}
+
+#[test]
+fn type_alias_too_many_generic_arguments() {
+    assert_error!(
+        r#"
+        struct S<T> { value: T }
+        type A<T> = S<T>;
+
+        fn main() {
+            let _a: A<u32, bool>;
+        }
+        "#,
+        @"
+    Error: expected 1 parameter, provided 2
+       ╭─[ main.rs:5:14 ]
+       │
+     5 │     let _a: A<u32, bool>;
+       │              ─────┬─────
+       │                   ╰─────── invalid number of generic arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn type_alias_missing_generic_arguments() {
+    assert_error!(
+        r#"
+        struct S<T> { value: T }
+        type A<T> = S<T>;
+
+        fn main() {
+            let _a: A;
+        }
+        "#,
+        @"
+    Error: missing generics for type alias `A`
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │     let _a: A;
+       │             ┬
+       │             ╰── expected 1 generic argument
+    ───╯
+    "
+    );
+}
