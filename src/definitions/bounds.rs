@@ -1,18 +1,25 @@
 use {
     crate::{
-        Context, ScopePath,
+        Context, ScopePath, bail,
         definitions::{ParamMapping, SubstitutionContext, TraitInstance},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         operators::WELL_KNOWN_TRAITS,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
-        type_::{ClosureType, Type, syn_type_to_type},
+        type_::{
+            ClosureType, Type, UnresolvedAssociatedType, syn_return_type_to_type, syn_type_to_type,
+        },
     },
+    itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::hash::{Hash, Hasher},
-    syn::{Token, punctuated::Punctuated, spanned::Spanned},
+    std::{
+        hash::{Hash, Hasher},
+        iter::once,
+        mem,
+    },
+    syn::{Ident, Token, punctuated::Punctuated, spanned::Spanned},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -22,9 +29,22 @@ pub enum Requirement {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Bound {
+    /// A bound on a type parameter, e.g. `T: Trait`.
     Type {
         type_: Type,
         requirements: Vec<Requirement>,
+        span: Span,
+    },
+    /// An equality constraint on an associated type. Examples:
+    /// `T: Iterator<Item = u8>` stores `<T as Iterator>::Item == u8`;
+    /// `F: Fn(u32) -> u32` stores `<F as FnOnce<(u32,)>>::Output == u32`.
+    ///
+    /// The projection names the trait that *declares* the associated type, which can be a
+    /// supertrait of the trait named in the bound. For example, `T: IndexMut<Output = u32>`
+    /// is represented here like `<T as Index>::Output = u32`.
+    AssociatedType {
+        projection: UnresolvedAssociatedType,
+        value: Type,
         span: Span,
     },
     // TODO: lifetime bound
@@ -37,13 +57,25 @@ pub enum Bound {
 /// collision rather than a wrong answer.
 impl Hash for Bound {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let Bound::Type {
-            type_,
-            requirements,
-            span: _,
-        } = self;
-        type_.hash(state);
-        requirements.hash(state);
+        mem::discriminant(self).hash(state);
+        match self {
+            Bound::Type {
+                type_,
+                requirements,
+                span: _,
+            } => {
+                type_.hash(state);
+                requirements.hash(state);
+            }
+            Bound::AssociatedType {
+                projection,
+                value,
+                span: _,
+            } => {
+                projection.hash(state);
+                value.hash(state);
+            }
+        }
     }
 }
 
@@ -169,17 +201,55 @@ fn parse_requirements_with_implicit_sized(
                     has_explicit_sizedness = true;
                     continue;
                 }
+                // A trait alias stands for several traits and any arguments belong to the
+                // alias rather than to one of them, so a binding could not be attributed.
+                // `apply_generic_arguments` rejects arguments on an alias already; this
+                // keeps one from being dropped silently if it ever stops doing so.
+                ensure!(
+                    traits.len() == 1
+                        || bound
+                            .path
+                            .segments
+                            .last()
+                            .is_none_or(|segment| segment.arguments.is_empty()),
+                    unsupported(
+                        &bound.path,
+                        "associated type binding on a trait alias",
+                        error_level
+                    )
+                );
                 for trait_ in traits {
                     has_explicit_sizedness |= is_sizedness_trait(&trait_);
-                    output.push(Bound::Type {
+                    let trait_bound = Bound::Type {
                         type_: self_type.clone(),
                         requirements: vec![Requirement::Trait(trait_.clone())],
                         span: bound.span().clone().into_owned(),
-                    });
-                    output.extend(
-                        implied_bounds(context, self_type, &trait_, &current_knowns, error_level)?
-                            .items,
+                    };
+                    let implied =
+                        implied_bounds(context, self_type, &trait_, &current_knowns, error_level)?;
+                    // A binding's value can name a projection on `self_type`, so it is
+                    // resolved with this bound and its supertraits already known.
+                    let knowns_with_bound = current_knowns.clone().with(
+                        Bounds {
+                            items: once(trait_bound.clone())
+                                .chain(implied.items.iter().cloned())
+                                .collect(),
+                        }
+                        .into_knowns(),
                     );
+                    let constraints = parse_associated_type_bindings(
+                        context,
+                        scope_path,
+                        &knowns_with_bound,
+                        self_type,
+                        &trait_,
+                        &implied,
+                        &bound.path,
+                        error_level,
+                    )?;
+                    output.push(trait_bound);
+                    output.extend(implied.items);
+                    output.extend(constraints);
                 }
             }
             syn::TypeParamBound::Lifetime(_)
@@ -198,6 +268,141 @@ fn parse_requirements_with_implicit_sized(
         });
     }
     Ok(output)
+}
+
+/// The trait instance that declares the associated type `ident` for `self_type`.
+///
+/// `Fn` inherits `Output` from `FnOnce`, so `F: Fn(u32) -> u32` keys its constraint on
+/// `<F as FnOnce<(u32,)>>::Output` -- the projection `Fn::call`'s return type substitutes to,
+/// and so the only one a lookup can match. `Index` declares the `Output` that an `IndexMut`
+/// bound constrains, for the same reason. The search mirrors `Packages::associated_item`: the
+/// named trait first, then the supertraits `implied_bounds` elaborated, kept to the ones that
+/// bound `self_type`.
+fn declaring_trait(
+    named: &TraitInstance,
+    implied: &Bounds,
+    self_type: &Type,
+    ident: &Ident,
+    error_level: ErrorLevel,
+) -> Result<TraitInstance> {
+    let mut candidates = once(named.clone())
+        .chain(implied.trait_impls(self_type))
+        // An associated function or const of the same name is not an answer.
+        .filter(|trait_| {
+            trait_
+                .trait_()
+                .item(ident)
+                .is_ok_and(|item| item.kind.is_type())
+        })
+        // `FnOnce` arrives twice: once from `FnMut`'s elaboration and once transitively.
+        .unique();
+    let Some(found) = candidates.next() else {
+        bail!(Error::new(
+            ErrorId::AssociatedItemNotFound,
+            ident,
+            format!(
+                "associated type `{ident}` not found in {}",
+                named.description_for_error()
+            ),
+            "associated type not found",
+            error_level,
+        ));
+    };
+    ensure!(
+        candidates.next().is_none(),
+        Error::new(
+            ErrorId::AmbiguousAssociatedItem,
+            ident,
+            format!("associated type `{ident}` is declared by more than one trait in scope"),
+            "ambiguous associated type",
+            error_level,
+        )
+    );
+    Ok(found)
+}
+
+/// The equality constraints written on a trait bound: the `Item = u8` of
+/// `Iterator<Item = u8>`, and the return type of the parenthesized `Fn` sugar.
+///
+/// `knowns` must already prove `self_type: trait_`, because a binding's value can name a
+/// projection on `self_type` (e.g. `Iterator<Item = Self::Other>`).
+#[allow(clippy::too_many_arguments)]
+fn parse_associated_type_bindings(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    knowns: &Knowns,
+    self_type: &Type,
+    trait_: &TraitInstance,
+    implied_bounds: &Bounds,
+    path: &syn::Path,
+    error_level: ErrorLevel,
+) -> Result<Vec<Bound>> {
+    let Some(segment) = path.segments.last() else {
+        return Ok(Vec::new());
+    };
+    let mut bindings = Vec::new();
+    match &segment.arguments {
+        syn::PathArguments::None => {}
+        syn::PathArguments::AngleBracketed(arguments) => {
+            for argument in &arguments.args {
+                // `AssocConst` (`Trait<N = 3>`) and `Constraint` (`Iterator<Item: Clone>`)
+                // are not supported yet.
+                let syn::GenericArgument::AssocType(assoc) = argument else {
+                    continue;
+                };
+                ensure!(
+                    assoc.generics.is_none(),
+                    unsupported(&assoc.ident, "generic associated type binding", error_level)
+                );
+                bindings.push((
+                    assoc.ident.clone(),
+                    syn_type_to_type(
+                        context,
+                        scope_path,
+                        &assoc.ty,
+                        PathContext::Regular,
+                        knowns,
+                        None,
+                        error_level,
+                    )?,
+                    assoc.ident.span().clone(),
+                ));
+            }
+        }
+        syn::PathArguments::Parenthesized(arguments) => {
+            // `Fn(A) -> R` constrains `Output`, and a missing `-> R` constrains it to `()`
+            // rather than leaving it free -- which is what `syn_return_type_to_type` says
+            // of an absent return type anyway.
+            //
+            // No `Fn`-family check is needed: `parse_params` already rejects parenthesized
+            // arguments on every other trait.
+            bindings.push((
+                Ident::new("Output", segment.ident.span().clone()),
+                syn_return_type_to_type(
+                    context,
+                    scope_path,
+                    &arguments.output,
+                    knowns,
+                    error_level,
+                )?,
+                segment.ident.span().clone(),
+            ));
+        }
+    }
+    bindings
+        .into_iter()
+        .map(|(ident, value, span)| {
+            Ok(Bound::AssociatedType {
+                projection: UnresolvedAssociatedType::new(
+                    self_type.clone(),
+                    declaring_trait(trait_, implied_bounds, self_type, &ident, error_level)?,
+                    ident,
+                ),
+                value,
+                span,
+            })
+        })
+        .collect()
 }
 
 pub fn parse_bound(
@@ -365,7 +570,7 @@ fn verify_bound(
                 .zip(trait_fn_args.fields())
                 .all(|(type_arg, trait_arg)| type_arg == trait_arg)
         {
-            // TODO: check return type
+            // Note: return type is handled as a separate `Bound::AssociatedType` constraint.
             return Ok(());
         }
 
@@ -413,7 +618,7 @@ fn verify_bound(
                     })
                     .collect::<Result<Vec<_>>>()?;
                 if matches.into_iter().all(|matched| matched) {
-                    // TODO: check return type
+                    // Note: return type is handled as a separate `Bound::AssociatedType` constraint.
                     return Ok(());
                 }
             }
@@ -594,11 +799,54 @@ impl Bounds {
         let mut new_items = Vec::new();
         for bound in &self.items {
             let (type_, requirements, span) = match bound {
-                super::bounds::Bound::Type {
+                Bound::Type {
                     type_,
                     requirements,
                     span,
                 } => (type_, requirements, span),
+                Bound::AssociatedType {
+                    projection,
+                    value,
+                    span,
+                } => {
+                    // Only the projection's components are substituted: promoting it here
+                    // would consult the very constraint being substituted and drop it from
+                    // the knowns it belongs to.
+                    let new_projection = projection.substitute_params_only(context)?;
+                    let new_value = value.substitute_params(context)?;
+                    // Compared only once both sides are settled, so plain equality is the
+                    // right test. `has_params` catches a parameter or an unresolved
+                    // projection and `has_unknowns` an inference variable or an unsuffixed
+                    // literal's integer -- neither predicate covers the other.
+                    if verify_requirements
+                        && !new_value.has_params()
+                        && !new_value.has_unknowns()
+                        && let Some(resolved) = new_projection.resolved_value(context)
+                        && !resolved.has_params()
+                        && !resolved.has_unknowns()
+                        && resolved != new_value
+                    {
+                        bail!(
+                            Error::new_spanless_with_secondary(
+                                ErrorId::TraitBoundNotSatisfied,
+                                format!(
+                                    "type mismatch resolving `{new_projection} == {new_value}`"
+                                ),
+                                format!("expected `{new_value}`, found `{resolved}`"),
+                                context.error_level,
+                            )
+                            .with_detail(span, "associated type bound introduced here")
+                        );
+                    }
+                    // Kept even once verified, so that `Knowns::substitute_params` carries it
+                    // into each instantiation.
+                    new_items.push(Bound::AssociatedType {
+                        projection: new_projection,
+                        value: new_value,
+                        span: span.clone(),
+                    });
+                    continue;
+                }
             };
             let new_type = type_.substitute_params(context)?;
             let mut new_requirements = Vec::new();
@@ -632,7 +880,11 @@ impl Bounds {
                 type_: bound_type,
                 requirements,
                 ..
-            } = bound;
+            } = bound
+            else {
+                // An equality constraint proves no trait.
+                continue;
+            };
             if bound_type == type_ {
                 for requirement in requirements {
                     match requirement {
@@ -644,6 +896,50 @@ impl Bounds {
         output
     }
 
+    /// Known value of an associated type, if specified in the bounds.
+    ///
+    /// Matched exactly first. Then, because a trait instance at the use site can still be
+    /// catching up with the one the bound named -- `t[0]` asks for
+    /// `<T as Index<{integer}>>::Output` a pass before the index literal settles on `usize`
+    /// -- a looser match on the self type, the declaring trait and the name is accepted, but
+    /// only when every candidate it finds agrees. `Index<usize, Output = i64>` alongside
+    /// `Index<Range<usize>, Output = [i64]>` leaves the projection unresolved rather than
+    /// picking one of them.
+    pub fn associated_type_value(&self, projection: &UnresolvedAssociatedType) -> Option<&Type> {
+        let constraints = || {
+            self.items.iter().filter_map(|bound| match bound {
+                Bound::AssociatedType {
+                    projection, value, ..
+                } => Some((projection, value)),
+                Bound::Type { .. } => None,
+            })
+        };
+        if let Some((_, value)) = constraints().find(|(candidate, _)| *candidate == projection) {
+            return Some(value);
+        }
+        let mut loose = constraints().filter(|(candidate, _)| {
+            candidate.ident() == projection.ident()
+                && candidate.trait_().trait_() == projection.trait_().trait_()
+                && candidate.self_type() == projection.self_type()
+        });
+        let (_, value) = loose.next()?;
+        loose.all(|(_, other)| other == value).then_some(value)
+    }
+
+    /// Every equality constraint as a rewrite of its projection.
+    ///
+    /// For callers that have to substitute an item whose own knowns replace theirs
+    /// (e.g `FunctionDefinition::substitute_params_inner`) because `context.mapping`
+    /// survives that swap and the knowns do not.
+    pub fn associated_type_mapping(&self) -> ParamMapping {
+        ParamMapping::from_type_pairs(self.items.iter().filter_map(|bound| match bound {
+            Bound::AssociatedType {
+                projection, value, ..
+            } => Some((Type::from(projection.clone()), value.clone())),
+            Bound::Type { .. } => None,
+        }))
+    }
+
     /// Drop the bounds that name a projection which is not resolved yet.
     ///
     /// Such a bound is a trap to record as known when it projects on the type it is
@@ -651,13 +947,23 @@ impl Bounds {
     /// every later substitution of it to the `Try` impl to resolve the projection, which
     /// substitutes its own bounds and asks again. Nothing matches it by instance while the
     /// projection is unresolved anyway.
+    ///
+    /// An equality constraint is exempt. Its left side is a projection by construction, so
+    /// the filter would drop every one of them. What the filter guards against is a
+    /// `Requirement::Trait` whose bounded type names a projection -- matching that by trait
+    /// instance sends the next substitution into the impl that would resolve the projection.
+    /// Nothing matches an equality constraint by instance: only `associated_type_value`
+    /// reads it, and that resolves no impls and re-enters no substitution.
     pub fn without_unresolved_projections(mut self) -> Bounds {
         self.items.retain(|bound| {
             let Bound::Type {
                 type_,
                 requirements,
                 ..
-            } = bound;
+            } = bound
+            else {
+                return true;
+            };
             !has_unresolved_projection(type_)
                 && requirements.iter().all(|requirement| match requirement {
                     Requirement::Trait(trait_) => !trait_
@@ -717,6 +1023,14 @@ impl Knowns {
 
     pub fn trait_impls(&self, type_: &Type) -> Vec<TraitInstance> {
         self.0.trait_impls(type_)
+    }
+
+    pub fn associated_type_value(&self, projection: &UnresolvedAssociatedType) -> Option<&Type> {
+        self.0.associated_type_value(projection)
+    }
+
+    pub fn associated_type_mapping(&self) -> ParamMapping {
+        self.0.associated_type_mapping()
     }
 
     pub fn add(&mut self, bound: Bound) {

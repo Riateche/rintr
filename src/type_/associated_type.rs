@@ -2,7 +2,7 @@ use {
     crate::{
         PackageId,
         definitions::{SubstitutionContext, TraitInstance},
-        error::{Context, Result},
+        error::{Context, ErrorLevel, Result},
         operators::WELL_KNOWN_TRAITS,
         packages::TraitRequest,
         type_::{ClosureType, Type},
@@ -38,6 +38,14 @@ impl UnresolvedAssociatedType {
     }
 
     fn promote(&self, context: SubstitutionContext<'_>) -> Result<Type> {
+        // A function pointer has no `impl FnOnce` to look at -- `verify_bound` decides those
+        // bounds from the shape of the type -- so its `Output` is read off the type itself.
+        if self.trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
+            && self.ident == "Output"
+            && let Type::Fn(type_) = &*self.self_type
+        {
+            return Ok(type_.return_type().clone());
+        }
         if self.trait_.trait_().trait_path() == &WELL_KNOWN_TRAITS.fn_once
             && self.ident == "Output"
             && let Type::Struct(type_) = &*self.self_type
@@ -96,26 +104,82 @@ impl UnresolvedAssociatedType {
         Ok(resolved)
     }
 
+    /// Substitute the self type and the trait, leaving the projection a projection.
+    ///
+    /// The left side of an equality constraint must not be resolved: resolving it is the
+    /// answer that constraint supplies, and rewriting it to its value would delete the
+    /// entry, because `Knowns::substitute_params` runs on every instantiation entered.
+    /// This deliberately skips the whole-projection mapping lookup for the same reason.
+    pub fn substitute_params_only(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        Ok(Self::new(
+            self.self_type.substitute_params(context)?,
+            self.trait_.substitute_params(context)?,
+            self.ident.clone(),
+        ))
+    }
+
+    /// What this projection resolves to on its own, or `None` while nothing can decide it.
+    ///
+    /// Applies no mapping and consults no equality constraint -- it is what an equality
+    /// constraint is checked *against*. A failed promotion means undecidable, not wrong: a
+    /// closure that is not in `resolved_closures` yet is the ordinary case, and whether the
+    /// impl exists at all is the trait requirement's business rather than this one's.
+    pub fn resolved_value(&self, context: SubstitutionContext<'_>) -> Option<Type> {
+        if self.self_type.has_real_params_or_associated_types()
+            || self.self_type.is_inference_variable()
+        {
+            return None;
+        }
+        self.promote(SubstitutionContext {
+            error_level: ErrorLevel::Minimal,
+            ..context
+        })
+        .ok()
+    }
+
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Type> {
         let new_self_type = self.self_type.substitute_params(context)?;
         let new_trait = self.trait_.substitute_params(context)?;
-        let new_type = Self::new(new_self_type, new_trait, self.ident.clone());
+        let new_type = Type::from(Self::new(new_self_type, new_trait, self.ident.clone()));
+        // `Type::substitute_params` consulted the mapping before the components were
+        // substituted, so a projection written in the caller's terms could not be found
+        // there. Look again now that it is written in ours: this is how an answer reaches a
+        // context whose knowns were replaced by those of the item being substituted, which
+        // is what `FunctionDefinition::substitute_params_inner` does to every `Fn::call`.
+        if let Some(mapped) = context.mapping.types().get(&new_type) {
+            return Ok(mapped.clone());
+        }
+        let Type::AssociatedType(new_associated_type) = &new_type else {
+            unreachable!("constructed above");
+        };
         // Promoting a projection on a parameter or on another projection could recurse
         // forever, and a self type that is nothing but an inference variable is just as
         // bad: a blanket `impl<T> Trait for T` matches it, and the associated type that
         // impl declares in terms of `T` only asks the same question again. An inference
         // variable *inside* the self type is fine -- its shape already picks the impl out,
         // and promoting is how the variable gets pinned down.
-        if new_type.self_type.has_real_params_or_associated_types()
-            || new_type.self_type.is_inference_variable()
+        if new_associated_type
+            .self_type
+            .has_real_params_or_associated_types()
+            || new_associated_type.self_type.is_inference_variable()
         {
-            return Ok(new_type.into());
+            // In generic context (e.g. `T: Iterator<Item = u8>`) no concrete impl can be chosen,
+            // but the equality constraint provides the value of the associated type.
+            // Not re-substituted -- the value was substituted along with the
+            // knowns, and re-substituting would recurse on `T: Iterator<Item = T::Item>`.
+            if let Some(value) = context.knowns.associated_type_value(new_associated_type) {
+                return Ok(value.clone());
+            }
+            return Ok(new_type);
         }
-        match new_type.promote(context) {
+        match new_associated_type.promote(context) {
             Ok(type_) => Ok(type_),
             Err(err) => {
-                if new_type.self_type.has_params() {
-                    Ok(new_type.into())
+                if new_associated_type.self_type.has_params() {
+                    if let Some(value) = context.knowns.associated_type_value(new_associated_type) {
+                        return Ok(value.clone());
+                    }
+                    Ok(new_type)
                 } else {
                     Err(err)
                 }

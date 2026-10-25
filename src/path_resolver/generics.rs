@@ -84,7 +84,7 @@ pub fn parse_params(
                     ctx.error_level,
                 )?);
             }
-            // TODO: parse and use output type
+            // Note: return type bound is handled separately in `parse_associated_type_bindings`.
             Ok(vec![ParameterValue::Type(
                 TupleType::new(parsed_arguments).into(),
             )])

@@ -764,3 +764,34 @@ fn mutable_index_through_deref_without_deref_mut() {
     "
     );
 }
+
+#[test]
+fn index_output_equality_bound() {
+    assert_output(
+        r#"
+        use core::ops::Index;
+
+        struct Pair {
+            a: i64,
+            b: i64,
+        }
+
+        impl Index<usize> for Pair {
+            type Output = i64;
+            fn index(&self, i: usize) -> &i64 {
+                if i == 0 { &self.a } else { &self.b }
+            }
+        }
+
+        fn first<T: Index<usize, Output = i64>>(x: &T) -> i64 {
+            x[0] + 1
+        }
+
+        fn main() {
+            let p = Pair { a: 5, b: 7 };
+            println!("{}", first(&p));
+        }
+        "#,
+        "6",
+    );
+}
