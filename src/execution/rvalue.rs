@@ -4,7 +4,7 @@ use {
     crate::{
         definitions::{
             ConstDefinition, ConstParameterValue, FunctionDefinition, StructOrVariantDefinition,
-            SubstitutionContext,
+            SubstitutionContext, UnionDefinition,
         },
         error::Result,
         execution::place::{Operand, Place},
@@ -91,6 +91,13 @@ pub enum Callee {
 pub enum AggregateKind {
     Tuple,
     StructOrVariant(StructOrVariantDefinition),
+    /// A union holds one operand, for the single field the literal named. Which field that
+    /// is travels here rather than in `variant_index`: a union has no discriminant, and the
+    /// operand's position says nothing about the field's.
+    Union {
+        definition: UnionDefinition,
+        field_index: usize,
+    },
     Array,
 }
 
@@ -173,6 +180,13 @@ impl Rvalue {
                         AggregateKind::StructOrVariant(definition) => {
                             AggregateKind::StructOrVariant(definition.substitute_params(context)?)
                         }
+                        AggregateKind::Union {
+                            definition,
+                            field_index,
+                        } => AggregateKind::Union {
+                            definition: definition.substitute_params(context)?,
+                            field_index: *field_index,
+                        },
                     },
                     memory_layout: type_.try_memory_layout(context.definitions)?,
                     type_,

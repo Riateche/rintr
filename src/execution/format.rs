@@ -367,6 +367,20 @@ impl BodyDisplay<'_> {
                         FieldsDefinitionKind::Unit => write!(f, "{path}"),
                     }
                 }
+                AggregateKind::Union {
+                    definition,
+                    field_index,
+                } => {
+                    let path = scope_path(definition.union_scope_path());
+                    let name = definition
+                        .fields()
+                        .field_name(*field_index)
+                        .ok()
+                        .flatten()
+                        .map(|name| name.to_string())
+                        .unwrap_or_default();
+                    write!(f, "{path} {{ {name}: {} }}", self.operands(operands))
+                }
             },
             Rvalue::Literal(literal) => write!(f, "{}", literal.to_token_stream()),
             Rvalue::FunctionPointer(function) => {
