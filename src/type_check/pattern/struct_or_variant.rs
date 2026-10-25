@@ -95,8 +95,14 @@ impl StructOrVariantPattern {
                     .context(ErrorLevel::Detailed, "struct memory layout kind mismatch")?;
                 struct_memory_layout.fields.clone()
             }
-            StructVariantOrUnionDefinition::Union(_) => {
-                bail!(ErrorLevel::Detailed, "union patterns are not implemented")
+            StructVariantOrUnionDefinition::Union(definition) => {
+                let memory_layout =
+                    Type::Union(definition.as_type()).memory_layout(context.definitions)?;
+                let union_memory_layout = memory_layout
+                    .kind
+                    .as_union()
+                    .context(ErrorLevel::Detailed, "union memory layout kind mismatch")?;
+                union_memory_layout.fields.clone()
             }
             StructVariantOrUnionDefinition::Variant(definition) => {
                 let memory_layout =
@@ -347,6 +353,28 @@ impl PatternFields {
                                 member_text(&field.member)
                             ),
                             "multiple uses of the same field",
+                            context.error_level,
+                        ));
+                    }
+                }
+                if definition.is_union() {
+                    if syn_repr.rest.is_some() {
+                        bail!(Error::new(
+                            ErrorId::InvalidPattern,
+                            &syn_repr,
+                            "`..` cannot be used in union patterns".to_owned(),
+                            "not allowed here",
+                            context.error_level,
+                        ));
+                    }
+                    // Binding two fields would read the same bytes two ways and claim both
+                    // are live, so Rust allows exactly one.
+                    if output_fields.len() != 1 {
+                        bail!(Error::new(
+                            ErrorId::InvalidPattern,
+                            &syn_repr,
+                            "union patterns should have exactly one field".to_owned(),
+                            "needs exactly one field",
                             context.error_level,
                         ));
                     }
