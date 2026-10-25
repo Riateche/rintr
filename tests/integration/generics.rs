@@ -2040,3 +2040,182 @@ fn relaxed_bound_on_a_struct_named_sized() {
     "
     );
 }
+
+/// `C: Carrier<Item = u32>` pins the projection, so the body can resolve
+/// the return type of `get` instead of waiting for a call site to settle it.
+#[test]
+fn associated_type_equality_bound() {
+    assert_output(
+        r#"
+        trait Carrier {
+            type Item;
+            fn get(&self) -> Self::Item;
+        }
+
+        struct Cell;
+
+        impl Carrier for Cell {
+            type Item = u32;
+
+            fn get(&self) -> u32 {
+                7
+            }
+        }
+
+        fn show<C: Carrier<Item = u32>>(c: &C) -> u32 {
+            c.get() + 1
+        }
+
+        fn main() {
+            println!("{}", show(&Cell));
+        }
+        "#,
+        "8",
+    );
+}
+
+/// The same constraint written in a `where` clause, which is parsed by the same code.
+#[test]
+fn associated_type_equality_bound_in_where_clause() {
+    assert_output(
+        r#"
+        trait Carrier {
+            type Item;
+            fn get(&self) -> Self::Item;
+        }
+
+        struct Cell;
+
+        impl Carrier for Cell {
+            type Item = u32;
+
+            fn get(&self) -> u32 {
+                7
+            }
+        }
+
+        fn show<C>(c: &C) -> u32
+        where
+            C: Carrier<Item = u32>,
+        {
+            c.get() + 1
+        }
+
+        fn main() {
+            println!("{}", show(&Cell));
+        }
+        "#,
+        "8",
+    );
+}
+
+/// `Item` is declared on the supertrait, so the constraint has to be keyed on `Base` rather
+/// than on the trait the bound named.
+#[test]
+fn associated_type_equality_bound_from_supertrait() {
+    assert_output(
+        r#"
+        trait Base {
+            type Item;
+        }
+
+        trait Sub: Base {
+            fn get(&self) -> Self::Item;
+        }
+
+        struct Cell;
+
+        impl Base for Cell {
+            type Item = u32;
+        }
+
+        impl Sub for Cell {
+            fn get(&self) -> u32 {
+                7
+            }
+        }
+
+        fn show<C: Sub<Item = u32>>(c: &C) -> u32 {
+            c.get() + 1
+        }
+
+        fn main() {
+            println!("{}", show(&Cell));
+        }
+        "#,
+        "8",
+    );
+}
+
+/// An impl whose associated type disagrees with the constraint is reported at the call site.
+#[test]
+fn associated_type_equality_bound_mismatch() {
+    assert_error!(
+        r#"
+        trait Carrier {
+            type Item;
+            fn get(&self) -> Self::Item;
+        }
+
+        struct Cell;
+
+        impl Carrier for Cell {
+            type Item = bool;
+
+            fn get(&self) -> bool {
+                true
+            }
+        }
+
+        fn show<C: Carrier<Item = u32>>(c: &C) -> u32 {
+            c.get()
+        }
+
+        fn main() {
+            println!("{}", show(&Cell));
+        }
+        "#,
+        @r#"
+    Error: type mismatch resolving `<crate::Cell as crate::Carrier>::Item == u32`
+        ╭─[ main.rs:21:20 ]
+        │
+     21 │     println!("{}", show(&Cell));
+        │                    ──┬─
+        │                      ╰─── expected `u32`, found `bool`
+        │
+        ├─[ main.rs:21:20 ]
+        │
+     16 │ fn show<C: Carrier<Item = u32>>(c: &C) -> u32 {
+        │                    ──┬─
+        │                      ╰─── associated type bound introduced here
+    ────╯
+    "#
+    );
+}
+
+/// A name no trait in the bound declares.
+#[test]
+fn unknown_associated_type_binding() {
+    assert_error!(
+        r#"
+        trait Carrier {
+            type Item;
+        }
+
+        fn show<C: Carrier<Nope = u32>>(_c: &C) {}
+
+        fn main() {
+            show(&1u32);
+        }
+        "#,
+        @"
+    Error: associated type `Nope` not found in trait `crate::Carrier`
+       ╭─[ main.rs:5:20 ]
+       │
+     5 │ fn show<C: Carrier<Nope = u32>>(_c: &C) {}
+       │                    ──┬─
+       │                      ╰─── associated type not found
+    ───╯
+    "
+    );
+}

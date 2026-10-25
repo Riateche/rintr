@@ -174,21 +174,27 @@ impl CallExpression {
             .items()
             .iter()
             .flat_map(|bound| {
-                let Bound::Type {
-                    type_,
-                    requirements,
-                    ..
-                } = bound;
-                if type_ == &self.callable.type_ {
-                    Some(requirements.iter().map(|requirement| {
-                        let Requirement::Trait(requirement) = requirement;
-                        requirement
-                    }))
-                } else {
-                    None
+                match bound {
+                    Bound::Type {
+                        type_,
+                        requirements,
+                        ..
+                    } => {
+                        if type_ == &self.callable.type_ {
+                            Some(requirements)
+                        } else {
+                            None
+                        }
+                    }
+                    // An equality constraint names no trait to call through.
+                    Bound::AssociatedType { .. } => None,
                 }
                 .into_iter()
                 .flatten()
+                .map(|requirement| {
+                    let Requirement::Trait(requirement) = requirement;
+                    requirement
+                })
             })
             .collect_vec();
         if let Some(trait_instance) = requirements
@@ -228,16 +234,31 @@ impl CallExpression {
         closure_kind: ClosureKind,
     ) -> Result<()> {
         let callable_span = self.callable.span.clone();
+        let mut mapping = ParamMapping::from_type_pair(
+            trait_instance.trait_().self_param().clone().into(),
+            self.callable.type_.clone(),
+        );
+        // `call` returns `Self::Output`, which `FnOnce` declares. Substituting the method
+        // swaps our knowns out for the `Fn` trait's own, so what a parenthesized bound said
+        // about the return type is handed over as an explicit rewrite of the projection
+        // instead -- the mapping is what survives that swap.
+        //
+        // That substitution is memoized under `FunctionBodyInstantiation`, whose key does not
+        // mention the mapping, so these entries must not be able to change the result for a
+        // key they share. `Self::Output` is the only projection `call`'s signature has, and
+        // both halves of the single entry that rewrites it -- `Self` and the trait's `Args`
+        // -- are in that key, as `impl_params`. `Self` is a type parameter here, because the
+        // caller returns early for anything else, so the key names one declaration site and
+        // its bounds are what fixed the constraint in the first place. Every other entry
+        // addresses a projection that does not occur in what is being substituted.
+        mapping.add_from(context.knowns.associated_type_mapping());
         let function = trait_instance
             .definition(context.definitions, context.knowns, context.error_level)?
             .item(&Ident::new(fn_ident, Span::call_site()))?
             .as_method()
             .context(context.error_level, "fn trait item is not a method")?
             .as_function()
-            .substitute_params(context.substitution(&ParamMapping::from_type_pair(
-                trait_instance.trait_().self_param().clone().into(),
-                self.callable.type_.clone(),
-            )))
+            .substitute_params(context.substitution(&mapping))
             .or_err_span(&callable_span)?;
         let old_callable = mem::replace(
             &mut *self.callable,
@@ -397,7 +418,10 @@ fn find_fn_bounds(bounds: &Bounds) -> impl Iterator<Item = (&Type, &[Type], &Spa
             type_,
             requirements,
             span,
-        } = bound;
+        } = bound
+        else {
+            return None;
+        };
         requirements.iter().find_map(|requirement| {
             let Requirement::Trait(requirement) = requirement;
             if fn_traits.contains(&requirement.trait_().trait_path())

@@ -1276,11 +1276,9 @@ fn two_closures_through_separate_bounds() {
     );
 }
 
-/// The return type of an `Fn(..) -> R` bound is parsed and dropped, so the result of calling
-/// `F` is an unresolved `FnOnce::Output` rather than `u32`. It only works where an expected
-/// type pins it down, as in [`closure_in_generic_fn_impl_fn_once`].
+/// The `-> R` of an `Fn(..) -> R` bound constrains `FnOnce::Output`, so the result of calling
+/// `F` is a `u32` on its own, with no expected type needed to pin it down.
 #[test]
-#[ignore = "`Fn(..) -> R` does not bind `FnOnce::Output`; needs associated type bindings in bounds"]
 fn fn_bound_return_type_is_usable() {
     assert_output(
         r#"
@@ -1584,6 +1582,89 @@ fn generic_closure_return_type_through_fn_bound() {
         "
         5
         false
+        ",
+    );
+}
+
+#[test]
+fn fn_bound_return_type_mismatch() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
+            f(1)
+        }
+
+        fn main() {
+            println!("{}", g(|_x| true));
+        }
+        "#,
+        @r#"
+    Error: type mismatch resolving `<ClosureStruct(crate::main::Closure(0)) as core::ops::function::FnOnce<(u32,)>>::Output == u32`
+       ╭─[ main.rs:6:20 ]
+       │
+     6 │     println!("{}", g(|_x| true));
+       │                    ┬
+       │                    ╰── expected `u32`, found `bool`
+       │
+       ├─[ main.rs:6:20 ]
+       │
+     1 │ fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
+       │         ─┬
+       │          ╰── associated type bound introduced here
+    ───╯
+    "#
+    );
+}
+
+/// A bound written without an arrow is not silent about the return type: `Fn(u32)` is
+/// `Output = ()`, so a closure that returns another type does not satisfy it.
+#[test]
+fn fn_bound_without_return_type_rejects_non_unit() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32)>(f: F) {
+            f(1);
+        }
+
+        fn main() {
+            g(|_x| 1u32);
+        }
+        "#,
+        @"
+    Error: type mismatch resolving `<ClosureStruct(crate::main::Closure(0)) as core::ops::function::FnOnce<(u32,)>>::Output == ()`
+       ╭─[ main.rs:6:5 ]
+       │
+     6 │     g(|_x| 1u32);
+       │     ┬
+       │     ╰── expected `()`, found `u32`
+       │
+       ├─[ main.rs:6:5 ]
+       │
+     1 │ fn g<F: Fn(u32)>(f: F) {
+       │         ─┬
+       │          ╰── associated type bound introduced here
+    ───╯
+    "
+    );
+}
+
+/// `Fn(..)` spelled through angle brackets does not constrain `Output`.
+#[test]
+fn angle_bracket_fn_bound_constrains_no_output() {
+    assert_output(
+        r#"
+        #![feature(unboxed_closures)]
+
+        fn g<F: Fn<(u32,)>>(f: F) {
+            f(1);
+        }
+
+        fn main() {
+            g(|x| println!("{}", x));
+        }
+        "#,
+        "
+        1
         ",
     );
 }
