@@ -1936,3 +1936,169 @@ fn associated_function_from_two_traits_is_ambiguous() {
     "#
     );
 }
+
+#[test]
+fn trait_default_method_on_generic_impl() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn get(&self) -> u32;
+            fn get_twice(&self) -> u32 {
+                self.get() * 2
+            }
+        }
+
+        impl<T> Tr for S<T> {
+            fn get(&self) -> u32 {
+                5
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1).get_twice());
+        }
+        "#,
+        "10",
+    );
+}
+
+#[test]
+fn trait_default_method_on_generic_impl_through_type_param() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn get(&self) -> u32;
+            fn get_twice(&self) -> u32 {
+                self.get() * 2
+            }
+        }
+
+        impl<T> Tr for S<T> {
+            fn get(&self) -> u32 {
+                5
+            }
+        }
+
+        fn call<T>(s: &S<T>) -> u32 {
+            s.get_twice()
+        }
+
+        fn main() {
+            println!("{}", call(&S(1)));
+        }
+        "#,
+        "10",
+    );
+}
+
+#[test]
+fn trait_default_method_on_generic_impl_overridden() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+
+        trait Tr {
+            fn get(&self) -> u32;
+            fn get_twice(&self) -> u32 {
+                self.get() * 2
+            }
+        }
+
+        impl<T> Tr for S<T> {
+            fn get(&self) -> u32 {
+                5
+            }
+            fn get_twice(&self) -> u32 {
+                99
+            }
+        }
+
+        fn main() {
+            println!("{}", S(1).get_twice());
+        }
+        "#,
+        "99",
+    );
+}
+
+#[test]
+fn trait_default_method_on_const_generic_impl() {
+    assert_output(
+        r#"
+        struct Arr<const N: usize>;
+
+        trait Tr {
+            fn get(&self) -> usize;
+            fn twice(&self) -> usize {
+                self.get() * 2
+            }
+        }
+
+        impl<const N: usize> Tr for Arr<N> {
+            fn get(&self) -> usize {
+                N
+            }
+        }
+
+        fn main() {
+            println!("{}", Arr::<3>.twice());
+        }
+        "#,
+        "6",
+    );
+}
+
+#[test]
+fn trait_default_methods_with_mutual_bounds_on_generic_impls() {
+    assert_output(
+        r#"
+        struct S<T>(T);
+
+        trait A {
+            fn a(&self) -> u32;
+            fn via_b(&self) -> u32
+            where
+                Self: B,
+            {
+                self.b()
+            }
+        }
+
+        trait B {
+            fn b(&self) -> u32;
+            fn via_a(&self) -> u32
+            where
+                Self: A,
+            {
+                self.a()
+            }
+        }
+
+        impl<T> A for S<T> {
+            fn a(&self) -> u32 {
+                1
+            }
+        }
+
+        impl<T> B for S<T> {
+            fn b(&self) -> u32 {
+                2
+            }
+        }
+
+        fn main() {
+            let s = S(0);
+            println!("{}", s.via_b());
+            println!("{}", s.via_a());
+        }
+        "#,
+        "
+        2
+        1
+        ",
+    );
+}

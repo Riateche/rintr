@@ -150,6 +150,15 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
         self.modify_partial(key, on_cycle, |_partial| compute(), f)
     }
 
+    /// Drop every entry.
+    pub fn clear(&self) {
+        self.entries.lock().clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.lock().len()
+    }
+
     /// [`Self::modify`] for a cache whose parse publishes a partial value.
     pub fn modify_partial<R>(
         &self,

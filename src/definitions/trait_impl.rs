@@ -11,6 +11,7 @@ use {
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
+        instantiations::TraitImplInstantiation,
         namespace::NamespaceKind,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
@@ -955,7 +956,19 @@ impl ResolvedTraitImpl {
     ///
     /// Returns an error if the substitution definitely violates a bound
     /// on the `impl`'s type parameters.
-    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<ResolvedTraitImpl> {
+    ///
+    /// Substituting an item verifies the item's bounds, and proving one of those can ask for
+    /// this very instantiation right back: instantiating `Iterator for Iter<u32>` substitutes
+    /// `rev`, whose `Self: DoubleEndedIterator` leads to `DoubleEndedIterator for Iter<u32>`,
+    /// whose own items need `Iterator for Iter<u32>` again. What that request gets is the
+    /// skeleton published through `partial` -- the impl with its self type, trait instance,
+    /// parameters and knowns in place, and its items still missing. It is the same device
+    /// [`TraitImpl::parse_resolved`] uses for the generic form.
+    pub fn substitute_params(
+        &self,
+        context: SubstitutionContext<'_>,
+        partial: Option<Partial<'_, TraitImplInstantiation, ResolvedTraitImpl>>,
+    ) -> Result<ResolvedTraitImpl> {
         if context.mapping.is_empty() && self.0.params.params().is_empty() {
             return Ok(self.clone());
         }
@@ -967,7 +980,20 @@ impl ResolvedTraitImpl {
         let new_self_type = self.0.type_.substitute_params(context)?;
         let new_trait_instance = self.0.trait_instance.substitute_params(context)?;
 
-        let mut items = Vec::new();
+        let mut inner = ResolvedTraitImplInner {
+            type_: new_self_type,
+            trait_instance: new_trait_instance,
+            trait_: self.0.trait_.clone(),
+            params,
+            knowns: knowns.clone(),
+            items: Vec::new(),
+            syn_item: self.0.syn_item.clone(),
+            is_complete: false,
+        };
+        if let Some(partial) = &partial {
+            partial.publish(Self(Arc::new(inner.clone())));
+        }
+
         for item in &self.0.items {
             let new_item: ImplItemDefinitionOrError = match item {
                 ImplItemDefinitionOrError::Definition(item) => {
@@ -980,19 +1006,19 @@ impl ResolvedTraitImpl {
                 }
                 ImplItemDefinitionOrError::Error(..) => item.clone(),
             };
-            items.push(new_item);
+            // Published as it is built, so an item substituted later sees the ones before it
+            // rather than an impl with no items at all.
+            if let Some(partial) = &partial {
+                let new_item = new_item.clone();
+                partial.update(context.error_level, |impl_| {
+                    Arc::make_mut(&mut impl_.0).items.push(new_item);
+                    Ok(())
+                })?;
+            }
+            inner.items.push(new_item);
         }
 
-        let inner = ResolvedTraitImplInner {
-            type_: new_self_type,
-            trait_instance: new_trait_instance,
-            trait_: self.0.trait_.clone(),
-            params,
-            knowns,
-            items,
-            syn_item: self.0.syn_item.clone(),
-            is_complete: self.0.is_complete,
-        };
+        inner.is_complete = self.0.is_complete;
         Ok(Self(Arc::new(inner)))
     }
 

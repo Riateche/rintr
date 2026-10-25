@@ -45,7 +45,8 @@ pub use self::{
 
 use {
     crate::{
-        definitions::{ParamMapping, Parameter, ParameterValue, Parameters},
+        definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters},
+        type_::Type,
         type_check::{
             block::Block,
             expression::Expression,
@@ -166,7 +167,7 @@ pub fn insert_unknowns_mapping(
 ) -> ParamMapping {
     let mut mapping = ParamMapping::new();
     for (param, value) in params.pairs() {
-        let key = if let Some(value_param) = value.to_param() {
+        let keys = if let Some(value_param) = value.to_param() {
             if &value_param == param {
                 if known_params.contains(param) {
                     // The parameter is one of the parameters being analysed here, so it is
@@ -175,43 +176,70 @@ pub fn insert_unknowns_mapping(
                     continue;
                 }
                 // The parameter was never instantiated.
-                param.clone()
+                vec![param.clone()]
             } else if !known_params.contains(&value_param) {
                 // The parameter was instantiated with a parameter declared elsewhere.
                 // That happens when a path resolves an item through a type that still
                 // carries its own parameters: `S::new` instantiates the `impl<T>`
                 // parameter with `S`'s `T`. Neither is in scope here, so from this use
                 // site it's just another type to infer.
-                value_param
+                vec![value_param]
             } else {
                 // Param is already set to a known param.
                 continue;
             }
         } else if value.is_infer() {
             // The parameter was never instantiated.
-            param.clone()
+            vec![param.clone()]
         } else {
-            // Param is already set to a known type,
-            // so we don't need to map it to an unknown.
-            continue;
+            // The parameter is set to a type that is not a parameter itself, but still
+            // carries parameters declared elsewhere: a trait's `Self` instantiated with
+            // the self type of an `impl<T> Trait for S<T>` is `S<T>`. Those parameters
+            // are no more fixed at this use site than a bare parameter would be, so each
+            // of them becomes an unknown too.
+            embedded_params(value)
+                .filter(|param| !known_params.contains(param))
+                .collect()
         };
 
-        if mapping.has_param(&key) {
-            continue;
-        }
-        match key {
-            Parameter::Type(key) => {
-                let new_unknown_type = unknown_factory.create_unknown_type();
-                mapping.insert_param_mapping(
-                    key.into(),
-                    ParameterValue::Type(new_unknown_type.into()),
-                );
+        for key in keys {
+            if mapping.has_param(&key) {
+                continue;
             }
-            Parameter::Const(key) => {
-                let new_unknown_value = unknown_factory.create_unknown_const();
-                mapping.insert_const_mapping(key.into(), new_unknown_value.into());
+            match key {
+                Parameter::Type(key) => {
+                    let new_unknown_type = unknown_factory.create_unknown_type();
+                    mapping.insert_param_mapping(
+                        key.into(),
+                        ParameterValue::Type(new_unknown_type.into()),
+                    );
+                }
+                Parameter::Const(key) => {
+                    let new_unknown_value = unknown_factory.create_unknown_const();
+                    mapping.insert_const_mapping(key.into(), new_unknown_value.into());
+                }
             }
         }
     }
     mapping
+}
+
+/// Every type and const parameter nested anywhere inside `value`.
+fn embedded_params(value: &ParameterValue) -> impl Iterator<Item = Parameter> {
+    let type_ = value.as_type();
+    let types = type_
+        .into_iter()
+        .flat_map(Type::all_inner_types)
+        .filter_map(|type_| match type_ {
+            Type::Parameter(param) => Some(Parameter::Type(param.clone())),
+            _ => None,
+        });
+    let consts = type_
+        .into_iter()
+        .flat_map(Type::all_inner_const_params)
+        .filter_map(|value| match value {
+            ConstParameterValue::Param(param) => Some(Parameter::Const(param.clone())),
+            _ => None,
+        });
+    types.chain(consts)
 }
