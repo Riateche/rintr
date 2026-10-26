@@ -5,11 +5,8 @@
 
 use crate::{
     Result,
-    builtins::intrinsics::dispatch::{
-        ensure_or_ub, integer_param, override_int_unary, with_integer_type,
-    },
+    builtins::intrinsics::dispatch::{ensure_or_ub, override_int_unary},
     context::InterpreterContext,
-    type_::IntegerType,
 };
 
 pub fn override_int_bits_intrinsics(context: &mut InterpreterContext) -> Result<()> {

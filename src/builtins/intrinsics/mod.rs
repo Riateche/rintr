@@ -7,6 +7,7 @@
 mod allocator;
 mod control;
 mod dispatch;
+mod float;
 mod int_arith;
 mod int_bits;
 mod memory;
@@ -20,6 +21,7 @@ pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) ->
     control::override_control_intrinsics(context, ub_checks)?;
     int_bits::override_int_bits_intrinsics(context)?;
     int_arith::override_int_arith_intrinsics(context)?;
+    float::override_float_intrinsics(context)?;
     memory::override_memory_intrinsics(context)?;
     ptr::override_ptr_intrinsics(context)?;
     type_info::override_type_info_intrinsics(context)?;

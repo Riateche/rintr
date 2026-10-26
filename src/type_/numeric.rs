@@ -33,6 +33,14 @@ impl NumericType {
         }
     }
 
+    pub fn as_float(&self) -> Option<&FloatType> {
+        if let Self::Float(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+
     pub fn is_unknown(&self) -> bool {
         match self {
             NumericType::Bool
