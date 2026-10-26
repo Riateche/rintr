@@ -652,3 +652,183 @@ fn assert_inhabited_rejects_an_uninhabited_type() {
     "
     );
 }
+
+/// `ptr::copy_nonoverlapping` and `ptr::write_bytes`, which `core` builds `copy_from_slice`
+/// and the rest of its bulk-memory API on.
+#[test]
+fn bulk_copy_and_fill() {
+    assert_output(
+        r#"
+        fn main() {
+            let source = [1u8, 2, 3, 4];
+            let mut destination = [0u8; 4];
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    &source[0] as *const u8,
+                    &mut destination[0] as *mut u8,
+                    3,
+                );
+            }
+            println!("{}", destination[0]);
+            println!("{}", destination[2]);
+            println!("{}", destination[3]);
+
+            let mut values = [1u32, 2, 3];
+            unsafe {
+                core::ptr::write_bytes(&mut values[0] as *mut u32, 0, 2);
+            }
+            println!("{}", values[0]);
+            println!("{}", values[2]);
+
+            let mut copied = [0u8; 4];
+            copied.copy_from_slice(&source);
+            println!("{}", copied[3]);
+        }
+        "#,
+        "
+        1
+        3
+        0
+        0
+        3
+        4
+        ",
+    );
+}
+
+/// `copy` is `memmove`: the ranges may overlap, and shifting a run of elements up by one
+/// has to read each before it is written over.
+#[test]
+fn overlapping_copy_shifts_correctly() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut values = [1u8, 2, 3, 4, 5];
+            let first = &mut values[0] as *mut u8;
+            unsafe {
+                core::ptr::copy(first, first.add(1), 4);
+            }
+            println!("{}", values[0]);
+            println!("{}", values[1]);
+            println!("{}", values[2]);
+            println!("{}", values[4]);
+        }
+        "#,
+        "
+        1
+        1
+        2
+        4
+        ",
+    );
+}
+
+#[test]
+fn read_and_write_through_a_pointer() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut value = 7u32;
+            let pointer = &mut value as *mut u32;
+            unsafe {
+                println!("{}", core::ptr::read(pointer));
+                core::ptr::write(pointer, 9);
+                println!("{}", core::ptr::read(pointer));
+            }
+            println!("{}", value);
+        }
+        "#,
+        "
+        7
+        9
+        9
+        ",
+    );
+}
+
+/// `copy_nonoverlapping` promises the ranges are disjoint, and that promise is checkable
+/// here. Called through `core::ptr`, its own precondition check would report first, so this
+/// reaches the intrinsic directly.
+#[test]
+fn copy_nonoverlapping_with_overlapping_ranges() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut values = [1u8, 2, 3, 4];
+            let first = &mut values[0] as *mut u8;
+            unsafe {
+                core::intrinsics::copy_nonoverlapping(first as *const u8, first.add(1), 3);
+            }
+        }
+        "#,
+        @"
+    Error: undefined behavior: the two ranges given to `copy_nonoverlapping` overlap
+       ╭─[ main.rs:5:9 ]
+       │
+     5 │         core::intrinsics::copy_nonoverlapping(first as *const u8, first.add(1), 3);
+       │         ─────────────────────────────────────┬────────────────────────────────────
+       │                                              ╰────────────────────────────────────── undefined behavior
+    ───╯
+    "
+    );
+}
+
+/// A byte count that overflows cannot describe one allocation, so it is undefined rather
+/// than wrapping to a short write.
+#[test]
+fn write_bytes_with_an_overflowing_count() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut values = [1u32, 2];
+            let first = &mut values[0] as *mut u32;
+            unsafe {
+                core::intrinsics::write_bytes(first, 0, usize::MAX);
+            }
+        }
+        "#,
+        @"
+    Error: undefined behavior: the byte count of `write_bytes` overflowed
+       ╭─[ main.rs:5:9 ]
+       │
+     5 │         core::intrinsics::write_bytes(first, 0, usize::MAX);
+       │         ─────────────────────────┬─────────────────────────
+       │                                  ╰─────────────────────────── undefined behavior
+    ───╯
+    "
+    );
+}
+
+/// Volatile is not a distinction this interpreter can make, so the `volatile_` spellings
+/// are the plain operations -- note that the copy pair take their pointers the other way
+/// round, destination first.
+#[test]
+fn volatile_access_is_plain_access() {
+    assert_output(
+        r#"
+        fn main() {
+            let source = [1u8, 2, 3];
+            let mut destination = [0u8; 3];
+            unsafe {
+                core::intrinsics::volatile_copy_nonoverlapping_memory(
+                    &mut destination[0] as *mut u8,
+                    &source[0] as *const u8,
+                    3,
+                );
+                println!("{}", destination[2]);
+
+                let mut value = 0u32;
+                core::intrinsics::volatile_store(&mut value as *mut u32, 5);
+                println!("{}", core::intrinsics::volatile_load(&value as *const u32));
+                core::intrinsics::volatile_set_memory(&mut value as *mut u32, 0, 1);
+                println!("{}", value);
+            }
+        }
+        "#,
+        "
+        3
+        5
+        0
+        ",
+    );
+}
