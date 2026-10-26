@@ -15,13 +15,25 @@ use {
 
 pub fn override_control_intrinsics(
     context: &mut InterpreterContext,
+    overflow_checks: bool,
     ub_checks: bool,
 ) -> Result<()> {
     // `core` reaches this through both of its gates: `check_language_ub` ends in
     // `&& intrinsics::ub_checks()`, and `check_library_ub` is a re-export of it. Left to its
     // own source the intrinsic would fall back to a body of `{ true }`.
     override_fn(context, "core::intrinsics::ub_checks", move |input| {
+        input.ensure_arg_count(0, 0)?;
         input.output_memory.store_and_clone::<bool>(&ub_checks)
+    })?;
+    // The same shape of bug, one gate over: the intrinsic is written as
+    // `cfg!(debug_assertions)`, which was resolved when `core` was bundled, so left to its
+    // own source it answers for the bundler rather than for the program being run.
+    // TODO: revisit this once we support `cfg!` in the interpreter.
+    override_fn(context, "core::intrinsics::overflow_checks", move |input| {
+        input.ensure_arg_count(0, 0)?;
+        input
+            .output_memory
+            .store_and_clone::<bool>(&overflow_checks)
     })?;
     override_fn(
         context,

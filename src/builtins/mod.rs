@@ -193,8 +193,8 @@ pub fn override_builtins(
     ub_checks: bool,
 ) -> Result<()> {
     WELL_KNOWN.validate(context)?;
-    override_operators(context, overflow_checks, ub_checks)?;
-    override_intrinsics(context, ub_checks)?;
+    override_operators(context, overflow_checks)?;
+    override_intrinsics(context, overflow_checks, ub_checks)?;
     Ok(())
 }
 

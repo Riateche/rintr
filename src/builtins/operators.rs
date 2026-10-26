@@ -2,8 +2,7 @@ use {
     crate::{
         CORE_PACKAGE_ID, bail,
         builtins::{
-            BuiltinFn, BuiltinFunctionInput, intrinsics::override_intrinsics,
-            type_to_const_rintr_type::TypeToConstRintrType,
+            BuiltinFn, BuiltinFunctionInput, type_to_const_rintr_type::TypeToConstRintrType,
         },
         context::InterpreterContext,
         definitions::{ParameterValue, TraitPath},
@@ -694,11 +693,7 @@ impl TraitImplOverride {
 ///
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
-pub fn override_operators(
-    context: &mut InterpreterContext,
-    overflow_checks: bool,
-    ub_checks: bool,
-) -> Result<()> {
+pub fn override_operators(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
     WELL_KNOWN.validate(context)?;
 
     macro_rules! integer_builtins {
@@ -960,7 +955,6 @@ pub fn override_operators(
         }
     }
 
-    override_intrinsics(context, ub_checks)?;
     Ok(())
 }
 
