@@ -4,11 +4,6 @@
 //! during analysis -- so an illegal cast is a diagnostic from the type checker, not something
 //! the interpreter discovers on the line that runs it. These tests cover both halves: the
 //! value each legal conversion yields, and the reason each refused one gives.
-//!
-//! Floats appear only as literals and as the result of a cast. Arithmetic on them, unary `-`
-//! included, recurses without bound because `core`'s impls have no built-in override -- see
-//! the note at the top of [`crate::literals`] -- so a negative float is written
-//! `(-15i32) as f64` rather than `-15.0`.
 
 use crate::{
     assert_error,
@@ -69,9 +64,9 @@ fn integer_to_float_rounds() {
 #[test]
 fn float_to_integer_saturates() {
     check_cast("2.9_f64", "i32", "2");
-    check_cast("((-29_i32) as f64)", "i32", "-29");
+    check_cast("(-29.0_f64)", "i32", "-29");
     check_cast("1e10_f64", "i32", "2147483647");
-    check_cast("((-15_i32) as f64)", "u8", "0");
+    check_cast("(-15.0_f64)", "u8", "0");
     check_cast("f32::INFINITY", "u8", "255");
     check_cast("f32::NAN", "i32", "0");
 }
@@ -393,7 +388,7 @@ fn str_casts_behind_a_pointer() {
 
             // Back to `*const str`: both words carried over, so the address still stands.
             let back = bytes as *const str;
-            println!("{}", back as *const u8 as usize == thin as usize);
+            println!("{}", back as *const u8 == thin);
         }
         "#,
         "

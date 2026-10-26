@@ -236,6 +236,40 @@ fn integer_three_way_compare() {
     );
 }
 
+/// `ord_impl!` writes `Ord` for `char` alongside the integers, so the same intrinsic has to
+/// serve it. A `char` is ordered by code point, which is `u32` order over the same bytes.
+#[test]
+fn char_three_way_compare() {
+    assert_output(
+        r#"
+        use core::cmp::Ordering;
+        fn describe(ordering: Ordering) -> &'static str {
+            match ordering {
+                Ordering::Less => "less",
+                Ordering::Equal => "equal",
+                Ordering::Greater => "greater",
+            }
+        }
+        fn main() {
+            println!("{}", describe('a'.cmp(&'b')));
+            println!("{}", describe('b'.cmp(&'b')));
+            println!("{}", describe('c'.cmp(&'b')));
+            println!("{}", 'a'.max('b'));
+            println!("{}", 'a'.min('b'));
+            println!("{}", 'c'.clamp('a', 'b'));
+        }
+        "#,
+        "
+        less
+        equal
+        greater
+        'b'
+        'a'
+        'b'
+        ",
+    );
+}
+
 #[test]
 fn unchecked_add_overflow() {
     assert_error!(
@@ -947,9 +981,8 @@ fn wrapping_pointer_arithmetic() {
 }
 
 /// `ptr_offset_from` and its unsigned form answer in whole elements, which is what gives a
-/// slice iterator its length. `ptr::offset_from` itself is still out of reach: its
-/// precondition check compares two raw pointers, and `core`'s `PartialOrd for *const T` has
-/// no built-in override and recurses.
+/// slice iterator its length. `ptr::offset_from` reaches them through a precondition check
+/// that compares two raw pointers, so it only runs now that pointer comparison does.
 #[test]
 fn pointer_distance_in_elements() {
     assert_output(
@@ -964,6 +997,7 @@ fn pointer_distance_in_elements() {
                 println!("{}", ptr_offset_from(base, third));
                 println!("{}", ptr_offset_from(base, base));
                 println!("{}", ptr_offset_from_unsigned(third, base));
+                println!("{}", third.offset_from(base));
             }
         }
         "#,
@@ -971,6 +1005,7 @@ fn pointer_distance_in_elements() {
         2
         -2
         0
+        2
         2
         ",
     );

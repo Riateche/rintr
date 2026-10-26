@@ -214,3 +214,98 @@ fn literal_waits_for_the_operand_that_constrains_it() {
         "7",
     );
 }
+
+/// `core` writes `char`'s `PartialEq` and `PartialOrd` in terms of the operators they
+/// define, exactly as it does for the integers, so both need a built-in override.
+#[test]
+fn char_comparison() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 'a' == 'a');
+            println!("{}", 'a' == 'b');
+            println!("{}", 'a' != 'b');
+            println!("{}", 'a' < 'b');
+            println!("{}", 'a' <= 'a');
+            println!("{}", 'a' > 'b');
+            println!("{}", 'b' >= 'a');
+        }
+        "#,
+        "
+        true
+        false
+        true
+        true
+        true
+        false
+        true
+        ",
+    );
+}
+
+/// A pointer compares by address paired with metadata, and `Ord::cmp` and
+/// `PartialOrd::partial_cmp` come out of `<` and `==` rather than needing overrides of
+/// their own. A thin pointer has no metadata, so these are address comparisons.
+#[test]
+fn pointer_comparison() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [1u32, 2];
+            let first = &a[0] as *const u32;
+            let second = &a[1] as *const u32;
+            println!("{}", first == first);
+            println!("{}", first == second);
+            println!("{}", first != second);
+            println!("{}", first < second);
+            println!("{}", second > first);
+            println!("{}", first >= first);
+
+            let mut b = 7u32;
+            let mutable = &mut b as *mut u32;
+            println!("{}", mutable == mutable);
+            println!("{}", mutable != mutable);
+        }
+        "#,
+        "
+        true
+        false
+        true
+        true
+        true
+        true
+        true
+        false
+        ",
+    );
+}
+
+/// `==` on a wide pointer tests the metadata too -- `ptr::addr_eq` exists precisely because
+/// `==` does not ignore it -- so two slice pointers over one address with different lengths
+/// are unequal, and the shorter one orders first.
+#[test]
+fn wide_pointer_comparison_includes_metadata() {
+    assert_output(
+        r#"
+        use core::ptr::slice_from_raw_parts;
+        fn main() {
+            let a = [1u8, 2, 3];
+            let base = &a[0] as *const u8;
+            let three = slice_from_raw_parts(base, 3);
+            let two = slice_from_raw_parts(base, 2);
+            let also_three = slice_from_raw_parts(base, 3);
+
+            println!("{}", three as *const u8 as usize == two as *const u8 as usize);
+            println!("{}", three == two);
+            println!("{}", three == also_three);
+            println!("{}", two < three);
+        }
+        "#,
+        "
+        true
+        false
+        true
+        true
+        ",
+    );
+}

@@ -467,30 +467,43 @@ fn integer_compound_shift() {
     }
 }
 
-/// A shift's right operand is independent of its left, so `core` implements every pairing
-/// and no single impl can hint the literal's type: an unsuffixed amount falls back to `i32`
-/// and lands on `ShlAssign<i32>`, while a same-typed one takes `ShlAssign<Self>`. Those are
-/// two different overrides, so both are worth pinning down.
+/// A shift's right operand is independent of its left, so `core` writes an impl for all
+/// 12x12 pairings and no single one can hint the amount's type: an unsuffixed amount falls
+/// back to `i32`. Each pairing is its own impl, written in terms of the shift it defines, so
+/// each needs its own override -- `1_u32 << 3_u8` recurses just as readily as `1_u32 << 3`.
 ///
-/// Only those two amount types work. `1_u32 << 3_u8` overflows the stack today -- the
-/// override list covers `Shl<Self>` and `Shl<i32>` and nothing else, so any other pairing
-/// runs `core`'s `fn shl(self, other: u8) { self << other }` and recurses. Compound
-/// assignment inherits exactly that gap rather than widening it.
+/// One program per left-hand type rather than one per pairing, which would be 156 of them.
 #[test]
-fn integer_compound_shift_amount_types() {
+fn integer_shift_amount_types() {
+    let amounts: Vec<String> = ["3".to_owned()]
+        .into_iter()
+        .chain(INTEGER_TYPES.iter().map(|amount| format!("3_{amount}")))
+        .collect();
     for type_ in INTEGER_TYPES {
-        for amount in ["3", "3_i32", &format!("3_{type_}")] {
-            let code = format!(
-                r#"
-                fn main() {{
-                    let mut a = 1_{type_};
-                    a <<= {amount};
-                    println!("{{}}", a);
-                }}
-                "#
-            );
-            assert_eq!(execute(&code).trim(), "8", "for `1_{type_} <<= {amount}`");
-        }
+        let statements: String = amounts
+            .iter()
+            .map(|amount| {
+                format!(
+                    r#"
+                    println!("{{}}", 1_{type_} << {amount});
+                    println!("{{}}", 16_{type_} >> {amount});
+                    let mut left = 1_{type_};
+                    left <<= {amount};
+                    println!("{{}}", left);
+                    let mut right = 16_{type_};
+                    right >>= {amount};
+                    println!("{{}}", right);
+                    "#
+                )
+            })
+            .collect();
+        let code = format!("fn main() {{{statements}}}");
+        let expected = amounts
+            .iter()
+            .map(|_| "8\n2\n8\n2")
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(execute(&code).trim(), expected, "for `{type_}`");
     }
 }
 

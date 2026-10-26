@@ -2,10 +2,8 @@
 //!
 //! `println!` renders values `Debug`-style, so a `char` prints with its quotes.
 //!
-//! Arithmetic and comparison on `char` and on floats are not covered: `core`'s impls for
-//! those types have no built-in override, so the interpreter executes their bodies, which
-//! are defined in terms of the very operator being resolved and recurse without bound.
-//! Only `f32`'s `Div` has an override today.
+//! Only the literals themselves are covered here. Arithmetic and comparison on the values
+//! live in [`crate::floats`] and [`crate::operators`].
 
 use crate::runner::assert_output;
 

@@ -9,15 +9,15 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore},
-        type_::{Type, TypeKey},
+        type_::{PointerType, Type, TypeKey, pointer_byte_size},
         well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     std::{
-        any::TypeId,
-        ops::{BitAnd, BitOr, BitXor, Div, Not},
+        cmp::Ordering,
+        ops::{BitAnd, BitOr, BitXor, Not},
         sync::Arc,
     },
 };
@@ -477,20 +477,6 @@ impl TraitImplOverride {
         Self::unary(&WELL_KNOWN.traits.not, Vec::new(), "not", |a: &T| a.not())
     }
 
-    /// Override the type's `Div<Self>` implementation.
-    fn div<T>() -> Self
-    where
-        T: MemoryLoad + TypeToConstRintrType + Div + Copy,
-        <T as Div>::Output: MemoryStore,
-    {
-        Self::binary(
-            &WELL_KNOWN.traits.div,
-            vec![T::RINTR_TYPE],
-            "div",
-            |a: &T, b: &T| a.div(*b),
-        )
-    }
-
     /// Override the type's `Add<Self>` implementation, using either `checked` or
     /// `warpping` variant, determined by `overflow_checks` value.
     fn add_alt<T>(
@@ -696,6 +682,45 @@ impl TraitImplOverride {
 pub fn override_operators(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
     WELL_KNOWN.validate(context)?;
 
+    /// The four shift impls `core` writes for one left-hand side against every
+    /// right-hand side.
+    ///
+    /// `core` declares a shift for all 12x12 integer pairs, each in terms of the shift
+    /// being resolved, so every pair needs an override and not just the ones whose
+    /// operands agree -- `1u64 << 3u8` recurses as readily as `1u64 << 3u64`.
+    macro_rules! shift_builtins {
+        ($lhs:ty, $($rhs:ty),*) => {
+            [$(
+                TraitImplOverride::shl_alt::<$lhs, $rhs>(
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$lhs>::checked_shl(a, b)),
+                    |a, b| <$lhs>::wrapping_shl(a, b as u32),
+                ),
+                TraitImplOverride::shr_alt::<$lhs, $rhs>(
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$lhs>::checked_shr(a, b)),
+                    |a, b| <$lhs>::wrapping_shr(a, b as u32),
+                ),
+                TraitImplOverride::assign_alt::<$lhs, $rhs>(
+                    &WELL_KNOWN.traits.shl_assign,
+                    "shl_assign",
+                    "attempt to shift left with overflow",
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$lhs>::checked_shl(a, b)),
+                    |a, b| <$lhs>::wrapping_shl(a, b as u32),
+                ),
+                TraitImplOverride::assign_alt::<$lhs, $rhs>(
+                    &WELL_KNOWN.traits.shr_assign,
+                    "shr_assign",
+                    "attempt to shift right with overflow",
+                    overflow_checks,
+                    |a, b| u32::try_from(b).ok().and_then(|b| <$lhs>::checked_shr(a, b)),
+                    |a, b| <$lhs>::wrapping_shr(a, b as u32),
+                ),
+            )*]
+        };
+    }
+
     macro_rules! integer_builtins {
         ($ty:ty) => {
             [
@@ -730,16 +755,6 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
                     overflow_checks,
                     <$ty>::checked_rem,
                     <$ty>::wrapping_rem,
-                ),
-                TraitImplOverride::shl_alt::<$ty, $ty>(
-                    overflow_checks,
-                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
-                    |a, b| <$ty>::wrapping_shl(a, b as u32),
-                ),
-                TraitImplOverride::shr_alt::<$ty, $ty>(
-                    overflow_checks,
-                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
-                    |a, b| <$ty>::wrapping_shr(a, b as u32),
                 ),
                 // Compound assignments:
                 TraitImplOverride::assign_alt::<$ty, $ty>(
@@ -782,63 +797,14 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
                     <$ty>::checked_rem,
                     <$ty>::wrapping_rem,
                 ),
-                TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN.traits.shl_assign,
-                    "shl_assign",
-                    "attempt to shift left with overflow",
-                    overflow_checks,
-                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
-                    |a, b| <$ty>::wrapping_shl(a, b as u32),
-                ),
-                TraitImplOverride::assign_alt::<$ty, $ty>(
-                    &WELL_KNOWN.traits.shr_assign,
-                    "shr_assign",
-                    "attempt to shift right with overflow",
-                    overflow_checks,
-                    |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
-                    |a, b| <$ty>::wrapping_shr(a, b as u32),
-                ),
                 TraitImplOverride::bit_and_assign::<$ty>(),
                 TraitImplOverride::bit_or_assign::<$ty>(),
                 TraitImplOverride::bit_xor_assign::<$ty>(),
             ]
             .into_iter()
-            .chain({
-                if TypeId::of::<$ty>() != TypeId::of::<i32>() {
-                    Some([
-                        TraitImplOverride::shl_alt::<$ty, i32>(
-                            overflow_checks,
-                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
-                            |a, b| <$ty>::wrapping_shl(a, b as u32),
-                        ),
-                        TraitImplOverride::shr_alt::<$ty, i32>(
-                            overflow_checks,
-                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
-                            |a, b| <$ty>::wrapping_shr(a, b as u32),
-                        ),
-                        TraitImplOverride::assign_alt::<$ty, i32>(
-                            &WELL_KNOWN.traits.shl_assign,
-                            "shl_assign",
-                            "attempt to shift left with overflow",
-                            overflow_checks,
-                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shl(a, b)),
-                            |a, b| <$ty>::wrapping_shl(a, b as u32),
-                        ),
-                        TraitImplOverride::assign_alt::<$ty, i32>(
-                            &WELL_KNOWN.traits.shr_assign,
-                            "shr_assign",
-                            "attempt to shift right with overflow",
-                            overflow_checks,
-                            |a, b| u32::try_from(b).ok().and_then(|b| <$ty>::checked_shr(a, b)),
-                            |a, b| <$ty>::wrapping_shr(a, b as u32),
-                        ),
-                    ])
-                } else {
-                    None
-                }
-                .into_iter()
-                .flatten()
-            })
+            .chain(shift_builtins!(
+                $ty, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize
+            ))
         };
     }
 
@@ -849,6 +815,83 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
                 <$ty>::checked_neg,
                 <$ty>::wrapping_neg,
             )])
+        };
+    }
+
+    /// The operator impls `core` writes for a float type in terms of the operator itself.
+    ///
+    /// There is no `checked`/`wrapping` pair to pick between as there is for the integers:
+    /// a float saturates to an infinity rather than panicking, so `overflow_checks` has
+    /// nothing to say here. Floats have no `Ord`, no bit operators and no shifts, and
+    /// `PartialOrd::partial_cmp` is written in terms of `<=` and `>=`, so overriding
+    /// `lt`/`le`/`gt`/`ge` reaches it too.
+    macro_rules! float_builtins {
+        ($ty:ty) => {
+            [
+                TraitImplOverride::partial_eq::<$ty>(),
+                TraitImplOverride::partial_ord::<$ty>(),
+                TraitImplOverride::binary(
+                    &WELL_KNOWN.traits.add,
+                    vec![<$ty>::RINTR_TYPE],
+                    "add",
+                    |a: &$ty, b: &$ty| *a + *b,
+                ),
+                TraitImplOverride::binary(
+                    &WELL_KNOWN.traits.sub,
+                    vec![<$ty>::RINTR_TYPE],
+                    "sub",
+                    |a: &$ty, b: &$ty| *a - *b,
+                ),
+                TraitImplOverride::binary(
+                    &WELL_KNOWN.traits.mul,
+                    vec![<$ty>::RINTR_TYPE],
+                    "mul",
+                    |a: &$ty, b: &$ty| *a * *b,
+                ),
+                TraitImplOverride::binary(
+                    &WELL_KNOWN.traits.div,
+                    vec![<$ty>::RINTR_TYPE],
+                    "div",
+                    |a: &$ty, b: &$ty| *a / *b,
+                ),
+                TraitImplOverride::binary(
+                    &WELL_KNOWN.traits.rem,
+                    vec![<$ty>::RINTR_TYPE],
+                    "rem",
+                    |a: &$ty, b: &$ty| *a % *b,
+                ),
+                TraitImplOverride::unary(&WELL_KNOWN.traits.neg, Vec::new(), "neg", |a: &$ty| -*a),
+                TraitImplOverride::binary_assign(
+                    &WELL_KNOWN.traits.add_assign,
+                    vec![<$ty>::RINTR_TYPE],
+                    "add_assign",
+                    |a: &$ty, b: &$ty| *a + *b,
+                ),
+                TraitImplOverride::binary_assign(
+                    &WELL_KNOWN.traits.sub_assign,
+                    vec![<$ty>::RINTR_TYPE],
+                    "sub_assign",
+                    |a: &$ty, b: &$ty| *a - *b,
+                ),
+                TraitImplOverride::binary_assign(
+                    &WELL_KNOWN.traits.mul_assign,
+                    vec![<$ty>::RINTR_TYPE],
+                    "mul_assign",
+                    |a: &$ty, b: &$ty| *a * *b,
+                ),
+                TraitImplOverride::binary_assign(
+                    &WELL_KNOWN.traits.div_assign,
+                    vec![<$ty>::RINTR_TYPE],
+                    "div_assign",
+                    |a: &$ty, b: &$ty| *a / *b,
+                ),
+                TraitImplOverride::binary_assign(
+                    &WELL_KNOWN.traits.rem_assign,
+                    vec![<$ty>::RINTR_TYPE],
+                    "rem_assign",
+                    |a: &$ty, b: &$ty| *a % *b,
+                ),
+            ]
         };
     }
 
@@ -863,7 +906,8 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
         TraitImplOverride::bit_or_assign::<bool>(),
         TraitImplOverride::bit_xor_assign::<bool>(),
         TraitImplOverride::not::<bool>(),
-        TraitImplOverride::div::<f32>(),
+        TraitImplOverride::partial_eq::<char>(),
+        TraitImplOverride::partial_ord::<char>(),
     ];
     overrides.extend(signed_integer_builtins!(i8));
     overrides.extend(signed_integer_builtins!(i16));
@@ -877,6 +921,8 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
     overrides.extend(integer_builtins!(u64));
     overrides.extend(integer_builtins!(u128));
     overrides.extend(integer_builtins!(usize));
+    overrides.extend(float_builtins!(f32));
+    overrides.extend(float_builtins!(f64));
 
     // `impl<T, I> Index<I> for [T]` delegates to `SliceIndex::index(index, self)`, and
     // `<usize as SliceIndex<[T]>>::index` is `&(*slice)[self]` -- indexing a slice asking a
@@ -895,6 +941,33 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
             Arc::new(index_by_usize),
         ));
     }
+    // `Ord::cmp` and `PartialOrd::partial_cmp` for pointers
+    // are written in terms of `<` and `==` rather
+    // than themselves, so overriding those reaches them; `Eq` has no methods. `PartialEq`
+    // here declares only `eq` -- the inherited default `ne` is `!self.eq(other)`, which
+    // routes through the override on its own.
+    for is_mutable in [false, true] {
+        let pointer = Type::Pointer(PointerType::new(Type::Infer, is_mutable));
+        overrides.push(TraitImplOverride::new(
+            &WELL_KNOWN.traits.partial_eq,
+            vec![pointer.clone()],
+            pointer.clone(),
+            "eq",
+            pointer_comparison(Ordering::is_eq),
+        ));
+        overrides.push(TraitImplOverride::multi_method(
+            &WELL_KNOWN.traits.partial_ord,
+            vec![pointer.clone()],
+            pointer,
+            vec![
+                ("lt", pointer_comparison(Ordering::is_lt)),
+                ("le", pointer_comparison(Ordering::is_le)),
+                ("gt", pointer_comparison(Ordering::is_gt)),
+                ("ge", pointer_comparison(Ordering::is_ge)),
+            ],
+        ));
+    }
+
     let mut overrides_map = IndexMap::<Type, IndexMap<TraitImplShape, TraitImplOverride>>::new();
     for override_ in overrides {
         let old = overrides_map
@@ -956,6 +1029,53 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
     }
 
     Ok(())
+}
+
+/// One of the five comparisons `core` leaves to be built in for `*const T` and `*mut T`.
+///
+/// A pointer compares as its address paired with its metadata: [`std::ptr::eq`] is
+/// documented as being what `==` does, and it tests the metadata too -- `ptr::addr_eq`
+/// exists precisely because `==` does not ignore it. A thin pointer has no metadata word,
+/// so the pair collapses to the address and one comparison serves both widths.
+///
+/// `T` belongs to the impl rather than the method, so the method itself is generic over
+/// nothing -- as with [`index_by_usize`].
+fn pointer_comparison(verdict: fn(Ordering) -> bool) -> BuiltinFn {
+    Arc::new(move |input| {
+        input.ensure_arg_count(0, 2)?;
+        let ordering = pointer_key(&input, 0)?.cmp(&pointer_key(&input, 1)?);
+        input.output_memory.store_and_clone(&verdict(ordering))
+    })
+}
+
+/// The `(address, metadata)` pair of the pointer argument `index` refers to.
+///
+/// The argument is a `&*const T`, so the pointer itself has to be read through it; how wide
+/// it is belongs to `T`, which the fully substituted signature carries.
+fn pointer_key(
+    input: &BuiltinFunctionInput<'_, '_, '_>,
+    index: usize,
+) -> Result<(usize, Option<usize>)> {
+    let target = input
+        .fn_type
+        .arguments()
+        .get(index)
+        .and_then(Type::pointee)
+        .and_then(Type::pointee)
+        .context(ErrorLevel::Detailed, "expected a reference to a pointer")?;
+    let width = pointer_byte_size(target);
+    let argument = &input.arguments[index];
+    let address = argument.value.load_value::<usize>()?;
+    let pointer = input.context.memory().load_ref(address, width)?;
+    let word = size_of::<usize>();
+    Ok((
+        pointer.slice(..word)?.load_value::<usize>()?,
+        if width > word {
+            Some(pointer.slice(word..2 * word)?.load_value::<usize>()?)
+        } else {
+            None
+        },
+    ))
 }
 
 /// `<[T] as Index<I>>::index` and `<[T] as IndexMut<I>>::index_mut`.

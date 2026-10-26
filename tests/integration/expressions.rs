@@ -144,6 +144,16 @@ const OVERFLOW_SUB_ASSIGN: &str = r#"
     }
     "#;
 
+/// A shift amount whose type differs from the value's, to exercise a `Shl<u8>` override
+/// rather than the `Shl<Self>` and `Shl<i32>` ones the other tests reach.
+const OVERFLOW_SHL: &str = r#"
+    fn main() {
+        let a = 1_u32;
+        let b = 32_u8;
+        println!("{}", a << b);
+    }
+    "#;
+
 fn run_with_overflow_checks(code: &str, enabled: bool) -> String {
     try_execute_common("main.rs", code, enabled, false, true).unwrap()
 }
@@ -170,6 +180,18 @@ fn subtraction_with_overflow_checks() {
 fn subtraction_without_overflow_checks() {
     let stdout = run_with_overflow_checks(OVERFLOW_SUB, false);
     assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
+}
+
+#[test]
+#[should_panic(expected = "attempt to shift left with overflow")]
+fn shift_with_overflow_checks() {
+    run_with_overflow_checks(OVERFLOW_SHL, true);
+}
+
+#[test]
+fn shift_without_overflow_checks() {
+    let stdout = run_with_overflow_checks(OVERFLOW_SHL, false);
+    assert_eq!(stdout, "1\n"); // The amount is taken modulo 32.
 }
 
 #[test]
