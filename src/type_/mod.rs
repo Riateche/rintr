@@ -649,6 +649,28 @@ pub fn pointer_byte_size(target: &Type) -> usize {
 /// For a slice the pointee type is returned as `[T; n]` rather than `[T]`,
 /// with `n` from the pointer's second word. Memory alone cannot carry the length
 /// because it wouldn't work for slices with zero-sized items.
+/// How many bytes the pointer in `memory` points at, from the pointer alone.
+///
+/// A wide pointer carries whatever its size depends on -- the element count for a slice,
+/// the byte length for a `str` -- so nothing is read through the address and a pointer that
+/// could not be followed still has a size. This is what `size_of_val` needs.
+pub fn pointee_byte_size(
+    memory: &MemoryRef,
+    target: &Type,
+    context: Definitions<'_>,
+) -> Result<usize> {
+    let word = size_of::<usize>();
+    match target {
+        Type::Slice(slice) => {
+            let count = memory.slice(word..2 * word)?.load_value::<usize>()?;
+            slice.byte_size_for_count(count, context)
+        }
+        // A `str`'s byte length is the length of its memory, with no element size to apply.
+        Type::Str => memory.slice(word..2 * word)?.load_value::<usize>(),
+        _ => target.byte_size(context),
+    }
+}
+
 pub fn load_pointee(
     memory: &MemoryRef,
     target: &Type,
@@ -657,20 +679,15 @@ pub fn load_pointee(
     let word = size_of::<usize>();
     // Sliced rather than loaded whole: `load_value::<usize>` wants exactly one word.
     let addr = memory.slice(..word)?.load_value::<usize>()?;
-    let (size, target) = match target {
+    let size = pointee_byte_size(memory, target, context)?;
+    // A slice is the one pointee that needs a sized stand-in to be a place: following the
+    // pointer yields the `[T; n]` whose length the pointer carried.
+    let target = match target {
         Type::Slice(slice) => {
             let count = memory.slice(word..2 * word)?.load_value::<usize>()?;
-            (
-                slice.byte_size_for_count(count, context)?,
-                ArrayType::new(slice.item().clone(), ConstParameterValue::from_usize(count)).into(),
-            )
+            ArrayType::new(slice.item().clone(), ConstParameterValue::from_usize(count)).into()
         }
-        // A `str` place needs no sized stand-in: its byte length is the length of its memory.
-        Type::Str => (
-            memory.slice(word..2 * word)?.load_value::<usize>()?,
-            Type::Str,
-        ),
-        _ => (target.byte_size(context)?, target.clone()),
+        target => target.clone(),
     };
     Ok((context.memory.load_ref(addr, size)?, target))
 }

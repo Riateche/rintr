@@ -2,10 +2,11 @@
 
 use {
     crate::{
-        Context, Error, ErrorId, ErrorLevel, Result,
+        Context, Error, ErrorId, ErrorLevel, Result, bail,
         builtins::{BuiltinFunctionInput, intrinsics::dispatch::type_param, override_fn},
         context::InterpreterContext,
         ensure,
+        error::undefined_behavior_spanless,
         execution::{MemoryRef, call_function},
         type_::Type,
     },
@@ -27,6 +28,29 @@ pub fn override_control_intrinsics(
         "core::intrinsics::const_eval_select",
         const_eval_select,
     )?;
+
+    // `black_box` is opaque to the optimizer and transparent to the value, and there is no
+    // optimizer here -- so it is the identity.
+    override_fn(context, "core::intrinsics::black_box", |input| {
+        input.ensure_arg_count(1, 1)?;
+        input.output_memory.set_from(&input.arguments[0].value)?;
+        Ok(input.output_memory.clone())
+    })?;
+    // `forget` takes its argument by value and then does not drop it, which is the whole
+    // point: the call site already marked the moved-from place uninitialized, so doing
+    // nothing here is what leaks the value.
+    override_fn(context, "core::intrinsics::forget", |input| {
+        input.ensure_arg_count(1, 1)?;
+        Ok(MemoryRef::empty())
+    })?;
+    // `hint::unreachable_unchecked`, which promises control never arrives.
+    override_fn(context, "core::intrinsics::unreachable", |input| {
+        input.ensure_arg_count(0, 0)?;
+        bail!(undefined_behavior_spanless(
+            "entered unreachable code",
+            input.context.error_level,
+        ))
+    })?;
     Ok(())
 }
 
