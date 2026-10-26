@@ -409,3 +409,246 @@ fn pointer_offset_overflow() {
     "
     );
 }
+
+/// `size_of_val` reads the size out of the pointer, so a wide one answers for its pointee
+/// without the address being followed. Alignment is always 1 here: primitives are laid out
+/// with an alignment of 1 and a composite takes the widest of its fields, so memory is
+/// packed without padding.
+#[test]
+fn size_and_align_of_val() {
+    assert_output(
+        r#"
+        fn main() {
+            let values = [1u32, 2, 3];
+            let slice: &[u32] = &values;
+            println!("{}", core::mem::size_of_val(&5i32));
+            println!("{}", core::mem::size_of_val("abcd"));
+            println!("{}", core::mem::size_of_val(slice));
+            println!("{}", core::mem::size_of_val(&values));
+            println!("{}", core::mem::align_of_val(&5i32));
+            println!("{}", core::mem::align_of_val(slice));
+        }
+        "#,
+        "
+        4
+        4
+        12
+        12
+        1
+        1
+        ",
+    );
+}
+
+/// `needs_drop` is `const { intrinsics::needs_drop::<T>() }`, so this also covers the
+/// intrinsic being reachable from a const block.
+#[test]
+fn needs_drop_follows_the_drop_glue() {
+    assert_output(
+        r#"
+        struct Plain(u32);
+        struct Droppy;
+        impl Drop for Droppy {
+            fn drop(&mut self) {}
+        }
+        struct Holder {
+            inner: Droppy,
+        }
+        fn main() {
+            println!("{}", core::mem::needs_drop::<u32>());
+            println!("{}", core::mem::needs_drop::<Plain>());
+            println!("{}", core::mem::needs_drop::<Droppy>());
+            println!("{}", core::mem::needs_drop::<Holder>());
+            println!("{}", core::mem::needs_drop::<[Droppy; 2]>());
+        }
+        "#,
+        "
+        false
+        false
+        true
+        true
+        true
+        ",
+    );
+}
+
+#[test]
+fn enum_variant_count() {
+    assert_output(
+        r#"
+        enum Three { A, B, C }
+        enum Empty {}
+        fn main() {
+            println!("{}", core::mem::variant_count::<Three>());
+            println!("{}", core::mem::variant_count::<Empty>());
+            println!("{}", core::mem::variant_count::<core::cmp::Ordering>());
+        }
+        "#,
+        "
+        3
+        0
+        3
+        ",
+    );
+}
+
+#[test]
+fn variant_count_of_a_non_enum() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", core::mem::variant_count::<u32>());
+        }
+        "#,
+        @"
+    Error: invalid monomorphization of `variant_count` intrinsic: expected an enum, found primitive type `u32`
+            ╭─[ core.rs:999:9 ]
+            │
+            │         const { intrinsics::variant_count::<T>() }
+            │                 ────────────────┬───────────────
+            │                                 ╰───────────────── invalid generic argument
+    ────────╯
+    "
+    );
+}
+
+/// `offset_of` takes the variant and field as ordinary values, which is how `rustc` lowers
+/// the `offset_of!` macro -- the macro itself is not supported yet, so this calls the
+/// intrinsic. Fields are packed, and an enum's variant data follows its discriminant.
+#[test]
+fn field_offsets() {
+    assert_output(
+        r#"
+        struct S { a: u8, b: u32, c: u8 }
+        enum E { A(u8), B(u32, u32) }
+        fn main() {
+            println!("{}", core::intrinsics::offset_of::<S>(0, 0));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", core::mem::size_of::<E>());
+            println!("{}", core::intrinsics::offset_of::<E>(1, 0));
+            println!("{}", core::intrinsics::offset_of::<E>(1, 1));
+        }
+        "#,
+        "
+        0
+        1
+        5
+        16
+        8
+        12
+        ",
+    );
+}
+
+#[test]
+fn type_names() {
+    // TODO: replace "crate" with actual crate name.
+    assert_output(
+        r#"
+        struct Wrapper<T>(T);
+        fn main() {
+            println!("{}", core::any::type_name::<u32>());
+            println!("{}", core::any::type_name::<&[u8]>());
+            println!("{}", core::any::type_name::<(u8, bool)>());
+            println!("{}", core::any::type_name::<str>());
+            println!("{}", core::any::type_name::<Wrapper<u8>>());
+            println!("{}", core::any::type_name::<u32>().len());
+        }
+        "#,
+        "
+        u32
+        &[u8]
+        (u8, bool)
+        str
+        crate::Wrapper<u8>
+        3
+        ",
+    );
+}
+
+#[test]
+fn black_box_is_the_identity() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", core::hint::black_box(5));
+            println!("{}", core::hint::black_box((1u8, 2u8)).1);
+        }
+        "#,
+        "
+        5
+        2
+        ",
+    );
+}
+
+/// `forget` takes its argument by value and then does not drop it. The call site has
+/// already marked the moved-from place uninitialized, so doing nothing is what leaks it --
+/// note the contrast with `eaten`, an ordinary function that drops at the end of its body.
+#[test]
+fn forget_does_not_drop() {
+    assert_output(
+        r#"
+        struct Loud(u8);
+        impl Drop for Loud {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+        fn eaten<T>(_value: T) {}
+        fn main() {
+            core::intrinsics::forget(Loud(1));
+            eaten(Loud(2));
+            println!("{}", 3);
+        }
+        "#,
+        "
+        2
+        3
+        ",
+    );
+}
+
+#[test]
+fn unreachable_is_undefined() {
+    assert_error!(
+        r#"
+        fn main() {
+            unsafe { core::intrinsics::unreachable() }
+        }
+        "#,
+        @"
+    Error: undefined behavior: entered unreachable code
+       ╭─[ main.rs:2:14 ]
+       │
+     2 │     unsafe { core::intrinsics::unreachable() }
+       │              ───────────────┬───────────────
+       │                             ╰───────────────── undefined behavior
+    ───╯
+    "
+    );
+}
+
+/// `assert_inhabited` guards `MaybeUninit::assume_init`: an uninhabited type has no value
+/// to assume.
+#[test]
+fn assert_inhabited_rejects_an_uninhabited_type() {
+    assert_error!(
+        r#"
+        enum Empty {}
+        fn main() {
+            core::intrinsics::assert_inhabited::<Empty>();
+        }
+        "#,
+        @"
+    Error: undefined behavior: producing a value of type `crate::Empty`
+       ╭─[ main.rs:3:5 ]
+       │
+     3 │     core::intrinsics::assert_inhabited::<Empty>();
+       │     ──────────────────────┬──────────────────────
+       │                           ╰──────────────────────── uninhabited type
+    ───╯
+    "
+    );
+}
