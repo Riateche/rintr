@@ -7,7 +7,11 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, bail,
-        builtins::{BuiltinFunctionInput, intrinsics::dispatch::type_param, override_fn},
+        builtins::{
+            BuiltinFunctionInput,
+            intrinsics::dispatch::{OrUb, ensure_or_ub, type_param},
+            override_fn,
+        },
         context::InterpreterContext,
         error::undefined_behavior_spanless,
         execution::MemoryRef,
@@ -24,7 +28,104 @@ pub fn override_ptr_intrinsics(context: &mut InterpreterContext) -> Result<()> {
         aggregate_raw_ptr,
     )?;
     override_fn(context, "core::intrinsics::ptr_metadata", ptr_metadata)?;
+    override_fn(context, "core::intrinsics::arith_offset", arith_offset)?;
+    override_fn(
+        context,
+        "core::intrinsics::ptr_offset_from",
+        ptr_offset_from,
+    )?;
+    override_fn(
+        context,
+        "core::intrinsics::ptr_offset_from_unsigned",
+        ptr_offset_from_unsigned,
+    )?;
+    override_fn(context, "core::intrinsics::ptr_mask", ptr_mask)?;
     Ok(())
+}
+
+/// `arith_offset(dst, offset)`: step a pointer by whole elements, wrapping.
+///
+/// This is what `ptr::wrapping_add` and `ptr::wrapping_offset` are for, so wrapping is the
+/// whole point: unlike [`offset`], an address computation that leaves the allocation is
+/// defined here, and only dereferencing the result would not be.
+fn arith_offset(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let stride = type_param(&input, 0)?.byte_size(input.context.definitions)?;
+    let address = input.arguments[0].value.load_value::<usize>()?;
+    let count = input.arguments[1].value.load_value::<isize>()?;
+    // Through the unsigned two's-complement representation, so that a negative count
+    // wraps rather than needing a signed multiply that could overflow.
+    let delta = count.cast_unsigned().wrapping_mul(stride);
+    input
+        .output_memory
+        .store_and_clone(&address.wrapping_add(delta))
+}
+
+/// `ptr_offset_from(ptr, base)`: how far apart two pointers are, in whole elements.
+fn ptr_offset_from(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let (distance, negative) = element_distance(&input, "ptr_offset_from")?;
+    let output = isize::try_from(distance)
+        .ok()
+        .and_then(|distance| {
+            if negative {
+                distance.checked_neg()
+            } else {
+                Some(distance)
+            }
+        })
+        .or_ub("the element distance in `ptr_offset_from` does not fit in an `isize`")?;
+    input.output_memory.store_and_clone(&output)
+}
+
+/// `ptr_offset_from_unsigned(ptr, base)`: as [`ptr_offset_from`], but `ptr` must not be
+/// before `base`. This is what gives a slice iterator its length.
+fn ptr_offset_from_unsigned(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let (distance, negative) = element_distance(&input, "ptr_offset_from_unsigned")?;
+    ensure_or_ub!(
+        !negative,
+        "`ptr_offset_from_unsigned` was given a pointer before its base"
+    );
+    input.output_memory.store_and_clone(&distance)
+}
+
+/// How far the first pointer argument is from the second, in whole elements, and which way.
+///
+/// Both intrinsics also require the two pointers to be in the same allocation. That is not
+/// checked: the stack is one buffer, so buffer identity would accept pointers into different
+/// locals while rejecting nothing a real program does on purpose.
+fn element_distance(input: &BuiltinFunctionInput<'_, '_, '_>, name: &str) -> Result<(usize, bool)> {
+    let pointee = type_param(input, 0)?;
+    let stride = pointee.byte_size(input.context.definitions)?;
+    // The public wrappers assert this before calling, so reaching it means the intrinsic
+    // was called directly -- with nothing a distance in elements could mean.
+    ensure_or_ub!(stride != 0, "`{name}` on the zero-sized type `{pointee}`");
+    let pointer = input.arguments[0].value.load_value::<usize>()?;
+    let base = input.arguments[1].value.load_value::<usize>()?;
+    let (distance, negative) = if pointer >= base {
+        (pointer - base, false)
+    } else {
+        (base - pointer, true)
+    };
+    ensure_or_ub!(
+        distance % stride == 0,
+        "the {distance}-byte distance given to `{name}` is not a multiple of the \
+         {stride}-byte size of `{pointee}`"
+    );
+    Ok((distance / stride, negative))
+}
+
+/// `ptr_mask(ptr, mask)`: keep only the masked bits of an address.
+///
+/// Of limited use here even though it is faithful: every layout's alignment is 1 and
+/// addresses are real host addresses, so masking one for alignment yields an address that
+/// names no live buffer.
+fn ptr_mask(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let address = input.arguments[0].value.load_value::<usize>()?;
+    let mask = input.arguments[1].value.load_value::<usize>()?;
+    input.output_memory.store_and_clone(&(address & mask))
 }
 
 /// `offset(dst, offset)` intrinsic: step a pointer by whole elements.
