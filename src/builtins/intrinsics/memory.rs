@@ -10,16 +10,19 @@
 //! allocation, a pointer into a buffer that has since been reused, and every provenance
 //! rule are *not* modelled, so those stay undetected here.
 
-use crate::{
-    Result,
-    builtins::{
-        BuiltinFunctionInput,
-        intrinsics::dispatch::{ensure_or_ub, overlaps, pointed_memory, type_param},
-        override_fn,
+use {
+    crate::{
+        Result,
+        builtins::{
+            BuiltinFunctionInput,
+            intrinsics::dispatch::{ensure_or_ub, overlaps, pointed_memory, type_param},
+            override_fn,
+        },
+        context::InterpreterContext,
+        execution::MemoryRef,
+        type_::{Type, load_pointee},
     },
-    context::InterpreterContext,
-    execution::MemoryRef,
-    type_::load_pointee,
+    std::cmp::Ordering,
 };
 
 pub fn override_memory_intrinsics(context: &mut InterpreterContext) -> Result<()> {
@@ -70,8 +73,54 @@ pub fn override_memory_intrinsics(context: &mut InterpreterContext) -> Result<()
         )?;
     }
 
+    override_fn(context, "core::intrinsics::compare_bytes", compare_bytes)?;
+    override_fn(context, "core::intrinsics::raw_eq", raw_eq)?;
+
     override_fn(context, "core::ptr::drop_in_place", drop_in_place)?;
     Ok(())
+}
+
+/// `compare_bytes(left, right, bytes)`: `memcmp`.
+fn compare_bytes(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(0, 3)?;
+    let count = input.arguments[2].value.load_value::<usize>()?;
+    let name = "compare_bytes";
+    let left = pointed_memory(
+        &input.arguments[0].value,
+        &Type::U8,
+        count,
+        name,
+        input.context,
+    )?;
+    let right = pointed_memory(
+        &input.arguments[1].value,
+        &Type::U8,
+        count,
+        name,
+        input.context,
+    )?;
+    let output: i32 = match left.compare_data(&right)? {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    };
+    input.output_memory.store_and_clone(&output)
+}
+
+/// `raw_eq(a, b)`: whether two values of the same type have the same bytes.
+///
+/// Real Rust calls this undefined for a type with padding, because the padding bytes have
+/// no value to compare. There is no padding here -- fields are packed -- but a value that
+/// was never initialized still has nothing to compare, and `data_equals` reports that as a
+/// failed read rather than as a UB error: the missing bytes are what went wrong.
+fn raw_eq(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(1, 2)?;
+    let pointee = type_param(&input, 0)?;
+    let name = "raw_eq";
+    let left = pointed_memory(&input.arguments[0].value, pointee, 1, name, input.context)?;
+    let right = pointed_memory(&input.arguments[1].value, pointee, 1, name, input.context)?;
+    let output = left.data_equals(&right)?;
+    input.output_memory.store_and_clone(&output)
 }
 
 /// `copy(src, dst, count)`: move `count` values from one place to another, optionally
