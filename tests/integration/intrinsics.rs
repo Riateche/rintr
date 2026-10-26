@@ -832,3 +832,85 @@ fn volatile_access_is_plain_access() {
         ",
     );
 }
+
+/// `compare_bytes` is `memcmp`. `core` reaches it through the specialized `SliceOrd` and
+/// `SlicePartialEq` traits, whose items do not resolve to an implementation yet, so
+/// comparing two slices or two `str`s is still out -- this calls the intrinsic.
+#[test]
+fn compare_bytes_orders_lexicographically() {
+    assert_output(
+        r#"
+        use core::intrinsics::compare_bytes;
+        fn main() {
+            let lower = [1u8, 2, 3];
+            let higher = [1u8, 2, 4];
+            unsafe {
+                println!("{}", compare_bytes(&lower[0], &higher[0], 3));
+                println!("{}", compare_bytes(&higher[0], &lower[0], 3));
+                println!("{}", compare_bytes(&lower[0], &lower[0], 3));
+                println!("{}", compare_bytes(&lower[0], &higher[0], 2));
+                println!("{}", compare_bytes(&lower[0], &higher[0], 0));
+            }
+        }
+        "#,
+        "
+        -1
+        1
+        0
+        0
+        0
+        ",
+    );
+}
+
+/// `raw_eq` compares two values of one type byte for byte, which is what a `derive`d
+/// `PartialEq` on a `BytewiseEq` type comes down to.
+#[test]
+fn raw_eq_compares_whole_values() {
+    assert_output(
+        r#"
+        struct Pair { a: u8, b: u32 }
+        fn main() {
+            let x = Pair { a: 1, b: 2 };
+            let same = Pair { a: 1, b: 2 };
+            let different = Pair { a: 1, b: 3 };
+            unsafe {
+                println!("{}", core::intrinsics::raw_eq(&x, &same));
+                println!("{}", core::intrinsics::raw_eq(&x, &different));
+                println!("{}", core::intrinsics::raw_eq(&x, &x));
+            }
+        }
+        "#,
+        "
+        true
+        false
+        true
+        ",
+    );
+}
+
+/// Every intrinsic taking a pointer and a count requires the whole range to be inside one
+/// allocation, so an address in no allocation at all is undefined behavior -- and is one of
+/// the two cases this memory model can actually tell.
+#[test]
+fn access_outside_any_allocation() {
+    assert_error!(
+        r#"
+        fn main() {
+            let bogus = 1usize as *const u8;
+            unsafe {
+                println!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
+            }
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: `compare_bytes` accessed 4 bytes at 0x1, which is not inside one allocation
+       ╭─[ main.rs:4:24 ]
+       │
+     4 │         println!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
+       │                        ────────────────────────┬───────────────────────
+       │                                                ╰───────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}

@@ -489,8 +489,11 @@ pub fn shift_amount(memory: &MemoryRef, type_: IntegerType) -> Result<Option<u32
 
 /// The memory holding `count` values of `pointee`, at the address the pointer holds.
 ///
-/// A byte count that overflows is undefined behaviour -- the real intrinsics all require
-/// the whole range to be one allocation, which an overflowing size cannot be.
+/// Every intrinsic that takes a pointer and a count requires the whole range to sit inside
+/// one allocation, so the two ways this can fail are both undefined behaviour in the
+/// program rather than a fault in the interpreter: a byte count that overflows cannot
+/// describe an allocation at all, and `Memory::load_ref` rejects an address in no live
+/// buffer or a range running off the end of one.
 pub fn pointed_memory(
     pointer: &MemoryRef,
     pointee: &Type,
@@ -503,7 +506,17 @@ pub fn pointed_memory(
         .checked_mul(stride)
         .or_ub(format_args!("the byte count of `{name}` overflowed"))?;
     let address = pointer.load_value::<usize>()?;
-    context.memory().load_ref(address, size)
+    // What `load_ref` would say adds nothing this message does not, and attaching it would
+    // drag its backtrace into the diagnostic.
+    context.memory().load_ref(address, size).map_err(|_| {
+        undefined_behavior_spanless(
+            format_args!(
+                "`{name}` accessed {size} bytes at {address:#x}, \
+                 which is not inside one allocation"
+            ),
+            ErrorLevel::Detailed,
+        )
+    })
 }
 
 /// Whether two pieces of memory overlap.

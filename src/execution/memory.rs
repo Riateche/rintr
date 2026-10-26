@@ -6,6 +6,7 @@ use {
     },
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
+        cmp::Ordering,
         collections::{BTreeMap, btree_map},
         ops::{Range, RangeBounds},
         sync::{Arc, LazyLock, Weak},
@@ -508,27 +509,51 @@ impl MemoryRef {
     }
 
     pub fn data_equals(&self, other: &MemoryRef) -> Result<bool> {
+        self.with_both_data(other, "data_equals", |a, b| a == b)
+    }
+
+    /// Order the bytes of two refs of the same length, lexicographically (`memcmp`).
+    pub fn compare_data(&self, other: &MemoryRef) -> Result<Ordering> {
+        self.with_both_data(other, "compare_data", |a, b| a.cmp(b))
+    }
+
+    /// Hand both refs' bytes to `f`, locking each buffer exactly once.
+    ///
+    /// The two refs may name the same buffer, which must then not be locked twice. Every
+    /// byte read has to be initialized: an uninitialized one has no value to compare, which
+    /// is what makes `raw_eq` reject a value carrying padding.
+    fn with_both_data<T>(
+        &self,
+        other: &MemoryRef,
+        name: &str,
+        f: impl FnOnce(&[u8], &[u8]) -> T,
+    ) -> Result<T> {
         ensure!(
             self.len() == other.len(),
             ErrorLevel::Detailed,
-            "MemoryRef::data_equals: len mismatch"
+            "MemoryRef::{name}: len mismatch"
         );
         if self.len() == 0 {
-            return Ok(true);
+            return Ok(f(&[], &[]));
         }
-        let output = if Weak::ptr_eq(&self.buffer, &other.buffer) {
+        if Weak::ptr_eq(&self.buffer, &other.buffer) {
             let buffer = self.lock_buffer()?;
             buffer.state.ensure_initialized(self.range.clone())?;
             buffer.state.ensure_initialized(other.range.clone())?;
-            buffer.data[self.range.clone()] == buffer.data[other.range.clone()]
+            Ok(f(
+                &buffer.data[self.range.clone()],
+                &buffer.data[other.range.clone()],
+            ))
         } else {
             let self_buffer = self.lock_buffer()?;
             self_buffer.state.ensure_initialized(self.range.clone())?;
             let other_buffer = other.lock_buffer()?;
             other_buffer.state.ensure_initialized(other.range.clone())?;
-            self_buffer.data[self.range.clone()] == other_buffer.data[other.range.clone()]
-        };
-        Ok(output)
+            Ok(f(
+                &self_buffer.data[self.range.clone()],
+                &other_buffer.data[other.range.clone()],
+            ))
+        }
     }
 
     pub fn data_equals_slice(&self, other: &[u8]) -> Result<bool> {
