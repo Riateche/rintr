@@ -271,6 +271,7 @@ impl WellKnownTraits {
 pub struct WellKnownTypes {
     pub control_flow: ScopePath,
     pub option: ScopePath,
+    pub ordering: ScopePath,
 }
 
 impl WellKnownTypes {
@@ -278,6 +279,7 @@ impl WellKnownTypes {
         Self {
             control_flow: type_("core::ops::control_flow::ControlFlow"),
             option: type_("core::option::Option"),
+            ordering: type_("core::cmp::Ordering"),
         }
     }
 
@@ -285,6 +287,7 @@ impl WellKnownTypes {
         vec![
             ("control_flow", &self.control_flow),
             ("option", &self.option),
+            ("ordering", &self.ordering),
         ]
     }
 }

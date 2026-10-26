@@ -1,6 +1,319 @@
 //! Intrinsics, reached through the `core` API that delegates to them.
+//!
+//! An intrinsic's own preconditions are checked by `core` before the call, and
+//! `ub_checks` is on in tests, so that check fires first and reports a panic rather than
+//! what the intrinsic would have said. Undefined-behavior cases therefore call
+//! `core::intrinsics::*` directly, which is the only way to reach the intrinsic's own
+//! diagnostic.
 
 use crate::{assert_error, runner::assert_output};
+
+/// `ctpop`, `ctlz`, `cttz`, `bswap` and `bitreverse`, through the methods that delegate to
+/// them. Each is defined for every integer width, so the dispatch is what is under test as
+/// much as the operation.
+#[test]
+fn integer_bit_counting_and_reordering() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 255u8.count_ones());
+            println!("{}", 0x0f0fu16.count_zeros());
+            println!("{}", 1u32.leading_zeros());
+            println!("{}", 0u32.leading_zeros());
+            println!("{}", (-1i16).leading_zeros());
+            println!("{}", 8u32.trailing_zeros());
+            println!("{}", 1u128.leading_zeros());
+            println!("{}", 0x1234u16.swap_bytes());
+            println!("{}", 1u8.reverse_bits());
+            println!("{}", 0x12345678u32.swap_bytes());
+        }
+        "#,
+        "
+        8
+        8
+        31
+        32
+        0
+        3
+        127
+        13330
+        128
+        2018915346
+        ",
+    );
+}
+
+/// The `_nonzero` variants exist so a backend can skip the zero case, which makes zero
+/// undefined rather than `BITS`.
+#[test]
+fn ctlz_nonzero_with_zero() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: `ctlz_nonzero` called with zero
+       ╭─[ main.rs:2:29 ]
+       │
+     2 │     println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
+       │                             ──────────────────┬─────────────────
+       │                                               ╰─────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn cttz_nonzero_with_zero() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: `cttz_nonzero` called with zero
+       ╭─[ main.rs:2:29 ]
+       │
+     2 │     println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
+       │                             ─────────────────┬─────────────────
+       │                                              ╰─────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+/// `wrapping_*` and `saturating_*` differ only in what they do at the edge, so they are
+/// worth seeing side by side.
+#[test]
+fn wrapping_and_saturating_arithmetic() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", i32::MAX.wrapping_add(1));
+            println!("{}", i32::MIN.wrapping_sub(1));
+            println!("{}", 0u8.wrapping_sub(1));
+            println!("{}", 16u8.wrapping_mul(16));
+            println!("{}", i32::MAX.saturating_add(1));
+            println!("{}", i32::MIN.saturating_sub(1));
+            println!("{}", 0u8.saturating_sub(1));
+            println!("{}", u128::MAX.wrapping_add(1));
+        }
+        "#,
+        "
+        -2147483648
+        2147483647
+        255
+        0
+        2147483647
+        -2147483648
+        0
+        0
+        ",
+    );
+}
+
+/// `checked_*` and `overflowing_*` both ask the `*_with_overflow` intrinsics.
+#[test]
+fn overflow_reporting_arithmetic() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 200u8.overflowing_add(100).0);
+            println!("{}", 200u8.overflowing_add(100).1);
+            println!("{}", 100u8.overflowing_sub(200).0);
+            println!("{}", 100u8.overflowing_sub(200).1);
+            println!("{}", 16u8.overflowing_mul(16).0);
+            println!("{}", 0u8.checked_sub(1).is_none());
+            println!("{}", 1u8.checked_sub(1).is_some());
+            println!("{}", i64::MIN.overflowing_sub(1).1);
+        }
+        "#,
+        "
+        44
+        true
+        156
+        true
+        0
+        true
+        true
+        true
+        ",
+    );
+}
+
+/// `rotate_left`/`rotate_right` have a body in `core`, but it reaches `unchecked_shl` and
+/// `unchecked_shr` through the funnel shifts.
+#[test]
+fn shifts_and_rotates() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 1u8.rotate_left(1));
+            println!("{}", 0x80u8.rotate_right(1));
+            println!("{}", 0x12345678u32.rotate_left(8));
+            println!("{}", 1u32.unbounded_shl(3));
+            println!("{}", 1u32.unbounded_shl(32));
+            println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 3u32) });
+            println!("{}", unsafe { core::intrinsics::unchecked_shr(16u8, 2u8) });
+        }
+        "#,
+        "
+        2
+        64
+        878082066
+        8
+        0
+        8
+        4
+        ",
+    );
+}
+
+/// `div_euclid` and `next_multiple_of` reach `exact_div` and `unchecked_div`.
+#[test]
+fn division_intrinsics() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 7u32.div_euclid(2));
+            println!("{}", (-7i32).div_euclid(2));
+            println!("{}", 7u32.rem_euclid(2));
+            println!("{}", unsafe { core::intrinsics::exact_div(12i32, 4) });
+            println!("{}", unsafe { core::intrinsics::unchecked_div(12u8, 5) });
+            println!("{}", unsafe { core::intrinsics::unchecked_rem(12u8, 5) });
+        }
+        "#,
+        "
+        3
+        -4
+        1
+        3
+        2
+        2
+        ",
+    );
+}
+
+/// `Ord::cmp` on an integer is one `three_way_compare`, whose result is an `Ordering`
+/// value the intrinsic has to build out of the enum's layout.
+#[test]
+fn integer_three_way_compare() {
+    assert_output(
+        r#"
+        use core::cmp::Ordering;
+        fn describe(ordering: Ordering) -> &'static str {
+            match ordering {
+                Ordering::Less => "less",
+                Ordering::Equal => "equal",
+                Ordering::Greater => "greater",
+            }
+        }
+        fn main() {
+            println!("{}", describe(1.cmp(&2)));
+            println!("{}", describe(2.cmp(&2)));
+            println!("{}", describe(3.cmp(&2)));
+            println!("{}", describe((-1i8).cmp(&1)));
+            println!("{}", describe(u64::MAX.cmp(&0)));
+            println!("{}", 3.max(7));
+            println!("{}", 3u8.min(7));
+        }
+        "#,
+        "
+        less
+        equal
+        greater
+        less
+        greater
+        7
+        3
+        ",
+    );
+}
+
+#[test]
+fn unchecked_add_overflow() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: overflow in `unchecked_add`
+       ╭─[ main.rs:2:29 ]
+       │
+     2 │     println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
+       │                             ────────────────────┬────────────────────
+       │                                                 ╰────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn unchecked_div_by_zero() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: division by zero or overflow in `unchecked_div`
+       ╭─[ main.rs:2:29 ]
+       │
+     2 │     println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
+       │                             ────────────────────┬───────────────────
+       │                                                 ╰───────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn unchecked_shl_out_of_range() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: shift amount out of range in `unchecked_shl`
+       ╭─[ main.rs:2:29 ]
+       │
+     2 │     println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
+       │                             ──────────────────────┬─────────────────────
+       │                                                   ╰─────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+/// `exact_div` promises the division leaves no remainder, so one is undefined behavior
+/// rather than a truncated quotient.
+#[test]
+fn exact_div_with_a_remainder() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: inexact division in `exact_div`: 7 is not a multiple of 2
+       ╭─[ main.rs:2:29 ]
+       │
+     2 │     println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
+       │                             ──────────────────┬─────────────────
+       │                                               ╰─────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
 
 /// `ptr::add`, `ptr::offset` and `ptr::sub` count whole elements, passing the count
 /// straight to the `offset` intrinsic, so the intrinsic is what has to scale it by the
