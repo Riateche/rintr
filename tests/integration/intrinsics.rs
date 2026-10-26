@@ -914,3 +914,160 @@ fn access_outside_any_allocation() {
     "#
     );
 }
+
+/// `arith_offset` backs `ptr::wrapping_add`, `wrapping_sub` and `wrapping_offset`. It
+/// scales by the pointee size like `offset` does, but wraps instead of reporting an
+/// out-of-range address: only dereferencing the result would be undefined.
+#[test]
+fn wrapping_pointer_arithmetic() {
+    assert_output(
+        r#"
+        fn main() {
+            let values = [1u32, 2, 3];
+            let base = &values[0] as *const u32;
+            let moved = base.wrapping_add(2);
+            println!("{}", moved as usize - base as usize);
+            println!("{}", unsafe { *moved });
+            println!("{}", moved.wrapping_sub(2) as usize == base as usize);
+            println!("{}", base.wrapping_offset(1) as usize - base as usize);
+            println!("{}", base.wrapping_add(1).wrapping_offset(-1) as usize == base as usize);
+        }
+        "#,
+        "
+        8
+        3
+        true
+        4
+        true
+        ",
+    );
+}
+
+/// `ptr_offset_from` and its unsigned form answer in whole elements, which is what gives a
+/// slice iterator its length. `ptr::offset_from` itself is still out of reach: its
+/// precondition check compares two raw pointers, and `core`'s `PartialOrd for *const T` has
+/// no built-in override and recurses.
+#[test]
+fn pointer_distance_in_elements() {
+    assert_output(
+        r#"
+        use core::intrinsics::{ptr_offset_from, ptr_offset_from_unsigned};
+        fn main() {
+            let values = [1u32, 2, 3, 4];
+            let base = &values[0] as *const u32;
+            unsafe {
+                let third = base.add(2);
+                println!("{}", ptr_offset_from(third, base));
+                println!("{}", ptr_offset_from(base, third));
+                println!("{}", ptr_offset_from(base, base));
+                println!("{}", ptr_offset_from_unsigned(third, base));
+            }
+        }
+        "#,
+        "
+        2
+        -2
+        0
+        2
+        ",
+    );
+}
+
+/// A distance that is not a whole number of elements cannot be one, so it is undefined
+/// rather than truncated.
+#[test]
+fn pointer_distance_that_is_not_a_whole_element() {
+    assert_error!(
+        r#"
+        fn main() {
+            let values = [1u32, 2];
+            let base = &values[0] as *const u32;
+            unsafe {
+                let shifted = (base as *const u8).add(1) as *const u32;
+                println!("{}", core::intrinsics::ptr_offset_from(shifted, base));
+            }
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: the 1-byte distance given to `ptr_offset_from` is not a multiple of the 4-byte size of `u32`
+       ╭─[ main.rs:6:24 ]
+       │
+     6 │         println!("{}", core::intrinsics::ptr_offset_from(shifted, base));
+       │                        ────────────────────────┬───────────────────────
+       │                                                ╰───────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn pointer_distance_before_the_base() {
+    assert_error!(
+        r#"
+        fn main() {
+            let values = [1u32, 2, 3];
+            let base = &values[0] as *const u32;
+            unsafe {
+                let third = base.add(2);
+                println!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
+            }
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: `ptr_offset_from_unsigned` was given a pointer before its base
+       ╭─[ main.rs:6:24 ]
+       │
+     6 │         println!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
+       │                        ───────────────────────────┬───────────────────────────
+       │                                                   ╰───────────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+/// The public wrappers assert against a zero-sized pointee before calling, so reaching the
+/// intrinsic with one means there is nothing a distance in elements could mean.
+#[test]
+fn pointer_distance_for_a_zero_sized_type() {
+    assert_error!(
+        r#"
+        struct Nothing;
+        fn main() {
+            let value = Nothing;
+            let pointer = &value as *const Nothing;
+            unsafe {
+                println!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
+            }
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: `ptr_offset_from` on the zero-sized type `crate::Nothing`
+       ╭─[ main.rs:6:24 ]
+       │
+     6 │         println!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
+       │                        ─────────────────────────┬─────────────────────────
+       │                                                 ╰─────────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
+
+/// `ptr_mask` keeps the masked bits of an address. Faithful but of limited use here: every
+/// layout's alignment is 1, so masking for alignment yields an address naming no allocation.
+#[test]
+fn pointer_masking() {
+    assert_output(
+        r#"
+        fn main() {
+            let value = 0u32;
+            let pointer = &value as *const u32;
+            println!("{}", core::intrinsics::ptr_mask(pointer, usize::MAX) as usize == pointer as usize);
+            println!("{}", core::intrinsics::ptr_mask(pointer, 0) as usize);
+        }
+        "#,
+        "
+        true
+        0
+        ",
+    );
+}
