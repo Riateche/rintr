@@ -11,7 +11,7 @@ use {
             BuiltinFunctionInput,
             intrinsics::dispatch::{
                 OrUb, ensure_or_ub, integer_param, override_int_binary, override_int_binary_pair,
-                override_int_shift, shift_amount, store_pair, with_integer_type,
+                override_int_shift, with_integer_type,
             },
             override_fn,
         },
@@ -19,7 +19,7 @@ use {
         ensure,
         execution::MemoryRef,
         layout::MemoryLayout,
-        type_::{EnumType, IntegerType, Type},
+        type_::{EnumType, Type},
         well_known::WELL_KNOWN,
     },
     std::cmp::Ordering,

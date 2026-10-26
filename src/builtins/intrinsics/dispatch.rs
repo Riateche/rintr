@@ -15,7 +15,7 @@ use {
         execution::{MemoryRef, MemoryStore},
         layout::FieldMemoryLayout,
         packages::Definitions,
-        type_::{IntegerType, Type},
+        type_::{FloatType, IntegerType, NumericType, Type},
     },
     std::fmt::Display,
 };
@@ -29,51 +29,51 @@ use {
 macro_rules! with_integer_type {
     ($type_:expr, |$T:ident| $body:expr) => {
         match $type_ {
-            IntegerType::I8 => {
+            $crate::type_::IntegerType::I8 => {
                 type $T = i8;
                 $body
             }
-            IntegerType::I16 => {
+            $crate::type_::IntegerType::I16 => {
                 type $T = i16;
                 $body
             }
-            IntegerType::I32 => {
+            $crate::type_::IntegerType::I32 => {
                 type $T = i32;
                 $body
             }
-            IntegerType::I64 => {
+            $crate::type_::IntegerType::I64 => {
                 type $T = i64;
                 $body
             }
-            IntegerType::I128 => {
+            $crate::type_::IntegerType::I128 => {
                 type $T = i128;
                 $body
             }
-            IntegerType::U8 => {
+            $crate::type_::IntegerType::U8 => {
                 type $T = u8;
                 $body
             }
-            IntegerType::U16 => {
+            $crate::type_::IntegerType::U16 => {
                 type $T = u16;
                 $body
             }
-            IntegerType::U32 => {
+            $crate::type_::IntegerType::U32 => {
                 type $T = u32;
                 $body
             }
-            IntegerType::U64 => {
+            $crate::type_::IntegerType::U64 => {
                 type $T = u64;
                 $body
             }
-            IntegerType::U128 => {
+            $crate::type_::IntegerType::U128 => {
                 type $T = u128;
                 $body
             }
-            IntegerType::ISize => {
+            $crate::type_::IntegerType::ISize => {
                 type $T = isize;
                 $body
             }
-            IntegerType::USize => {
+            $crate::type_::IntegerType::USize => {
                 type $T = usize;
                 $body
             }
@@ -81,6 +81,32 @@ macro_rules! with_integer_type {
     };
 }
 pub(super) use with_integer_type;
+
+/// Run `$body` with the type alias `$F` bound to the host type `$type_` names.
+///
+/// The counterpart of [`with_integer_type`] for the two float widths the host can compute
+/// with. `f16` and `f128` are unstable and unsupported.
+macro_rules! with_float_type {
+    ($type_:expr, $name:expr, |$F:ident| $body:expr) => {
+        match $type_ {
+            $crate::type_::FloatType::F32 => {
+                type $F = f32;
+                $body
+            }
+            $crate::type_::FloatType::F64 => {
+                type $F = f64;
+                $body
+            }
+            $crate::type_::FloatType::F16 | $crate::type_::FloatType::F128 => {
+                Err($crate::error::unsupported_spanless(
+                    ::std::format_args!("`{}` for `{}`", $name, $type_),
+                    $crate::ErrorLevel::Detailed,
+                ))
+            }
+        }
+    };
+}
+pub(super) use with_float_type;
 
 /// Fail with [`ErrorId::UndefinedBehavior`] unless the intrinsic's precondition holds.
 ///
@@ -106,13 +132,17 @@ pub(super) use ensure_or_ub;
 /// detects undefined behaviour are written the same way.
 macro_rules! override_int_unary {
     ($context:expr, $name:ident, |$x:ident: $T:ident| $body:expr) => {
-        crate::builtins::override_fn(
+        $crate::builtins::override_fn(
             $context,
             concat!("core::intrinsics::", stringify!($name)),
             |input| {
                 input.ensure_arg_count(1, 1)?;
-                let type_ = integer_param(&input, 0, stringify!($name))?;
-                with_integer_type!(type_, |$T| {
+                let type_ = $crate::builtins::intrinsics::dispatch::integer_param(
+                    &input,
+                    0,
+                    stringify!($name),
+                )?;
+                $crate::builtins::intrinsics::dispatch::with_integer_type!(type_, |$T| {
                     let $x = input.arguments[0].value.load_value::<$T>()?;
                     input.output_memory.store_and_clone(&($body)?)
                 })
@@ -125,13 +155,17 @@ pub(super) use override_int_unary;
 /// Register `core::intrinsics::$name` as an integer-generic `fn(T, T) -> R`.
 macro_rules! override_int_binary {
     ($context:expr, $name:ident, |$a:ident, $b:ident: $T:ident| $body:expr) => {
-        crate::builtins::override_fn(
+        $crate::builtins::override_fn(
             $context,
             concat!("core::intrinsics::", stringify!($name)),
             |input| {
                 input.ensure_arg_count(1, 2)?;
-                let type_ = integer_param(&input, 0, stringify!($name))?;
-                with_integer_type!(type_, |$T| {
+                let type_ = $crate::builtins::intrinsics::dispatch::integer_param(
+                    &input,
+                    0,
+                    stringify!($name),
+                )?;
+                $crate::builtins::intrinsics::dispatch::with_integer_type!(type_, |$T| {
                     let $a = input.arguments[0].value.load_value::<$T>()?;
                     let $b = input.arguments[1].value.load_value::<$T>()?;
                     input.output_memory.store_and_clone(&($body)?)
@@ -145,17 +179,21 @@ pub(super) use override_int_binary;
 /// Register `core::intrinsics::$name` as an integer-generic `fn(T, T) -> (T, bool)`.
 macro_rules! override_int_binary_pair {
     ($context:expr, $name:ident, |$a:ident, $b:ident: $T:ident| $body:expr) => {
-        crate::builtins::override_fn(
+        $crate::builtins::override_fn(
             $context,
             concat!("core::intrinsics::", stringify!($name)),
             |input| {
                 input.ensure_arg_count(1, 2)?;
-                let type_ = integer_param(&input, 0, stringify!($name))?;
-                with_integer_type!(type_, |$T| {
+                let type_ = $crate::builtins::intrinsics::dispatch::integer_param(
+                    &input,
+                    0,
+                    stringify!($name),
+                )?;
+                $crate::builtins::intrinsics::dispatch::with_integer_type!(type_, |$T| {
                     let $a = input.arguments[0].value.load_value::<$T>()?;
                     let $b = input.arguments[1].value.load_value::<$T>()?;
                     let (value, overflowed) = ($body)?;
-                    store_pair(
+                    $crate::builtins::intrinsics::dispatch::store_pair(
                         input.output_memory,
                         input.fn_type.return_type(),
                         &value,
@@ -176,15 +214,26 @@ pub(super) use override_int_binary_pair;
 /// body only has to say what counts as in range for its own `$T`.
 macro_rules! override_int_shift {
     ($context:expr, $name:ident, |$a:ident, $shift:ident: $T:ident| $body:expr) => {
-        crate::builtins::override_fn(
+        $crate::builtins::override_fn(
             $context,
             concat!("core::intrinsics::", stringify!($name)),
             |input| {
                 input.ensure_arg_count(2, 2)?;
-                let type_ = integer_param(&input, 0, stringify!($name))?;
-                let shift_type = integer_param(&input, 1, stringify!($name))?;
-                let $shift = shift_amount(&input.arguments[1].value, shift_type)?;
-                with_integer_type!(type_, |$T| {
+                let type_ = $crate::builtins::intrinsics::dispatch::integer_param(
+                    &input,
+                    0,
+                    stringify!($name),
+                )?;
+                let shift_type = $crate::builtins::intrinsics::dispatch::integer_param(
+                    &input,
+                    1,
+                    stringify!($name),
+                )?;
+                let $shift = $crate::builtins::intrinsics::dispatch::shift_amount(
+                    &input.arguments[1].value,
+                    shift_type,
+                )?;
+                $crate::builtins::intrinsics::dispatch::with_integer_type!(type_, |$T| {
                     let $a = input.arguments[0].value.load_value::<$T>()?;
                     input.output_memory.store_and_clone(&($body)?)
                 })
@@ -193,6 +242,117 @@ macro_rules! override_int_shift {
     };
 }
 pub(super) use override_int_shift;
+
+/// Register `core::intrinsics::$name` as a float-generic `fn(F) -> R`.
+macro_rules! override_float_unary {
+    ($context:expr, $name:ident, |$x:ident: $F:ident| $body:expr) => {
+        $crate::builtins::override_fn(
+            $context,
+            concat!("core::intrinsics::", stringify!($name)),
+            |input| {
+                input.ensure_arg_count(1, 1)?;
+                let type_ = $crate::builtins::intrinsics::dispatch::float_param(
+                    &input,
+                    0,
+                    stringify!($name),
+                )?;
+                $crate::builtins::intrinsics::dispatch::with_float_type!(
+                    type_,
+                    stringify!($name),
+                    |$F| {
+                        let $x = input.arguments[0].value.load_value::<$F>()?;
+                        input.output_memory.store_and_clone(&($body)?)
+                    }
+                )
+            },
+        )?
+    };
+}
+pub(super) use override_float_unary;
+
+/// Register `core::intrinsics::$name` as a float-generic `fn(F, F) -> R`.
+macro_rules! override_float_binary {
+    ($context:expr, $name:ident, |$a:ident, $b:ident: $F:ident| $body:expr) => {
+        $crate::builtins::override_fn(
+            $context,
+            concat!("core::intrinsics::", stringify!($name)),
+            |input| {
+                input.ensure_arg_count(1, 2)?;
+                let type_ = $crate::builtins::intrinsics::dispatch::float_param(
+                    &input,
+                    0,
+                    stringify!($name),
+                )?;
+                $crate::builtins::intrinsics::dispatch::with_float_type!(
+                    type_,
+                    stringify!($name),
+                    |$F| {
+                        let $a = input.arguments[0].value.load_value::<$F>()?;
+                        let $b = input.arguments[1].value.load_value::<$F>()?;
+                        input.output_memory.store_and_clone(&($body)?)
+                    }
+                )
+            },
+        )?
+    };
+}
+pub(super) use override_float_binary;
+
+/// Register `core::intrinsics::$base f32` and `core::intrinsics::$base f64` at once.
+///
+/// Most float intrinsics come as a pair naming the width in the symbol rather than in a
+/// generic argument, and `$body` is expanded once per width: `|x| x.sqrt()` resolves to
+/// `f32::sqrt` in one expansion and `f64::sqrt` in the other, so the two are one line here.
+///
+/// Every argument is the float itself. A pair that mixes in another type -- `powi`, whose
+/// exponent is an `i32` -- names its widths through [`override_concrete_fn`] instead.
+macro_rules! override_float_pair {
+    ($context:expr, $base:literal, |$($arg:ident),+| $body:expr) => {
+        $crate::builtins::intrinsics::dispatch::override_concrete_fn!(
+            $context, concat!($base, "f32"), |$($arg: f32),+| $body
+        );
+        $crate::builtins::intrinsics::dispatch::override_concrete_fn!(
+            $context, concat!($base, "f64"), |$($arg: f64),+| $body
+        );
+    };
+}
+pub(super) use override_float_pair;
+
+/// Register `core::intrinsics::$name`, an intrinsic with no generic arguments.
+///
+/// Each argument is loaded at the type the pattern gives it, and the body's value is
+/// stored. Unlike the generic families there is no dispatch to do, so the body is written
+/// once against concrete types.
+macro_rules! override_concrete_fn {
+    ($context:expr, $name:expr, |$($arg:ident: $ty:ty),+| $body:expr) => {
+        $crate::builtins::override_fn(
+            $context,
+            concat!("core::intrinsics::", $name),
+            |input| {
+                $crate::ensure!(
+                    input.params.is_empty(),
+                    $crate::ErrorLevel::Detailed,
+                    "`{}` takes no generic arguments",
+                    $name
+                );
+                // The slice pattern is what checks the argument count: it names one
+                // binding per parameter the body declared.
+                let [$($arg),+] = input.arguments.as_slice() else {
+                    $crate::bail!(
+                        $crate::ErrorLevel::Detailed,
+                        "wrong number of arguments to `{}`",
+                        $name
+                    );
+                };
+                $(
+                    let $arg = $arg.value.load_value::<$ty>()?;
+                )+
+                input.output_memory.store_and_clone(&($body))
+            },
+        )?
+    };
+}
+pub(super) use override_concrete_fn;
 
 /// The intrinsic's `index`-th generic argument, required to be a type.
 pub fn type_param<'a>(
@@ -224,6 +384,32 @@ pub fn integer_param(
                 format!(
                     "invalid monomorphization of `{name}` intrinsic: \
                      expected basic integer type, found {}",
+                    type_.description_for_error()
+                ),
+                "invalid generic argument",
+                input.context.error_level,
+            )
+        })
+}
+
+/// The intrinsic's `index`-th generic argument, required to be a primitive float type.
+pub fn float_param(
+    input: &BuiltinFunctionInput<'_, '_, '_>,
+    index: usize,
+    name: &str,
+) -> Result<FloatType> {
+    let type_ = type_param(input, index)?;
+    type_
+        .as_numeric()
+        .and_then(NumericType::as_float)
+        .copied()
+        .ok_or_else(|| {
+            Error::new(
+                ErrorId::InvalidMonomorphization,
+                input.call_span,
+                format!(
+                    "invalid monomorphization of `{name}` intrinsic: \
+                     expected basic float type, found {}",
                     type_.description_for_error()
                 ),
                 "invalid generic argument",
