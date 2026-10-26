@@ -12,7 +12,7 @@ use {
         definitions::ParameterValue,
         ensure,
         error::undefined_behavior_spanless,
-        execution::{MemoryRef, MemoryStore},
+        execution::{ExecutionContext, MemoryRef, MemoryStore},
         layout::FieldMemoryLayout,
         packages::Definitions,
         type_::{FloatType, IntegerType, NumericType, Type},
@@ -485,4 +485,31 @@ pub fn shift_amount(memory: &MemoryRef, type_: IntegerType) -> Result<Option<u32
     with_integer_type!(type_, |Amount| {
         Ok(u32::try_from(memory.load_value::<Amount>()?).ok())
     })
+}
+
+/// The memory holding `count` values of `pointee`, at the address the pointer holds.
+///
+/// A byte count that overflows is undefined behaviour -- the real intrinsics all require
+/// the whole range to be one allocation, which an overflowing size cannot be.
+pub fn pointed_memory(
+    pointer: &MemoryRef,
+    pointee: &Type,
+    count: usize,
+    name: &str,
+    context: &ExecutionContext<'_, '_>,
+) -> Result<MemoryRef> {
+    let stride = pointee.byte_size(context.definitions)?;
+    let size = count
+        .checked_mul(stride)
+        .or_ub(format_args!("the byte count of `{name}` overflowed"))?;
+    let address = pointer.load_value::<usize>()?;
+    context.memory().load_ref(address, size)
+}
+
+/// Whether two pieces of memory overlap.
+///
+/// Addresses are real host addresses and two live buffers never overlap, so comparing the
+/// address ranges answers exactly. An empty range overlaps nothing, whatever it points at.
+pub fn overlaps(a: &MemoryRef, b: &MemoryRef) -> bool {
+    a.len() != 0 && b.len() != 0 && a.addr() < b.addr() + b.len() && b.addr() < a.addr() + a.len()
 }
