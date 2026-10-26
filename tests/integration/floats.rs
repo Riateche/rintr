@@ -1,9 +1,8 @@
-//! Float intrinsics, reached through the `core` API that delegates to them.
+//! Float operators, and the intrinsics reached through the `core` API that delegates to them.
 //!
-//! `core`'s own float operator impls are defined in terms of the operator being resolved
-//! (`fn neg(self) -> f64 { -self }`) and have no built-in override, so arithmetic,
-//! comparison and even a unary minus on a float recurse without bound. A negative value
-//! therefore comes from `from_bits`, which is a `transmute`, rather than from `-1.5`.
+//! `core` writes each float operator in terms of itself (`fn neg(self) -> f64 { -self }`),
+//! so every one of them needs a built-in override to terminate. `println!` renders values
+//! `Debug`-style, which is why a whole float keeps its `.0`.
 //!
 //! The transcendental functions have no public wrapper in `core` -- `f64::exp` and friends
 //! live in `std`, which the interpreter does not load -- so those are called as intrinsics.
@@ -75,12 +74,16 @@ fn float_transcendentals() {
 }
 
 /// `fabs` is generic over the float type; `copysign` is a concrete pair.
+///
+/// `from_bits` still appears once, to keep the transmute itself covered: a negative zero
+/// is the one sign a literal cannot pin down, since `-0.0` is a negation of a literal
+/// rather than a literal of its own.
 #[test]
 fn float_sign_operations() {
     assert_output(
         r#"
         fn main() {
-            let negative = f64::from_bits(0xBFF8000000000000);
+            let negative = -1.5f64;
             println!("{}", negative);
             println!("{}", negative.abs());
             println!("{}", core::intrinsics::fabs(3.5f32));
@@ -98,6 +101,190 @@ fn float_sign_operations() {
         -1.0
         -1.0
         -2.5
+        ",
+    );
+}
+
+#[test]
+fn float_arithmetic() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 1.5f64 + 2.25);
+            println!("{}", 1.5f64 - 2.0);
+            println!("{}", 1.5f64 * 2.0);
+            println!("{}", 3.0f64 / 2.0);
+            println!("{}", 7.5f64 % 2.0);
+            println!("{}", 1.5f32 + 2.25);
+            println!("{}", 3.0f32 / 2.0);
+            println!("{}", 7.5f32 % 2.0);
+        }
+        "#,
+        "
+        3.75
+        -0.5
+        3.0
+        1.5
+        1.5
+        3.75
+        1.5
+        1.5
+        ",
+    );
+}
+
+#[test]
+fn float_negation() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", -1.5f64);
+            println!("{}", -(-1.5f64));
+            println!("{}", -2.5f32);
+            let x = 4.0f64;
+            println!("{}", -x);
+        }
+        "#,
+        "
+        -1.5
+        1.5
+        -2.5
+        -4.0
+        ",
+    );
+}
+
+#[test]
+fn float_compound_assignment() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 1.5f64;
+            x += 2.5;
+            println!("{}", x);
+            x -= 0.5;
+            println!("{}", x);
+            x *= 4.0;
+            println!("{}", x);
+            x /= 2.0;
+            println!("{}", x);
+            x %= 4.0;
+            println!("{}", x);
+
+            let mut y = 1.5f32;
+            y += 2.5;
+            println!("{}", y);
+        }
+        "#,
+        "
+        4.0
+        3.5
+        14.0
+        7.0
+        3.0
+        4.0
+        ",
+    );
+}
+
+#[test]
+fn float_comparison() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 1.5f64 == 1.5);
+            println!("{}", 1.5f64 == 2.0);
+            println!("{}", 1.5f64 != 2.0);
+            println!("{}", 1.5f64 < 2.0);
+            println!("{}", 1.5f64 <= 1.5);
+            println!("{}", 1.5f64 > 2.0);
+            println!("{}", 1.5f64 >= 1.5);
+            println!("{}", 1.5f32 < 2.0);
+        }
+        "#,
+        "
+        true
+        false
+        true
+        true
+        true
+        false
+        true
+        true
+        ",
+    );
+}
+
+/// A NaN is unequal to itself and unordered against everything, which is exactly why
+/// `PartialOrd` and not `Ord` is the trait `core` implements. `is_nan` is `self != self`,
+/// so it rests on the same override.
+#[test]
+fn float_comparison_with_nan() {
+    assert_output(
+        r#"
+        fn main() {
+            let nan = f64::from_bits(0x7FF8000000000000);
+            println!("{}", nan == nan);
+            println!("{}", nan != nan);
+            println!("{}", nan < 1.0);
+            println!("{}", nan > 1.0);
+            println!("{}", nan >= nan);
+            println!("{}", nan.is_nan());
+        }
+        "#,
+        "
+        false
+        true
+        false
+        false
+        false
+        true
+        ",
+    );
+}
+
+/// No override here chooses between a checked and a wrapping form the way the integer ones
+/// do: a float has nothing to overflow into but an infinity, and dividing by zero is a
+/// defined operation rather than a panic.
+#[test]
+fn float_division_by_zero_is_infinite() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 1.0f64 / 0.0);
+            println!("{}", -1.0f64 / 0.0);
+            println!("{}", (0.0f64 / 0.0).is_nan());
+            println!("{}", 1.0f32 / 0.0);
+        }
+        "#,
+        "
+        inf
+        -inf
+        true
+        inf
+        ",
+    );
+}
+
+/// `min` and `max` are `minimum_number_nsz_f64`/`maximum_number_nsz_f64`, whose bodies in
+/// `core` are written with `is_nan` and `<=` -- so they need no intrinsic of their own, only
+/// the comparison overrides underneath them.
+#[test]
+fn float_min_and_max() {
+    assert_output(
+        r#"
+        fn main() {
+            println!("{}", 1.5f64.min(2.0));
+            println!("{}", 1.5f64.max(2.0));
+            println!("{}", (-1.5f64).min(2.0));
+            println!("{}", 1.5f32.max(2.0));
+        }
+        "#,
+        "
+        1.5
+        2.0
+        -1.5
+        2.0
         ",
     );
 }

@@ -11,7 +11,7 @@ use {
             BuiltinFunctionInput,
             intrinsics::dispatch::{
                 OrUb, ensure_or_ub, integer_param, override_int_binary, override_int_binary_pair,
-                override_int_shift, with_integer_type,
+                override_int_shift, type_param, with_integer_type,
             },
             override_fn,
         },
@@ -19,7 +19,7 @@ use {
         ensure,
         execution::MemoryRef,
         layout::MemoryLayout,
-        type_::{EnumType, Type},
+        type_::{EnumType, IntegerType, Type},
         well_known::WELL_KNOWN,
     },
     std::cmp::Ordering,
@@ -164,13 +164,26 @@ fn unit_variant_bytes(type_: &Type, layout: &MemoryLayout, variant: &str) -> Res
     Ok(bytes)
 }
 
-/// `three_way_compare(lhs, rhs)`: `Ord::cmp` for the primitive integers, in one step.
+/// The integer type `three_way_compare` compares at.
+///
+/// `ord_impl!` writes `Ord` for `char` as well as for the integers, so the intrinsic has to
+/// accept it. A `char` is ordered by code point, which is `u32` order over the same four
+/// bytes, so it compares as a `u32` rather than earning an arm of its own.
+fn three_way_compare_type(input: &BuiltinFunctionInput<'_, '_, '_>) -> Result<IntegerType> {
+    if type_param(input, 0)? == &Type::CHAR {
+        return Ok(IntegerType::U32);
+    }
+    integer_param(input, 0, "three_way_compare")
+}
+
+/// `three_way_compare(lhs, rhs)`: `Ord::cmp` for the primitive integers and `char`, in one
+/// step.
 fn three_way_compare(
     input: BuiltinFunctionInput<'_, '_, '_>,
     ordering_bytes: &OrderingBytes,
 ) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 2)?;
-    let type_ = integer_param(&input, 0, "three_way_compare")?;
+    let type_ = three_way_compare_type(&input)?;
     let ordering = with_integer_type!(type_, |T| {
         let lhs = input.arguments[0].value.load_value::<T>()?;
         let rhs = input.arguments[1].value.load_value::<T>()?;
