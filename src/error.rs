@@ -224,6 +224,7 @@ pub enum ErrorId {
     InvalidNumberOfArguments,
     TypeMismatch,
     Unsupported,
+    UndefinedBehavior,
     Tokenizer,
     KeywordNotAtStartOfPath,
     KeywordInGlobalPath,
@@ -743,6 +744,18 @@ pub fn unsupported(span: &impl Spanned, what: impl Display, level: ErrorLevel) -
         span,
         format!("unsupported {what}"),
         "unsupported",
+        level,
+    )
+}
+
+/// The program did something Rust calls undefined behaviour, and we caught it.
+///
+/// [`override_fn`](crate::builtins) adds the call span on the way out, via [`Error::or_span`].
+pub fn undefined_behavior_spanless(what: impl Display, level: ErrorLevel) -> Error {
+    Error::new_spanless_with_secondary(
+        ErrorId::UndefinedBehavior,
+        format!("undefined behavior: {what}"),
+        "undefined behavior",
         level,
     )
 }

@@ -753,11 +753,20 @@ impl TraitImplOverride {
     }
 }
 
+/// Replace the body of a `core`, `alloc` or `std` function with a native implementation.
+///
+/// The implementation's errors are handed the call span on the way out, so one built in
+/// deep in `core` reports the user's call site rather than nothing. A detail that already
+/// named a location keeps it -- see [`Error::or_span`].
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
     f: impl Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
 ) -> Result<()> {
+    let f = move |input: BuiltinFunctionInput<'_, '_, '_>| {
+        let call_span = input.call_span;
+        f(input).or_err_span(call_span)
+    };
     let mut syn_path =
         syn::parse_str::<syn::Path>(path).context(ErrorLevel::Detailed, "invalid built-in path")?;
     ensure!(
