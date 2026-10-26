@@ -6,7 +6,10 @@
 //! `core::intrinsics::*` directly, which is the only way to reach the intrinsic's own
 //! diagnostic.
 
-use crate::{assert_error, runner::assert_output};
+use crate::{
+    assert_error,
+    runner::{assert_output, try_execute_common},
+};
 
 /// `ctpop`, `ctlz`, `cttz`, `bswap` and `bitreverse`, through the methods that delegate to
 /// them. Each is defined for every integer width, so the dispatch is what is under test as
@@ -1129,4 +1132,23 @@ fn slice_element_pointer_out_of_range() {
     ───╯
     "#
     );
+}
+
+/// `overflow_checks` reports how the program being run was configured, the way `ub_checks`
+/// does. Left to its own source it answers `true` always: it is written as
+/// `cfg!(debug_assertions)`, which was already resolved when `core` was bundled, so it would
+/// answer for the bundler instead. `core::range`'s iterators are the only thing in `core`
+/// that consult it, choosing between a checked step and one that panics on overflow.
+#[test]
+fn overflow_checks_reports_the_configuration() {
+    let code = r#"
+        fn main() {
+            println!("{}", core::intrinsics::overflow_checks());
+        }
+        "#;
+    for enabled in [true, false] {
+        let stdout =
+            try_execute_common("main.rs", code, enabled, false, true).expect("execution failed");
+        assert_eq!(stdout, format!("{enabled}\n"));
+    }
 }

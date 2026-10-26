@@ -16,9 +16,13 @@ mod type_info;
 
 use crate::{Result, context::InterpreterContext};
 
-pub fn override_intrinsics(context: &mut InterpreterContext, ub_checks: bool) -> Result<()> {
+pub fn override_intrinsics(
+    context: &mut InterpreterContext,
+    overflow_checks: bool,
+    ub_checks: bool,
+) -> Result<()> {
     allocator::override_allocator_intrinsics(context)?;
-    control::override_control_intrinsics(context, ub_checks)?;
+    control::override_control_intrinsics(context, overflow_checks, ub_checks)?;
     int_bits::override_int_bits_intrinsics(context)?;
     int_arith::override_int_arith_intrinsics(context)?;
     float::override_float_intrinsics(context)?;
