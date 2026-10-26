@@ -5,15 +5,19 @@
 //! per intrinsic: [`with_integer_type`] expands a body for every integer type, and the
 //! `override_int_*` macros turn a one-expression body into a registered built-in.
 
-use crate::{
-    Context, Error, ErrorId, ErrorLevel, Result,
-    builtins::BuiltinFunctionInput,
-    definitions::ParameterValue,
-    ensure,
-    execution::{MemoryRef, MemoryStore},
-    layout::FieldMemoryLayout,
-    packages::Definitions,
-    type_::{IntegerType, Type},
+use {
+    crate::{
+        Context, Error, ErrorId, ErrorLevel, Result,
+        builtins::BuiltinFunctionInput,
+        definitions::ParameterValue,
+        ensure,
+        error::undefined_behavior_spanless,
+        execution::{MemoryRef, MemoryStore},
+        layout::FieldMemoryLayout,
+        packages::Definitions,
+        type_::{IntegerType, Type},
+    },
+    std::fmt::Display,
 };
 
 /// Run `$body` with the type alias `$T` bound to the host type `$type_` names.
@@ -165,6 +169,31 @@ macro_rules! override_int_binary_pair {
 }
 pub(super) use override_int_binary_pair;
 
+/// Register `core::intrinsics::$name` as `fn(T, U) -> T`, with `U` an integer type of its
+/// own -- the shift intrinsics, whose two generic arguments need not agree.
+///
+/// `$shift` binds to the amount as an `Option<u32>` produced by [`shift_amount`], so the
+/// body only has to say what counts as in range for its own `$T`.
+macro_rules! override_int_shift {
+    ($context:expr, $name:ident, |$a:ident, $shift:ident: $T:ident| $body:expr) => {
+        crate::builtins::override_fn(
+            $context,
+            concat!("core::intrinsics::", stringify!($name)),
+            |input| {
+                input.ensure_arg_count(2, 2)?;
+                let type_ = integer_param(&input, 0, stringify!($name))?;
+                let shift_type = integer_param(&input, 1, stringify!($name))?;
+                let $shift = shift_amount(&input.arguments[1].value, shift_type)?;
+                with_integer_type!(type_, |$T| {
+                    let $a = input.arguments[0].value.load_value::<$T>()?;
+                    input.output_memory.store_and_clone(&($body)?)
+                })
+            },
+        )?
+    };
+}
+pub(super) use override_int_shift;
+
 /// The intrinsic's `index`-th generic argument, required to be a type.
 pub fn type_param<'a>(
     input: &'a BuiltinFunctionInput<'_, '_, '_>,
@@ -240,4 +269,34 @@ fn field_memory(memory: &MemoryRef, field: &FieldMemoryLayout) -> Result<MemoryR
         .size
         .context(ErrorLevel::Detailed, "unsized field")?;
     memory.slice(field.offset..field.offset + size)
+}
+
+/// Map `None` to an undefined behavior error.
+pub trait OrUb<T>: Sized {
+    /// If `self` is `None`, returns an undefined behavior error. Otherwise, returns `Ok` with the inner value.
+    ///
+    /// See [`ensure_or_ub`] for the condition-shaped counterpart.
+    fn or_ub(self, what: impl Display) -> Result<T>;
+}
+
+impl<T> OrUb<T> for Option<T> {
+    fn or_ub(self, what: impl Display) -> Result<T> {
+        self.ok_or_else(|| undefined_behavior_spanless(what, ErrorLevel::Detailed))
+    }
+}
+
+/// The bit count a shift intrinsic was given, or `None` if the operand is not one.
+///
+/// The amount arrives as its own integer type, so it is decoded here rather than by
+/// dispatching a second time over all twelve. A negative or oversized value has no bit
+/// count, and is already out of range for every type being shifted.
+#[allow(
+    clippy::useless_conversion,
+    clippy::unnecessary_fallible_conversions,
+    reason = "the conversion only cannot fail in the arms no wider than `u32`"
+)]
+pub fn shift_amount(memory: &MemoryRef, type_: IntegerType) -> Result<Option<u32>> {
+    with_integer_type!(type_, |Amount| {
+        Ok(u32::try_from(memory.load_value::<Amount>()?).ok())
+    })
 }
