@@ -40,7 +40,39 @@ pub fn override_ptr_intrinsics(context: &mut InterpreterContext) -> Result<()> {
         ptr_offset_from_unsigned,
     )?;
     override_fn(context, "core::intrinsics::ptr_mask", ptr_mask)?;
+    override_fn(
+        context,
+        "core::intrinsics::slice_get_unchecked",
+        slice_get_unchecked,
+    )?;
     Ok(())
+}
+
+/// `slice_get_unchecked(slice_ptr, index)`: a pointer to one element, unchecked.
+///
+/// Real Rust calls an out-of-range index undefined: a backend is
+/// allowed to skip the bounds check.
+///
+/// The generic arguments are `[ItemPtr, SlicePtr, T]`; only `T` matters, since the two
+/// pointer types differ from each other and from the result only in what they point at.
+fn slice_get_unchecked(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
+    input.ensure_arg_count(3, 2)?;
+    let item = type_param(&input, 2)?;
+    let stride = item.byte_size(input.context.definitions)?;
+    let word = size_of::<usize>();
+    let slice = &input.arguments[0].value;
+    let address = slice.slice(..word)?.load_value::<usize>()?;
+    let length = slice.slice(word..2 * word)?.load_value::<usize>()?;
+    let index = input.arguments[1].value.load_value::<usize>()?;
+    ensure_or_ub!(
+        index < length,
+        "`slice_get_unchecked` was given index {index} for a slice of length {length}"
+    );
+    let output = index
+        .checked_mul(stride)
+        .and_then(|offset| address.checked_add(offset))
+        .or_ub("the address computation in `slice_get_unchecked` overflowed")?;
+    input.output_memory.store_and_clone(&output)
 }
 
 /// `arith_offset(dst, offset)`: step a pointer by whole elements, wrapping.

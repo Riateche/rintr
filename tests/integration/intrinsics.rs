@@ -1071,3 +1071,62 @@ fn pointer_masking() {
         ",
     );
 }
+
+/// `slice_get_unchecked` is what `<usize as SliceIndex<[T]>>` is built on, so it backs
+/// `slice::get` and `slice::get_unchecked`. Neither is reachable yet: the intrinsic's `T`
+/// appears only inside the bound `ItemPtr: ChangePointee<[T], Pointee = T>`, and inferring
+/// it means solving that backwards from the slice pointer type, which inference cannot do.
+/// Spelling all three arguments out is what gets past that.
+///
+/// `ItemPtr` is a thin pointer or a reference, and the intrinsic treats them alike -- both
+/// are one address, and `ItemPtr` type only changes what may be done with the result.
+#[test]
+fn slice_element_pointer() {
+    assert_output(
+        r#"
+        use core::intrinsics::slice_get_unchecked;
+        fn main() {
+            let values = [10u32, 20, 30];
+            let slice: &[u32] = &values;
+            unsafe {
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 0));
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 2));
+                let second: &u32 = slice_get_unchecked::<&u32, &[u32], u32>(slice, 1);
+                println!("{}", *second);
+            }
+        }
+        "#,
+        "
+        10
+        30
+        20
+        ",
+    );
+}
+
+/// An out-of-range index is what the `unchecked` licenses a backend to skip checking. The
+/// length travels in the wide pointer.
+#[test]
+fn slice_element_pointer_out_of_range() {
+    assert_error!(
+        r#"
+        use core::intrinsics::slice_get_unchecked;
+        fn main() {
+            let values = [10u32, 20, 30];
+            let slice: &[u32] = &values;
+            unsafe {
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
+            }
+        }
+        "#,
+        @r#"
+    Error: undefined behavior: `slice_get_unchecked` was given index 7 for a slice of length 3
+       ╭─[ main.rs:6:25 ]
+       │
+     6 │         println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
+       │                         ───────────────────────────────┬──────────────────────────────
+       │                                                        ╰──────────────────────────────── undefined behavior
+    ───╯
+    "#
+    );
+}
