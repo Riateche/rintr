@@ -719,6 +719,73 @@ fn pub_super_visible_in_super_and_descendants() {
 }
 
 #[test]
+fn pub_super_on_impl_item_visible_in_super() {
+    // `super` counts modules, not scopes, so an `impl` block in between does not
+    // consume it: the method is visible in `crate::a`, not only in `crate::a::b`.
+    assert_output(
+        r#"
+        mod a {
+            pub mod b {
+                pub struct S;
+                impl S {
+                    pub(super) fn item(&self) {
+                        println!("{}", 1);
+                    }
+                }
+            }
+            pub fn from_super() {
+                b::S.item();
+            }
+        }
+        fn main() {
+            a::from_super();
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn pub_super_on_impl_item_not_visible_above_super() {
+    assert_error!(
+        r#"
+        mod a {
+            pub mod b {
+                pub struct S;
+                impl S {
+                    pub(super) fn item(&self) {
+                        println!("{}", 1);
+                    }
+                }
+            }
+        }
+        fn main() {
+            a::b::S.item();
+        }
+        "#,
+        @"
+    Error: no method `item` found for struct `crate::a::b::S` in the current scope
+        ╭─[ main.rs:12:13 ]
+        │
+     12 │     a::b::S.item();
+        │             ──┬─
+        │               ╰─── unresolved name
+        │
+        ├─[ main.rs:12:13 ]
+        │
+      5 │             pub(super) fn item(&self) {
+        │                           ──┬─
+        │                             ╰─── method `item` is unavailable:
+        │
+     12 │     a::b::S.item();
+        │             ──┬─
+        │               ╰─── method `item` is private
+    ────╯
+    "
+    );
+}
+
+#[test]
 fn pub_super_not_visible_above_super() {
     // Item is `pub(super)` in `crate::a::b`, so super is `crate::a`. The crate
     // root sits above super and cannot access it.
