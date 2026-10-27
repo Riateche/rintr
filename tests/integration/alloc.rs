@@ -1,4 +1,4 @@
-use crate::runner::assert_output;
+use crate::{assert_error, runner::assert_output};
 
 #[test]
 fn string() {
@@ -47,5 +47,18 @@ fn string_format_no_placeholders() {
         "
         3
         ",
+    );
+}
+
+#[test]
+#[ignore]
+fn panic_expanded() {
+    assert_error!(
+        r#"
+        fn main() {
+            ::core::panicking::panic_fmt(format_args!("abc"));
+        }
+        "#,
+        @"TODO"
     );
 }
