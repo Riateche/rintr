@@ -173,8 +173,37 @@ impl CastExpression {
                 Some(&self.destination_type_span),
             ));
         }
+        results.add(self.infer_destination_from_source(context));
         results.add(self.resolve_action(context));
         results.into()
+    }
+
+    /// Take the target pointee from the operand, for `x as *mut _` and similar cases.
+    ///
+    /// The expected type settles the inference variable wherever the cast's own result is
+    /// constrained, but a cast feeding another cast -- `self as *mut _ as *mut T` -- imposes
+    /// nothing on its operand. Rust arrives at the pointee the same way: it tries the
+    /// coercion `&mut T -> *mut T` before the cast rules, and that coercion pins the pointee
+    /// to the reference's target. Only a reference source counts, because a pointer source
+    /// would be a cast rather than a coercion and casting a pointer may change the pointee.
+    fn infer_destination_from_source(&self, context: &mut AnalysisContext<'_>) -> Result<()> {
+        let Type::Ref(source) = &self.base.type_ else {
+            return Ok(());
+        };
+        let Some(destination_target) = self.destination_type.pointee() else {
+            return Ok(());
+        };
+        if !destination_target.has_inference_variables() {
+            return Ok(());
+        }
+        let source_target = source.target().clone();
+        let destination_target = destination_target.clone();
+        context.equalize_types(
+            &source_target,
+            &self.base.span,
+            &destination_target,
+            Some(&self.destination_type_span),
+        )
     }
 
     /// Decide what the cast does, once there is enough type information to decide.
