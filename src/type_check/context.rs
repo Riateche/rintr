@@ -486,18 +486,29 @@ impl<'a> AnalysisContext<'a> {
     }
 
     /// Whether a coercion from `provided` to `expected` is still to be expected in a later
-    /// round, because `provided` is not settled yet.
+    /// round, because one of the two is not settled yet.
     ///
-    /// Equalizing the two now would pin `provided` to `expected`, and the coercion a later
-    /// round would have made then has no way back. Waiting goes on until the resolver is
-    /// about to give up, rather than only while rounds are still making progress: the type
-    /// a `*mut T` argument lands in takes a round of its own to settle, and the round that
-    /// settles it is one where nothing else happened.
+    /// Equalizing the two now would pin them to each other, and the coercion a later round
+    /// would have made then has no way back. Waiting goes on until the resolver is about to
+    /// give up, rather than only while rounds are still making progress: the type a `*mut
+    /// T` argument lands in takes a round of its own to settle, and the round that settles
+    /// it is one where nothing else happened.
     pub fn may_still_coerce(&self, expected: &Type, provided: &Type) -> bool {
-        self.strength < MAX_STRENGTH
-            && !self.ensure_full_resolution
-            && (expected.is_ref() || expected.is_pointer())
-            && provided.has_inference_variables()
+        if self.strength >= MAX_STRENGTH || self.ensure_full_resolution {
+            return false;
+        }
+        // The type that was provided is not settled, so which coercion it needs -- if any
+        // -- is not decided yet.
+        if (expected.is_ref() || expected.is_pointer()) && provided.has_inference_variables() {
+            return true;
+        }
+        // The expected type is not visible yet. A type a round has only just derived is
+        // still recorded as the inference variable it started as -- the substitution
+        // reaches the expression at the top of the next round -- so a place whose type
+        // comes from elsewhere in the body, a field or a branch of an `if`, reads as
+        // unknown here. Equalizing against it would pin the provided type into it, and the
+        // coercion the next round would have made then has no way back.
+        expected.is_inference_variable() && (provided.is_ref() || provided.is_pointer())
     }
 
     /// Turn the placeholder type parameters of a referenced item into fresh unknowns,

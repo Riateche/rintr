@@ -394,6 +394,13 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
         return Ok(None);
     };
     let expected = Type::Pointer(PointerType::new(target, expected_pointer.is_mutable()));
+    // Two pointers whose pointees are still being inferred take the provided pointee
+    // above, so the rewrite can land on the type it started from. Casting a value to its
+    // own type is an identity the lowered body is better off without, and a coercion site
+    // that keeps asking for it would wrap the expression again every round.
+    if base.type_ == expected {
+        return Ok(None);
+    }
     Ok(Some(Expression {
         type_: expected.clone(),
         span: base.span.clone(),

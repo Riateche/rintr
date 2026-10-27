@@ -121,7 +121,7 @@ impl Block {
     ///
     /// Returns `true` when the caller has to leave the two types alone for this round. See
     /// [`AnalysisContext::may_still_coerce`].
-    fn coerce_returned_expr(
+    pub fn coerce_returned_expr(
         &mut self,
         context: &mut AnalysisContext<'_>,
         return_type: &Type,

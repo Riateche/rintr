@@ -512,6 +512,69 @@ fn block_tail_coerces_to_pointer() {
     );
 }
 
+/// The value an assignment stores is at a coercion site, and it is the place that decides
+/// the type: a `*const T` place accepts a `*mut T`, and is also what tells the call that
+/// produced the value what `T` is.
+#[test]
+fn assignment_coerces_to_pointer() {
+    assert_output(
+        r#"
+        struct Cursor<T> {
+            end: *const T,
+        }
+
+        fn main() {
+            let mut x = 5u32;
+            let mut p: *const u32 = &x;
+            p = &mut x as *mut u32;
+            unsafe {
+                println!("{}", *p);
+            }
+
+            let mut c = Cursor { end: core::ptr::null::<u32>() };
+            c.end = &mut x as *mut u32;
+            unsafe {
+                println!("{}", *c.end);
+            }
+            // The pointee of the `*mut _` this produces is only known from the place.
+            c.end = core::ptr::without_provenance_mut(8);
+            println!("{}", c.end as usize);
+        }
+        "#,
+        "
+        5
+        5
+        8
+        ",
+    );
+}
+
+/// The two branches of an `if` meet at a coercion site, reached through the tail of the
+/// branch that has to give way.
+#[test]
+fn if_branches_coerce_to_pointer() {
+    assert_output(
+        r#"
+        fn pick(c: bool, p: *mut u32) -> *const u32 {
+            if c { core::ptr::null::<u32>() } else { p }
+        }
+
+        fn main() {
+            let mut x = 5u32;
+            let m: *mut u32 = &mut x;
+            println!("{}", pick(true, m).is_null());
+            unsafe {
+                println!("{}", *pick(false, m));
+            }
+        }
+        "#,
+        "
+        true
+        5
+        ",
+    );
+}
+
 /// A pointer never gains `mut` on its way out of a function.
 #[test]
 fn const_pointer_does_not_coerce_to_mut_pointer() {
