@@ -309,3 +309,38 @@ fn wide_pointer_comparison_includes_metadata() {
         ",
     );
 }
+
+/// `core`'s `impl<F: FnPtr> PartialEq for F` is a blanket impl registered under the
+/// "matches anything" key, and `FnPtr` is a compiler builtin that nothing implements. While
+/// the operand's type still mentions a parameter, the bound cannot be decided by searching
+/// for an impl -- so it has to be decided from the shape of the type, or the blanket impl
+/// joins the type's own `PartialEq` impl as a second candidate and `==` becomes ambiguous.
+#[test]
+fn comparison_of_generic_type_does_not_hit_fn_pointer_blanket_impl() {
+    assert_output(
+        r#"
+        struct Wrapper<T> {
+            value: T,
+        }
+
+        impl<T: PartialEq> PartialEq for Wrapper<T> {
+            fn eq(&self, other: &Self) -> bool {
+                self.value == other.value
+            }
+        }
+
+        fn compare<T: PartialEq>(a: &Wrapper<T>, b: &Wrapper<T>) -> bool {
+            a == b
+        }
+
+        fn main() {
+            println!("{}", compare(&Wrapper { value: 1 }, &Wrapper { value: 1 }));
+            println!("{}", compare(&Wrapper { value: 1 }, &Wrapper { value: 2 }));
+        }
+        "#,
+        "
+        true
+        false
+        ",
+    );
+}

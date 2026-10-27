@@ -539,6 +539,29 @@ fn verify_bound(
         return Ok(());
     }
 
+    // `FnPtr` is a compiler builtin too -- declared with `#[rustc_deny_explicit_impl]` and
+    // implemented for nothing in `core` -- and only a function pointer satisfies it. Deciding
+    // it from the shape of the type is what keeps `core`'s blanket
+    // `impl<F: FnPtr> PartialEq for F` out of the candidate list for every other type: taken
+    // on faith it conflicts with the type's own `PartialEq` impl.
+    if trait_ == &WELL_KNOWN.traits.fn_ptr
+        && !type_.is_parameter()
+        && !type_.is_associated_type()
+        && !type_.is_inference_variable()
+    {
+        ensure!(
+            type_.as_fn().is_some(),
+            Error::new_spanless_with_secondary(
+                ErrorId::TraitBoundNotSatisfied,
+                format!("the trait bound `{type_}: {trait_instance}` is not satisfied"),
+                "unsatisfied trait bound",
+                context.error_level,
+            )
+            .with_detail(span, "trait bound introduced here")
+        );
+        return Ok(());
+    }
+
     // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
     // so there is no impl to find.
     if (trait_ == &WELL_KNOWN.traits.copy || trait_ == &WELL_KNOWN.traits.clone) && type_.is_tuple()
