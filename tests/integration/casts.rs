@@ -799,3 +799,39 @@ fn cast_to_f16_is_unsupported() {
     "#
     );
 }
+
+/// `x as *mut _` takes the pointee from the operand. The expected type settles it wherever
+/// the cast's result is constrained, but a cast feeding another cast constrains nothing.
+#[test]
+fn pointee_of_a_cast_target_is_inferred_from_a_reference_operand() {
+    assert_output(
+        r#"
+        fn to_ptr(x: &mut u32) -> *mut u32 {
+            x as *mut _
+        }
+
+        fn first_byte(x: &mut u32) -> *mut u8 {
+            x as *mut _ as *mut u8
+        }
+
+        fn as_const(x: &[u32; 2]) -> *const u32 {
+            x as *const _ as *const u32
+        }
+
+        fn main() {
+            let mut value = 7u32;
+            let array = [9u32, 10];
+            unsafe {
+                println!("{}", *to_ptr(&mut value));
+                println!("{}", *first_byte(&mut value));
+                println!("{}", *as_const(&array));
+            }
+        }
+        "#,
+        "
+        7
+        7
+        9
+        ",
+    );
+}

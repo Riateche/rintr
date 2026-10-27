@@ -36,7 +36,6 @@ fn vec_allocate() {
 }
 
 #[test]
-#[ignore]
 fn string_format_no_placeholders() {
     assert_output(
         r#"
