@@ -590,3 +590,55 @@ fn method_on_mutable_slice_skips_a_candidate_whose_bound_cannot_hold() {
         "3",
     );
 }
+
+/// A `self` method is reachable through a reference: the probe dereferences the receiver and
+/// copies the value out of the place behind it. Only a `Copy` type can be reached that way --
+/// anything else would be a move out of a borrow.
+#[test]
+fn method_taking_self_by_value_called_through_a_reference() {
+    assert_output(
+        r#"
+        struct Point {
+            x: u32,
+            y: u32,
+        }
+
+        impl Clone for Point {
+            fn clone(&self) -> Point {
+                Point { x: self.x, y: self.y }
+            }
+        }
+
+        impl Copy for Point {}
+
+        impl Point {
+            fn sum(self) -> u32 {
+                self.x + self.y
+            }
+        }
+
+        trait Doubled {
+            fn doubled(self) -> u32;
+        }
+
+        impl Doubled for u32 {
+            fn doubled(self) -> u32 {
+                self * 2
+            }
+        }
+
+        fn main() {
+            let point = Point { x: 2, y: 3 };
+            let reference = &point;
+            println!("{}", reference.sum());
+            println!("{}", (&&point).sum());
+            println!("{}", (&21u32).doubled());
+        }
+        "#,
+        "
+        5
+        5
+        42
+        ",
+    );
+}

@@ -85,12 +85,15 @@ impl MethodCallExpression {
         let mut current = self.receiver.type_.clone();
 
         for depth in 0..MAX_AUTODEREF_STEPS {
-            let autorefs: &[Option<bool>] = if depth == 0 {
-                &[None, Some(false), Some(true)]
-            } else {
-                // Cannot move out of Deref impl.
-                &[Some(false), Some(true)]
-            };
+            let autorefs: &[Option<bool>] =
+                if depth == 0 || context.definitions.is_copy(&current, context.knowns) {
+                    &[None, Some(false), Some(true)]
+                } else {
+                    // Cannot move out of a place behind a reference: a `self` method is only
+                    // reachable through a dereference by copying the value out, which is what
+                    // Rust allows for a `Copy` type and rejects for every other one.
+                    &[Some(false), Some(true)]
+                };
             for autoref in autorefs.iter().copied() {
                 let receiver_type = match autoref {
                     None => current.clone(),
