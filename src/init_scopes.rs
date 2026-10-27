@@ -117,15 +117,18 @@ pub fn parse_visibility(
                 if visibility.path.is_ident("crate") {
                     scope_path.package_root()
                 } else if visibility.path.is_ident("super") {
-                    scope_path.parent().ok_or_else(|| {
-                        Error::new(
-                            ErrorId::TooManySuperInPath,
-                            &visibility.path,
-                            "too many leading `super` keywords",
-                            "too many `super`",
-                            error_level,
-                        )
-                    })?
+                    scope_path
+                        .current_module_or_root()
+                        .parent()
+                        .ok_or_else(|| {
+                            Error::new(
+                                ErrorId::TooManySuperInPath,
+                                &visibility.path,
+                                "too many leading `super` keywords",
+                                "too many `super`",
+                                error_level,
+                            )
+                        })?
                 } else {
                     bail!(
                         Error::new(
