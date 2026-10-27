@@ -71,8 +71,13 @@ impl BlockExpression {
             && context.strength < MAX_STRENGTH
             && !context.ensure_full_resolution;
         if !wait_for_breaks {
-            let (type_, span) = self.block.returned_expr_type();
-            results.add(context.equalize_types(&type_, &span, self_type, None));
+            // The tail is a coercion site toward the block's type, the same way a function
+            // body's tail is one toward the return type: a block required to produce a
+            // `*const T` accepts a tail that produces a `*mut T`.
+            if !self.block.coerce_returned_expr(context, self_type)? {
+                let (type_, span) = self.block.returned_expr_type();
+                results.add(context.equalize_types(&type_, &span, self_type, None));
+            }
         }
         results.into()
     }

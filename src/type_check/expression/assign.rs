@@ -4,7 +4,10 @@ use {
         error::{Result, ResultCollector},
         scoped,
         type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression},
+        type_check::{
+            context::{AnalysisContext, MAX_STRENGTH},
+            expression::Expression,
+        },
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -39,12 +42,28 @@ impl AssignExpression {
         results.add(self.left.resolve(context));
         results.add(self.right.resolve(context));
         results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
-        results.add(context.equalize_types(
-            &self.left.type_,
-            &self.left.span,
-            &self.right.type_,
-            Some(&self.right.span),
-        ));
+        // The value assigned is at a coercion site, like an argument or the initializer of
+        // an ascribed `let`, and it is the place that decides the type: `p = q` where `p`
+        // is a `*const T` accepts a `*mut T`. Within a round, a type
+        // the body has only just derived is still recorded as the inference variable it
+        // started as -- the substitution reaches the expression at the top of the next
+        // round -- so a place whose type comes from a field or an index reads as unknown
+        // here. Equalizing against it would make the value's type the place's, which is
+        // backwards: the place decides, and the coercion a later round would have made
+        // then has no way back. Fall back to equalizing once nothing else is making
+        // progress, which is what types `let p; p = 1;`, where the place has no other
+        // source for its type.
+        let place_type_known = !self.left.type_.is_inference_variable()
+            || context.strength >= MAX_STRENGTH
+            || context.ensure_full_resolution;
+        if place_type_known && !context.coerce(&mut self.right, &self.left.type_)? {
+            results.add(context.equalize_types(
+                &self.left.type_,
+                &self.left.span,
+                &self.right.type_,
+                Some(&self.right.span),
+            ));
+        }
         // TODO: verify that left is a valid place expression.
         results.into()
     }
