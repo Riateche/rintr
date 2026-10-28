@@ -9,7 +9,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID, bail,
         builtins::{intrinsics::override_intrinsics, operators::override_operators},
         context::InterpreterContext,
-        definitions::ParameterValue,
+        definitions::{FunctionItem, ParameterValue},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef},
@@ -86,18 +86,14 @@ pub type BuiltinFn =
 
 /// Replace the body of a `core`, `alloc` or `std` function with a native implementation.
 ///
-/// The implementation's errors are handed the call span on the way out, so one built in
-/// deep in `core` reports the user's call site rather than nothing. A detail that already
-/// named a location keeps it -- see [`Error::or_span`].
+/// Everything but the last segment of `path` is resolved as a module. A function declared
+/// somewhere else (e.g. an `extern` block inside a function body) -- is reached through
+/// [`override_fn_in_scope`] instead.
 fn override_fn(
     context: &mut InterpreterContext,
     path: &str,
     f: impl Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
 ) -> Result<()> {
-    let f = move |input: BuiltinFunctionInput<'_, '_, '_>| {
-        let call_span = input.call_span;
-        f(input).or_err_span(call_span)
-    };
     let mut syn_path =
         syn::parse_str::<syn::Path>(path).context(ErrorLevel::Detailed, "invalid built-in path")?;
     ensure!(
@@ -126,17 +122,25 @@ fn override_fn(
         PathContext::Regular,
         ErrorLevel::Detailed,
     )?;
-    let fn_item = context
-        .scopes
-        .scope_mut(&parent_scope_path)?
-        .value_namespace
-        .get_mut(&last.value().ident)
-        .context(ErrorLevel::Detailed, "invalid fn path: item not found")?
-        .kind
-        .as_function_mut()
-        .context(ErrorLevel::Detailed, "invalid fn path: not a function")?
-        .clone();
-    fn_item.modify_definition(
+    override_fn_in_scope(context, &parent_scope_path, &last.value().ident, f)
+}
+
+/// Replace the body of the function declared as `ident` in `scope`.
+///
+/// The implementation's errors are handed the call span on the way out, so one built in
+/// deep in `core` reports the user's call site rather than nothing. A detail that already
+/// named a location keeps it -- see [`Error::or_span`].
+fn override_fn_in_scope(
+    context: &InterpreterContext,
+    scope: &ScopePath,
+    ident: &Ident,
+    f: impl Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
+) -> Result<()> {
+    let f = move |input: BuiltinFunctionInput<'_, '_, '_>| {
+        let call_span = input.call_span;
+        f(input).or_err_span(call_span)
+    };
+    function_item(context, scope, ident)?.modify_definition(
         context.definitions(),
         ErrorLevel::Detailed,
         |fn_definition| {
@@ -148,6 +152,24 @@ fn override_fn(
             Ok(())
         },
     )
+}
+
+/// The item declaring the function named `ident` in `scope`.
+fn function_item(
+    context: &InterpreterContext,
+    scope: &ScopePath,
+    ident: &Ident,
+) -> Result<FunctionItem> {
+    context
+        .scopes
+        .scope(scope)?
+        .value_namespace
+        .get(ident)
+        .context(ErrorLevel::Detailed, "invalid fn path: item not found")?
+        .kind
+        .as_function()
+        .context(ErrorLevel::Detailed, "invalid fn path: not a function")
+        .cloned()
 }
 
 /// Trait impls the compiler generates rather than `core` declaring them.

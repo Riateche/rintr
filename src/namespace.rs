@@ -206,14 +206,6 @@ impl ValueNamespaceItemKind {
         }
     }
 
-    pub fn as_function_mut(&mut self) -> Option<&mut FunctionItem> {
-        if let Self::Function(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
     pub fn params(&self, context: Definitions<'_>) -> Result<Parameters> {
         match self {
             ValueNamespaceItemKind::Function(item) => Ok(item
@@ -300,10 +292,6 @@ impl<ItemType> Namespace<ItemType> {
 
     pub fn get_key_value(&self, ident: &Ident) -> Option<(&Ident, &ItemType)> {
         self.items.get_key_value(ident)
-    }
-
-    pub fn get_mut(&mut self, ident: &Ident) -> Option<&mut ItemType> {
-        self.items.get_mut(ident)
     }
 
     pub fn remove(&mut self, ident: &Ident) -> Result<()> {
