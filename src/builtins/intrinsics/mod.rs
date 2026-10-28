@@ -12,6 +12,7 @@ mod int_arith;
 mod int_bits;
 mod location;
 mod memory;
+mod panic;
 mod ptr;
 mod type_info;
 
@@ -29,6 +30,7 @@ pub fn override_intrinsics(
     float::override_float_intrinsics(context)?;
     location::override_location_intrinsics(context)?;
     memory::override_memory_intrinsics(context)?;
+    panic::override_panic_intrinsics(context)?;
     ptr::override_ptr_intrinsics(context)?;
     type_info::override_type_info_intrinsics(context)?;
     Ok(())

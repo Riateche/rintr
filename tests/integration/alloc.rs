@@ -51,7 +51,6 @@ fn string_format_no_placeholders() {
 }
 
 #[test]
-#[ignore]
 fn panic_expanded() {
     assert_error!(
         r#"
@@ -59,6 +58,14 @@ fn panic_expanded() {
             ::core::panicking::panic_fmt(format_args!("abc"));
         }
         "#,
-        @"TODO"
+        @r#"
+    Error: panicked: abc
+       ╭─[ main.rs:2:5 ]
+       │
+     2 │     ::core::panicking::panic_fmt(format_args!("abc"));
+       │     ──────────────┬─────────────
+       │                   ╰─────────────── panicked here
+    ───╯
+    "#
     );
 }
