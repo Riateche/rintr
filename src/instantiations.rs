@@ -71,6 +71,14 @@ pub struct ConstBodyInstantiation {
     pub impl_params: Vec<ParameterValue>,
 }
 
+/// Value of a `core::panic::Location`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SourceLocation {
+    pub file: Arc<str>,
+    pub line: u32,
+    pub column: u32,
+}
+
 /// Every memoized instantiation, for all packages together.
 ///
 /// Lives on [`InterpreterContext`](crate::context::InterpreterContext) and is reached through
@@ -99,6 +107,9 @@ pub struct Instantiations {
     /// `drop_in_place` for each type.
     pub drop_code: Cache<Type, FunctionDefinition>,
     pub byte_literals: Cache<Vec<u8>, Arc<OwnedMemoryBuffer>>,
+    /// `core::panic::Location` values, persisted here to provide
+    /// a `&'static Location` to the caller.
+    pub caller_locations: Cache<SourceLocation, Arc<OwnedMemoryBuffer>>,
 }
 
 impl Instantiations {
@@ -127,6 +138,7 @@ impl Instantiations {
             memory_layouts,
             drop_code,
             byte_literals: _,
+            caller_locations: _,
         } = self;
         structs.clear();
         enums.clear();

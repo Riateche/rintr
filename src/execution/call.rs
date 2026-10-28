@@ -8,8 +8,8 @@ use {
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
-            CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack, execute_drop_code,
-            with_execution_stack,
+            CallFrame, CallerLocation, ExecutionContext, InitFlags, MemoryRef, Stack,
+            execute_drop_code, with_execution_stack,
         },
         type_::Type,
     },
@@ -44,6 +44,7 @@ fn call_main_function_inner(
         &local_types,
         &flags,
         0..0,
+        CallerLocation::entrypoint(function.ident().span().clone()),
     );
     let mut execution_context = ExecutionContext {
         definitions: interpreter,
@@ -58,16 +59,23 @@ fn call_main_function_inner(
         Vec::new(),
         &MemoryRef::empty(),
         function.ident().span(),
+        None,
     )?;
     Ok(())
 }
 
+/// Call `function`, leaving its result in `output_memory`.
+///
+/// `span` is what the call's own diagnostics point at. `call_site` is what the callee reports
+/// through `Location::caller()` -- the callee path, or the method name for a call written as
+/// `a.b()` -- and falls back to `span` where there is no call expression to read it from.
 pub fn call_function(
     context: &mut ExecutionContext<'_, '_>,
     function: &FunctionDefinition,
     arguments: Vec<(Cow<'_, Span>, MemoryRef)>,
     output_memory: &MemoryRef,
     span: &Span,
+    call_site: Option<&Span>,
 ) -> Result<MemoryRef> {
     if let Some(params) = function.impl_or_trait_params() {
         params
@@ -131,8 +139,15 @@ pub fn call_function(
                     context.error_level,
                 ));
             }
+            // Decided here, where both the calling frame and the callee are in hand: a
+            // `#[track_caller]` caller hands on the location it was given, so the original
+            // caller is what the callee reports; anyone else reports this call site.
+            let caller_location = context
+                .frame
+                .caller_location()
+                .for_call(call_site.unwrap_or(span), function.is_track_caller());
             let body = function.lowered_body(context.definitions, context.error_level)?;
-            body.execute(context, &arguments, output_memory)?;
+            body.execute(context, &arguments, output_memory, caller_location)?;
             Ok(output_memory.clone())
         }
         FunctionImplementation::VariantConstructor(variant) => {

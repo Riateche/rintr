@@ -254,6 +254,18 @@ impl Interpreter {
                 ErrorLevel::Detailed,
             ));
         }
+        // Nothing calls `main`, so there is no caller for `Location::caller()` to report and
+        // the attribute would only ever report `main`'s own declaration. `rustc` rejects it
+        // for the same reason.
+        if main_function.is_track_caller() {
+            bail!(Error::new(
+                ErrorId::InvalidMain,
+                main_function.ident(),
+                "`main` function is not allowed to be `#[track_caller]`",
+                "not allowed",
+                ErrorLevel::Detailed,
+            ));
+        }
         if main_function.fn_type().return_type() != &Type::UNIT {
             let span = main_function.implementation().return_type_span();
             // TODO: allow and handle types that implement `std::process::Termination`.

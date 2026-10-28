@@ -47,6 +47,7 @@ mod str;
 mod structs;
 mod tests;
 mod token_error;
+mod track_caller;
 mod traits;
 mod try_operator;
 mod tuples;
@@ -84,6 +85,27 @@ fn no_main() {
         }
         "#,
         @"Error: no main function"
+    );
+}
+
+#[test]
+fn main_disallows_track_caller() {
+    assert_error!(
+        r#"
+        #[track_caller]
+        fn main() {
+            println!("{}", 1);
+        }
+        "#,
+        @"
+    Error: `main` function is not allowed to be `#[track_caller]`
+       ╭─[ main.rs:2:4 ]
+       │
+     2 │ fn main() {
+       │    ──┬─
+       │      ╰─── not allowed
+    ───╯
+    "
     );
 }
 

@@ -587,6 +587,7 @@ impl CallExpression {
         Ok(Lowered::Value(Rvalue::Call {
             callee,
             arguments: lower_operands(&self.arguments, ctx, out)?,
+            span: self.operation_span.clone(),
         }))
     }
 }
@@ -723,6 +724,9 @@ impl ForLoopExpression {
             value: Rvalue::Call {
                 callee: Callee::Function(into_iter),
                 arguments: vec![iterable],
+                // The desugared calls report the iterable: it is the only part of a `for`
+                // the caller wrote that either of them can be attributed to.
+                span: span.clone(),
             },
             span: span.clone(),
         });
@@ -757,6 +761,7 @@ impl ForLoopExpression {
                         receiver_type,
                         ctx.definitions(),
                     )],
+                    span: span.clone(),
                 },
                 span: span.clone(),
             },

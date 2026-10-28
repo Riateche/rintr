@@ -49,7 +49,7 @@ pub use self::{
     block::Block,
     body::Body,
     call::{call_function, call_main_function},
-    call_frame::CallFrame,
+    call_frame::{CallFrame, CallerLocation},
     cast::cast_value,
     const_::{evaluate_const, execute_const_body},
     context::ExecutionContext,

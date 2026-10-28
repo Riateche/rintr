@@ -37,6 +37,10 @@ pub enum Rvalue {
     Call {
         callee: Callee,
         arguments: Vec<Operand>,
+        /// What the call reports as its call site: the callee path, or the method name for a
+        /// call written as `a.b()`, `a + b` or `a?`. This is what a `#[track_caller]` callee
+        /// sees through `Location::caller()`, so it follows what `rustc` points at.
+        span: Span,
     },
     /// Convert a value, in the one way analysis chose: see [`CastAction`].
     Cast {
@@ -109,7 +113,9 @@ impl Rvalue {
             | Rvalue::Cast { operand, .. }
             | Rvalue::Repeat { operand, .. } => operand.try_for_each_place(f)?,
             Rvalue::Ref { place, .. } => place.try_for_each_place(f)?,
-            Rvalue::Call { callee, arguments } => {
+            Rvalue::Call {
+                callee, arguments, ..
+            } => {
                 if let Callee::Place(operand) = callee {
                     operand.try_for_each_place(f)?;
                 }
@@ -144,7 +150,11 @@ impl Rvalue {
                 place: place.clone(),
                 mutable: *mutable,
             },
-            Rvalue::Call { callee, arguments } => Rvalue::Call {
+            Rvalue::Call {
+                callee,
+                arguments,
+                span,
+            } => Rvalue::Call {
                 callee: match callee {
                     Callee::Function(function) => {
                         Callee::Function(function.substitute_params(context)?)
@@ -155,6 +165,7 @@ impl Rvalue {
                     .iter()
                     .map(|v| v.substitute_params(context))
                     .collect::<Result<Vec<_>>>()?,
+                span: span.clone(),
             },
             Rvalue::Cast {
                 operand,
