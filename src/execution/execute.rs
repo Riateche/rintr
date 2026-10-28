@@ -10,8 +10,8 @@ use {
         ErrorLevel, bail, ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
-            Block, Body, CallFrame, ExecutionContext, FrameLayout, MemoryRef, StackFrame,
-            Statement, call_function, cast_value, evaluate_const,
+            Block, Body, CallFrame, CallerLocation, ExecutionContext, FrameLayout, MemoryRef,
+            StackFrame, Statement, call_function, cast_value, evaluate_const,
             place::{Operand, Place, Projection, field_at},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
@@ -64,9 +64,16 @@ impl Body {
         context: &mut ExecutionContext<'_, '_>,
         arguments: &[MemoryRef],
         output_memory: &MemoryRef,
+        caller_location: CallerLocation,
     ) -> Result<()> {
         tracing::trace!("executing block: {}", self.display());
-        self.execute_inner(context, arguments, output_memory, BodyKind::Function)
+        self.execute_inner(
+            context,
+            arguments,
+            output_memory,
+            BodyKind::Function,
+            caller_location,
+        )
     }
 
     /// Run this body as a const initializer.
@@ -78,7 +85,15 @@ impl Body {
         context: &mut ExecutionContext<'_, '_>,
         output_memory: &MemoryRef,
     ) -> Result<()> {
-        self.execute_inner(context, &[], output_memory, BodyKind::Const)
+        // A const has no caller to report: `Location::caller()` inside one falls back to the
+        // position of the call it is made from.
+        self.execute_inner(
+            context,
+            &[],
+            output_memory,
+            BodyKind::Const,
+            CallerLocation::entrypoint(self.primary_span().clone()),
+        )
     }
 
     fn execute_inner(
@@ -87,6 +102,7 @@ impl Body {
         arguments: &[MemoryRef],
         output_memory: &MemoryRef,
         kind: BodyKind,
+        caller_location: CallerLocation,
     ) -> Result<()> {
         let layout = self.frame_layout().context(
             ErrorLevel::Detailed,
@@ -105,6 +121,7 @@ impl Body {
             arguments,
             output_memory,
             kind,
+            caller_location,
         );
         // The frame goes back whether the body finished or failed, and the body's own error
         // is the one worth reporting if both went wrong.
@@ -113,6 +130,7 @@ impl Body {
     }
 
     /// Run the body in a frame that has already been pushed.
+    #[allow(clippy::too_many_arguments)]
     fn execute_in_frame(
         &self,
         context: &mut ExecutionContext<'_, '_>,
@@ -121,6 +139,7 @@ impl Body {
         arguments: &[MemoryRef],
         output_memory: &MemoryRef,
         kind: BodyKind,
+        caller_location: CallerLocation,
     ) -> Result<()> {
         let mut frame = CallFrame::new(
             stack_frame.memory().clone(),
@@ -128,6 +147,7 @@ impl Body {
             self.locals(),
             self.flags(),
             layout.init_flags_memory.clone(),
+            caller_location,
         );
         frame.set_all_uninitialized()?;
 
@@ -490,25 +510,35 @@ impl Rvalue {
                 let word = size_of::<usize>();
                 memory.slice(..word)?.store_value(&target.addr())?;
                 if type_.pointee().is_some_and(Type::is_unsized) {
-                    // Slice pointers are wide. Every slice place is typed `[T; n]`, so the
-                    // length is there to be read whether it came from an array or a pointer.
-                    let Type::Array(array) = &target_type else {
-                        bail!(Error::new(
+                    let count = match &target_type {
+                        // Slice pointers are wide. Every slice place is typed `[T; n]`, so
+                        // the length is there to be read whether it came from an array or a
+                        // pointer.
+                        Type::Array(array) => array
+                            .length_value()
+                            .context(context.error_level, "array length is not a concrete value")
+                            .or_err_span(span)?,
+                        // A `str` place is exactly its bytes: the dereference that produced
+                        // it sized the memory from the pointer's own length word, and a `str`
+                        // is one byte per element. A slice cannot be measured this way --
+                        // its elements may be zero-sized.
+                        Type::Str => target.len(),
+                        _ => bail!(Error::new(
                             ErrorId::Internal,
                             span,
                             format!("cannot take a reference to `{target_type}` as `{type_}`"),
                             "not a slice",
                             context.error_level,
-                        ));
+                        )),
                     };
-                    let count = array
-                        .length_value()
-                        .context(context.error_level, "array length is not a concrete value")
-                        .or_err_span(span)?;
                     memory.slice(word..2 * word)?.store_value(&count)?;
                 }
             }
-            Rvalue::Call { callee, arguments } => {
+            Rvalue::Call {
+                callee,
+                arguments,
+                span: call_site,
+            } => {
                 let function = match callee {
                     Callee::Function(function) => function.clone(),
                     Callee::Place(operand) => {
@@ -523,7 +553,7 @@ impl Rvalue {
                     // Each argument reports against its own source, not the call's.
                     values.push((Cow::Borrowed(&argument.span), value));
                 }
-                call_function(context, &function, values, memory, span)?;
+                call_function(context, &function, values, memory, span, Some(call_site))?;
                 for argument in arguments {
                     let (value, _) = argument.resolve(body, context)?;
                     context.consume_operand(argument, &value)?;

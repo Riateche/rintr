@@ -77,12 +77,22 @@ impl WellKnown {
             wrong.join("\n")
         );
 
-        for (name, path) in self.types.all() {
+        for (name, path) in self.types.all_enums() {
             match context.scopes.enum_item(path) {
                 Ok(item) if item.enum_scope_path() == path => {}
                 Ok(item) => wrong.push(format!(
                     "`{name}`: declared as `{path}`, but the type is defined at `{}`",
                     item.enum_scope_path()
+                )),
+                Err(err) => wrong.push(format!("`{name}`: `{path}` does not resolve: {err}")),
+            }
+        }
+        for (name, path) in self.types.all_structs() {
+            match context.scopes.struct_item(path) {
+                Ok(item) if item.struct_scope_path() == path => {}
+                Ok(item) => wrong.push(format!(
+                    "`{name}`: declared as `{path}`, but the type is defined at `{}`",
+                    item.struct_scope_path()
                 )),
                 Err(err) => wrong.push(format!("`{name}`: `{path}` does not resolve: {err}")),
             }
@@ -275,6 +285,7 @@ pub struct WellKnownTypes {
     pub control_flow: ScopePath,
     pub option: ScopePath,
     pub ordering: ScopePath,
+    pub location: ScopePath,
 }
 
 impl WellKnownTypes {
@@ -283,14 +294,19 @@ impl WellKnownTypes {
             control_flow: type_("core::ops::control_flow::ControlFlow"),
             option: type_("core::option::Option"),
             ordering: type_("core::cmp::Ordering"),
+            location: type_("core::panic::location::Location"),
         }
     }
 
-    pub fn all(&self) -> Vec<(&'static str, &ScopePath)> {
+    pub fn all_enums(&self) -> Vec<(&'static str, &ScopePath)> {
         vec![
             ("control_flow", &self.control_flow),
             ("option", &self.option),
             ("ordering", &self.ordering),
         ]
+    }
+
+    pub fn all_structs(&self) -> Vec<(&'static str, &ScopePath)> {
+        vec![("location", &self.location)]
     }
 }

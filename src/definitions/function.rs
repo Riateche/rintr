@@ -241,6 +241,9 @@ struct FunctionDefinitionInner {
     params: Parameters,
     knowns: Knowns,
     is_test: bool,
+    /// `#[track_caller]`: calls made from this function report the call site this function
+    /// was given, rather than their own. See [`CallerLocation`](crate::execution::CallerLocation).
+    is_track_caller: bool,
     implementation: FunctionImplementation,
     has_receiver_argument: bool,
     fn_type: FnType,
@@ -404,6 +407,10 @@ impl FunctionDefinition {
             params,
             knowns,
             is_test: item.attrs().iter().any(|a| a.path().is_ident("test")),
+            is_track_caller: item
+                .attrs()
+                .iter()
+                .any(|a| a.path().is_ident("track_caller")),
             implementation,
             has_receiver_argument: item.has_receiver_argument(),
             fn_type,
@@ -437,6 +444,7 @@ impl FunctionDefinition {
             knowns: params.bounds().clone().into_knowns(),
             params,
             is_test,
+            is_track_caller: false,
             has_receiver_argument: false,
             fn_type,
             fn_scope_path,
@@ -463,6 +471,7 @@ impl FunctionDefinition {
             params: Parameters::empty(),
             knowns: Knowns::EMPTY,
             is_test: false,
+            is_track_caller: false,
             implementation: FunctionImplementation::DropCode(type_),
             has_receiver_argument: false,
             fn_type,
@@ -516,6 +525,7 @@ impl FunctionDefinition {
             params,
             knowns,
             is_test: false,
+            is_track_caller: false,
             implementation: FunctionImplementation::Closure(spans.full.clone()),
             has_receiver_argument: true,
             fn_type: FnType::new(fn_args, return_type),
@@ -567,6 +577,10 @@ impl FunctionDefinition {
             params: Parameters::empty(),
             knowns: Knowns::EMPTY,
             is_test: false,
+            // A `#[track_caller]` target called through a pointer reports this redirect's
+            // span rather than the user's call site. Fixing it means carrying the target's
+            // flag here, which nothing needs yet.
+            is_track_caller: false,
             implementation: FunctionImplementation::Closure(span.clone()),
             has_receiver_argument: true,
             fn_type: FnType::new(fn_args, fn_type.return_type().clone()),
@@ -581,6 +595,10 @@ impl FunctionDefinition {
 
     pub fn is_test(&self) -> bool {
         self.0.is_test
+    }
+
+    pub fn is_track_caller(&self) -> bool {
+        self.0.is_track_caller
     }
 
     pub fn implementation(&self) -> &FunctionImplementation {
@@ -703,6 +721,7 @@ impl FunctionDefinition {
             params,
             knowns: knowns.clone(),
             is_test: self.is_test(),
+            is_track_caller: self.0.is_track_caller,
             implementation: self.0.implementation.substitute_params(context)?,
             has_receiver_argument: self.0.has_receiver_argument,
             fn_type: self.0.fn_type.substitute_params(context)?,

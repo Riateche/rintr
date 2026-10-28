@@ -112,5 +112,6 @@ fn const_eval_select(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRe
             .collect_vec(),
         input.output_memory,
         input.call_span,
+        None,
     )
 }

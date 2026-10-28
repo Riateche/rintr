@@ -15,6 +15,45 @@ use {
     std::ops::Range,
 };
 
+/// How an invocation answers `Location::caller()`.
+///
+/// A `#[track_caller]` function hands on the location it was given rather than the call it is
+/// making, so however many annotated frames a call travels through, what gets reported stays
+/// the original caller's position.
+#[derive(Debug, Clone)]
+pub struct CallerLocation {
+    span: Span,
+    /// Whether this invocation's function is `#[track_caller]`, and so hands `span` on
+    /// rather than replacing it with the call it is making.
+    track_caller: bool,
+}
+
+impl CallerLocation {
+    pub fn entrypoint(span: Span) -> Self {
+        Self {
+            span,
+            track_caller: false,
+        }
+    }
+
+    /// The position this invocation reports, if it was handed one.
+    pub fn span(&self) -> &Span {
+        &self.span
+    }
+
+    /// What a call made from this frame hands to the callee.
+    pub fn for_call(&self, call_site: &Span, callee_is_track_caller: bool) -> Self {
+        CallerLocation {
+            span: if self.track_caller {
+                self.span.clone()
+            } else {
+                call_site.clone()
+            },
+            track_caller: callee_is_track_caller,
+        }
+    }
+}
+
 /// Locals of a single function or const invocation.
 #[derive(Debug)]
 pub struct CallFrame<'a> {
@@ -29,6 +68,7 @@ pub struct CallFrame<'a> {
     init_flags: &'a InitFlags,
     /// One byte per flag, in flag order, so a flag's subtree is a sub-range of this.
     init_flags_memory: Range<usize>,
+    caller_location: CallerLocation,
 }
 
 impl<'a> CallFrame<'a> {
@@ -38,6 +78,7 @@ impl<'a> CallFrame<'a> {
         local_types: &'a IndexMap<LocalId, Type>,
         init_flags: &'a InitFlags,
         init_flags_memory: Range<usize>,
+        caller_location: CallerLocation,
     ) -> Self {
         Self {
             stack_memory,
@@ -45,7 +86,12 @@ impl<'a> CallFrame<'a> {
             local_types,
             init_flags,
             init_flags_memory,
+            caller_location,
         }
+    }
+
+    pub fn caller_location(&self) -> &CallerLocation {
+        &self.caller_location
     }
 
     pub fn local_type(&self, local: &LocalId) -> Result<&Type> {

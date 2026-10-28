@@ -47,6 +47,7 @@ pub fn execute_drop_code(
             vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
             &MemoryRef::empty(),
             span,
+            None,
         )?;
     }
     match &memory_layout.kind {

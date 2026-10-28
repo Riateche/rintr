@@ -3,7 +3,7 @@ use {
         definitions::ConstDefinition,
         error::{ErrorLevel, Result, WithErrSpan},
         execution::{
-            self, CallFrame, ExecutionContext, InitFlags, MemoryRef, Stack,
+            self, CallFrame, CallerLocation, ExecutionContext, InitFlags, MemoryRef, Stack,
             memory::OwnedMemoryBuffer,
         },
         packages::Definitions,
@@ -40,6 +40,7 @@ pub fn execute_const_body(
         &local_types,
         &flags,
         0..0,
+        CallerLocation::entrypoint(body.primary_span().clone()),
     );
     let mut context = ExecutionContext {
         definitions,
@@ -113,6 +114,7 @@ fn const_value(
         &local_types,
         &flags,
         0..0,
+        CallerLocation::entrypoint(body.primary_span().clone()),
     );
     let mut const_context = ExecutionContext {
         definitions: context.definitions,

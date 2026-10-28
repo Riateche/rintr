@@ -153,7 +153,9 @@ impl Collector {
             | Rvalue::Repeat { operand, .. } => self.read_operand(operand),
             // Borrowing reads the address, not the value: nothing moves.
             Rvalue::Ref { .. } => {}
-            Rvalue::Call { callee, arguments } => {
+            Rvalue::Call {
+                callee, arguments, ..
+            } => {
                 if let Callee::Place(operand) = callee {
                     self.read_operand(operand);
                 }

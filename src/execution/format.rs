@@ -328,7 +328,9 @@ impl BodyDisplay<'_> {
                 let mutable = if *mutable { "mut " } else { "" };
                 write!(f, "&{mutable}{}", self.operand(place))
             }
-            Rvalue::Call { callee, arguments } => {
+            Rvalue::Call {
+                callee, arguments, ..
+            } => {
                 match callee {
                     Callee::Function(function) => {
                         write!(f, "{}", scope_path(function.fn_scope_path()))?
