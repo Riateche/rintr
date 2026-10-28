@@ -42,10 +42,12 @@ fn string_format_no_placeholders() {
         fn main() {
             let string = alloc::fmt::format(format_args!("abc"));
             println!("{}", string.len());
+            println!("{}", string.as_str());
         }
         "#,
         "
         3
+        abc
         ",
     );
 }
@@ -67,5 +69,24 @@ fn panic_expanded() {
        │                   ╰─────────────── panicked here
     ───╯
     "#
+    );
+}
+
+#[test]
+#[ignore]
+fn string_format_display_placeholder() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: u32 = 1;
+            let string = alloc::fmt::format(format_args!("abc{}def", x));
+            println!("{}", string.len());
+            println!("{}", string.as_str());
+        }
+        "#,
+        "
+        7
+        abc1def
+        ",
     );
 }
