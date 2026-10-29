@@ -159,7 +159,8 @@ fn union_field_assignment() {
     );
 }
 
-/// Every field starts at offset 0, so a union is as wide as its widest field.
+/// Every field starts at offset 0, so a union is as wide as its widest field -- rounded up to
+/// its alignment, which `union_size_rounds_up_to_its_alignment` in `layout.rs` covers.
 #[test]
 fn union_size_is_the_largest_field() {
     assert_output(

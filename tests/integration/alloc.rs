@@ -82,8 +82,6 @@ fn panic_expanded() {
 ///   trait objects;
 /// * `Write::write_fmt`'s default body specializes over `&mut W` with a `default fn`.
 ///
-/// `#[repr(align(2))]` is a fourth: `Arguments::as_str` tells a placeholder template from a
-/// static string by the low bit of the `args` pointer, and nothing here aligns anything.
 /// See `tests/integration/format_args.rs` for what does work.
 #[test]
 #[ignore]

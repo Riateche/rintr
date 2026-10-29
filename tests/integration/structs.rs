@@ -486,7 +486,9 @@ fn self_value_requires_unit_or_tuple_struct() {
     );
 }
 
-// A `u128` field forces the allocation to be padded up to its alignment.
+// A `u128` field is 16-aligned, so it pushes itself to offset 16 and takes the whole struct's
+// alignment with it. `layout.rs` covers the arithmetic; this is about reading the fields back
+// out across the padding.
 #[test]
 fn struct_with_overaligned_field() {
     assert_output(
@@ -501,18 +503,27 @@ fn struct_with_overaligned_field() {
             println!("{}", s.a);
             println!("{}", s.b);
             println!("{}", s.c);
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
         }
         "#,
         "
         1
         2
         3
+        48
+        16
+        16
+        32
         ",
     );
 }
 
-/// Fields are packed end to end with no padding, so a struct literal initializes every byte
-/// of the struct -- unlike an enum, whose smaller variants leave the rest untouched.
+/// This struct happens to need no padding, so its literal initializes every byte -- unlike a
+/// padded one, or an enum whose smaller variants leave the rest untouched. See
+/// `struct_padding_is_uninitialized` in `layout.rs`.
 #[test]
 fn struct_literal_initializes_every_byte() {
     assert_output(
