@@ -240,8 +240,8 @@ impl EnumDefinition {
         self.0.tag_type
     }
 
-    pub fn repr_discriminant_type(&self) -> Option<IntegerType> {
-        self.0.repr.integer
+    pub fn repr(&self) -> Repr {
+        self.0.repr
     }
 
     pub fn display(
@@ -870,7 +870,7 @@ fn parse_discriminant_repr(
     let body = body.lower(context)?;
     let output_memory = context
         .memory
-        .allocate_buffer(discriminant_type.byte_size(), 1)?;
+        .allocate_buffer(discriminant_type.byte_size(), discriminant_type.alignment())?;
     let value = execute_const_body(context, &body, &output_memory.as_ref(), error_level)
         .or_err_span(item.ident.span())?;
     let value = match discriminant_type {

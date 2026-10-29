@@ -1,5 +1,5 @@
 use crate::{
-    Context, ErrorLevel, Result,
+    Result,
     builtins::{BuiltinFunctionInput, override_fn},
     context::InterpreterContext,
     execution::MemoryRef,
@@ -24,20 +24,12 @@ fn alloc(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     let size = input.arguments[0].value.load_value::<usize>()?;
     // `Alignment` has memory representation of `usize`.
     let alignment = input.arguments[1].value.load_value::<usize>()?;
-    let worst_case_allocation_size = size
-        .checked_add(alignment)
-        .and_then(|s| s.checked_sub(1))
-        .context(ErrorLevel::Detailed, "overflow in alloc")?;
-    let mut buffer = input
-        .context
-        .memory()
-        .allocate_buffer(worst_case_allocation_size, 1)?;
+    let mut buffer = input.context.memory().allocate_buffer(size, alignment)?;
+    // Nothing owns it, so it outlives this call; `__rust_dealloc` is what frees it.
     buffer.keep();
-    let start_ptr = buffer.buffer().range().start;
-    let output_ptr = start_ptr
-        .checked_next_multiple_of(alignment)
-        .context(ErrorLevel::Detailed, "overflow in alloc")?;
-    input.output_memory.store_and_clone(&output_ptr)
+    input
+        .output_memory
+        .store_and_clone(&buffer.buffer().range().start)
 }
 
 fn dealloc(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {

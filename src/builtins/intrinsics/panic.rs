@@ -85,9 +85,13 @@ fn panic_message(
     let (arguments, _) = load_pointee(&message, message_ref.target(), definitions)?;
 
     let string_type = format.fn_type().return_type().clone();
-    let string = definitions
-        .memory
-        .allocate_buffer(string_type.byte_size(definitions)?, 1)?;
+    let string_layout = string_type.memory_layout(definitions)?;
+    let string = definitions.memory.allocate_buffer(
+        string_layout
+            .size
+            .context(ErrorLevel::Detailed, "`format` returned an unsized value")?,
+        string_layout.alignment,
+    )?;
     call_function(
         input.context,
         format,
@@ -118,12 +122,18 @@ fn string_contents(
         ErrorLevel::Detailed,
     )?;
     let deref = deref.method(&ident("deref"))?.as_function();
-    let reference = definitions.memory.allocate_buffer(size_of::<usize>(), 1)?;
+    let reference = definitions
+        .memory
+        .allocate_buffer(size_of::<usize>(), align_of::<usize>())?;
     reference.as_ref().store_value(&string.addr())?;
     let text_type = deref.fn_type().return_type().clone();
-    let text = definitions
-        .memory
-        .allocate_buffer(text_type.byte_size(definitions)?, 1)?;
+    let text_layout = text_type.memory_layout(definitions)?;
+    let text = definitions.memory.allocate_buffer(
+        text_layout
+            .size
+            .context(ErrorLevel::Detailed, "`deref` returned an unsized value")?,
+        text_layout.alignment,
+    )?;
     call_function(
         context,
         deref,

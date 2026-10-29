@@ -221,6 +221,10 @@ impl StructDefinition {
         &self.0.fields
     }
 
+    pub fn repr(&self) -> Repr {
+        self.0.repr
+    }
+
     pub fn kind(&self) -> &StructDefinitionKind {
         &self.0.kind
     }

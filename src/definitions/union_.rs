@@ -163,6 +163,10 @@ impl UnionDefinition {
         &self.0.fields
     }
 
+    pub fn repr(&self) -> Repr {
+        self.0.repr
+    }
+
     pub fn ident(&self) -> &Ident {
         &self.0.ident
     }

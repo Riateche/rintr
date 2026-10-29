@@ -551,7 +551,8 @@ fn variant_count_of_a_non_enum() {
 
 /// `offset_of` takes the variant and field as ordinary values, which is how `rustc` lowers
 /// the `offset_of!` macro -- the macro itself is not supported yet, so this calls the
-/// intrinsic. Fields are packed, and an enum's variant data follows its discriminant.
+/// intrinsic. Each field sits on its own alignment, and an enum's variant data follows its
+/// tag, padded up to the widest field alignment in any variant.
 #[test]
 fn field_offsets() {
     assert_output(
@@ -569,11 +570,11 @@ fn field_offsets() {
         "#,
         "
         0
-        1
-        5
-        9
-        1
-        5
+        4
+        8
+        12
+        4
+        8
         ",
     );
 }
@@ -901,12 +902,14 @@ fn compare_bytes_orders_lexicographically() {
 }
 
 /// `raw_eq` compares two values of one type byte for byte, which is what a `derive`d
-/// `PartialEq` on a `BytewiseEq` type comes down to.
+/// `PartialEq` on a `BytewiseEq` type comes down to. `Pair` is padding-free on purpose --
+/// `BytewiseEq` is only derived for types that are, and
+/// `raw_eq_on_a_padded_struct_reads_its_padding` covers the other case.
 #[test]
 fn raw_eq_compares_whole_values() {
     assert_output(
         r#"
-        struct Pair { a: u8, b: u32 }
+        struct Pair { a: u32, b: u32 }
         fn main() {
             let x = Pair { a: 1, b: 2 };
             let same = Pair { a: 1, b: 2 };
@@ -923,6 +926,34 @@ fn raw_eq_compares_whole_values() {
         false
         true
         ",
+    );
+}
+
+/// Rust calls `raw_eq` undefined on a type with padding. Here the padding is simply never
+/// initialized, so the comparison reports a failed read instead -- which is the more useful
+/// of the two answers, and the reason nothing has to detect padding to stay sound.
+#[test]
+fn raw_eq_on_a_padded_struct_reads_its_padding() {
+    assert_error!(
+        r#"
+        struct Pair { a: u8, b: u32 }
+        fn main() {
+            let x = Pair { a: 1, b: 2 };
+            let same = Pair { a: 1, b: 2 };
+            unsafe {
+                println!("{}", core::intrinsics::raw_eq(&x, &same));
+            }
+        }
+        "#,
+        @r#"
+    Error: attempt to read uninitialized memory
+       ╭─[ main.rs:6:24 ]
+       │
+     6 │         println!("{}", core::intrinsics::raw_eq(&x, &same));
+       │                        ─────────────────┬─────────────────
+       │                                         ╰─────────────────── uninitialized
+    ───╯
+    "#
     );
 }
 

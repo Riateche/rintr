@@ -109,10 +109,10 @@ fn compare_bytes(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
 
 /// `raw_eq(a, b)`: whether two values of the same type have the same bytes.
 ///
-/// Real Rust calls this undefined for a type with padding, because the padding bytes have
-/// no value to compare. There is no padding here -- fields are packed -- but a value that
-/// was never initialized still has nothing to compare, and `data_equals` reports that as a
-/// failed read rather than as a UB error: the missing bytes are what went wrong.
+/// Real Rust calls this undefined for a type with padding, because the padding bytes have no
+/// value to compare, and `derive`d `PartialEq` only reaches it for padding-free types. Here a
+/// padded one gets as far as `data_equals`, which reports the padding as a failed read rather
+/// than as a UB error: the missing bytes are what went wrong.
 fn raw_eq(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 2)?;
     let pointee = type_param(&input, 0)?;

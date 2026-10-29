@@ -27,6 +27,7 @@ pub fn override_location_intrinsics(context: &mut InterpreterContext) -> Result<
 /// Where the fields of a `core::panic::Location` sit, resolved once at registration.
 struct LocationLayout {
     size: usize,
+    alignment: usize,
     /// `filename: NonNull<str>` -- a wide pointer, the address then the byte length.
     filename: Range<usize>,
     line: Range<usize>,
@@ -51,6 +52,7 @@ impl LocationLayout {
         // it and nothing here has to find it.
         Ok(Self {
             size: type_.byte_size(definitions)?,
+            alignment: layout.alignment,
             filename: field(fields, "filename", 2 * word)?,
             line: field(fields, "line", size_of::<u32>())?,
             column: field(fields, "col", size_of::<u32>())?,
@@ -110,7 +112,9 @@ fn build_location(
                 Ok(Arc::new(buffer))
             })?;
 
-    let buffer = context.memory.allocate_buffer(layout.size, 1)?;
+    let buffer = context
+        .memory
+        .allocate_buffer(layout.size, layout.alignment)?;
     let memory = buffer.as_ref();
     let address_end = layout.filename.start + size_of::<usize>();
     memory

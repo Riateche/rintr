@@ -292,6 +292,31 @@ fn conflicting_kind_hints() {
     );
 }
 
+/// `#[repr(simd)]` parses but has no layout, and says so only when one is asked for -- the
+/// `repr(simd)` types in `core` have to keep loading.
+#[test]
+fn repr_simd_is_unsupported() {
+    assert_error!(
+        r#"
+        #[repr(simd)]
+        struct S([u32; 4]);
+
+        fn main() {
+            let _s = S([1, 2, 3, 4]);
+        }
+        "#,
+        @"
+    Error: unsupported `#[repr(simd)]` type
+       ╭─[ main.rs:5:9 ]
+       │
+     5 │     let _s = S([1, 2, 3, 4]);
+       │         ─┬
+       │          ╰── unsupported
+    ───╯
+    "
+    );
+}
+
 /// Asserts on field values rather than on sizes, so that it says what it means -- that these
 /// attributes are accepted -- whatever they later do to a layout.
 #[test]
