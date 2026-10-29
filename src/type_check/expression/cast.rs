@@ -572,8 +572,6 @@ fn enum_as_scalar_source(
             .first()
             .map(|variant| NumberSource::Constant(variant.discriminant())))
     } else {
-        Ok(Some(NumberSource::Discriminant(
-            definition.discriminant_type(),
-        )))
+        Ok(Some(NumberSource::Discriminant(definition.tag_type())))
     }
 }

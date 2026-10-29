@@ -232,8 +232,9 @@ fn enum_discriminant_conflict() {
 
 // `#[repr]` sets the discriminant's integer type, which decides the enum's size. Layout
 // alone is not enough to pin this down -- reading and writing stay self-consistent whatever
-// the discriminant width -- so these assert on `size_of` instead. The default discriminant
-// is 8 bytes wide, hence `#[repr(u8)]` shrinks the enum and `#[repr(u64)]` does not.
+// the discriminant width -- so these assert on `size_of` instead. Without a `#[repr]` the
+// tag is the narrowest integer that holds every discriminant, so `#[repr(u8)]` asks for what
+// two variants get anyway and only `#[repr(u64)]` changes the size.
 #[test]
 fn enum_repr_changes_size() {
     assert_output(
@@ -260,7 +261,7 @@ fn enum_repr_changes_size() {
         }
         "#,
         "
-        9
+        2
         2
         9
         ",
@@ -589,11 +590,16 @@ fn discriminant_containing_block() {
 // An enum is as wide as its largest variant, so a smaller one writes only part of it. The
 // rest is never initialized -- a union is the only way to look at it, since the discriminant
 // keeps a pattern from reaching bytes the live variant does not own.
+//
+// `#[repr(u64)]` so that the enum is exactly as wide as the `u128` the union reads it
+// through: a narrowed tag would leave bytes that belong to no variant at all, which is a
+// different thing from a variant's own padding.
 
 #[test]
 fn smaller_variant_leaves_its_padding_uninitialized() {
     assert_error!(
         r#"
+        #[repr(u64)]
         enum E {
             Small,
             Big(u64),
@@ -611,9 +617,9 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:13:20 ]
+        ╭─[ main.rs:14:20 ]
         │
-     13 │     println!("{}", unsafe { r.bits });
+     14 │     println!("{}", unsafe { r.bits });
         │                    ────────┬────────
         │                            ╰────────── uninitialized
     ────╯
@@ -625,6 +631,7 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
 fn largest_variant_initializes_the_whole_enum() {
     assert_output(
         r#"
+        #[repr(u64)]
         enum E {
             Small,
             Big(u64),
