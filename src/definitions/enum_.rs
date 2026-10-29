@@ -130,7 +130,7 @@ impl EnumItem {
 struct EnumDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
-    discriminant_type: IntegerType,
+    tag_type: IntegerType,
     repr: Repr,
     params: Parameters,
     // Use `IndexMap` to preserve declaration order.
@@ -161,6 +161,9 @@ impl EnumDefinition {
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let repr = Repr::parse(&item.0.syn_item.attrs, ReprItemKind::Enum, error_level)?;
+        // The type of the discriminant *expressions*, which `rustc` fixes at `isize` for a
+        // reprless enum -- `enum E { A = 'a' as isize }` only type-checks because of it. The
+        // tag actually stored is narrowed below, once the values are known.
         let discriminant_type = repr.integer.unwrap_or(IntegerType::ISize);
         // Enums don't inherit knowns from outer items.
         let bounds = context.scope_bounds(enum_scope_path, &Knowns::EMPTY, error_level)?;
@@ -212,11 +215,16 @@ impl EnumDefinition {
             variants.insert(variant_item.ident.clone(), SerdeRc(Arc::new(definition)));
         }
 
+        let tag_type = match repr.integer {
+            Some(type_) => type_,
+            None => narrowest_tag_type(&variants)?,
+        };
+
         Ok(Self(Arc::new(EnumDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.0.syn_item.ident.clone(),
             repr,
-            discriminant_type,
+            tag_type,
             params,
             variants,
         })))
@@ -226,8 +234,10 @@ impl EnumDefinition {
         &self.0.ident
     }
 
-    pub fn discriminant_type(&self) -> IntegerType {
-        self.0.discriminant_type
+    /// The integer a variant's tag occupies in memory, which is as narrow as the
+    /// discriminants allow -- not the `isize` their expressions were evaluated at.
+    pub fn tag_type(&self) -> IntegerType {
+        self.0.tag_type
     }
 
     pub fn repr_discriminant_type(&self) -> Option<IntegerType> {
@@ -338,7 +348,7 @@ impl EnumDefinition {
             params,
             enum_scope_path: self.0.enum_scope_path.clone(),
             ident: self.0.ident.clone(),
-            discriminant_type: self.0.discriminant_type,
+            tag_type: self.0.tag_type,
             repr: self.0.repr,
             variants: self
                 .0
@@ -547,6 +557,47 @@ impl EnumVariantDiscriminantValue {
             Self::USize(value) => value.to_ne_bytes().into(),
         }
     }
+
+    /// The value as the bytes a tag of `type_` holds, which is narrower than the
+    /// discriminant's own type whenever the tag was narrowed.
+    ///
+    /// `type_` was chosen to hold every discriminant, so nothing is ever lost here; a value
+    /// that does not fit is a bug in whoever chose it, and says so rather than truncating.
+    pub fn to_bytes_as(self, type_: IntegerType) -> Result<Vec<u8>> {
+        if self.type_() == type_ {
+            return Ok(self.to_bytes());
+        }
+        // Only a narrowed tag reaches here, and narrowing reads `isize` discriminants.
+        let Self::ISize(value) = self else {
+            bail!(
+                ErrorLevel::Detailed,
+                "cannot represent the {} discriminant `{self}` as a {type_} tag",
+                self.type_()
+            );
+        };
+        let does_not_fit = || {
+            Error::new_spanless(
+                ErrorId::Internal,
+                format!("discriminant `{value}` does not fit a {type_} tag"),
+                ErrorLevel::Detailed,
+            )
+        };
+        match type_ {
+            IntegerType::I8 => i8::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::I16 => i16::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::I32 => i32::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::I64 => i64::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::I128 => i128::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::U8 => u8::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::U16 => u16::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::U32 => u32::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::U64 => u64::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::U128 => u128::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+            IntegerType::ISize => Ok(value.to_ne_bytes().to_vec()),
+            IntegerType::USize => usize::try_from(value).map(|v| v.to_ne_bytes().to_vec()),
+        }
+        .map_err(|_| does_not_fit())
+    }
 }
 
 impl MemoryStore for EnumVariantDiscriminantValue {
@@ -728,6 +779,53 @@ impl EnumVariantDefinition {
     pub fn index(&self) -> usize {
         self.info.index
     }
+}
+
+/// The narrowest integer that can hold every discriminant or an enum.
+/// Signed if any discriminant is negative, unsigned otherwise.
+///
+/// Never `isize`/`usize`: a fixed width keeps a layout from depending on the host.
+fn narrowest_tag_type(
+    variants: &IndexMap<Ident, SerdeRc<Arc<EnumVariantDefinitionInfo>>>,
+) -> Result<IntegerType> {
+    let mut lowest = 0i128;
+    let mut highest = 0i128;
+    for variant in variants.values() {
+        // Only a reprless enum is narrowed, and its discriminants were evaluated at `isize`.
+        let EnumVariantDiscriminantValue::ISize(value) = variant.discriminant else {
+            bail!(
+                ErrorLevel::Detailed,
+                "cannot narrow a tag over the {} discriminant `{}`",
+                variant.discriminant.type_(),
+                variant.discriminant
+            );
+        };
+        lowest = lowest.min(value as i128);
+        highest = highest.max(value as i128);
+    }
+    let candidates: &[(IntegerType, i128, i128)] = if lowest < 0 {
+        &[
+            (IntegerType::I8, i8::MIN as i128, i8::MAX as i128),
+            (IntegerType::I16, i16::MIN as i128, i16::MAX as i128),
+            (IntegerType::I32, i32::MIN as i128, i32::MAX as i128),
+            (IntegerType::I64, i64::MIN as i128, i64::MAX as i128),
+        ]
+    } else {
+        &[
+            (IntegerType::U8, 0, u8::MAX as i128),
+            (IntegerType::U16, 0, u16::MAX as i128),
+            (IntegerType::U32, 0, u32::MAX as i128),
+            (IntegerType::U64, 0, u64::MAX as i128),
+        ]
+    };
+    candidates
+        .iter()
+        .find(|(_, low, high)| lowest >= *low && highest <= *high)
+        .map(|(type_, ..)| *type_)
+        .context(
+            ErrorLevel::Detailed,
+            "no integer type holds every discriminant",
+        )
 }
 
 #[allow(clippy::too_many_arguments)]

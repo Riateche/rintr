@@ -239,7 +239,7 @@ impl MemoryLayout {
                 let discriminant_byte_size = if definition.repr_discriminant_type().is_some()
                     || definition.variants().len() > 1
                 {
-                    Some(definition.discriminant_type().byte_size())
+                    Some(definition.tag_type().byte_size())
                 } else {
                     None
                 };
@@ -261,7 +261,7 @@ impl MemoryLayout {
                     variants.push(VariantMemoryLayout {
                         variant: variant.clone(),
                         byte_range: variants_offset..variants_offset + variant_size,
-                        discriminant: variant.discriminant().to_bytes(),
+                        discriminant: variant.discriminant().to_bytes_as(definition.tag_type())?,
                         fields: field_layouts,
                     });
                     max_variant_size = max(max_variant_size, variant_size);
