@@ -63,6 +63,12 @@ impl ConstPattern {
         )
     }
 
+    /// TODO: compare field by field instead of byte for byte.
+    ///
+    /// A whole-value comparison reads every byte, so a const of a type with padding -- a
+    /// padded struct, or an enum whose variant is smaller than the enum -- reports an
+    /// uninitialized read rather than matching. Only a structural walk can skip the bytes
+    /// that hold no value.
     pub fn match_value(
         &self,
         value: &MemoryRef,

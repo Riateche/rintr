@@ -227,21 +227,6 @@ fn ensure_valid_range_in_buffer(buffer_len: usize, new_range: &Range<usize>) -> 
     Ok(())
 }
 
-fn ensure_valid_range(self_range: &Range<usize>, new_range: &Range<usize>) -> Result<()> {
-    ensure!(
-        self_range.contains(&new_range.start)
-            && (self_range.contains(&new_range.end) || self_range.end == new_range.end),
-        ErrorLevel::Detailed,
-        "memory: range out of bounds"
-    );
-    ensure!(
-        new_range.start <= new_range.end,
-        ErrorLevel::Detailed,
-        "memory: backwards range"
-    );
-    Ok(())
-}
-
 impl MemoryBuffer {
     fn new(buf: AlignedBuffer) -> Self {
         let start = buf.as_ptr().addr();
@@ -490,8 +475,8 @@ impl MemoryRef {
     ///
     /// For the frame's init-flag region only. It is filled once when the frame is set up,
     /// which is what records it, and stays initialized for the frame's life -- so every later
-    /// flag write was re-recording a fact nothing had unrecorded, at two `BTreeMap` inserts
-    /// a time. Callers outside that region must use [`Self::fill`].
+    /// flag write was re-recording a fact nothing had unrecorded. Callers outside that region
+    /// must use [`Self::fill`].
     pub fn fill_untracked(&self, value: u8) -> Result<()> {
         let mut buffer = self.lock_buffer()?;
         buffer.data[self.range.clone()].fill(value);

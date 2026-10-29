@@ -154,8 +154,8 @@ pub fn call_function(
             variant.construct_fn_like_value(&arguments, output_memory, context.definitions)
         }
         FunctionImplementation::StructConstructor(definition) => {
-            // Written at the layout's offsets rather than end to end: the two agree only
-            // because fields are packed without padding, and that rule lives in one place.
+            // At the layout's offsets, so a tuple struct's arguments land where its fields
+            // are rather than end to end, and the padding between them stays uninitialized.
             let layout = Type::Struct(definition.as_type()).memory_layout(context.definitions)?;
             let fields_layout = layout
                 .kind

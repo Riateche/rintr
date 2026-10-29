@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, bail,
@@ -80,7 +78,8 @@ pub struct StructOrTupleMemoryLayout {
     pub fields: Vec<FieldMemoryLayout>,
 }
 
-/// Every field starts at offset 0 and the whole is as wide as the widest of them.
+/// Every field starts at offset 0 and the whole is as wide as the widest of them, rounded up
+/// to the union's own alignment.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UnionMemoryLayout {
     pub fields: Vec<FieldMemoryLayout>,
@@ -99,6 +98,8 @@ pub struct FieldMemoryLayout {
 pub struct ArrayMemoryLayout {
     /// Element count. `None` for a slice, whose count travels in the wide pointer.
     pub len: Option<usize>,
+    /// Equal to the item's size, which is why nothing has to pad between elements: a size is
+    /// always a multiple of its own alignment, so element `n` is aligned if element 0 is.
     pub stride: usize,
     pub item_type: Type,
     #[serde(with = "serde_rc")]
