@@ -2,7 +2,7 @@ use {
     crate::{
         ErrorLevel, Result, bail,
         definitions::{Knowns, SubstitutionContext},
-        error::WithErrSpan,
+        error::{Context, WithErrSpan},
         execution::{
             Block, FrameLayout, InitFlags, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY,
         },
@@ -12,6 +12,7 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
+    std::cmp::max,
     syn::Ident,
 };
 
@@ -219,12 +220,13 @@ impl Body {
     }
 }
 
-/// Lay the flags out, then the locals end to end in declaration order.
+/// Lay the flags out, then the locals in declaration order, each on its own alignment.
 ///
 /// One byte per flag, in flag order, so a flag's subtree -- which is a contiguous range of
 /// [`FlagId`](crate::execution::FlagId)s -- is a contiguous range of bytes, and setting a
 /// whole value's state is one write rather than one per part. Flags come first so they form
-/// a single range a new frame can zero in one go.
+/// a single range a new frame can zero in one go, and because being one-aligned they never
+/// shift what follows.
 fn frame_layout(
     flags: &InitFlags,
     locals: &IndexMap<LocalId, Type>,
@@ -237,16 +239,29 @@ fn frame_layout(
     let flags_memory = DROP_ARG_MEMORY.end..DROP_ARG_MEMORY.end + flags.len();
     let mut offset = flags_memory.end;
     let mut output_locals = IndexMap::new();
+    // `DROP_ARG_MEMORY` sits at offset 0 and holds an address, so the frame needs at least a
+    // word's alignment however little its locals ask for.
+    let mut alignment = align_of::<usize>();
     for (local, type_) in locals {
         // The local's own name is a better location for an unsized-type error than
         // the call site the frame is being built for.
-        let size = type_.byte_size(context).or_err_span(local.ident())?;
+        let layout = type_.memory_layout(context).or_err_span(local.ident())?;
+        let size = layout
+            .size
+            .context(
+                ErrorLevel::Detailed,
+                format!("{} has no known size", type_.description_for_error()),
+            )
+            .or_err_span(local.ident())?;
+        offset = offset.next_multiple_of(layout.alignment);
         output_locals.insert(local.clone(), offset..offset + size);
         offset += size;
+        alignment = max(alignment, layout.alignment);
     }
     Ok(Some(FrameLayout {
         locals: output_locals,
         init_flags_memory: flags_memory,
         size: offset,
+        alignment,
     }))
 }

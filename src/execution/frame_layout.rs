@@ -12,6 +12,9 @@ pub struct FrameLayout {
     /// range in one write, and a flag's subtree is a sub-range of it.
     pub init_flags_memory: Range<usize>,
     pub size: usize,
+    /// What the frame's first byte has to be aligned to for every local inside it to land on
+    /// its own alignment.
+    pub alignment: usize,
 }
 
 // Memory reserved in each call frame for storing `&self`

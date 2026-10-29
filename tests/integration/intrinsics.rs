@@ -448,9 +448,8 @@ fn pointer_offset_overflow() {
 }
 
 /// `size_of_val` reads the size out of the pointer, so a wide one answers for its pointee
-/// without the address being followed. Alignment is always 1 here: primitives are laid out
-/// with an alignment of 1 and a composite takes the widest of its fields, so memory is
-/// packed without padding.
+/// without the address being followed. `align_of_val` does not even need that much: an
+/// alignment never depends on the value, so a slice just takes its item's.
 #[test]
 fn size_and_align_of_val() {
     assert_output(
@@ -471,8 +470,8 @@ fn size_and_align_of_val() {
         4
         12
         12
-        1
-        1
+        4
+        4
         ",
     );
 }
