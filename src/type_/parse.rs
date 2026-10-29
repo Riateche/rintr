@@ -4,7 +4,7 @@ use crate::{
     error::{ErrorLevel, Result, unsupported},
     packages::Definitions,
     path_resolver::{PathContext, ResolutionContext},
-    type_::{ArrayType, PointerType, RefType, TupleType, Type},
+    type_::{ArrayType, FnType, PointerType, RefType, TupleType, Type},
     type_check::UnknownFactory,
 };
 
@@ -114,6 +114,48 @@ pub fn syn_type_to_type(
                 error_level,
             )?;
             Ok(PointerType::new(target, type_.mutability.is_some()).into())
+        }
+        // A function pointer. `unsafe`, `extern "C"` and a `for<'a>` binder change nothing
+        // a `FnType` can hold: the value is an address either way, and calling through it
+        // reaches the definition that address names, not this signature. `...` is the one
+        // part that cannot be dropped silently -- a variadic takes its arguments outside the
+        // signature, so a `FnType` would misdescribe the call.
+        syn::Type::BareFn(type_) => {
+            if let Some(variadic) = &type_.variadic {
+                return Err(unsupported(
+                    variadic,
+                    "variadic function pointer",
+                    error_level,
+                ));
+            }
+            let arguments = type_
+                .inputs
+                .iter()
+                .map(|argument| {
+                    syn_type_to_type(
+                        context,
+                        scope_path,
+                        &argument.ty,
+                        path_context,
+                        knowns,
+                        unknown_factory.as_deref_mut(),
+                        error_level,
+                    )
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let return_type = match &type_.output {
+                syn::ReturnType::Default => Type::UNIT,
+                syn::ReturnType::Type(_, return_type) => syn_type_to_type(
+                    context,
+                    scope_path,
+                    return_type,
+                    path_context,
+                    knowns,
+                    unknown_factory,
+                    error_level,
+                )?,
+            };
+            Ok(FnType::new(arguments, return_type).into())
         }
         syn::Type::Never(_) => Ok(Type::Never),
         syn::Type::Infer(_) => Ok(match unknown_factory {

@@ -715,6 +715,11 @@ impl Packages {
                 if found_trait_impls.contains(&trait_) {
                     continue;
                 }
+                if let Some(required) = query.trait_
+                    && !required.matches(&trait_)
+                {
+                    continue;
+                }
                 match self.check_associated_item(
                     query,
                     AssociatedItem::Trait {
@@ -1898,6 +1903,10 @@ pub struct AssociatedItemQuery<'a> {
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
     pub namespace: Option<NamespaceKind>,
+    /// The trait the item has to come from, when the path named one -- as
+    /// `<T as Display>::fmt` does. `None` searches every trait in scope, which is what a
+    /// method call or a `T::item` path wants.
+    pub trait_: Option<TraitRequest<'a>>,
     pub knowns: &'a Knowns,
     pub unknown_factory: Option<&'a mut UnknownFactory>,
     pub error_level: ErrorLevel,
@@ -2070,6 +2079,7 @@ fn find_matching_method_inner(
         only_in_scope: true,
         from_scope_path,
         namespace: None,
+        trait_: None,
         knowns,
         unknown_factory,
         error_level,

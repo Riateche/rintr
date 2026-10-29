@@ -72,6 +72,19 @@ fn panic_expanded() {
     );
 }
 
+/// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
+/// builds but nothing can yet consume. In order, what has to land first:
+///
+/// * `u16::from_le_bytes` takes a `[u8; size_of::<Self>()]`, and an array length that calls
+///   `size_of` is not a const expression we evaluate -- so `Arguments::estimated_capacity`,
+///   which `format` calls before anything else, does not analyze;
+/// * `core::fmt::write` takes a `&mut dyn Write` and `Formatter` holds one, and there are no
+///   trait objects;
+/// * `Write::write_fmt`'s default body specializes over `&mut W` with a `default fn`.
+///
+/// `#[repr(align(2))]` is a fourth: `Arguments::as_str` tells a placeholder template from a
+/// static string by the low bit of the `args` pointer, and nothing here aligns anything.
+/// See `tests/integration/format_args.rs` for what does work.
 #[test]
 #[ignore]
 fn string_format_display_placeholder() {

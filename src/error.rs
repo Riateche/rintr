@@ -310,6 +310,7 @@ pub enum ErrorId {
     GenericParamFromOuterItem,
     EmptyUnion,
     InvalidUnionFields,
+    InvalidFormatString,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
