@@ -311,6 +311,7 @@ pub enum ErrorId {
     EmptyUnion,
     InvalidUnionFields,
     InvalidFormatString,
+    InvalidRepr,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

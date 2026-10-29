@@ -3,7 +3,10 @@
 use {
     crate::{
         bail,
-        definitions::{FieldsDefinitionKind, Knowns, Parameter, Parameters, SubstitutionContext},
+        definitions::{
+            FieldsDefinitionKind, Knowns, Parameter, Parameters, Repr, ReprItemKind,
+            SubstitutionContext,
+        },
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
@@ -107,6 +110,7 @@ struct UnionDefinitionInner {
     ident: Ident,
     fields: FieldsDefinitionKind,
     params: Parameters,
+    repr: Repr,
 }
 
 /// `union` item with resolved types.
@@ -151,6 +155,7 @@ impl UnionDefinition {
             ident: item.ident.clone(),
             fields,
             params: Parameters::new(type_parameters, bounds),
+            repr: Repr::parse(&item.attrs, ReprItemKind::Union, error_level)?,
         })))
     }
 
@@ -187,6 +192,7 @@ impl UnionDefinition {
             union_scope_path: self.0.union_scope_path.clone(),
             ident: self.0.ident.clone(),
             fields: self.0.fields.substitute_params(context)?,
+            repr: self.0.repr,
         })))
     }
 
