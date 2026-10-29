@@ -220,6 +220,26 @@ impl IntegerType {
         }
     }
 
+    /// Taken from the host type rather than stated here, the same way [`Self::byte_size`] is:
+    /// that keeps the two in step and settles `i128`, whose alignment is 16 on some targets
+    /// and 8 on others, without a target table.
+    pub fn alignment(&self) -> usize {
+        match self {
+            IntegerType::I8 => align_of::<i8>(),
+            IntegerType::I16 => align_of::<i16>(),
+            IntegerType::I32 => align_of::<i32>(),
+            IntegerType::I64 => align_of::<i64>(),
+            IntegerType::I128 => align_of::<i128>(),
+            IntegerType::U8 => align_of::<u8>(),
+            IntegerType::U16 => align_of::<u16>(),
+            IntegerType::U32 => align_of::<u32>(),
+            IntegerType::U64 => align_of::<u64>(),
+            IntegerType::U128 => align_of::<u128>(),
+            IntegerType::ISize => align_of::<isize>(),
+            IntegerType::USize => align_of::<usize>(),
+        }
+    }
+
     pub fn display(&self, memory: &MemoryRef, _context: Definitions<'_>) -> Result<String> {
         match self {
             IntegerType::I8 => Ok(format!("{:?}", memory.load_value::<i8>()?)),
@@ -263,6 +283,15 @@ impl FloatType {
             FloatType::F16 => 2,
             FloatType::F32 => size_of::<f32>(),
             FloatType::F64 => size_of::<f64>(),
+            FloatType::F128 => 16,
+        }
+    }
+
+    pub fn alignment(&self) -> usize {
+        match self {
+            FloatType::F16 => 2,
+            FloatType::F32 => align_of::<f32>(),
+            FloatType::F64 => align_of::<f64>(),
             FloatType::F128 => 16,
         }
     }
