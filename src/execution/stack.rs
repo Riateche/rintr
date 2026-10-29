@@ -100,7 +100,7 @@ impl Stack {
             "stack size must not be zero"
         );
         Ok(Self {
-            memory: owner.allocate_buffer(config.size, 1)?,
+            memory: owner.allocate_buffer(config.size, FRAME_ALIGNMENT)?,
             free_stack_space_start_pos: 0,
             free_stack_space_len: config.size,
             call_depth: 0,

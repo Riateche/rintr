@@ -234,7 +234,8 @@ fn enum_discriminant_conflict() {
 // alone is not enough to pin this down -- reading and writing stay self-consistent whatever
 // the discriminant width -- so these assert on `size_of` instead. Without a `#[repr]` the
 // tag is the narrowest integer that holds every discriminant, so `#[repr(u8)]` asks for what
-// two variants get anyway and only `#[repr(u64)]` changes the size.
+// two variants get anyway; `#[repr(u64)]` both widens the tag and raises the enum's
+// alignment to 8, which is what rounds a `u8` payload at offset 8 up to 16 bytes.
 #[test]
 fn enum_repr_changes_size() {
     assert_output(
@@ -263,7 +264,7 @@ fn enum_repr_changes_size() {
         "
         2
         2
-        9
+        16
         ",
     );
 }

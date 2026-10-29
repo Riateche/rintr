@@ -1,7 +1,7 @@
 use {
     crate::{
         definitions::ConstDefinition,
-        error::{ErrorLevel, Result, WithErrSpan},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
             self, CallFrame, CallerLocation, ExecutionContext, InitFlags, MemoryRef, Stack,
             memory::OwnedMemoryBuffer,
@@ -98,13 +98,18 @@ fn const_value(
             .or_err_span(span)?;
     }
     let body = definition.lowered_body(context.definitions, context.error_level)?;
-    // Alignment 1 matches how the interpreter lays everything else out: frame locals are
-    // packed end to end, and `align_of` is overridden to 1.
-    let size = definition
+    let layout = definition
         .type_()
-        .byte_size(context.definitions)
+        .memory_layout(context.definitions)
         .or_err_span(span)?;
-    let output_memory = context.definitions.memory.allocate_buffer(size, 1)?;
+    let size = layout
+        .size
+        .context(ErrorLevel::Detailed, "a const cannot be unsized")
+        .or_err_span(span)?;
+    let output_memory = context
+        .definitions
+        .memory
+        .allocate_buffer(size, layout.alignment)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();

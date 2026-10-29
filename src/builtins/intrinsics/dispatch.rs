@@ -419,9 +419,6 @@ pub fn float_param(
 }
 
 /// Write a two-field tuple or struct at the offsets its layout gives.
-///
-/// Written at the layout's offsets rather than end to end: the two agree only because
-/// fields are packed without padding, and that rule lives in one place.
 pub fn store_pair<A: MemoryStore, B: MemoryStore>(
     output: &MemoryRef,
     type_: &Type,
@@ -441,8 +438,6 @@ pub fn store_pair<A: MemoryStore, B: MemoryStore>(
         "expected a two-field tuple return type, found {} fields",
         fields.len()
     );
-    // TODO: leave padding uninitialized
-    output.fill(0)?;
     field_memory(output, &fields[0])?.store_value(first)?;
     field_memory(output, &fields[1])?.store_value(second)?;
     Ok(output.clone())
