@@ -14,7 +14,7 @@ use {
         error::Context,
         execution::{Memory, MemoryRef, memory::OwnedMemoryBuffer},
     },
-    std::{panic::resume_unwind, thread},
+    std::{cmp::max, panic::resume_unwind, thread},
 };
 
 /// Bytes reserved for the interpreted call stack.
@@ -52,9 +52,10 @@ pub fn with_execution_stack<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T> 
     })
 }
 
-/// Frames start on this boundary. Locals themselves are packed unaligned (see
-/// `Body::frame_layout`) and every load and store goes through `from_ne_bytes`/`to_ne_bytes`,
-/// so this is for tidiness, not for correctness.
+/// What the stack buffer itself is aligned to, and the floor for a frame.
+///
+/// Every primitive needs this much or less, so a frame only ever has to be aligned further
+/// than this when a `#[repr(align(N))]` local asks for it.
 const FRAME_ALIGNMENT: usize = 16;
 
 /// How much room a program gets to run in.
@@ -108,15 +109,25 @@ impl Stack {
         })
     }
 
-    /// Reserve `size` bytes for a call frame.
+    /// Reserve `size` bytes for a call frame, aligned to `alignment`.
     ///
     /// The frame's bytes are zeroed and marked uninitialized, so a call cannot observe what
     /// the call that previously occupied those bytes left behind. Hand the frame back to
     /// [`pop_frame`](Self::pop_frame) when the call returns.
-    pub fn push_frame(&mut self, size: usize, error_level: ErrorLevel) -> Result<StackFrame> {
-        let start = self
-            .free_stack_space_start_pos
-            .next_multiple_of(FRAME_ALIGNMENT);
+    pub fn push_frame(
+        &mut self,
+        size: usize,
+        alignment: usize,
+        error_level: ErrorLevel,
+    ) -> Result<StackFrame> {
+        // Aligned by host address rather than by offset in the buffer: that address is what
+        // an interpreted pointer into a local is made of, and it lets a frame be aligned more
+        // strictly than the buffer itself -- which `#[repr(align(N))]` can ask for.
+        let base = self.memory.buffer().range().start;
+        let start = (base + self.free_stack_space_start_pos)
+            .checked_next_multiple_of(max(alignment, FRAME_ALIGNMENT))
+            .context(ErrorLevel::Detailed, "stack frame address overflow")?
+            - base;
         let needed = (start - self.free_stack_space_start_pos) + size;
         ensure!(
             needed <= self.free_stack_space_len && self.call_depth < self.max_call_depth,

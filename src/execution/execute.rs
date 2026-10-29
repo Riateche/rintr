@@ -112,7 +112,7 @@ impl Body {
         // which is only wherever the recursion happened to run out.
         let stack_frame = context
             .stack
-            .push_frame(layout.size, context.error_level)
+            .push_frame(layout.size, layout.alignment, context.error_level)
             .or_err_span(self.primary_span())?;
         let outcome = self.execute_in_frame(
             context,

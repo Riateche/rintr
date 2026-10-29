@@ -19,13 +19,10 @@ pub fn override_type_info_intrinsics(context: &mut InterpreterContext) -> Result
         let output = type_param(&input, 0)?.byte_size(input.context.definitions)?;
         input.output_memory.store_and_clone(&output)
     })?;
-    // Every `MemoryLayout::alignment` in this interpreter is 1: primitives are laid out
-    // with an alignment of 1 and a composite takes the widest of its fields, so memory is
-    // packed without padding and there is nothing an alignment could be but 1. Computing
-    // it from the layout would only add a way to fail.
     override_fn(context, "core::intrinsics::align_of", |input| {
         input.ensure_arg_count(1, 0)?;
-        input.output_memory.store_and_clone::<usize>(&1)
+        let layout = type_param(&input, 0)?.memory_layout(input.context.definitions)?;
+        input.output_memory.store_and_clone(&layout.alignment)
     })?;
     override_fn(context, "core::intrinsics::size_of_val", |input| {
         input.ensure_arg_count(1, 1)?;
@@ -36,10 +33,12 @@ pub fn override_type_info_intrinsics(context: &mut InterpreterContext) -> Result
         )?;
         input.output_memory.store_and_clone(&output)
     })?;
-    // Alignment is always 1 here; see the `align_of` comment above.
+    // Unlike a size, an alignment never depends on the value: a slice takes its item's and
+    // a `str`'s is 1 however long either is, so the pointer is not read at all.
     override_fn(context, "core::intrinsics::align_of_val", |input| {
         input.ensure_arg_count(1, 1)?;
-        input.output_memory.store_and_clone::<usize>(&1)
+        let layout = type_param(&input, 0)?.memory_layout(input.context.definitions)?;
+        input.output_memory.store_and_clone(&layout.alignment)
     })?;
     override_fn(context, "core::intrinsics::needs_drop", |input| {
         input.ensure_arg_count(1, 0)?;
