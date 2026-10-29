@@ -4,7 +4,7 @@ use {
     crate::{
         definitions::{
             FieldDefinition, FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter,
-            Parameters, SubstitutionContext,
+            Parameters, Repr, ReprItemKind, SubstitutionContext,
         },
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
@@ -121,6 +121,7 @@ struct StructDefinitionInner {
     kind: StructDefinitionKind,
     fields: FieldsDefinitionKind,
     params: Parameters,
+    repr: Repr,
 }
 
 const _: () = const {
@@ -192,6 +193,7 @@ impl StructDefinition {
             kind: StructDefinitionKind::Regular(item.ident.clone()),
             fields,
             params: Parameters::new(type_parameters, bounds),
+            repr: Repr::parse(&item.attrs, ReprItemKind::Struct, error_level)?,
         })))
     }
 
@@ -210,6 +212,8 @@ impl StructDefinition {
             kind: StructDefinitionKind::Closure,
             fields: FieldsDefinitionKind::Named(fields),
             params,
+            // A closure has no syntax to carry an attribute on.
+            repr: Repr::default(),
         }))
     }
 
@@ -280,6 +284,7 @@ impl StructDefinition {
             struct_scope_path: self.0.struct_scope_path.clone(),
             kind: self.0.kind.clone(),
             fields: self.0.fields.substitute_params(context)?,
+            repr: self.0.repr,
         })))
     }
 

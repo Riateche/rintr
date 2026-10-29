@@ -3,8 +3,8 @@ use {
     crate::{
         Error, ErrorId, FastIndexMap, bail,
         definitions::{
-            FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter, Parameters,
-            SubstitutionContext,
+            FieldsDefinitionKind, FunctionDefinition, Knowns, Parameter, Parameters, Repr,
+            ReprItemKind, SubstitutionContext,
         },
         ensure,
         error::{Context, ErrorLevel, Result, WithErrSpan},
@@ -126,59 +126,12 @@ impl EnumItem {
     }
 }
 
-fn parse_repr(attrs: &[syn::Attribute]) -> Result<Option<IntegerType>> {
-    let mut repr_type = None;
-    for attr in attrs {
-        if attr.path().is_ident("repr") {
-            attr.parse_nested_meta(|meta| {
-                let mut new_repr_type = None;
-                if meta.path.is_ident("i8") {
-                    new_repr_type = Some(IntegerType::I8);
-                } else if meta.path.is_ident("i16") {
-                    new_repr_type = Some(IntegerType::I16);
-                } else if meta.path.is_ident("i32") {
-                    new_repr_type = Some(IntegerType::I32);
-                } else if meta.path.is_ident("i64") {
-                    new_repr_type = Some(IntegerType::I64);
-                } else if meta.path.is_ident("i128") {
-                    new_repr_type = Some(IntegerType::I128);
-                } else if meta.path.is_ident("u8") {
-                    new_repr_type = Some(IntegerType::U8);
-                } else if meta.path.is_ident("u16") {
-                    new_repr_type = Some(IntegerType::U16);
-                } else if meta.path.is_ident("u32") {
-                    new_repr_type = Some(IntegerType::U32);
-                } else if meta.path.is_ident("u64") {
-                    new_repr_type = Some(IntegerType::U64);
-                } else if meta.path.is_ident("u128") {
-                    new_repr_type = Some(IntegerType::U128);
-                } else if meta.path.is_ident("isize") {
-                    new_repr_type = Some(IntegerType::ISize);
-                } else if meta.path.is_ident("usize") {
-                    new_repr_type = Some(IntegerType::USize);
-                }
-
-                if let Some(new_repr_type) = new_repr_type {
-                    if repr_type.is_some() {
-                        return Err(meta.error("conflicting representation hints"));
-                    }
-                    repr_type = Some(new_repr_type);
-                }
-
-                Ok(())
-            })
-            .context(ErrorLevel::Detailed, "invalid `repr` attribute")?;
-        }
-    }
-    Ok(repr_type)
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 struct EnumDefinitionInner {
     enum_scope_path: ScopePath,
     ident: Ident,
     discriminant_type: IntegerType,
-    repr_discriminant_type: Option<IntegerType>,
+    repr: Repr,
     params: Parameters,
     // Use `IndexMap` to preserve declaration order.
     variants: IndexMap<Ident, SerdeRc<Arc<EnumVariantDefinitionInfo>>>,
@@ -207,8 +160,8 @@ impl EnumDefinition {
         item: &EnumItem,
         error_level: ErrorLevel,
     ) -> Result<Self> {
-        let repr_discriminant_type = parse_repr(&item.0.syn_item.attrs)?;
-        let discriminant_type = repr_discriminant_type.unwrap_or(IntegerType::ISize);
+        let repr = Repr::parse(&item.0.syn_item.attrs, ReprItemKind::Enum, error_level)?;
+        let discriminant_type = repr.integer.unwrap_or(IntegerType::ISize);
         // Enums don't inherit knowns from outer items.
         let bounds = context.scope_bounds(enum_scope_path, &Knowns::EMPTY, error_level)?;
         let params = Parameters::new(item.params().to_vec(), bounds);
@@ -262,7 +215,7 @@ impl EnumDefinition {
         Ok(Self(Arc::new(EnumDefinitionInner {
             enum_scope_path: enum_scope_path.clone(),
             ident: item.0.syn_item.ident.clone(),
-            repr_discriminant_type,
+            repr,
             discriminant_type,
             params,
             variants,
@@ -278,7 +231,7 @@ impl EnumDefinition {
     }
 
     pub fn repr_discriminant_type(&self) -> Option<IntegerType> {
-        self.0.repr_discriminant_type
+        self.0.repr.integer
     }
 
     pub fn display(
@@ -386,7 +339,7 @@ impl EnumDefinition {
             enum_scope_path: self.0.enum_scope_path.clone(),
             ident: self.0.ident.clone(),
             discriminant_type: self.0.discriminant_type,
-            repr_discriminant_type: self.0.repr_discriminant_type,
+            repr: self.0.repr,
             variants: self
                 .0
                 .variants

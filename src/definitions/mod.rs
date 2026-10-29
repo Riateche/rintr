@@ -9,6 +9,7 @@ mod impl_;
 mod impl_trait;
 mod method;
 mod parameter;
+mod repr;
 mod static_;
 mod struct_;
 mod trait_;
@@ -38,6 +39,7 @@ pub use {
         SubstitutionContext, UnknownConstParamValue, evaluate_const_param_expr,
         evaluate_const_param_expr_from_syn_type,
     },
+    repr::{Repr, ReprItemKind, ReprKind},
     static_::StaticItem,
     struct_::{StructDefinition, StructDefinitionKind, StructItem, StructValueItem},
     trait_::{

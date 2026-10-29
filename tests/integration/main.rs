@@ -39,6 +39,7 @@ mod option;
 mod paths;
 mod plus;
 mod references;
+mod repr;
 mod runner;
 mod scopes;
 mod self_type;
