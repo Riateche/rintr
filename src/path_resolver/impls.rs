@@ -41,6 +41,7 @@ pub fn lookup_type_associated_item(
             unknown_factory: ctx.unknown_factory.as_deref_mut(),
             error_level,
             namespace: Some(ctx.segment_namespace),
+            trait_: None,
         };
         match definitions.associated_item(&mut query) {
             Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),
@@ -120,7 +121,38 @@ pub fn lookup_trait_item(
                         )
                         .with_details(err.details_filtering_first(ErrorId::MissingTraitImpl))
                     }
-                })?;
+                });
+            // `<T as Trait>::item` for a value, where `T` is still generic and no impl
+            // covers a parameter -- a blanket impl does, which is why this comes second.
+            // The type namespace defers to substitution further up, but a value has to
+            // resolve to something callable now, and the bound that proves `T: Trait` is
+            // what names it: the item `T::item` would find, with the trait written down
+            // rather than searched for.
+            let impl_ = match impl_ {
+                Ok(impl_) => impl_,
+                Err(err) => {
+                    if qself_type.has_params() {
+                        let trait_request = (&trait_instance).into();
+                        let mut query = AssociatedItemQuery {
+                            ctx: definitions,
+                            self_type: qself_type,
+                            ident: &ctx.segment.ident,
+                            only_methods_with_receiver: false,
+                            only_in_scope: true,
+                            from_scope_path: ctx.original_scope_path,
+                            knowns: ctx.knowns,
+                            unknown_factory: ctx.unknown_factory.as_deref_mut(),
+                            error_level,
+                            namespace: Some(ctx.segment_namespace),
+                            trait_: Some(trait_request),
+                        };
+                        if let Ok(item) = definitions.associated_item(&mut query) {
+                            return Ok(ResolvedPath::ImplItem(item));
+                        }
+                    }
+                    return Err(err);
+                }
+            };
             let item = impl_
                 .item(&ctx.segment.ident)
                 .context(ctx.error_level, "missing expected item")?;

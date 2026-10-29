@@ -1,9 +1,18 @@
+mod format_args;
+
 use {
-    crate::{Context, Result, WithErrSpan},
-    proc_macro2::TokenStream,
-    quote::quote,
+    crate::{Context, Result},
+    proc_macro2::{Span, TokenStream},
+    quote::ToTokens,
     syn::{Token, parse::Parser, punctuated::Punctuated},
 };
+
+/// The macros analysis implements natively, rather than by expansion.
+///
+/// Kept in step with `MacroExpression::new`. They are listed here because their bodies are
+/// argument lists: a macro written inside one still has to be expanded, and nothing else
+/// would ever look in there.
+const NATIVE_MACROS: [&str; 3] = ["println", "assert", "assert_eq"];
 
 pub fn expand_macros(ast: &mut syn::File) -> Result<()> {
     for item in &mut ast.items {
@@ -276,14 +285,18 @@ pub fn expand_macros_in_expression(expr: &mut syn::Expr) -> Result<()> {
         syn::Expr::Lit(_) => {}
         syn::Expr::Loop(expr) => expand_macros_in_block(&mut expr.body)?,
         syn::Expr::Macro(macro_) => {
-            // TODO: expand macros
+            // TODO: expand the macros we do not implement yet
             if let Some(expanded) = expand_macro(&macro_.mac)? {
-                *expr = syn::parse2(expanded)
-                    .context(
-                        crate::ErrorLevel::Detailed,
-                        "failed to parse expanded macro as expression",
-                    )
-                    .with_err_span(&macro_.mac)?;
+                *expr = syn::parse2(expanded).context(
+                    crate::ErrorLevel::Detailed,
+                    "failed to parse expanded macro as expression",
+                )?;
+                // The expansion carries the invocation's arguments, which may hold macros of
+                // their own. Recursion is bounded by how deeply they nest, because nothing
+                // expands to another invocation of itself.
+                expand_macros_in_expression(expr)?;
+            } else {
+                expand_macros_in_macro_arguments(&mut macro_.mac)?;
             }
         }
         syn::Expr::Match(expr) => {
@@ -470,8 +483,20 @@ pub fn expand_macros_in_statement(statement: &mut syn::Stmt) -> Result<()> {
         }
         syn::Stmt::Item(item) => expand_macros_in_item(item)?,
         syn::Stmt::Expr(expr, _) => expand_macros_in_expression(expr)?,
-        syn::Stmt::Macro(_) => {
-            // TODO: expand macros in statement context
+        // A macro call with a semicolon is a statement of its own rather than an
+        // expression, which is the shape every `println!(..);` in a body takes.
+        syn::Stmt::Macro(statement_macro) => {
+            if let Some(expanded) = expand_macro(&statement_macro.mac)? {
+                let expr = syn::parse2(expanded).context(
+                    crate::ErrorLevel::Detailed,
+                    "failed to parse expanded macro as expression",
+                )?;
+                let semi = statement_macro.semi_token.clone();
+                *statement = syn::Stmt::Expr(expr, semi);
+                expand_macros_in_statement(statement)?;
+            } else {
+                expand_macros_in_macro_arguments(&mut statement_macro.mac)?;
+            }
         }
     }
     Ok(())
@@ -619,22 +644,44 @@ pub fn expand_macros_in_fields(fields: &mut syn::Fields) -> Result<()> {
     Ok(())
 }
 
+/// Expand one macro invocation, or leave it to analysis if we do not implement it.
+///
+/// Expansion happens straight after parsing, so nothing here may depend on a type: this is
+/// the same point in the pipeline at which `rustc` lowers `format_args!`, and for the same
+/// reason -- the format string decides the shape of the expansion all by itself.
 pub fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
-    if macro_.path.is_ident("format_args") {
-        let inputs = Punctuated::<syn::Expr, Token![,]>::parse_terminated
-            .parse2(macro_.tokens.clone())
-            .context(
-                crate::ErrorLevel::Detailed,
-                "failed to parse format_args! input",
-            )
-            .with_err_span(macro_)?;
-        if inputs.len() == 1 {
-            let expr = &inputs[0];
-            return Ok(Some(quote! {
-                ::core::fmt::Arguments::from_str(#expr)
-            }));
-        }
+    // The path's last segment, rather than the whole invocation: the generated tokens all
+    // take this span, and `Spanned::span` on the invocation would walk its token stream.
+    let Some(name) = macro_.path.segments.last() else {
+        return Ok(None);
+    };
+    if macro_.path.leading_colon.is_none() && name.ident == "format_args" {
+        let span: Span = name.ident.span().clone();
+        return Ok(Some(format_args::expand(macro_, span)?));
     }
 
     Ok(None)
+}
+
+/// Expand the macros written inside the arguments of a macro we do not expand ourselves.
+///
+/// Only for [`NATIVE_MACROS`]: their bodies are comma-separated expressions, so the tokens
+/// can be parsed, rewritten and put back. Doing this to an arbitrary macro would mangle
+/// every body that is not an argument list.
+fn expand_macros_in_macro_arguments(macro_: &mut syn::Macro) -> Result<()> {
+    if !NATIVE_MACROS.iter().any(|name| macro_.path.is_ident(name)) {
+        return Ok(());
+    }
+    // A body that does not parse is analysis's diagnostic to report, against the tokens as
+    // they were written.
+    let Ok(mut arguments) =
+        Punctuated::<syn::Expr, Token![,]>::parse_terminated.parse2(macro_.tokens.clone())
+    else {
+        return Ok(());
+    };
+    for argument in &mut arguments {
+        expand_macros_in_expression(argument)?;
+    }
+    macro_.tokens = arguments.to_token_stream();
+    Ok(())
 }

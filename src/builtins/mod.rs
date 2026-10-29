@@ -187,6 +187,18 @@ impl<T: crate::marker::Sized> crate::ptr::Pointee for T {
 }
 ";
 
+/// The `format_args!` expansion reaches `core::fmt::rt` by name, and `mod rt` is private.
+///
+/// `rustc` does not need a name for it: the module's items are lang items, and lowering
+/// refers to them directly. Nothing here reads `#[lang = "..."]`, so [`expand_macro`] has to
+/// write a path, and a path into a private module is what visibility exists to reject. The
+/// re-export grants the expansion the access the compiler gives itself. The alias keeps it
+/// out of the way of the private `rt` already in that namespace.
+///
+/// [`expand_macro`]: crate::macros::expand_macro
+// TODO: refactor to avoid exposing the module to everything
+const FMT_INTERNALS_REEXPORT: &str = "pub use crate::fmt::rt as rintr_rt;\n";
+
 /// Register the impls `rustc` generates, into `core` where they belong.
 ///
 /// Called alongside [`override_builtins`], and for the same reason: a package restored from
@@ -196,6 +208,11 @@ pub fn register_compiler_generated_impls(context: &mut InterpreterContext) -> Re
         &CORE_PACKAGE_ID.root_scope_path(),
         "rintr_generated.rs",
         COMPILER_GENERATED_IMPLS,
+    )?;
+    context.load_str_from_source(
+        &ScopePath::parse_std_module_path("core::fmt")?,
+        "rintr_fmt.rs",
+        FMT_INTERNALS_REEXPORT,
     )
 }
 
