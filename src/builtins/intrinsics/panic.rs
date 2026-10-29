@@ -87,7 +87,7 @@ fn panic_message(
     let string_type = format.fn_type().return_type().clone();
     let string = definitions
         .memory
-        .allocate_buffer(string_type.byte_size(definitions)?)?;
+        .allocate_buffer(string_type.byte_size(definitions)?, 1)?;
     call_function(
         input.context,
         format,
@@ -118,12 +118,12 @@ fn string_contents(
         ErrorLevel::Detailed,
     )?;
     let deref = deref.method(&ident("deref"))?.as_function();
-    let reference = definitions.memory.allocate_buffer(size_of::<usize>())?;
+    let reference = definitions.memory.allocate_buffer(size_of::<usize>(), 1)?;
     reference.as_ref().store_value(&string.addr())?;
     let text_type = deref.fn_type().return_type().clone();
     let text = definitions
         .memory
-        .allocate_buffer(text_type.byte_size(definitions)?)?;
+        .allocate_buffer(text_type.byte_size(definitions)?, 1)?;
     call_function(
         context,
         deref,

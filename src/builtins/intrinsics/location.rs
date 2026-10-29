@@ -105,12 +105,12 @@ fn build_location(
             .instantiations
             .byte_literals
             .get_or_compute(file, ErrorLevel::Detailed, || {
-                let buffer = context.memory.allocate_buffer(file.len())?;
+                let buffer = context.memory.allocate_buffer(file.len(), 1)?;
                 buffer.as_ref().set_from_slice(file)?;
                 Ok(Arc::new(buffer))
             })?;
 
-    let buffer = context.memory.allocate_buffer(layout.size)?;
+    let buffer = context.memory.allocate_buffer(layout.size, 1)?;
     let memory = buffer.as_ref();
     let address_end = layout.filename.start + size_of::<usize>();
     memory

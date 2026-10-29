@@ -31,7 +31,7 @@ fn alloc(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     let mut buffer = input
         .context
         .memory()
-        .allocate_buffer(worst_case_allocation_size)?;
+        .allocate_buffer(worst_case_allocation_size, 1)?;
     buffer.keep();
     let start_ptr = buffer.buffer().range().start;
     let output_ptr = start_ptr
