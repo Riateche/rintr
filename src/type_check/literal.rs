@@ -150,7 +150,7 @@ impl Literal {
                     .instantiations
                     .byte_literals
                     .get_or_compute(value.as_bytes(), context.error_level, || {
-                        let buffer = context.memory().allocate_buffer(value.len())?;
+                        let buffer = context.memory().allocate_buffer(value.len(), 1)?;
                         buffer.as_ref().set_from_slice(value.as_bytes())?;
                         Ok(Arc::new(buffer))
                     })?;

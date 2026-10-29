@@ -104,7 +104,7 @@ fn const_value(
         .type_()
         .byte_size(context.definitions)
         .or_err_span(span)?;
-    let output_memory = context.definitions.memory.allocate_buffer(size)?;
+    let output_memory = context.definitions.memory.allocate_buffer(size, 1)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();

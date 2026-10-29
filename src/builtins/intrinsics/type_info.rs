@@ -187,7 +187,7 @@ fn type_name(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
         .instantiations
         .byte_literals
         .get_or_compute(name.as_bytes(), input.context.error_level, || {
-            let buffer = input.context.memory().allocate_buffer(name.len())?;
+            let buffer = input.context.memory().allocate_buffer(name.len(), 1)?;
             buffer.as_ref().set_from_slice(name.as_bytes())?;
             Ok(Arc::new(buffer))
         })?;

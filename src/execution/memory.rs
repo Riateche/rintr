@@ -8,7 +8,7 @@ use {
     std::{
         cmp::Ordering,
         collections::{BTreeMap, btree_map},
-        ops::{Range, RangeBounds},
+        ops::{Deref, DerefMut, Range, RangeBounds},
         sync::{Arc, LazyLock, Weak},
     },
 };
@@ -139,9 +139,70 @@ impl ByteStateTracker {
     }
 }
 
+/// A `Vec<u8>` whose exposed bytes begin on a requested alignment.
+///
+/// Over-allocates and offsets into itself rather than going through `alloc::alloc`:
+/// interpreted pointers are real host addresses, so an alignment has to be real too, and
+/// this buys one with no `unsafe` and no manual `Drop`.
+#[derive(Debug)]
+struct AlignedBuffer {
+    data: Vec<u8>,
+    /// Where the exposed bytes start within `data`.
+    offset: usize,
+    /// How many bytes are exposed, which is what was asked for rather than what was
+    /// allocated.
+    len: usize,
+}
+
+impl AlignedBuffer {
+    fn new(len: usize, alignment: usize) -> Result<Self> {
+        ensure!(
+            alignment.is_power_of_two(),
+            ErrorLevel::Detailed,
+            "memory: alignment {alignment} is not a power of two"
+        );
+        // `max(1)` so that every buffer gets an address of its own: a zero-length `Vec`
+        // allocates nothing and reports the same dangling sentinel for all of them, which
+        // `Memory::allocate_buffer` would take for a pointer collision.
+        let size = len
+            .max(1)
+            .checked_add(alignment - 1)
+            .context(ErrorLevel::Detailed, "memory: allocation size overflow")?;
+        let data = vec![0; size];
+        let base = data.as_ptr().addr();
+        let offset = base
+            .checked_next_multiple_of(alignment)
+            .context(ErrorLevel::Detailed, "memory: allocation address overflow")?
+            - base;
+        Ok(Self { data, offset, len })
+    }
+
+    fn empty() -> Self {
+        Self {
+            data: Vec::new(),
+            offset: 0,
+            len: 0,
+        }
+    }
+}
+
+impl Deref for AlignedBuffer {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.data[self.offset..self.offset + self.len]
+    }
+}
+
+impl DerefMut for AlignedBuffer {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.data[self.offset..self.offset + self.len]
+    }
+}
+
 #[derive(Debug)]
 struct MemoryBufferInner {
-    data: Vec<u8>,
+    data: AlignedBuffer,
     state: ByteStateTracker,
 }
 
@@ -182,7 +243,7 @@ fn ensure_valid_range(self_range: &Range<usize>, new_range: &Range<usize>) -> Re
 }
 
 impl MemoryBuffer {
-    fn new(buf: Vec<u8>) -> Self {
+    fn new(buf: AlignedBuffer) -> Self {
         let start = buf.as_ptr().addr();
         MemoryBuffer {
             range: start..start + buf.len(),
@@ -606,7 +667,7 @@ impl MemoryRef {
 
 static EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
     inner: Arc::new(Mutex::new(MemoryBufferInner {
-        data: Vec::new(),
+        data: AlignedBuffer::empty(),
         state: ByteStateTracker::new(0),
     })),
     range: 0..0,
@@ -629,9 +690,9 @@ impl Memory {
         })))
     }
 
-    pub fn allocate_buffer(&self, size: usize) -> Result<OwnedMemoryBuffer> {
+    pub fn allocate_buffer(&self, size: usize, alignment: usize) -> Result<OwnedMemoryBuffer> {
         let mut inner = self.0.lock();
-        let data = vec![0; size];
+        let data = AlignedBuffer::new(size, alignment)?;
         let ptr = data.as_ptr().addr();
         let buffer = MemoryBuffer::new(data);
         match inner.buffers.entry(ptr) {
@@ -722,5 +783,39 @@ impl Drop for OwnedMemoryBuffer {
         if self.deallocate {
             self.memory.deallocate_buffer(&self.buffer);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_aligned_buffer_starts_on_its_alignment() {
+        for alignment in [1, 2, 4, 8, 16, 4096] {
+            for len in [0, 1, 7, 64, 1000] {
+                let buffer = AlignedBuffer::new(len, alignment).unwrap();
+                assert_eq!(buffer.len(), len);
+                assert_eq!(buffer.as_ptr().addr() % alignment, 0);
+                assert!(buffer.iter().all(|byte| *byte == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn an_alignment_must_be_a_power_of_two() {
+        assert!(AlignedBuffer::new(8, 0).is_err());
+        assert!(AlignedBuffer::new(8, 3).is_err());
+        assert!(AlignedBuffer::new(8, 24).is_err());
+    }
+
+    /// Two zero-length buffers must not share an address: `Memory::allocate_buffer` keys its
+    /// map by one, and a `Vec` that allocates nothing reports the same dangling sentinel
+    /// for every instance.
+    #[test]
+    fn zero_length_buffers_have_addresses_of_their_own() {
+        let first = AlignedBuffer::new(0, 1).unwrap();
+        let second = AlignedBuffer::new(0, 1).unwrap();
+        assert_ne!(first.as_ptr().addr(), second.as_ptr().addr());
     }
 }
