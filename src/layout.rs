@@ -118,11 +118,11 @@ impl MemoryLayout {
     pub fn compute(type_: &Type, context: Definitions<'_>) -> Result<Option<MemoryLayout>> {
         match type_ {
             Type::Numeric(type_) => {
-                let size = match type_ {
-                    NumericType::Bool => size_of::<bool>(),
-                    NumericType::Char => size_of::<char>(),
-                    NumericType::Integer(type_) => type_.byte_size(),
-                    NumericType::Float(type_) => type_.byte_size(),
+                let (size, alignment) = match type_ {
+                    NumericType::Bool => (size_of::<bool>(), align_of::<bool>()),
+                    NumericType::Char => (size_of::<char>(), align_of::<char>()),
+                    NumericType::Integer(type_) => (type_.byte_size(), type_.alignment()),
+                    NumericType::Float(type_) => (type_.byte_size(), type_.alignment()),
                     // These types should not appear during execution.
                     NumericType::UnknownInteger(_) => {
                         bail!(ErrorLevel::Detailed, "unknown integer type")
@@ -133,7 +133,7 @@ impl MemoryLayout {
                 };
                 Ok(Some(MemoryLayout {
                     size: Some(size),
-                    alignment: 1,
+                    alignment,
                     is_copy: true,
                     needs_drop: false,
                     drop_impl_method: None,
@@ -362,15 +362,17 @@ impl MemoryLayout {
             }
             Type::Fn(_) => Ok(Some(MemoryLayout {
                 size: Some(size_of::<usize>()),
-                alignment: 1,
+                alignment: align_of::<usize>(),
                 is_copy: true,
                 needs_drop: false,
                 drop_impl_method: None,
                 kind: MemoryLayoutKind::Single,
             })),
+            // A wide pointer is two words wide but still only word-aligned, so the
+            // alignment does not follow the size here.
             Type::Ref(type_) => Ok(Some(MemoryLayout {
                 size: Some(pointer_byte_size(type_.target())),
-                alignment: 1,
+                alignment: align_of::<usize>(),
                 // `&T` is `Copy`; `&mut T` is not `Copy`.
                 is_copy: !type_.is_mutable(),
                 needs_drop: false,
@@ -379,7 +381,7 @@ impl MemoryLayout {
             })),
             Type::Pointer(type_) => Ok(Some(MemoryLayout {
                 size: Some(pointer_byte_size(type_.target())),
-                alignment: 1,
+                alignment: align_of::<usize>(),
                 is_copy: true,
                 needs_drop: false,
                 drop_impl_method: None,
