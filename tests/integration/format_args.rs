@@ -5,14 +5,11 @@
 //! makes of the expansion: that it analyzes and lowers, that the literal-only form really
 //! produces the string, and that a format string the parser rejects says why.
 //!
-//! What the expansion produces is asserted on through the lowered body rather than by
-//! running it, because an `Arguments` with placeholders cannot be observed yet. Nothing
-//! implements `#[repr(align(2))]`, which is what keeps the low bit of the `args` pointer
-//! clear -- and `Arguments::as_str` reads that bit to tell a placeholder template from a
-//! static string, so whether it answers correctly comes down to where the argument array
-//! happened to land. Formatting is further off still: `core::fmt::write` takes a
-//! `&mut dyn Write`, and there are no trait objects. See `string_format_display_placeholder`
-//! in `alloc.rs`.
+//! What the expansion produces is mostly asserted on through the lowered body rather than by
+//! running it, because an `Arguments` with placeholders cannot be formatted yet:
+//! `core::fmt::write` takes a `&mut dyn Write`, and there are no trait objects. See
+//! `string_format_display_placeholder` in `alloc.rs`. What *can* be observed is
+//! `Arguments::as_str`, which is covered below.
 //!
 //! The invocations below hand the `Arguments` straight to a function, which is the one shape
 //! whose temporaries are certain to outlive it: `rustc` extends them with `super let`, which
@@ -472,6 +469,38 @@ fn argument_formatted_two_ways_takes_two_slots() {
         drop x;
     }
     "
+    );
+}
+
+/// `Arguments::as_str` distinguishes between a literal-only template and a template with placeholders
+/// by the low bit of the `args` pointer: `core::fmt::rt::Argument` has `#[repr(align(2))]`, so
+/// it's pointer's lowest bit is always unset.
+#[test]
+fn literal_only_arguments_are_a_string() {
+    assert_output(
+        r#"
+        fn is_literal(args: core::fmt::Arguments) {
+            println!("{}", args.as_str().is_some());
+        }
+
+        fn text(args: core::fmt::Arguments) {
+            println!("{}", args.as_str().unwrap());
+        }
+
+        fn main() {
+            let x: u32 = 1;
+            is_literal(format_args!("abc"));
+            is_literal(format_args!("abc{}def", x));
+            is_literal(format_args!("{}", x));
+            text(format_args!("abc"));
+        }
+        "#,
+        "
+        true
+        false
+        false
+        abc
+        ",
     );
 }
 

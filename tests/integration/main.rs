@@ -27,6 +27,7 @@ mod imports;
 mod index;
 mod integers;
 mod intrinsics;
+mod layout;
 mod literals;
 mod loops;
 mod lowering;
