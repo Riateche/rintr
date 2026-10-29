@@ -1120,8 +1120,7 @@ fn pointer_distance_for_a_zero_sized_type() {
     );
 }
 
-/// `ptr_mask` keeps the masked bits of an address. Faithful but of limited use here: every
-/// layout's alignment is 1, so masking for alignment yields an address naming no allocation.
+/// `ptr_mask` keeps the masked bits of an address.
 #[test]
 fn pointer_masking() {
     assert_output(

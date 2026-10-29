@@ -1,8 +1,7 @@
 //! Intrinsics that compute with a pointer's address or take one apart.
 //!
-//! Addresses here are real host addresses and every layout's alignment is 1, so an
-//! alignment-shaped computation on an address is faithful but of little use: the result
-//! names no live buffer.
+//! Addresses exposed to the interpreted code are equal to the data's real host addresses.
+//! Alignment requirements are also respected.
 
 use {
     crate::{
@@ -149,10 +148,6 @@ fn element_distance(input: &BuiltinFunctionInput<'_, '_, '_>, name: &str) -> Res
 }
 
 /// `ptr_mask(ptr, mask)`: keep only the masked bits of an address.
-///
-/// Of limited use here even though it is faithful: every layout's alignment is 1 and
-/// addresses are real host addresses, so masking one for alignment yields an address that
-/// names no live buffer.
 fn ptr_mask(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(1, 2)?;
     let address = input.arguments[0].value.load_value::<usize>()?;
