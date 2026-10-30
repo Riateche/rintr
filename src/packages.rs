@@ -399,6 +399,19 @@ impl Packages {
         Ok(self.package_mut(package_id)?.take_pending_impl_blocks())
     }
 
+    /// Park the body of one anonymous const, built by scope initialization.
+    pub fn add_const_arg_body(
+        &mut self,
+        scope_path: ScopePath,
+        expr: Arc<syn::Expr>,
+        body: Arc<scoped::Expr>,
+    ) -> Result<()> {
+        let package_id = scope_path.package_id().clone();
+        self.package_mut(&package_id)?
+            .add_const_arg_body(scope_path, expr, body);
+        Ok(())
+    }
+
     pub fn add_failed_impl(
         &mut self,
         package_id: &PackageId,
@@ -1708,6 +1721,22 @@ impl<'a> Definitions<'a> {
     /// Memoized definitions of one package's items.
     pub fn package_caches(&self, package_id: &PackageId) -> Result<&'a PackageCaches> {
         Ok(self.packages().package(package_id)?.caches())
+    }
+
+    /// The body of the anonymous const `expr`, written in `scope_path`.
+    ///
+    /// `None` means scope initialization never walked the type this expression sits in --
+    /// a gap in [`prepare_const_args_in_type`](crate::init_scopes::prepare_const_args_in_type),
+    /// not something a program can cause.
+    pub fn const_arg_body(
+        &self,
+        scope_path: &ScopePath,
+        expr: &Arc<syn::Expr>,
+    ) -> Result<Option<&'a Arc<scoped::Expr>>> {
+        Ok(self
+            .packages()
+            .package(scope_path.package_id())?
+            .const_arg_body(scope_path, expr))
     }
 
     pub fn associated_item(

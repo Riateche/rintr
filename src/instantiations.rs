@@ -12,8 +12,9 @@ use {
     crate::{
         cache::{Cache, CycleProtectedCache},
         definitions::{
-            ConstDefinition, EnumDefinition, FunctionDefinition, ParameterValue, ResolvedTraitImpl,
-            StructDefinition, TraitDefinition, TraitInstance, TraitPath, UnionDefinition,
+            ConstDefinition, ConstParameterValue, EnumDefinition, FunctionDefinition,
+            ParameterValue, ResolvedTraitImpl, StructDefinition, TraitDefinition, TraitInstance,
+            TraitPath, UnionDefinition,
         },
         error::ErrorDetail,
         execution::{self, OwnedMemoryBuffer},
@@ -71,6 +72,20 @@ pub struct ConstBodyInstantiation {
     pub impl_params: Vec<ParameterValue>,
 }
 
+/// One anonymous const argument: an array length, or a const generic argument that is
+/// neither a literal nor a bare const parameter.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ConstArgument {
+    pub scope_path: ScopePath,
+    /// Hashed and compared by structure -- `syn`'s `Hash`/`Eq` ignore spans -- so the same
+    /// expression written twice in one scope is one entry, while two expansions of one macro
+    /// stay distinct. `Span` is not `Hash`, so a positional key was never available.
+    pub expr: Arc<syn::Expr>,
+    /// The type the argument has to produce. `fn f(a: [u8; 1 + 1], b: S<{1 + 1}>)` with
+    /// `struct S<const N: u8>` is one expression in one scope with two different values.
+    pub type_: Type,
+}
+
 /// Value of a `core::panic::Location`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SourceLocation {
@@ -103,6 +118,18 @@ pub struct Instantiations {
     /// The evaluated value of each const, kept alive for the life of the interpreter so that
     /// anything holding a reference into it stays valid.
     pub const_values: Cache<ConstDefinition, Arc<OwnedMemoryBuffer>>,
+    /// The value of each anonymous const argument.
+    ///
+    /// Not in [`PackageCaches`](crate::package::PackageCaches), even though the key names
+    /// only the declaring package: the value does not. `[u8; size_of::<String>()]` is a
+    /// number that depends on `alloc`'s layout for `String`, and only this store is dropped
+    /// when the set of loaded packages changes.
+    ///
+    /// Cycle-protected rather than a plain [`Cache`]: `struct S([u8; size_of::<S>()])`
+    /// reaches this entry again while computing it. Unlike `Cache` it has no partial-epoch
+    /// guard, so a value computed while a partially published definition was in view would be
+    /// memoized for good -- the same exposure `PackageCaches::const_bodies` already carries.
+    pub const_arg_values: CycleProtectedCache<ConstArgument, ConstParameterValue>,
     pub memory_layouts: Cache<Type, Option<Arc<MemoryLayout>>>,
     /// `drop_in_place` for each type.
     pub drop_code: Cache<Type, FunctionDefinition>,
@@ -135,6 +162,7 @@ impl Instantiations {
             function_bodies: bodies,
             const_bodies,
             const_values,
+            const_arg_values,
             memory_layouts,
             drop_code,
             byte_literals: _,
@@ -151,6 +179,7 @@ impl Instantiations {
         bodies.clear();
         const_bodies.clear();
         const_values.clear();
+        const_arg_values.clear();
         memory_layouts.clear();
         drop_code.clear();
     }
@@ -161,7 +190,8 @@ impl fmt::Display for Instantiations {
         write!(
             f,
             "structs: {}, enums: {}, unions: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
-             bodies: {}, const bodies: {}, const values: {}, memory layouts: {}",
+             bodies: {}, const bodies: {}, const values: {}, const arg values: {}, \
+             memory layouts: {}",
             self.structs.len(),
             self.enums.len(),
             self.unions.len(),
@@ -171,6 +201,7 @@ impl fmt::Display for Instantiations {
             self.function_bodies.len(),
             self.const_bodies.len(),
             self.const_values.len(),
+            self.const_arg_values.len(),
             self.memory_layouts.len(),
         )
     }

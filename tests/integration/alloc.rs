@@ -75,9 +75,7 @@ fn panic_expanded() {
 /// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
 /// builds but nothing can yet consume. In order, what has to land first:
 ///
-/// * `u16::from_le_bytes` takes a `[u8; size_of::<Self>()]`, and an array length that calls
-///   `size_of` is not a const expression we evaluate -- so `Arguments::estimated_capacity`,
-///   which `format` calls before anything else, does not analyze;
+/// * something along the way reads uninitialized memory, which is as far as it gets today;
 /// * `core::fmt::write` takes a `&mut dyn Write` and `Formatter` holds one, and there are no
 ///   trait objects;
 /// * `Write::write_fmt`'s default body specializes over `&mut W` with a `default fn`.

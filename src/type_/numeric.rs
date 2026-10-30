@@ -368,6 +368,24 @@ impl IntegerValue {
             IntegerValue::USize(value) => memory.store_value(value),
         }
     }
+
+    /// Read an integer of `type_` out of `memory`.
+    pub fn load(type_: IntegerType, memory: &MemoryRef) -> Result<Self> {
+        Ok(match type_ {
+            IntegerType::I8 => memory.load_value::<i8>()?.into(),
+            IntegerType::I16 => memory.load_value::<i16>()?.into(),
+            IntegerType::I32 => memory.load_value::<i32>()?.into(),
+            IntegerType::I64 => memory.load_value::<i64>()?.into(),
+            IntegerType::I128 => memory.load_value::<i128>()?.into(),
+            IntegerType::U8 => memory.load_value::<u8>()?.into(),
+            IntegerType::U16 => memory.load_value::<u16>()?.into(),
+            IntegerType::U32 => memory.load_value::<u32>()?.into(),
+            IntegerType::U64 => memory.load_value::<u64>()?.into(),
+            IntegerType::U128 => memory.load_value::<u128>()?.into(),
+            IntegerType::ISize => memory.load_value::<isize>()?.into(),
+            IntegerType::USize => memory.load_value::<usize>()?.into(),
+        })
+    }
 }
 
 impl Display for IntegerValue {

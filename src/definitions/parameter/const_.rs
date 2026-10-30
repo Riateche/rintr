@@ -1,9 +1,13 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, PackageId, Result, ScopePath, bail,
-        definitions::{Knowns, ParamMapping},
+        definitions::{
+            Knowns, ParamMapping,
+            parameter::const_expr::{
+                evaluate_const_item_as_const_param, evaluate_non_trivial_const_param_expr,
+            },
+        },
         ensure,
-        error::unsupported,
         execution::MemoryRef,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext, ValueDefinition},
@@ -237,6 +241,27 @@ impl UnknownConstParamValue {
     }
 }
 
+/// Simplify const argument representation.
+///
+/// `(E)`, a `None`-delimited group, and `{ E }` -- the braces a const generic argument
+/// outside a bare path has to be written in -- all mean `E`. Both
+/// [`evaluate_const_param_expr`] and the scope-initialization pass that builds these
+/// expressions' bodies simplify them here, so the two agree on which expression is the const.
+///
+/// A block that is anything more than one tail expression is left alone: it is a const body
+/// in its own right, with a scope and possibly items in it.
+pub fn unwrap_const_arg_expr(expr: &syn::Expr) -> &syn::Expr {
+    match expr {
+        syn::Expr::Group(expr) => unwrap_const_arg_expr(&expr.expr),
+        syn::Expr::Paren(expr) => unwrap_const_arg_expr(&expr.expr),
+        syn::Expr::Block(block) => match &block.block.stmts[..] {
+            [syn::Stmt::Expr(inner, None)] => unwrap_const_arg_expr(inner),
+            _ => expr,
+        },
+        _ => expr,
+    }
+}
+
 pub fn evaluate_const_param_expr_from_syn_type(
     context: Definitions<'_>,
     parent_scope_path: &ScopePath,
@@ -291,12 +316,12 @@ pub fn evaluate_const_param_expr(
             knowns,
             error_level,
         ),
-        syn::Expr::Block(expr) => {
-            if let [syn::Stmt::Expr(inner_expr, semi)] = &expr.block.stmts[..] {
+        syn::Expr::Block(block) => {
+            if let [syn::Stmt::Expr(inner_expr, semi)] = &block.block.stmts[..] {
                 if semi.is_some() {
                     bail!(Error::new(
                         ErrorId::TypeMismatch,
-                        expr,
+                        block,
                         format!("expected type `{}`, provided `()`", type_),
                         "type mismatch",
                         error_level
@@ -311,11 +336,16 @@ pub fn evaluate_const_param_expr(
                     error_level,
                 )
             } else {
-                bail!(unsupported(
+                // More than one statement, so the block is a const body in its own right,
+                // with a scope and possibly items in it.
+                evaluate_non_trivial_const_param_expr(
+                    context,
+                    parent_scope_path,
                     expr,
-                    "const parameter block value",
-                    error_level
-                ))
+                    type_,
+                    knowns,
+                    error_level,
+                )
             }
         }
         syn::Expr::Infer(_) => Ok(ConstParameterValue::Infer),
@@ -394,6 +424,15 @@ pub fn evaluate_const_param_expr(
             )?;
             match resolved {
                 ValueDefinition::ConstParameter(param) => Ok(param.into()),
+                // A named const is already evaluable on its own, with its own memo, so it
+                // does not need a body of its own analyzed around it.
+                ValueDefinition::Const(definition) => evaluate_const_item_as_const_param(
+                    context,
+                    &definition,
+                    expr,
+                    type_,
+                    error_level,
+                ),
                 _ => bail!(Error::new(
                     ErrorId::InvalidConstParameterValue,
                     expr,
@@ -403,13 +442,15 @@ pub fn evaluate_const_param_expr(
                 )),
             }
         }
-        _ => bail!(Error::new(
-            ErrorId::InvalidConstParameterValue,
+        // Everything else is an expression that has to be run.
+        _ => evaluate_non_trivial_const_param_expr(
+            context,
+            parent_scope_path,
             expr,
-            "invalid const parameter value",
-            "not allowed",
-            error_level
-        )),
+            type_,
+            knowns,
+            error_level,
+        ),
     }
 }
 

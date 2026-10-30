@@ -46,14 +46,14 @@ impl SynFnOrConst {
     pub fn ident(&self) -> Option<&Ident> {
         match self {
             SynFnOrConst::Fn(item) => item.ident(),
-            SynFnOrConst::Const(item) => Some(item.ident()),
+            SynFnOrConst::Const(item) => item.ident(),
         }
     }
 
     pub fn primary_span(&self) -> Cow<'_, Span> {
         match self {
             SynFnOrConst::Fn(item) => item.primary_span(),
-            SynFnOrConst::Const(item) => Cow::Borrowed(item.ident().span()),
+            SynFnOrConst::Const(item) => item.primary_span(),
         }
     }
 

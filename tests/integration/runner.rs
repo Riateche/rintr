@@ -13,6 +13,7 @@ use {
         panic::catch_unwind,
         path::Path,
         sync::{OnceLock, mpsc},
+        thread,
     },
     syn::Ident,
 };
@@ -290,8 +291,38 @@ pub fn try_execute_common(
     )
 }
 
+/// Host stack for the thread an interpreter runs on.
+const HOST_STACK_SIZE: usize = 64 * 1024 * 1024;
+
 #[track_caller]
 pub fn try_execute_common_with(
+    file_name: &str,
+    code: &str,
+    overflow_checks: bool,
+    test: bool,
+    capture_stdout: bool,
+    limits: ExecutionLimits,
+) -> anyhow::Result<String> {
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(HOST_STACK_SIZE)
+            .spawn_scoped(scope, || {
+                try_execute_common_with_inner(
+                    file_name,
+                    code,
+                    overflow_checks,
+                    test,
+                    capture_stdout,
+                    limits,
+                )
+            })
+            .expect("failed to spawn interpreter thread")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn try_execute_common_with_inner(
     file_name: &str,
     code: &str,
     overflow_checks: bool,

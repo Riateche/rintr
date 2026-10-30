@@ -483,7 +483,7 @@ impl ConstBody {
             context,
             self.locals().clone(),
             self.expression().type_().clone(),
-            self.syn_repr().ident().span().clone(),
+            self.syn_repr().primary_span().into_owned(),
         );
         let return_place = ctx.return_place().clone();
 
@@ -500,8 +500,8 @@ impl ConstBody {
         let block = execution::Block::new(statements, temporaries);
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         execution::Body::new(
-            self.syn_repr().ident().span().clone(),
-            Some(self.syn_repr().ident().clone()),
+            self.syn_repr().primary_span().into_owned(),
+            self.syn_repr().ident().cloned(),
             locals,
             Vec::new(),
             return_local,
