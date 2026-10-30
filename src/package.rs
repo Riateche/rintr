@@ -1,6 +1,6 @@
 use {
     crate::{
-        Error, bail,
+        Error, FastIndexMap, bail,
         cache::CycleProtectedCache,
         context::Digest,
         definitions::{
@@ -33,6 +33,10 @@ use {
 };
 
 pub type FailedImpl = (SerdeRc<Arc<syn::ItemImpl>>, SerdeRc<Arc<Error>>);
+
+/// Anonymous const bodies, by the scope they were written in and the expression itself.
+type ConstArgBodies =
+    FastIndexMap<(ScopePath, SerdeRc<Arc<syn::Expr>>), SerdeRc<Arc<scoped::Expr>>>;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Package {
@@ -86,6 +90,20 @@ pub struct Package {
     /// registered impls keep the `AssociatedItems` it holds.
     #[serde(skip)]
     pending_impl_blocks: Vec<scoped::ImplBlock>,
+    /// Bodies of the anonymous consts in this package: an array length or a const generic
+    /// argument, built by scope initialization.
+    ///
+    /// An expression in type position is a const like any other, and like any const body it
+    /// may open a scope and declare items -- Rust allows a whole `impl` block in one. A scope
+    /// can only be created while scope initialization holds `&mut`, and an unnamed scope's id
+    /// is its position among its parent's children, so a scope minted later would be a
+    /// different one on every repeat of the same type parse. The body is therefore built here
+    /// and parked for the stage that evaluates it.
+    ///
+    /// Keyed by structure rather than by position: `syn`'s `Hash`/`Eq` ignore spans, so the
+    /// same expression written twice in one scope is one entry while two expansions of one
+    /// macro stay distinct. A span key was never available anyway -- `Span` is not `Hash`.
+    const_arg_bodies: ConstArgBodies,
     /// Definitions resolved so far for this package's items.
     ///
     /// Not serialized: the package cache stores the result of the eager stages only, and a
@@ -158,6 +176,7 @@ impl Package {
             failed_impls_by_item_name: IndexMap::new(),
             pending_import_scopes: IndexSet::new(),
             pending_impl_blocks: Vec::new(),
+            const_arg_bodies: ConstArgBodies::default(),
             caches: PackageCaches::default(),
         })
     }
@@ -180,6 +199,28 @@ impl Package {
 
     pub fn take_pending_impl_blocks(&mut self) -> Vec<scoped::ImplBlock> {
         mem::take(&mut self.pending_impl_blocks)
+    }
+
+    pub fn add_const_arg_body(
+        &mut self,
+        scope_path: ScopePath,
+        expr: Arc<syn::Expr>,
+        body: Arc<scoped::Expr>,
+    ) {
+        self.const_arg_bodies
+            .insert((scope_path, SerdeRc(expr)), SerdeRc(body));
+    }
+
+    pub fn const_arg_body(
+        &self,
+        scope_path: &ScopePath,
+        expr: &Arc<syn::Expr>,
+    ) -> Option<&Arc<scoped::Expr>> {
+        // Cloning to build the key: `syn::Expr` is hashed by structure, so there is no
+        // borrowed form of it to look up by.
+        self.const_arg_bodies
+            .get(&(scope_path.clone(), SerdeRc(Arc::clone(expr))))
+            .map(|body| &body.0)
     }
 
     pub fn id(&self) -> &PackageId {

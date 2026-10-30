@@ -857,9 +857,11 @@ fn const_arg_block_with_semicolon() {
     );
 }
 
+/// A const argument is an anonymous const, so a block with statements in it is a const body
+/// like any other -- scope initialization builds it, and it gets its own scope.
 #[test]
 fn const_arg_multi_statement_block() {
-    assert_error!(
+    assert_output(
         r#"
         fn show<const N: usize>() {
             println!("{}", N);
@@ -869,15 +871,7 @@ fn const_arg_multi_statement_block() {
             show::<{ let x = 4; x }>();
         }
         "#,
-        @"
-    Error: unsupported const parameter block value
-       ╭─[ main.rs:6:12 ]
-       │
-     6 │     show::<{ let x = 4; x }>();
-       │            ────────┬───────
-       │                    ╰───────── unsupported
-    ───╯
-    "
+        "4",
     );
 }
 
@@ -1274,6 +1268,394 @@ fn tuple_struct_cannot_infer_const_param() {
      4 │     let s = S(1);
        │             ┬
        │             ╰── unknown type
+    ───╯
+    "
+    );
+}
+
+// An expression in type position -- an array length or a const generic argument -- is an
+// anonymous const: scope initialization builds its body, and evaluation runs it the way a
+// `const` item's initializer is run. So anything a const initializer may be, one of these may
+// be too. The tests below pin the forms down one at a time.
+
+#[test]
+fn const_arg_arithmetic() {
+    assert_output(
+        r#"
+        fn show<const N: usize>() {
+            println!("{}", N);
+        }
+
+        fn main() {
+            show::<{1 + 1}>();
+            show::<{2 * 3}>();
+        }
+        "#,
+        "
+        2
+        6
+        ",
+    );
+}
+
+#[test]
+fn const_arg_names_a_const_item() {
+    assert_output(
+        r#"
+        const K: usize = 3;
+
+        fn show<const N: usize>() {
+            println!("{}", N);
+        }
+
+        fn main() {
+            show::<K>();
+            show::<{K + 1}>();
+        }
+        "#,
+        "
+        3
+        4
+        ",
+    );
+}
+
+#[test]
+fn const_arg_names_an_associated_const() {
+    assert_output(
+        r#"
+        struct V;
+
+        impl V {
+            const K: usize = 4;
+        }
+
+        fn show<const N: usize>() {
+            println!("{}", N);
+        }
+
+        fn main() {
+            show::<{V::K}>();
+        }
+        "#,
+        "4",
+    );
+}
+
+#[test]
+fn const_arg_calls_size_of() {
+    assert_output(
+        r#"
+        fn show<const N: usize>() {
+            println!("{}", N);
+        }
+
+        fn main() {
+            show::<{core::mem::size_of::<u64>()}>();
+        }
+        "#,
+        "8",
+    );
+}
+
+#[test]
+fn const_arg_with_an_impl_block() {
+    assert_output(
+        r#"
+        fn show<const N: usize>() {
+            println!("{}", N);
+        }
+
+        fn main() {
+            show::<{ struct X; impl X { const N: usize = 6; } X::N }>();
+        }
+        "#,
+        "6",
+    );
+}
+
+#[test]
+fn const_arg_with_an_if() {
+    assert_output(
+        r#"
+        fn show<const N: usize>() {
+            println!("{}", N);
+        }
+
+        fn main() {
+            show::<{ if 1 < 2 { 7 } else { 9 } }>();
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn const_arg_bool_expression() {
+    assert_output(
+        r#"
+        fn show<const B: bool>() {
+            println!("{}", B);
+        }
+
+        fn main() {
+            show::<{1 < 2}>();
+        }
+        "#,
+        "true",
+    );
+}
+
+#[test]
+fn const_arg_char_expression() {
+    assert_output(
+        r#"
+        const C: char = 'x';
+
+        fn show<const C: char>() {
+            println!("{}", C);
+        }
+
+        fn main() {
+            show::<{C}>();
+        }
+        "#,
+        "'x'",
+    );
+}
+
+/// The same tokens in the same scope, for two parameters of different types: the memo that
+/// keeps an evaluation from being repeated has to tell the two apart.
+#[test]
+fn const_args_with_the_same_tokens_and_different_types() {
+    assert_output(
+        r#"
+        fn show<const N: usize, const M: u8>() {
+            println!("{}", N);
+            println!("{}", M);
+        }
+
+        fn main() {
+            show::<{1 + 1}, {1 + 1}>();
+        }
+        "#,
+        "
+        2
+        2
+        ",
+    );
+}
+
+#[test]
+fn array_length_arithmetic() {
+    assert_output(
+        r#"
+        fn f(a: [u8; 1 + 1]) -> usize {
+            a.len()
+        }
+
+        fn main() {
+            println!("{}", f([0, 0]));
+        }
+        "#,
+        "2",
+    );
+}
+
+#[test]
+fn array_length_names_a_const_item() {
+    assert_output(
+        r#"
+        const K: usize = 3;
+
+        fn f(a: [u8; K]) -> usize {
+            a.len()
+        }
+
+        fn main() {
+            println!("{}", f([0, 0, 0]));
+        }
+        "#,
+        "3",
+    );
+}
+
+#[test]
+fn array_length_calls_size_of() {
+    assert_output(
+        r#"
+        fn f(a: [u8; core::mem::size_of::<u64>()]) -> usize {
+            a.len()
+        }
+
+        fn main() {
+            println!("{}", f([0; 8]));
+        }
+        "#,
+        "8",
+    );
+}
+
+/// The shape `core` uses most: an associated function whose argument is
+/// `[u8; size_of::<Self>()]`.
+#[test]
+fn array_length_calls_size_of_self() {
+    assert_output(
+        r#"
+        struct V(u32);
+
+        impl V {
+            fn f(a: [u8; core::mem::size_of::<Self>()]) -> usize {
+                a.len()
+            }
+        }
+
+        fn main() {
+            println!("{}", V::f([0; 4]));
+        }
+        "#,
+        "4",
+    );
+}
+
+#[test]
+fn array_length_in_a_struct_field() {
+    assert_output(
+        r#"
+        struct S {
+            data: [u8; 2 * 2],
+        }
+
+        fn main() {
+            let s = S { data: [0; 4] };
+            println!("{}", s.data.len());
+        }
+        "#,
+        "4",
+    );
+}
+
+#[test]
+fn repeat_length_names_a_const_item() {
+    assert_output(
+        r#"
+        const K: usize = 3;
+
+        fn main() {
+            let a = [7u8; K];
+            println!("{}", a.len());
+            println!("{}", a[2]);
+        }
+        "#,
+        "
+        3
+        7
+        ",
+    );
+}
+
+#[test]
+fn array_length_cannot_use_const_param() {
+    assert_error!(
+        r#"
+        fn f<const N: usize>(a: [u8; N + 1]) {
+            println!("{}", a.len());
+        }
+
+        fn main() {
+            f::<2>([0; 3]);
+        }
+        "#,
+        @r"
+    Error: generic parameters may not be used in const operations
+       ╭─[ main.rs:1:30 ]
+       │
+     1 │ fn f<const N: usize>(a: [u8; N + 1]) {
+       │                              ┬
+       │                              ╰── not allowed
+    ───╯
+    "
+    );
+}
+
+/// A type parameter is rejected too, but by inference rather than by the check above: the
+/// turbofish never resolves it, so it never reaches the analysed body as a parameter.
+#[test]
+fn array_length_cannot_use_type_param() {
+    assert_error!(
+        r#"
+        fn f<T>(a: [u8; core::mem::size_of::<T>()]) {
+            println!("{}", a.len());
+        }
+
+        fn main() {
+            f::<u32>([0; 4]);
+        }
+        "#,
+        @"
+    Error: cannot infer type parameter `T` of this associated function
+            ╭─[ main.rs:1:17 ]
+            │
+          1 │ fn f<T>(a: [u8; core::mem::size_of::<T>()]) {
+            │                 ───────────┬───────────
+            │                            ╰───────────── unknown type
+            │
+            ├─[ core.rs:999:9 ]
+            │
+            │     pub const fn size_of<T>() -> usize { <T as SizedTypeProperties>::SIZE }
+            │                          ┬
+            │                          ╰── type parameter defined here
+    ────────╯
+    "
+    );
+}
+
+#[test]
+fn array_length_names_a_const_item_of_the_wrong_type() {
+    assert_error!(
+        r#"
+        const K: u8 = 3;
+
+        fn f(a: [u8; K]) {
+            println!("{}", a.len());
+        }
+
+        fn main() {
+            f([0; 3]);
+        }
+        "#,
+        @r"
+    Error: expected type `usize`, provided `u8`
+       ╭─[ main.rs:3:14 ]
+       │
+     3 │ fn f(a: [u8; K]) {
+       │              ┬
+       │              ╰── type mismatch
+    ───╯
+    "
+    );
+}
+
+/// A length that asks for the size of the very type being defined. Caught where the struct's
+/// own definition is already in progress, before the const argument's own cycle check.
+#[test]
+fn array_length_cannot_depend_on_its_own_type() {
+    assert_error!(
+        r#"
+        struct S([u8; core::mem::size_of::<S>()]);
+
+        fn main() {
+            let s = S([0; 8]);
+            println!("{}", s.0.len());
+        }
+        "#,
+        @r"
+    Error: cannot resolve struct `crate::S` because it depends on itself
+       ╭─[ main.rs:1:8 ]
+       │
+     1 │ struct S([u8; core::mem::size_of::<S>()]);
+       │        ┬
+       │        ╰── cyclic definition
     ───╯
     "
     );

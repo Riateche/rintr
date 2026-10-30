@@ -25,7 +25,12 @@ use {
     crate::{
         context::InterpreterContext,
         error::Result,
-        init_scopes::init_scopes_for_item,
+        init_scopes::{
+            init_scopes_for_item, prepare_const_arg, prepare_const_args_in_generic_arguments,
+            prepare_const_args_in_path, prepare_const_args_in_pattern,
+            prepare_const_args_in_patterns, prepare_const_args_in_return_type,
+            prepare_const_args_in_type,
+        },
         join_spans,
         scope::UnnamedScopeKind,
         scope_path::ScopePath,
@@ -131,21 +136,24 @@ fn build_stmt(
     statement: &syn::Stmt,
 ) -> Result<Option<Stmt>> {
     Ok(Some(match statement {
-        syn::Stmt::Local(local) => Stmt::Local(Box::new(Local {
-            span: span_of(local),
-            pat: Arc::new(local.pat.clone()),
-            init: local
-                .init
-                .as_ref()
-                .map(|init| build_expr(context, scope_path, &init.expr))
-                .transpose()?,
-            diverge: local
-                .init
-                .as_ref()
-                .and_then(|init| init.diverge.as_ref())
-                .map(|(_else, diverge)| build_expr(context, scope_path, diverge))
-                .transpose()?,
-        })),
+        syn::Stmt::Local(local) => {
+            prepare_const_args_in_pattern(context, scope_path, &local.pat)?;
+            Stmt::Local(Box::new(Local {
+                span: span_of(local),
+                pat: Arc::new(local.pat.clone()),
+                init: local
+                    .init
+                    .as_ref()
+                    .map(|init| build_expr(context, scope_path, &init.expr))
+                    .transpose()?,
+                diverge: local
+                    .init
+                    .as_ref()
+                    .and_then(|init| init.diverge.as_ref())
+                    .map(|(_else, diverge)| build_expr(context, scope_path, diverge))
+                    .transpose()?,
+            }))
+        }
         // An item declares something and evaluates to nothing: scope initialization gives it
         // its scope and its namespace entry, and there is no statement left to run.
         syn::Stmt::Item(item) => {
@@ -286,6 +294,7 @@ pub fn build_expr(
             )
         }
         syn::Expr::Cast(expr) => {
+            prepare_const_args_in_type(context, scope_path, &expr.ty)?;
             let base = build_box_expr(context, scope_path, &expr.expr)?;
             let ty_span = span_of(&expr.ty);
             let span = with_attrs(&expr.attrs, outer, || join_spans(&base.span, &ty_span));
@@ -303,6 +312,8 @@ pub fn build_expr(
             let scope = context
                 .scopes
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::Closure)?;
+            prepare_const_args_in_patterns(context, &scope, &expr.inputs)?;
+            prepare_const_args_in_return_type(context, &scope, &expr.output)?;
             let body = build_box_expr(context, &scope, &expr.body)?;
             // A closure's head can begin with `for<..>`, `static`, `async` or `move`, so
             // there is no one leading token to join from.
@@ -365,6 +376,7 @@ pub fn build_expr(
             let scope = context
                 .scopes
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::ForLoop)?;
+            prepare_const_args_in_pattern(context, &scope, &expr.pat)?;
             let body = build_block(context, &scope, &expr.body)?;
             let span = with_attrs(&expr.attrs, outer, || {
                 join_spans(
@@ -401,6 +413,7 @@ pub fn build_expr(
                 expr.else_branch.as_ref().map(|(_else, expr)| &**expr),
             )?;
             if let syn::Expr::Let(let_) = &*expr.cond {
+                prepare_const_args_in_pattern(context, &scope, &let_.pat)?;
                 let scrutinee = build_box_expr(context, &scope, &let_.expr)?;
                 let then = build_block(context, &scope, &expr.then_branch)?;
                 let span = if_span(expr, else_.as_deref(), outer);
@@ -485,6 +498,7 @@ pub fn build_expr(
                 let scope = context
                     .scopes
                     .add_unnamed_scope(scope_path, UnnamedScopeKind::MatchArm)?;
+                prepare_const_args_in_pattern(context, &scope, &arm.pat)?;
                 arms.push(Arm {
                     span: span_of(arm),
                     pat: Arc::new(arm.pat.clone()),
@@ -505,6 +519,9 @@ pub fn build_expr(
             (ExprKind::Match { scrutinee, arms }, span)
         }
         syn::Expr::MethodCall(expr) => {
+            if let Some(turbofish) = &expr.turbofish {
+                prepare_const_args_in_generic_arguments(context, scope_path, turbofish)?;
+            }
             let receiver = build_box_expr(context, scope_path, &expr.receiver)?;
             let span = with_attrs(&expr.attrs, outer, || {
                 join_spans(&receiver.span, &expr.paren_token.span.close())
@@ -525,12 +542,18 @@ pub fn build_expr(
             },
             with_attrs(&expr.attrs, outer, || expr.paren_token.span.join().clone()),
         ),
-        syn::Expr::Path(expr) => (
-            ExprKind::Path {
-                path: Arc::new(expr.clone()),
-            },
-            span_of(expr),
-        ),
+        syn::Expr::Path(expr) => {
+            if let Some(qself) = &expr.qself {
+                prepare_const_args_in_type(context, scope_path, &qself.ty)?;
+            }
+            prepare_const_args_in_path(context, scope_path, &expr.path)?;
+            (
+                ExprKind::Path {
+                    path: Arc::new(expr.clone()),
+                },
+                span_of(expr),
+            )
+        }
         syn::Expr::Range(expr) => (
             ExprKind::Range {
                 start: build_option_box_expr(context, scope_path, expr.start.as_deref())?,
@@ -551,15 +574,20 @@ pub fn build_expr(
                 span,
             )
         }
-        syn::Expr::Repeat(expr) => (
-            ExprKind::Repeat {
-                len: (*expr.len).clone(),
-                value: build_box_expr(context, scope_path, &expr.expr)?,
-            },
-            with_attrs(&expr.attrs, outer, || {
-                expr.bracket_token.span.join().clone()
-            }),
-        ),
+        syn::Expr::Repeat(expr) => {
+            // The length is a const argument rather than a sub-expression, so it needs the
+            // body an anonymous const gets, not the typed expression the value gets.
+            prepare_const_arg(context, scope_path, &expr.len)?;
+            (
+                ExprKind::Repeat {
+                    len: (*expr.len).clone(),
+                    value: build_box_expr(context, scope_path, &expr.expr)?,
+                },
+                with_attrs(&expr.attrs, outer, || {
+                    expr.bracket_token.span.join().clone()
+                }),
+            )
+        }
         syn::Expr::Return(expr) => {
             let value = build_option_box_expr(context, scope_path, expr.expr.as_deref())?;
             let span = with_attrs(&expr.attrs, outer, || match &value {
@@ -569,6 +597,10 @@ pub fn build_expr(
             (ExprKind::Return { value }, span)
         }
         syn::Expr::Struct(expr) => {
+            if let Some(qself) = &expr.qself {
+                prepare_const_args_in_type(context, scope_path, &qself.ty)?;
+            }
+            prepare_const_args_in_path(context, scope_path, &expr.path)?;
             let mut fields = Vec::with_capacity(expr.fields.len());
             for field in &expr.fields {
                 fields.push(FieldValue {

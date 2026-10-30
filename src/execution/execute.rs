@@ -11,7 +11,7 @@ use {
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
             Block, Body, CallFrame, CallerLocation, ExecutionContext, FrameLayout, MemoryRef,
-            StackFrame, Statement, call_function, cast_value, evaluate_const,
+            StackFrame, Statement, call_function, cast_value, evaluate_const_in_execution_context,
             place::{Operand, Place, Projection, field_at},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
@@ -709,7 +709,7 @@ impl Rvalue {
                 memory.store_fn(function, context.memory())?;
             }
             Rvalue::Const(definition) => {
-                evaluate_const(context, definition, memory, span)?;
+                evaluate_const_in_execution_context(context, definition, memory, span)?;
             }
             Rvalue::Macro { kind, arguments } => {
                 execute_macro(body, *kind, arguments, span, context)?;

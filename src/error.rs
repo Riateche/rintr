@@ -312,6 +312,7 @@ pub enum ErrorId {
     InvalidUnionFields,
     InvalidFormatString,
     InvalidRepr,
+    GenericParamInConstOperation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

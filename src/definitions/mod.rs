@@ -37,7 +37,7 @@ pub use {
     parameter::{
         ConstParameter, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
         SubstitutionContext, UnknownConstParamValue, evaluate_const_param_expr,
-        evaluate_const_param_expr_from_syn_type,
+        evaluate_const_param_expr_from_syn_type, unwrap_const_arg_expr,
     },
     repr::{Repr, ReprItemKind, ReprKind},
     static_::StaticItem,

@@ -1,10 +1,11 @@
 //! Generic type parameters.
 
 mod const_;
+mod const_expr;
 
 pub use self::const_::{
     ConstParameter, ConstParameterValue, UnknownConstParamValue, evaluate_const_param_expr,
-    evaluate_const_param_expr_from_syn_type,
+    evaluate_const_param_expr_from_syn_type, unwrap_const_arg_expr,
 };
 
 use {

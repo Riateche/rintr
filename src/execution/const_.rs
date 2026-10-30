@@ -60,7 +60,7 @@ pub fn execute_const_body(
 /// the same bytes -- which is what a use site would have produced anyway. Re-running the body
 /// is not cheap: it is a whole interpreted call tree, and one that allocates would leave a
 /// fresh allocation behind on every read.
-pub fn evaluate_const(
+pub fn evaluate_const_in_execution_context(
     context: &mut ExecutionContext<'_, '_>,
     definition: &ConstDefinition,
     output_memory: &MemoryRef,
@@ -73,10 +73,30 @@ pub fn evaluate_const(
             .instantiations
             .const_values
             .get_or_compute(definition, error_level, || {
-                const_value(context, definition, span).map(Arc::new)
+                const_value(definitions, definition, span, context.stack, error_level).map(Arc::new)
             })?;
     output_memory.set_from(&value.buffer().as_ref())?;
     Ok(output_memory.clone())
+}
+
+/// [`evaluate_const`] for a caller with no execution in progress.
+///
+/// Shares [`Instantiations::const_values`](crate::instantiations::Instantiations::const_values)
+/// with it, so a const read while a type is being parsed and the same const read by running
+/// code are one evaluation, and the value stays alive for as long as that memo holds it.
+pub fn evaluate_const_with_tmp_stack(
+    definitions: Definitions<'_>,
+    definition: &ConstDefinition,
+    span: &Span,
+    error_level: ErrorLevel,
+) -> Result<Arc<OwnedMemoryBuffer>> {
+    definitions
+        .instantiations
+        .const_values
+        .get_or_compute(definition, error_level, || {
+            let mut stack = Stack::new(definitions.memory, definitions.stack_config)?;
+            const_value(definitions, definition, span, &mut stack, error_level).map(Arc::new)
+        })
 }
 
 /// Run a const's body, into memory of its own.
@@ -88,28 +108,25 @@ pub fn evaluate_const(
 /// Const evaluation gets a frame of its own and no stdout: a const must not have side
 /// effects, and it can run during item type resolution, long before the program does.
 fn const_value(
-    context: &mut ExecutionContext<'_, '_>,
+    definitions: Definitions<'_>,
     definition: &ConstDefinition,
     span: &Span,
+    stack: &mut Stack,
+    error_level: ErrorLevel,
 ) -> Result<OwnedMemoryBuffer> {
     if let Some(params) = definition.impl_or_trait_params() {
-        params
-            .ensure_all_set(context.error_level)
-            .or_err_span(span)?;
+        params.ensure_all_set(error_level).or_err_span(span)?;
     }
-    let body = definition.lowered_body(context.definitions, context.error_level)?;
+    let body = definition.lowered_body(definitions, error_level)?;
     let layout = definition
         .type_()
-        .memory_layout(context.definitions)
+        .memory_layout(definitions)
         .or_err_span(span)?;
     let size = layout
         .size
         .context(ErrorLevel::Detailed, "a const cannot be unsized")
         .or_err_span(span)?;
-    let output_memory = context
-        .definitions
-        .memory
-        .allocate_buffer(size, layout.alignment)?;
+    let output_memory = definitions.memory.allocate_buffer(size, layout.alignment)?;
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
@@ -122,11 +139,11 @@ fn const_value(
         CallerLocation::entrypoint(body.primary_span().clone()),
     );
     let mut const_context = ExecutionContext {
-        definitions: context.definitions,
+        definitions,
         stdout: None,
         frame: &mut frame,
-        stack: context.stack,
-        error_level: context.error_level,
+        stack,
+        error_level,
     };
     body.execute_const(&mut const_context, &output_memory.as_ref())?;
     Ok(output_memory)

@@ -2,14 +2,16 @@ use {
     super::resolver::AnalysisInput,
     crate::{
         ErrorLevel, Result, ScopePath, bail,
-        definitions::{Knowns, Parameters},
+        definitions::{Knowns, ParameterValue, Parameters},
+        error::{Error, ErrorId},
         packages::Definitions,
         scoped,
         type_::Type,
         type_check::{
             LocalId,
-            expression::Expression,
+            expression::{Expression, ExpressionKind},
             resolver::{FunctionOrConstBody, ScopedBody, resolve_function_or_const},
+            visit::{Node, visit},
         },
     },
     derive_more::From,
@@ -78,6 +80,63 @@ impl ConstBody {
     pub fn knowns(&self) -> &Knowns {
         &self.knowns
     }
+
+    /// Reject a generic parameter used in this const's expression.
+    ///
+    /// Rust forbids one in an anonymous const operation, and this interpreter could not
+    /// evaluate one either: a parameter has no value until a use site substitutes it, while
+    /// an anonymous const is evaluated where it is written. Without this the body analyzes
+    /// and lowers, then fails at execution with
+    /// [`ConstParameterValue::store`](crate::definitions::ConstParameterValue::store)'s
+    /// internal message.
+    ///
+    /// A parameter shows up in one of three places: as a const parameter read directly
+    /// (`N + 1`), as a type argument of something called (`size_of::<T>()`, whose own type is
+    /// a plain `usize`), or in the type of any expression along the way.
+    pub fn ensure_no_generic_params(&self, error_level: ErrorLevel) -> Result<()> {
+        visit(Node::Expression(&self.expression), &mut |node| {
+            let Node::Expression(expression) = node else {
+                return Ok(());
+            };
+            let offender_span = match &expression.kind {
+                ExpressionKind::ConstParameter(expression) => Some(&expression.span),
+                ExpressionKind::FunctionPointer(expression) => expression
+                    .definition
+                    .params()
+                    .values()
+                    .iter()
+                    .any(parameter_value_is_generic)
+                    .then_some(&expression.span),
+                _ if expression.type_.has_real_params_or_associated_types() => {
+                    Some(&expression.span)
+                }
+                _ => None,
+            };
+            if let Some(span) = offender_span {
+                bail!(Error::new(
+                    ErrorId::GenericParamInConstOperation,
+                    span,
+                    "generic parameters may not be used in const operations",
+                    "not allowed",
+                    error_level,
+                ))
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+/// Whether `value` still names a generic parameter, rather than standing for a concrete one.
+///
+/// Narrower than [`ParameterValue::has_params`](crate::definitions::ParameterValue::has_params),
+/// which also counts an inference placeholder: analysis has finished by the time this runs, so
+/// a placeholder left over is not a generic parameter.
+fn parameter_value_is_generic(value: &ParameterValue) -> bool {
+    match value {
+        ParameterValue::Type(type_) => type_.has_real_params_or_associated_types(),
+        ParameterValue::Const(value) => value.is_param(),
+    }
 }
 
 #[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
@@ -104,15 +163,36 @@ pub enum SynConst {
         #[debug(skip)]
         Arc<syn::Variant>,
     ),
+    /// An anonymous const operation: an array length or a const generic argument. Not an
+    /// item, and with no name of its own, but analyzed and evaluated exactly like a const.
+    Anonymous(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::Expr>,
+    ),
 }
 
 impl SynConst {
-    pub fn ident(&self) -> &Ident {
+    pub fn ident(&self) -> Option<&Ident> {
         match self {
-            SynConst::Regular(item) => &item.ident,
-            SynConst::Impl(item) => &item.ident,
-            SynConst::Trait(item) => &item.ident,
-            SynConst::Discriminant(item) => &item.ident,
+            SynConst::Regular(item) => Some(&item.ident),
+            SynConst::Impl(item) => Some(&item.ident),
+            SynConst::Trait(item) => Some(&item.ident),
+            SynConst::Discriminant(item) => Some(&item.ident),
+            SynConst::Anonymous(_) => None,
+        }
+    }
+
+    /// The span a diagnostic about this const as a whole points at.
+    ///
+    /// Its name, or the expression itself for the one kind of const that has no name.
+    pub fn primary_span(&self) -> Cow<'_, Span> {
+        match self {
+            SynConst::Regular(item) => Cow::Borrowed(item.ident.span()),
+            SynConst::Impl(item) => Cow::Borrowed(item.ident.span()),
+            SynConst::Trait(item) => Cow::Borrowed(item.ident.span()),
+            SynConst::Discriminant(item) => Cow::Borrowed(item.ident.span()),
+            SynConst::Anonymous(expr) => expr.span(),
         }
     }
 
@@ -122,6 +202,7 @@ impl SynConst {
             SynConst::Impl(item) => item.span(),
             SynConst::Trait(item) => item.span(),
             SynConst::Discriminant(item) => item.span(),
+            SynConst::Anonymous(expr) => expr.span(),
         }
     }
 

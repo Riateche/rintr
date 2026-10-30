@@ -863,32 +863,17 @@ fn parse_discriminant_repr(
     )?;
     // Const evaluation uses the interpreter's memory, the same one execution uses --
     // there is exactly one `Memory` per interpreter. A scratch buffer would work for a
-    // discriminant, which only yields an integer, but const evaluation will run at more
-    // stages once const generics are supported, and values produced by one stage have to
-    // stay usable as memory references in the next.
-    // TODO: deallocate
+    // discriminant, which only yields an integer, but const evaluation runs at more stages
+    // than this one, and values produced by one stage have to stay usable as memory
+    // references in the next.
     let body = body.lower(context)?;
     let output_memory = context
         .memory
         .allocate_buffer(discriminant_type.byte_size(), discriminant_type.alignment())?;
     let value = execute_const_body(context, &body, &output_memory.as_ref(), error_level)
         .or_err_span(item.ident.span())?;
-    let value = match discriminant_type {
-        IntegerType::I8 => value.load_value::<i8>()?.into(),
-        IntegerType::I16 => value.load_value::<i16>()?.into(),
-        IntegerType::I32 => value.load_value::<i32>()?.into(),
-        IntegerType::I64 => value.load_value::<i64>()?.into(),
-        IntegerType::I128 => value.load_value::<i128>()?.into(),
-        IntegerType::U8 => value.load_value::<u8>()?.into(),
-        IntegerType::U16 => value.load_value::<u16>()?.into(),
-        IntegerType::U32 => value.load_value::<u32>()?.into(),
-        IntegerType::U64 => value.load_value::<u64>()?.into(),
-        IntegerType::U128 => value.load_value::<u128>()?.into(),
-        IntegerType::ISize => value.load_value::<isize>()?.into(),
-        IntegerType::USize => value.load_value::<usize>()?.into(),
-    };
 
-    Ok(value)
+    IntegerValue::load(discriminant_type, &value)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Deref)]

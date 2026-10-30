@@ -51,7 +51,9 @@ pub use self::{
     call::{call_function, call_main_function},
     call_frame::{CallFrame, CallerLocation},
     cast::cast_value,
-    const_::{evaluate_const, execute_const_body},
+    const_::{
+        evaluate_const_in_execution_context, evaluate_const_with_tmp_stack, execute_const_body,
+    },
     context::ExecutionContext,
     drop_code::{execute_drop_code, find_drop_impl, find_drop_impl_fn},
     frame_layout::FrameLayout,

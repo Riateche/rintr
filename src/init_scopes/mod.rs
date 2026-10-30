@@ -1,3 +1,12 @@
+mod const_args;
+
+pub use self::const_args::{
+    prepare_const_arg, prepare_const_args_in_bounds, prepare_const_args_in_fields,
+    prepare_const_args_in_generic_arguments, prepare_const_args_in_generics,
+    prepare_const_args_in_path, prepare_const_args_in_pattern, prepare_const_args_in_patterns,
+    prepare_const_args_in_return_type, prepare_const_args_in_signature, prepare_const_args_in_type,
+};
+
 use {
     crate::{
         bail,
@@ -60,6 +69,12 @@ pub fn init_scopes_for_item(
                 .scopes
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::Impl)?;
             register_params(context.scopes.scope_mut(&scope)?, &item.generics)?;
+            // Under the impl's own scope: that is where impl registration resolves these.
+            prepare_const_args_in_generics(context, &scope, &item.generics)?;
+            prepare_const_args_in_type(context, &scope, &item.self_ty)?;
+            if let Some((_negative, trait_path, _for)) = &item.trait_ {
+                prepare_const_args_in_path(context, &scope, trait_path)?;
+            }
             let mut items = scoped::AssociatedItems::default();
             for impl_item in &item.items {
                 init_scopes_for_impl_item(context, &scope, impl_item, &mut items)?;
@@ -187,6 +202,7 @@ fn init_scopes_for_fn(
     )?;
     let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
     let params = register_fn_params(fn_scope, item.sig())?;
+    prepare_const_args_in_signature(context, &fn_scope_path, item.sig())?;
     let visibility = parse_visibility(
         ItemGraph::new(&context.scopes),
         parent_scope_path,
@@ -229,6 +245,8 @@ fn init_scopes_for_non_impl_item(
             // Built even for `const _`, which is nameable from nowhere and never evaluated:
             // the items declared in its initializer are declarations like any others, and
             // `const _: () = { impl .. };` is common in derive expansions.
+            prepare_const_args_in_generics(context, scope_path, &item.generics)?;
+            prepare_const_args_in_type(context, scope_path, &item.ty)?;
             let body = build_expr(context, scope_path, &item.expr)?;
             if item.ident != "_" {
                 let visibility = parse_visibility(
@@ -256,6 +274,10 @@ fn init_scopes_for_non_impl_item(
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
             let params = register_params(enum_scope, &item.generics)?;
+            prepare_const_args_in_generics(context, &enum_scope_path, &item.generics)?;
+            for variant in &item.variants {
+                prepare_const_args_in_fields(context, &enum_scope_path, &variant.fields)?;
+            }
             let syn_generics = Arc::new(item.generics.clone());
             // Built before the item that owns them: a discriminant is analysed like a const
             // rooted in the enum's scope.
@@ -445,6 +467,7 @@ fn init_scopes_for_non_impl_item(
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
+            prepare_const_args_in_type(context, scope_path, &item.ty)?;
             let body = build_expr(context, scope_path, &item.expr)?;
             context.scopes.scope_mut(scope_path)?.value_namespace.add(
                 &item.ident,
@@ -466,6 +489,8 @@ fn init_scopes_for_non_impl_item(
                 context.scopes.scope_mut(&struct_scope_path)?,
                 &item.generics,
             )?;
+            prepare_const_args_in_generics(context, &struct_scope_path, &item.generics)?;
+            prepare_const_args_in_fields(context, &struct_scope_path, &item.fields)?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -514,6 +539,8 @@ fn init_scopes_for_non_impl_item(
             )?;
             let generics =
                 register_params(context.scopes.scope_mut(&trait_scope_path)?, &item.generics)?;
+            prepare_const_args_in_generics(context, &trait_scope_path, &item.generics)?;
+            prepare_const_args_in_bounds(context, &trait_scope_path, &item.supertraits)?;
             let trait_path = TraitPath {
                 parent_scope_path: scope_path.clone(),
                 ident: item.ident.clone(),
@@ -522,6 +549,8 @@ fn init_scopes_for_non_impl_item(
             for item in &item.items {
                 match item {
                     syn::TraitItem::Const(item) => {
+                        prepare_const_args_in_generics(context, &trait_scope_path, &item.generics)?;
+                        prepare_const_args_in_type(context, &trait_scope_path, &item.ty)?;
                         if let Some((_eq, default)) = &item.default {
                             let body = build_expr(context, &trait_scope_path, default)?;
                             scoped_items.add_const(item.ident.clone(), body);
@@ -534,6 +563,7 @@ fn init_scopes_for_non_impl_item(
                         )?;
                         let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
                         register_fn_params(fn_scope, &item.sig)?;
+                        prepare_const_args_in_signature(context, &fn_scope_path, &item.sig)?;
                         let body = match &item.default {
                             Some(default) => Some(build_block(context, &fn_scope_path, default)?),
                             None => None,
@@ -547,6 +577,11 @@ fn init_scopes_for_non_impl_item(
                         )?;
                         let type_scope = context.scopes.scope_mut(&type_scope_path)?;
                         register_params(type_scope, &item.generics)?;
+                        prepare_const_args_in_generics(context, &type_scope_path, &item.generics)?;
+                        prepare_const_args_in_bounds(context, &type_scope_path, &item.bounds)?;
+                        if let Some((_eq, default)) = &item.default {
+                            prepare_const_args_in_type(context, &type_scope_path, default)?;
+                        }
                     }
                     syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
                 }
@@ -578,6 +613,8 @@ fn init_scopes_for_non_impl_item(
                 context.scopes.scope_mut(&trait_alias_scope_path)?,
                 &item.generics,
             )?;
+            prepare_const_args_in_generics(context, &trait_alias_scope_path, &item.generics)?;
+            prepare_const_args_in_bounds(context, &trait_alias_scope_path, &item.bounds)?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -611,6 +648,8 @@ fn init_scopes_for_non_impl_item(
                 context.scopes.scope_mut(&type_alias_scope_path)?,
                 &item.generics,
             )?;
+            prepare_const_args_in_generics(context, &type_alias_scope_path, &item.generics)?;
+            prepare_const_args_in_type(context, &type_alias_scope_path, &item.ty)?;
             let item = TypeAliasItem::new(
                 type_alias_scope_path.clone(),
                 type_params,
@@ -630,6 +669,8 @@ fn init_scopes_for_non_impl_item(
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let params =
                 register_params(context.scopes.scope_mut(&union_scope_path)?, &item.generics)?;
+            prepare_const_args_in_generics(context, &union_scope_path, &item.generics)?;
+            prepare_const_args_in_fields(context, &union_scope_path, &item.fields.named)?;
             let visibility = parse_visibility(
                 ItemGraph::new(&context.scopes),
                 scope_path,
@@ -762,6 +803,8 @@ fn init_scopes_for_impl_item(
                 ));
             }
 
+            prepare_const_args_in_generics(context, scope_path, &item.generics)?;
+            prepare_const_args_in_type(context, scope_path, &item.ty)?;
             let body = build_expr(context, scope_path, &item.expr)?;
             items.add_const(item.ident.clone(), body);
         }
@@ -771,6 +814,7 @@ fn init_scopes_for_impl_item(
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
             register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &item.sig)?;
+            prepare_const_args_in_signature(context, &fn_scope_path, &item.sig)?;
             let body = build_block(context, &fn_scope_path, &item.block)?;
             items.add_fn(item.sig.ident.clone(), fn_scope_path, Some(body));
         }
@@ -780,6 +824,8 @@ fn init_scopes_for_impl_item(
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let type_scope = context.scopes.scope_mut(&type_scope_path)?;
             register_params(type_scope, &item.generics)?;
+            prepare_const_args_in_generics(context, &type_scope_path, &item.generics)?;
+            prepare_const_args_in_type(context, &type_scope_path, &item.ty)?;
         }
         syn::ImplItem::Macro(_) | syn::ImplItem::Verbatim(_) => {}
         other => warn!(?other, "unknown item"),
