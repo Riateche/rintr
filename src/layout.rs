@@ -155,6 +155,18 @@ impl MemoryLayout {
                 drop_impl_method: None,
                 kind: MemoryLayoutKind::Single,
             })),
+            // The real size and alignment of what a trait object points at travel in its
+            // vtable; nothing asks a layout for them, because an unsized type has none.
+            // `needs_drop` is pessimistic for the same reason: which `Drop` runs is decided
+            // by the vtable, not here.
+            Type::Dyn(_) => Ok(Some(MemoryLayout {
+                size: None,
+                alignment: 1,
+                is_copy: false,
+                needs_drop: true,
+                drop_impl_method: None,
+                kind: MemoryLayoutKind::Single,
+            })),
             Type::Never => Ok(Some(MemoryLayout {
                 size: Some(0),
                 alignment: 1,

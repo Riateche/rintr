@@ -1,6 +1,7 @@
 mod array;
 mod associated_type;
 mod closure;
+mod dyn_;
 mod enum_;
 mod function;
 mod key;
@@ -18,6 +19,7 @@ pub use self::{
     array::ArrayType,
     associated_type::UnresolvedAssociatedType,
     closure::ClosureType,
+    dyn_::{AssociatedTypeKey, DynType},
     enum_::EnumType,
     function::FnType,
     key::TypeKey,
@@ -65,6 +67,7 @@ pub enum Type {
     Ref(RefType),
     Pointer(PointerType),
     Parameter(TypeParameter),
+    Dyn(DynType),
     // No type information provided.
     Infer,
     // Temporart type ID assigned during type inference.
@@ -172,6 +175,7 @@ impl Type {
                 &[],
                 &[],
             ),
+            Type::Dyn(type_) => (type_.trait_().params(), type_.binding_values(), &[], &[]),
         }
     }
 
@@ -206,6 +210,7 @@ impl Type {
             | Type::Array(_)
             | Type::Fn(_)
             | Type::Ref(_)
+            | Type::Dyn(_)
             | Type::Pointer(_) => None,
         }
     }
@@ -229,6 +234,7 @@ impl Type {
             Type::Parameter(param) => param.owner_package(),
             Type::AssociatedType(type_) => type_.owner_package(),
             Type::Closure(type_) => type_.owner_package(),
+            Type::Dyn(type_) => type_.owner_package(),
         }
     }
 
@@ -280,6 +286,7 @@ impl Type {
             // one returns a `Type` rather than a same-shaped inner type.
             Type::AssociatedType(type_) => type_.substitute_params(context)?,
             Type::Closure(type_) => type_.substitute_params(context)?.into(),
+            Type::Dyn(type_) => type_.substitute_params(context)?.into(),
         };
         Ok(output)
     }
@@ -301,6 +308,7 @@ impl Type {
             Type::Parameter(param) => param.description_for_error(),
             Type::AssociatedType(type_) => type_.description_for_error(),
             Type::Closure(type_) => type_.description_for_error(),
+            Type::Dyn(type_) => type_.description_for_error(),
             Type::Unknown(_) | Type::Infer => "unknown type".into(),
         }
     }
@@ -333,7 +341,7 @@ impl Type {
     /// Whether a reference or pointer to this type has to carry metadata beside the address.
     // TODO: structs can be unsized, too.
     pub fn is_unsized(&self) -> bool {
-        matches!(self, Type::Slice(_) | Type::Str)
+        matches!(self, Type::Slice(_) | Type::Str | Type::Dyn(_))
     }
 
     /// Returns `true` if the type is [`Tuple`].
@@ -495,6 +503,7 @@ impl Type {
             Type::Ref(type_) => type_.display_value(memory, context),
             Type::Pointer(type_) => type_.display_value(memory, context),
             Type::Closure(type_) => type_.display_value(),
+            Type::Dyn(type_) => type_.display_value(memory, context),
             Type::Parameter(_) | Type::Infer | Type::Unknown(_) | Type::AssociatedType(_) => {
                 bail!(ErrorLevel::Detailed, "invalid runtime type: {:?}", self)
             }
@@ -716,6 +725,7 @@ impl fmt::Display for Type {
             Type::Parameter(param) => write!(f, "{}", param.ident()),
             Type::AssociatedType(type_) => write!(f, "{type_}"),
             Type::Closure(type_) => write!(f, "{type_}"),
+            Type::Dyn(type_) => write!(f, "{type_}"),
             Type::Unknown(type_) => write!(f, "_unknown{}_", type_.id()),
             Type::Infer => write!(f, "_"),
         }

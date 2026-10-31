@@ -2,6 +2,7 @@
 
 use {
     crate::{
+        definitions::TraitPath,
         scope_path::ScopePath,
         type_::{NumericType, Type},
     },
@@ -45,6 +46,9 @@ pub enum TypeKey {
         target: Box<TypeKey>,
         is_mutable: bool,
     },
+    /// Generic arguments and associated type bindings are deliberately dropped --
+    /// the trait's path alone identifies the trait object.
+    Dyn(TraitPath),
 }
 
 impl TypeKey {
@@ -78,6 +82,7 @@ impl TypeKey {
                 target: Box::new(TypeKey::of(type_.target())),
                 is_mutable: type_.is_mutable(),
             },
+            Type::Dyn(type_) => TypeKey::Dyn(type_.trait_().trait_().trait_path().clone()),
             Type::Parameter(_)
             | Type::AssociatedType(_)
             | Type::Closure(_)
@@ -154,7 +159,8 @@ impl TypeKey {
             | TypeKey::Never
             | TypeKey::Enum(_)
             | TypeKey::Struct(_)
-            | TypeKey::Union(_) => self.clone(),
+            | TypeKey::Union(_)
+            | TypeKey::Dyn(_) => self.clone(),
         }
     }
 
@@ -175,7 +181,8 @@ impl TypeKey {
             | TypeKey::Never
             | TypeKey::Enum(_)
             | TypeKey::Struct(_)
-            | TypeKey::Union(_) => Box::new(std::iter::empty()),
+            | TypeKey::Union(_)
+            | TypeKey::Dyn(_) => Box::new(std::iter::empty()),
         }
     }
 }

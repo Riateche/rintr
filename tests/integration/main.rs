@@ -51,6 +51,7 @@ mod structs;
 mod tests;
 mod token_error;
 mod track_caller;
+mod trait_objects;
 mod traits;
 mod try_operator;
 mod tuples;
