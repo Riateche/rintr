@@ -20,6 +20,7 @@ use {
         type_::{AssociatedTypeKey, DynType, Type, UnresolvedAssociatedType},
         well_known::WELL_KNOWN,
     },
+    std::sync::Arc,
     syn::Ident,
 };
 
@@ -65,7 +66,7 @@ pub fn resolve_trait_object(
         resolved.push((key, value));
     }
     let dyn_ = DynType::new(trait_, resolved);
-    ensure_dyn_compatible(&dyn_, &traits, context, knowns, error_level)?;
+    ensure_dyn_compatible(&dyn_, context, knowns, error_level)?;
     Ok(dyn_)
 }
 
@@ -233,6 +234,20 @@ pub fn dyn_traits(
     context: Definitions<'_>,
     knowns: &Knowns,
     error_level: ErrorLevel,
+) -> Result<Arc<Vec<TraitInstance>>> {
+    context
+        .instantiations
+        .dyn_traits
+        .get_or_compute(trait_, error_level, || {
+            compute_dyn_traits(trait_, context, knowns, error_level).map(Arc::new)
+        })
+}
+
+fn compute_dyn_traits(
+    trait_: &TraitInstance,
+    context: Definitions<'_>,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
 ) -> Result<Vec<TraitInstance>> {
     let self_type = Type::Parameter(trait_.trait_().self_param().clone());
     // `TraitItem::bounds` is already transitively elaborated, so one call yields every
@@ -261,15 +276,29 @@ fn is_sizedness_marker(trait_: &TraitInstance) -> bool {
 /// the `dyn Trait` that was written.
 fn ensure_dyn_compatible(
     dyn_: &DynType,
-    traits: &[TraitInstance],
     context: Definitions<'_>,
     knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<()> {
-    let bindings_mapping = binding_mapping(dyn_, traits)?;
+    context
+        .instantiations
+        .dyn_compatibility
+        .get_or_compute(dyn_, error_level, || {
+            check_dyn_compatible(dyn_, context, knowns, error_level)
+        })
+}
+
+fn check_dyn_compatible(
+    dyn_: &DynType,
+    context: Definitions<'_>,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    let traits = dyn_traits(dyn_.trait_(), context, knowns, error_level)?;
+    let bindings_mapping = binding_mapping(dyn_, &traits)?;
     let bindings_substitution_context =
         SubstitutionContext::new(context, &bindings_mapping, knowns, error_level);
-    for trait_ in traits {
+    for trait_ in traits.iter() {
         if trait_.trait_().trait_path() == &WELL_KNOWN.traits.sized {
             return Err(incompatible(
                 dyn_,
