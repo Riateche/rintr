@@ -1285,3 +1285,37 @@ fn union_literal() {
     "
     );
 }
+
+/// Unsizing to a trait object is a cast like any other: the action says what it does, and the
+/// vtable it points at is not part of the rendering because its address is not stable.
+#[test]
+fn unsizes_a_reference_to_a_trait_object() {
+    assert_body!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        impl Print for S {
+            fn print(&self) {}
+        }
+
+        fn erase(s: &S) -> &dyn Print {
+            s as &dyn Print
+        }
+
+        fn main() {}
+        "#,
+        "erase",
+        @"
+    fn erase(s: &crate::S) -> &dyn crate::Print {
+        let _return: &dyn crate::Print;
+
+        _return = s as dyn crate::Print;
+        drop s;
+    }
+    "
+    );
+}

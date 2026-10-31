@@ -501,7 +501,9 @@ pub struct Bounds {
     items: Vec<Bound>,
 }
 
-fn verify_bound(
+/// Whether `type_` satisfies `type_: trait_instance`, deciding the compiler builtins from the
+/// shape of the type and everything else from the impl search.
+pub fn verify_bound(
     context: SubstitutionContext<'_>,
     type_: &Type,
     trait_instance: &TraitInstance,

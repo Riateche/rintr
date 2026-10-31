@@ -479,3 +479,141 @@ fn refuses_trait_object_for_an_unrelated_trait_bound() {
     "
     );
 }
+
+#[test]
+fn refuses_unsizing_a_type_that_does_not_implement_the_trait() {
+    assert_error!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        fn main() {
+            let s = S;
+            let _x = &s as &dyn Print;
+        }
+        "#,
+        @"
+    Error: the trait bound `crate::S: crate::Print` is not satisfied
+       ╭─[ main.rs:9:17 ]
+       │
+     9 │     let _x = &s as &dyn Print;
+       │                 ─┬ ─────┬────
+       │                  ╰───────────── unsatisfied trait bound
+       │                  │      │
+       │                  │      ╰────── trait bound introduced here
+       │                  │
+       │                  ╰───────────── trait `crate::Print` is not implemented for struct `crate::S`
+    ───╯
+    "
+    );
+}
+
+/// The data pointer has to be the whole value, with the vtable as the only metadata, so
+/// there is nowhere to put a slice's length as well.
+#[test]
+fn refuses_unsizing_an_already_unsized_source() {
+    assert_error!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        impl Print for [u8] {
+            fn print(&self) {}
+        }
+
+        fn main() {
+            let a = [1u8, 2];
+            let s = &a as &[u8];
+            let _x = s as &dyn Print;
+        }
+        "#,
+        @"
+    Error: unable to cast from type `&[u8]` to type `&dyn crate::Print`
+        ╭─[ main.rs:12:16 ]
+        │
+     12 │     let _x = s as &dyn Print;
+        │                ─┬
+        │                 ╰── only a sized type can be coerced to a trait object
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn refuses_trait_upcasting() {
+    assert_error!(
+        r#"
+        trait Base {
+            fn base(&self);
+        }
+
+        trait Sub: Base {
+            fn sub(&self);
+        }
+
+        struct S;
+
+        impl Base for S {
+            fn base(&self) {}
+        }
+
+        impl Sub for S {
+            fn sub(&self) {}
+        }
+
+        fn main() {
+            let s = S;
+            let a = &s as &dyn Sub;
+            let _b = a as &dyn Base;
+        }
+        "#,
+        @"
+    Error: unsupported trait upcasting between trait objects
+        ╭─[ main.rs:22:16 ]
+        │
+     22 │     let _b = a as &dyn Base;
+        │                ─┬
+        │                 ╰── unsupported
+    ────╯
+    "
+    );
+}
+
+/// A cast's requirement does not travel on to be verified per instantiation the way an
+/// item's own bounds do, so inside a generic body it has to be decidable where it is written.
+#[test]
+fn refuses_unsizing_a_parameter_with_no_bound() {
+    assert_error!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        fn erase<T>(x: &T) -> &dyn Print {
+            x as &dyn Print
+        }
+
+        fn main() {
+            let s = S;
+            let _d = erase(&s);
+        }
+        "#,
+        @"
+    Error: the trait bound `T: crate::Print` is not satisfied
+       ╭─[ main.rs:8:7 ]
+       │
+     8 │     x as &dyn Print
+       │       ─┬ ─────┬────
+       │        ╰───────────── unsatisfied trait bound
+       │               │
+       │               ╰────── trait object introduced here
+    ───╯
+    "
+    );
+}

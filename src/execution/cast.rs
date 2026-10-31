@@ -49,6 +49,16 @@ pub fn cast_value(source: &MemoryRef, output: &MemoryRef, action: &CastAction) -
             output.slice(..word)?.set_from(&source.slice(..word)?)?;
             output.slice(word..2 * word)?.store_value(&count)?;
         }
+        // The address stands as it is and a pointer to the vtable becomes the metadata, the
+        // same shape as a slice's length above.
+        CastAction::UnsizeToDyn { vtable, .. } => {
+            let vtable = vtable.context(
+                ErrorLevel::Detailed,
+                "a trait object cast reached execution without a vtable",
+            )?;
+            output.slice(..word)?.set_from(&source.slice(..word)?)?;
+            output.slice(word..2 * word)?.store_value(&vtable)?;
+        }
         // Type check only builds this for an operand no value of which can exist, so
         // arriving here means something produced one.
         CastAction::Uninhabited => bail!(
