@@ -9,7 +9,8 @@
 //! running it, because an `Arguments` with placeholders cannot be formatted yet:
 //! `core::fmt::write` takes a `&mut dyn Write`, and there are no trait objects. See
 //! `string_format_display_placeholder` in `alloc.rs`. What *can* be observed is
-//! `Arguments::as_str`, which is covered below.
+//! `Arguments::as_str` and `estimated_capacity`, both covered below -- the latter walks the
+//! template, so it is what checks that the bytes are still there to walk.
 //!
 //! The invocations below hand the `Arguments` straight to a function, which is the one shape
 //! whose temporaries are certain to outlive it: `rustc` extends them with `super let`, which
@@ -60,7 +61,7 @@ fn placeholder_builds_a_template() {
         @"
     fn show(x: u32) -> () {
         let _return: ();
-        let _low1: core::fmt::Arguments;
+        let _low1: u8;
         let _low2: u8;
         let _low3: u8;
         let _low4: u8;
@@ -70,42 +71,56 @@ fn placeholder_builds_a_template() {
         let _low8: u8;
         let _low9: u8;
         let _low10: u8;
-        let _low11: u8;
-        let _low12: [u8; 10];
-        let _low13: &[u8; 10];
-        let _low14: &u32;
-        let _low15: core::fmt::rt::Argument;
-        let _low16: [core::fmt::rt::Argument; 1];
-        let _low17: &[core::fmt::rt::Argument; 1];
+        let _low11: [u8; 10];
+        let _low12: &[u8; 10];
+        let _low13: &u32;
+        let _low14: core::fmt::rt::Argument;
+        let _low15: [core::fmt::rt::Argument; 1];
+        let _low16: &[core::fmt::rt::Argument; 1];
+        let _low17: core::fmt::Arguments;
         let _low18: ();
 
         {
-            {
-                _low2 = 3u8;
-                _low3 = b'a';
-                _low4 = b'b';
-                _low5 = b'c';
-                _low6 = 192u8;
-                _low7 = 3u8;
-                _low8 = b'd';
-                _low9 = b'e';
-                _low10 = b'f';
-                _low11 = 0u8;
-                _low12 = [_low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9, _low10, _low11];
-                _low13 = &_low12;
-                _low14 = &x;
-                _low15 = core::fmt::rt::{impl}::new_display(_low14);
-                _low16 = [_low15];
-                _low17 = &_low16;
-                _low1 = core::fmt::{impl}::new(_low13, _low17);
-                drop _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2;
-            }
-            _low18 = crate::take(_low1);
-            drop _low18, _low1;
+            _low1 = 3u8;
+            _low2 = b'a';
+            _low3 = b'b';
+            _low4 = b'c';
+            _low5 = 192u8;
+            _low6 = 3u8;
+            _low7 = b'd';
+            _low8 = b'e';
+            _low9 = b'f';
+            _low10 = 0u8;
+            _low11 = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9, _low10];
+            _low12 = &_low11;
+            _low13 = &x;
+            _low14 = core::fmt::rt::{impl}::new_display(_low13);
+            _low15 = [_low14];
+            _low16 = &_low15;
+            _low17 = core::fmt::{impl}::new(_low12, _low16);
+            _low18 = crate::take(_low17);
+            drop _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
         }
         drop x;
     }
     "
+    );
+}
+
+/// Running the template, rather than only lowering it. `estimated_capacity` is the one
+/// consumer reachable today that walks the bytes, so it is what proves the template and the
+/// slot array still exist when the `Arguments` built from them is read: `03 'abc' C0 03
+/// 'def' 00` decodes to six literal bytes and no leading placeholder, which it doubles.
+#[test]
+fn a_placeholder_template_can_be_walked() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: u32 = 1;
+            println!("{}", format_args!("abc{}def", x).estimated_capacity());
+        }
+        "#,
+        "12",
     );
 }
 
@@ -129,7 +144,7 @@ fn format_spec_reaches_the_template() {
         @"
     fn show(x: u32) -> () {
         let _return: ();
-        let _low1: core::fmt::Arguments;
+        let _low1: u8;
         let _low2: u8;
         let _low3: u8;
         let _low4: u8;
@@ -138,41 +153,38 @@ fn format_spec_reaches_the_template() {
         let _low7: u8;
         let _low8: u8;
         let _low9: u8;
-        let _low10: u8;
-        let _low11: [u8; 9];
-        let _low12: &[u8; 9];
-        let _low13: &u32;
-        let _low14: core::fmt::rt::Argument;
-        let _low15: &u32;
-        let _low16: core::fmt::rt::Argument;
-        let _low17: [core::fmt::rt::Argument; 2];
-        let _low18: &[core::fmt::rt::Argument; 2];
+        let _low10: [u8; 9];
+        let _low11: &[u8; 9];
+        let _low12: &u32;
+        let _low13: core::fmt::rt::Argument;
+        let _low14: &u32;
+        let _low15: core::fmt::rt::Argument;
+        let _low16: [core::fmt::rt::Argument; 2];
+        let _low17: &[core::fmt::rt::Argument; 2];
+        let _low18: core::fmt::Arguments;
         let _low19: ();
 
         {
-            {
-                _low2 = 195u8;
-                _low3 = 32u8;
-                _low4 = 0u8;
-                _low5 = 0u8;
-                _low6 = 40u8;
-                _low7 = 8u8;
-                _low8 = 0u8;
-                _low9 = 192u8;
-                _low10 = 0u8;
-                _low11 = [_low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9, _low10];
-                _low12 = &_low11;
-                _low13 = &x;
-                _low14 = core::fmt::rt::{impl}::new_display(_low13);
-                _low15 = &x;
-                _low16 = core::fmt::rt::{impl}::new_lower_hex(_low15);
-                _low17 = [_low14, _low16];
-                _low18 = &_low17;
-                _low1 = core::fmt::{impl}::new(_low12, _low18);
-                drop _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2;
-            }
-            _low19 = crate::take(_low1);
-            drop _low19, _low1;
+            _low1 = 195u8;
+            _low2 = 32u8;
+            _low3 = 0u8;
+            _low4 = 0u8;
+            _low5 = 40u8;
+            _low6 = 8u8;
+            _low7 = 0u8;
+            _low8 = 192u8;
+            _low9 = 0u8;
+            _low10 = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9];
+            _low11 = &_low10;
+            _low12 = &x;
+            _low13 = core::fmt::rt::{impl}::new_display(_low12);
+            _low14 = &x;
+            _low15 = core::fmt::rt::{impl}::new_lower_hex(_low14);
+            _low16 = [_low13, _low15];
+            _low17 = &_low16;
+            _low18 = core::fmt::{impl}::new(_low11, _low17);
+            _low19 = crate::take(_low18);
+            drop _low19, _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
         }
         drop x;
     }
@@ -198,7 +210,7 @@ fn dynamic_width_takes_a_slot() {
         @"
     fn show(x: u32, w: usize) -> () {
         let _return: ();
-        let _low1: core::fmt::Arguments;
+        let _low1: u8;
         let _low2: u8;
         let _low3: u8;
         let _low4: u8;
@@ -206,40 +218,37 @@ fn dynamic_width_takes_a_slot() {
         let _low6: u8;
         let _low7: u8;
         let _low8: u8;
-        let _low9: u8;
-        let _low10: [u8; 8];
-        let _low11: &[u8; 8];
-        let _low12: &u32;
-        let _low13: core::fmt::rt::Argument;
-        let _low14: &usize;
-        let _low15: core::fmt::rt::Argument;
-        let _low16: [core::fmt::rt::Argument; 2];
-        let _low17: &[core::fmt::rt::Argument; 2];
+        let _low9: [u8; 8];
+        let _low10: &[u8; 8];
+        let _low11: &u32;
+        let _low12: core::fmt::rt::Argument;
+        let _low13: &usize;
+        let _low14: core::fmt::rt::Argument;
+        let _low15: [core::fmt::rt::Argument; 2];
+        let _low16: &[core::fmt::rt::Argument; 2];
+        let _low17: core::fmt::Arguments;
         let _low18: ();
 
         {
-            {
-                _low2 = 211u8;
-                _low3 = 32u8;
-                _low4 = 0u8;
-                _low5 = 0u8;
-                _low6 = 104u8;
-                _low7 = 1u8;
-                _low8 = 0u8;
-                _low9 = 0u8;
-                _low10 = [_low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9];
-                _low11 = &_low10;
-                _low12 = &x;
-                _low13 = core::fmt::rt::{impl}::new_display(_low12);
-                _low14 = &w;
-                _low15 = core::fmt::rt::{impl}::from_usize(_low14);
-                _low16 = [_low13, _low15];
-                _low17 = &_low16;
-                _low1 = core::fmt::{impl}::new(_low11, _low17);
-                drop _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2;
-            }
-            _low18 = crate::take(_low1);
-            drop _low18, _low1;
+            _low1 = 211u8;
+            _low2 = 32u8;
+            _low3 = 0u8;
+            _low4 = 0u8;
+            _low5 = 104u8;
+            _low6 = 1u8;
+            _low7 = 0u8;
+            _low8 = 0u8;
+            _low9 = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8];
+            _low10 = &_low9;
+            _low11 = &x;
+            _low12 = core::fmt::rt::{impl}::new_display(_low11);
+            _low13 = &w;
+            _low14 = core::fmt::rt::{impl}::from_usize(_low13);
+            _low15 = [_low12, _low14];
+            _low16 = &_low15;
+            _low17 = core::fmt::{impl}::new(_low10, _low16);
+            _low18 = crate::take(_low17);
+            drop _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
         }
         drop w, x;
     }
@@ -429,42 +438,39 @@ fn argument_formatted_two_ways_takes_two_slots() {
         @"
     fn show(x: u32) -> () {
         let _return: ();
-        let _low1: core::fmt::Arguments;
+        let _low1: u8;
         let _low2: u8;
         let _low3: u8;
         let _low4: u8;
         let _low5: u8;
-        let _low6: u8;
-        let _low7: [u8; 5];
-        let _low8: &[u8; 5];
-        let _low9: &u32;
-        let _low10: core::fmt::rt::Argument;
-        let _low11: &u32;
-        let _low12: core::fmt::rt::Argument;
-        let _low13: [core::fmt::rt::Argument; 2];
-        let _low14: &[core::fmt::rt::Argument; 2];
+        let _low6: [u8; 5];
+        let _low7: &[u8; 5];
+        let _low8: &u32;
+        let _low9: core::fmt::rt::Argument;
+        let _low10: &u32;
+        let _low11: core::fmt::rt::Argument;
+        let _low12: [core::fmt::rt::Argument; 2];
+        let _low13: &[core::fmt::rt::Argument; 2];
+        let _low14: core::fmt::Arguments;
         let _low15: ();
 
         {
-            {
-                _low2 = 192u8;
-                _low3 = 1u8;
-                _low4 = 32u8;
-                _low5 = 192u8;
-                _low6 = 0u8;
-                _low7 = [_low2, _low3, _low4, _low5, _low6];
-                _low8 = &_low7;
-                _low9 = &x;
-                _low10 = core::fmt::rt::{impl}::new_display(_low9);
-                _low11 = &x;
-                _low12 = core::fmt::rt::{impl}::new_lower_hex(_low11);
-                _low13 = [_low10, _low12];
-                _low14 = &_low13;
-                _low1 = core::fmt::{impl}::new(_low8, _low14);
-                drop _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2;
-            }
-            _low15 = crate::take(_low1);
-            drop _low15, _low1;
+            _low1 = 192u8;
+            _low2 = 1u8;
+            _low3 = 32u8;
+            _low4 = 192u8;
+            _low5 = 0u8;
+            _low6 = [_low1, _low2, _low3, _low4, _low5];
+            _low7 = &_low6;
+            _low8 = &x;
+            _low9 = core::fmt::rt::{impl}::new_display(_low8);
+            _low10 = &x;
+            _low11 = core::fmt::rt::{impl}::new_lower_hex(_low10);
+            _low12 = [_low9, _low11];
+            _low13 = &_low12;
+            _low14 = core::fmt::{impl}::new(_low7, _low13);
+            _low15 = crate::take(_low14);
+            drop _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
         }
         drop x;
     }

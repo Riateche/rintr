@@ -26,10 +26,13 @@
 //! placeholder reaches backwards, which the decoder reads either way; the two encodings
 //! agree byte-for-byte on everything else, which is what makes the oracle above useful.
 //!
-//! What `super let` also buys `rustc` is a temporary that outlives the statement, and that
-//! part is simply missing here. The template and the argument array are ordinary
-//! temporaries of the expression they appear in, so an `Arguments` handed straight to
-//! something that consumes it is fine, while one bound with `let` and used in a later
+//! What `super let` also buys `rustc` is a temporary that outlives the block it is written
+//! in. A slot per argument needs no binding, so the expansion has nothing to escape and can
+//! be one expression. It is not wrapped in `unsafe { .. }` despite calling an
+//! `unsafe fn`: that block would end the template's temporary scope at its own brace. What
+//! is left of the gap is lifetime extension: the template and the argument array are
+//! ordinary temporaries of the statement they appear in, so an `Arguments` handed straight
+//! to something that consumes it is fine, while one bound with `let` and used in a later
 //! statement refers to temporaries already dropped. This limitation can be removed in the future.
 
 #[cfg(test)]
@@ -956,13 +959,17 @@ fn emit(format_args: &FormatArgs, template: &[TemplateByte], span: Span) -> Toke
     }
     let slots_len = Literal::usize_suffixed(slots.len());
 
+    // No `unsafe` block around the call, though `Arguments::new` is an `unsafe fn`: a block
+    // is a terminating temporary scope, so the template and the slot array would be dropped
+    // at its closing brace while the `Arguments` built from them still points into both.
+    // One expression leaves them to the enclosing statement instead, which is as long as the
+    // `super let` `rustc` uses here keeps them alive. Nothing in the interpreter checks
+    // unsafety, so the block buys nothing to weigh against that.
     quote_spanned! { span =>
-        unsafe {
-            ::core::fmt::Arguments::new::<#template_len, #slots_len>(
-                &[#(#bytes),*],
-                &[#(#slots),*],
-            )
-        }
+        ::core::fmt::Arguments::new::<#template_len, #slots_len>(
+            &[#(#bytes),*],
+            &[#(#slots),*],
+        )
     }
 }
 
