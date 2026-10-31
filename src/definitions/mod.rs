@@ -2,6 +2,7 @@
 
 mod bounds;
 mod const_;
+mod dyn_compat;
 mod enum_;
 mod fields;
 mod function;
@@ -22,6 +23,7 @@ mod union_;
 pub use {
     bounds::{Bound, Bounds, Knowns, Requirement, parse_requirements},
     const_::{ConstDefinition, ConstItem},
+    dyn_compat::{DynCompatibility, dyn_traits, method_dyn_compatibility, resolve_trait_object},
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
         EnumVariantItem, EnumVariantValueItem,

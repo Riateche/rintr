@@ -313,6 +313,7 @@ pub enum ErrorId {
     InvalidFormatString,
     InvalidRepr,
     GenericParamInConstOperation,
+    NotDynCompatible,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

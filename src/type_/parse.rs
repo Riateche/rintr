@@ -1,11 +1,14 @@
-use crate::{
-    ScopePath,
-    definitions::{Knowns, evaluate_const_param_expr},
-    error::{ErrorLevel, Result, unsupported},
-    packages::Definitions,
-    path_resolver::{PathContext, ResolutionContext},
-    type_::{ArrayType, FnType, PointerType, RefType, TupleType, Type},
-    type_check::UnknownFactory,
+use {
+    crate::{
+        Error, ErrorId, ScopePath,
+        definitions::{Knowns, TraitInstance, evaluate_const_param_expr, resolve_trait_object},
+        error::{ErrorLevel, Result, unsupported},
+        packages::Definitions,
+        path_resolver::{PathContext, ResolutionContext},
+        type_::{ArrayType, FnType, PointerType, RefType, TupleType, Type},
+        type_check::UnknownFactory,
+    },
+    syn::{Ident, spanned::Spanned},
 };
 
 pub fn syn_type_to_type(
@@ -157,6 +160,9 @@ pub fn syn_type_to_type(
             };
             Ok(FnType::new(arguments, return_type).into())
         }
+        syn::Type::TraitObject(type_) => {
+            syn_trait_object_to_type(context, scope_path, type_, knowns, error_level)
+        }
         syn::Type::Never(_) => Ok(Type::Never),
         syn::Type::Infer(_) => Ok(match unknown_factory {
             Some(unknown_factory) => unknown_factory.create_unknown_type().into(),
@@ -186,4 +192,151 @@ pub fn syn_return_type_to_type(
             error_level,
         ),
     }
+}
+
+/// `dyn Trait`, `dyn Iterator<Item = u8> + Send + 'static`.
+///
+/// Only the principal trait survives. An auto trait adds no vtable slot, a lifetime bound is
+/// not represented at all, and `?Sized` says nothing a trait object does not already say --
+/// so all three are dropped, and what is left has to be exactly one trait.
+fn syn_trait_object_to_type(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    type_: &syn::TypeTraitObject,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Type> {
+    let mut principal: Option<(TraitInstance, &syn::Path)> = None;
+    for bound in &type_.bounds {
+        let syn::TypeParamBound::Trait(bound) = bound else {
+            // A lifetime bound, and `PreciseCapture`/`Verbatim`, which say nothing here.
+            continue;
+        };
+        if bound.lifetimes.is_some() {
+            return Err(unsupported(bound, "for<> trait bound", error_level));
+        }
+        if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+            // `dyn Trait + ?Sized`: a trait object is never sized, so nothing to record.
+            continue;
+        }
+        // `Self` is only consulted to fill in a default argument that names it, as in
+        // `trait Tr<A = Self>`. A trait object cannot answer that -- the value would be the
+        // type being built -- so it is left to be reported below as a non-concrete argument.
+        let traits = ResolutionContext {
+            definitions: context,
+            scope_path,
+            knowns,
+            error_level,
+        }
+        .resolve_path_as_trait_bound(
+            &bound.path,
+            &Type::Infer,
+            PathContext::Regular,
+            None,
+        )?;
+        for trait_ in traits {
+            if trait_.trait_().syn_item().auto_token.is_some() {
+                continue;
+            }
+            if let Some((first, _)) = &principal {
+                return Err(Error::new(
+                    ErrorId::NotDynCompatible,
+                    bound,
+                    format!(
+                        "only auto traits can be added to {}, but `{}` is not one",
+                        first.description_for_error(),
+                        trait_,
+                    ),
+                    "not an auto trait",
+                    error_level,
+                ));
+            }
+            principal = Some((trait_, &bound.path));
+        }
+    }
+    let Some((trait_, path)) = principal else {
+        return Err(Error::new(
+            ErrorId::NotDynCompatible,
+            type_,
+            "a trait object must name exactly one trait",
+            "no trait named here",
+            error_level,
+        ));
+    };
+    // An argument left as an inference variable is one the resolution above could not fill
+    // in: a default that names `Self`, whose value here would be the type being built.
+    if trait_.params().iter().any(|param| param.has_unknowns()) {
+        return Err(unsupported(
+            path,
+            "`Self` in a default generic argument of a trait object",
+            error_level,
+        ));
+    }
+    let bindings = associated_type_bindings(context, scope_path, path, knowns, error_level)?;
+    let dyn_ = resolve_trait_object(trait_, bindings, context, knowns, error_level)
+        .map_err(|err| err.or_span(&type_.span()))?;
+    Ok(dyn_.into())
+}
+
+/// The `Item = u8` of `dyn Iterator<Item = u8>`, and the `Output` the `Fn(A) -> R` sugar names.
+///
+/// A trait object has to fix every associated type the trait declares -- a vtable has no slot
+/// that could answer `<dyn Tr as Tr>::A` later -- so unlike a bound, these are part of the
+/// type rather than a constraint on it. Names are left unresolved here;
+/// [`resolve_trait_object`] decides which trait each one belongs to and reports a name that
+/// belongs to none, a duplicate, or one that is missing.
+fn associated_type_bindings(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    path: &syn::Path,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Vec<(Ident, Type)>> {
+    let Some(segment) = path.segments.last() else {
+        return Ok(Vec::new());
+    };
+    let mut output = Vec::new();
+    match &segment.arguments {
+        syn::PathArguments::None => {}
+        syn::PathArguments::AngleBracketed(arguments) => {
+            for argument in &arguments.args {
+                // `AssocConst` (`Tr<N = 3>`) and `Constraint` (`Tr<A: Clone>`) are not
+                // supported, here or in a bound.
+                let syn::GenericArgument::AssocType(assoc) = argument else {
+                    continue;
+                };
+                if assoc.generics.is_some() {
+                    return Err(unsupported(
+                        &assoc.ident,
+                        "generic associated type binding",
+                        error_level,
+                    ));
+                }
+                let value = syn_type_to_type(
+                    context,
+                    scope_path,
+                    &assoc.ty,
+                    PathContext::Regular,
+                    knowns,
+                    None,
+                    error_level,
+                )?;
+                output.push((assoc.ident.clone(), value));
+            }
+        }
+        // `dyn Fn(A) -> R` fixes `Output`, and a missing `-> R` fixes it to `()`.
+        syn::PathArguments::Parenthesized(arguments) => {
+            output.push((
+                Ident::new("Output", segment.ident.span().clone()),
+                syn_return_type_to_type(
+                    context,
+                    scope_path,
+                    &arguments.output,
+                    knowns,
+                    error_level,
+                )?,
+            ));
+        }
+    }
+    Ok(output)
 }
