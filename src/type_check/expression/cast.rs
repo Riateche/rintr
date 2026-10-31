@@ -15,13 +15,13 @@ use {
         bail,
         definitions::{
             ConstParameterValue, EnumVariantDiscriminantValue, Knowns, ParamMapping,
-            SubstitutionContext,
+            SubstitutionContext, verify_bound,
         },
         error::{
             Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported_spanless,
         },
         scoped,
-        type_::{EnumType, FloatType, IntegerType, NumericType, RefType, Type},
+        type_::{DynType, EnumType, FloatType, IntegerType, NumericType, RefType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
         well_known::WELL_KNOWN,
     },
@@ -50,6 +50,18 @@ pub enum CastAction {
     /// The length is a [`ConstParameterValue`] so that `&[T; N]` inside a generic body works:
     /// it stays a parameter until the call site substitutes it, as an array's own length does.
     Unsize(ConstParameterValue),
+    /// Copy the address word and append a pointer to a vtable: `&S as &dyn Tr`.
+    UnsizeToDyn {
+        /// The type being erased. It may still be a parameter inside a generic body, in
+        /// which case the call site's substitution makes it concrete.
+        source: Box<Type>,
+        /// The trait object being reached.
+        target: Box<DynType>,
+        /// Address of the vtable, once `source` is concrete. Filled in by lowering, or by the
+        /// substitution that settles `source`. Not serialized: the address will change after restart.
+        #[serde(skip)]
+        vtable: Option<usize>,
+    },
     /// Convert one scalar to another.
     Number {
         from: NumberSource,
@@ -94,6 +106,7 @@ impl Display for CastAction {
             CastAction::Bits => write!(f, "bits"),
             CastAction::Thin => write!(f, "thin"),
             CastAction::Unsize(length) => write!(f, "slice[{length}]"),
+            CastAction::UnsizeToDyn { target, .. } => write!(f, "{target}"),
             CastAction::Number { to, .. } => write!(f, "{to}"),
             CastAction::Uninhabited => write!(f, "unreachable"),
         }
@@ -112,14 +125,26 @@ impl Display for NumberTarget {
 }
 
 impl CastAction {
-    pub fn substitute_params(&self, mapping: &ParamMapping) -> Self {
-        match self {
-            CastAction::Unsize(length) => CastAction::Unsize(length.substitute_params(mapping)),
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        let output = match self {
+            CastAction::Unsize(length) => {
+                CastAction::Unsize(length.substitute_params(context.mapping))
+            }
+            CastAction::UnsizeToDyn {
+                source,
+                target,
+                vtable,
+            } => CastAction::UnsizeToDyn {
+                source: Box::new(source.substitute_params(context)?),
+                target: Box::new(target.substitute_params(context)?),
+                vtable: *vtable,
+            },
             CastAction::Bits
             | CastAction::Thin
             | CastAction::Number { .. }
             | CastAction::Uninhabited => self.clone(),
-        }
+        };
+        Ok(output)
     }
 }
 
@@ -219,8 +244,13 @@ impl CastExpression {
         {
             return Ok(());
         }
-        let action = resolve_action(&self.base.type_, &self.destination_type, context)
-            .or_err_span(&self.as_span)?;
+        let action = resolve_action(
+            &self.base.type_,
+            &self.destination_type,
+            context,
+            &self.destination_type_span,
+        )
+        .or_err_span(&self.as_span)?;
         self.action = Some(action);
         *context.had_progress = true;
         Ok(())
@@ -233,7 +263,8 @@ impl CastExpression {
             action: self
                 .action
                 .as_ref()
-                .map(|action| action.substitute_params(context.mapping)),
+                .map(|action| action.substitute_params(context))
+                .transpose()?,
             destination_type_span: self.destination_type_span.clone(),
             as_span: self.as_span.clone(),
             span: self.span.clone(),
@@ -283,6 +314,7 @@ fn resolve_action(
     source: &Type,
     destination: &Type,
     context: &AnalysisContext<'_>,
+    destination_type_span: &Span,
 ) -> Result<CastAction> {
     ensure_supported(source)?;
     ensure_supported(destination)?;
@@ -299,11 +331,17 @@ fn resolve_action(
     }
 
     if let Type::Ref(source_ref) = source {
-        return reference_cast(source, source_ref, destination);
+        return reference_cast(
+            source,
+            source_ref,
+            destination,
+            context,
+            destination_type_span,
+        );
     }
 
     if source.is_pointer() || matches!(source, Type::Fn(_)) {
-        return pointer_cast(source, destination, context.knowns);
+        return pointer_cast(source, destination, context, destination_type_span);
     }
 
     scalar_cast(source, destination, context)
@@ -326,7 +364,13 @@ fn ensure_supported(type_: &Type) -> Result<()> {
 }
 
 /// Casts with a reference on the left: the ones Rust calls coercion casts.
-fn reference_cast(source: &Type, source_ref: &RefType, destination: &Type) -> Result<CastAction> {
+fn reference_cast(
+    source: &Type,
+    source_ref: &RefType,
+    destination: &Type,
+    context: &AnalysisContext<'_>,
+    destination_type_span: &Span,
+) -> Result<CastAction> {
     let Some(destination_target) = destination.pointee() else {
         return Err(invalid(source, destination, NON_PRIMITIVE));
     };
@@ -347,6 +391,19 @@ fn reference_cast(source: &Type, source_ref: &RefType, destination: &Type) -> Re
         && array.item() == slice.item()
     {
         return Ok(CastAction::Unsize(array.length().clone()));
+    }
+
+    // `&S as &dyn Tr`, and the same to `&mut`, `*const` and `*mut`. The address remains at the first word
+    // is and a pointer to the vtable for `S`'s implementation becomes the metadata.
+    if let Type::Dyn(target) = destination_target {
+        return unsize_to_dyn(
+            source,
+            source_target,
+            destination,
+            target,
+            context,
+            destination_type_span,
+        );
     }
 
     // `&T as *const T`: the same representation, wide or thin. The pointee must match:
@@ -371,6 +428,83 @@ fn reference_cast(source: &Type, source_ref: &RefType, destination: &Type) -> Re
     Err(invalid(source, destination, NON_PRIMITIVE))
 }
 
+/// Reaching a trait object: `&S as &dyn Tr` and its `&mut`/`*const`/`*mut` variants.
+///
+/// Legal when `S: Tr` bound is satisfied, so it is answered by the same code --
+/// which matters inside a generic body, where the source is a parameter and the caller's
+/// bounds are the only evidence that it implements the trait.
+fn unsize_to_dyn(
+    source: &Type,
+    source_target: &Type,
+    destination: &Type,
+    target: &DynType,
+    context: &AnalysisContext<'_>,
+    destination_type_span: &Span,
+) -> Result<CastAction> {
+    // Going from one trait object to another is trait upcasting: legal Rust, but the vtable
+    // the source carries is not the one the destination needs.
+    if matches!(source_target, Type::Dyn(_)) {
+        return Err(unsupported_spanless(
+            "trait upcasting between trait objects",
+            ErrorLevel::Detailed,
+        ));
+    }
+    // The data pointer has to be the whole value, with the vtable as the only metadata, so
+    // there is nowhere to put a length as well.
+    if !is_known_thin(source_target, context.knowns) {
+        return Err(invalid(
+            source,
+            destination,
+            "only a sized type can be coerced to a trait object",
+        ));
+    }
+    if source_target.has_real_params_or_associated_types() {
+        // `verify_bound` would accept this unconditionally: an item's own bound list travels
+        // with the item and is verified again per instantiation. A cast's requirement does
+        // not travel -- once the call site settles `source`, nothing asks about it again --
+        // so it has to be decidable here, either from the caller's bounds or from an impl
+        // that already covers the parameter, as a blanket impl does.
+        let has_known_impl = context
+            .knowns
+            .trait_impls(source_target)
+            .contains(target.trait_());
+        let has_impl = has_known_impl
+            || context
+                .definitions
+                .find_trait_impl(
+                    source_target,
+                    target.trait_().into(),
+                    context.knowns,
+                    ErrorLevel::Minimal,
+                )
+                .is_ok_and(|impl_| impl_.is_some());
+        if !has_impl {
+            return Err(Error::new_spanless_with_secondary(
+                ErrorId::TraitBoundNotSatisfied,
+                format!(
+                    "the trait bound `{source_target}: {}` is not satisfied",
+                    target.trait_()
+                ),
+                "unsatisfied trait bound",
+                ErrorLevel::Detailed,
+            )
+            .with_detail(destination_type_span, "trait object introduced here"));
+        }
+    } else {
+        verify_bound(
+            context.substitution(&ParamMapping::new()),
+            source_target,
+            target.trait_(),
+            destination_type_span,
+        )?;
+    }
+    Ok(CastAction::UnsizeToDyn {
+        source: Box::new(source_target.clone()),
+        target: Box::new(target.clone()),
+        vtable: None,
+    })
+}
+
 /// Whether a pointer to `pointee` is known to be thin while the body is still generic.
 ///
 /// A pointer is thin when its pointee is `Sized`, and for a type parameter that is what its
@@ -387,7 +521,13 @@ fn is_known_thin(pointee: &Type, knowns: &Knowns) -> bool {
 }
 
 /// Casts with a raw pointer or a function pointer on the left.
-fn pointer_cast(source: &Type, destination: &Type, knowns: &Knowns) -> Result<CastAction> {
+fn pointer_cast(
+    source: &Type,
+    destination: &Type,
+    context: &AnalysisContext<'_>,
+    destination_type_span: &Span,
+) -> Result<CastAction> {
+    let knowns = context.knowns;
     // A function pointer is one word, like any thin pointer.
     let source_is_wide = source.pointee().is_some_and(Type::is_unsized);
 
@@ -410,6 +550,21 @@ fn pointer_cast(source: &Type, destination: &Type, knowns: &Knowns) -> Result<Ca
             && (source.is_ptr_mut() || !destination.is_ptr_mut())
         {
             return Ok(CastAction::Unsize(array.length().clone()));
+        }
+        // A raw pointer reaches a trait object the same way a reference does, and gaining
+        // `mut` is also not allowed here.
+        if let (Some(source_target), Some(Type::Dyn(target))) =
+            (source.pointee(), destination.pointee())
+            && (source.is_ptr_mut() || !destination.is_ptr_mut())
+        {
+            return unsize_to_dyn(
+                source,
+                source_target,
+                destination,
+                target,
+                context,
+                destination_type_span,
+            );
         }
         // The same pointee on both sides is the same width, whatever that width is, so
         // everything the pointer holds carries over.

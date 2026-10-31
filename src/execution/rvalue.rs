@@ -173,7 +173,7 @@ impl Rvalue {
                 span,
             } => Rvalue::Cast {
                 operand: operand.substitute_params(context)?,
-                action: action.substitute_params(context.mapping),
+                action: action.substitute_params(context)?,
                 span: span.clone(),
             },
             Rvalue::Aggregate {
