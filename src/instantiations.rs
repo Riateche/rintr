@@ -20,7 +20,7 @@ use {
         execution::{self, OwnedMemoryBuffer},
         layout::MemoryLayout,
         scope_path::ScopePath,
-        type_::{EnumType, StructType, Type, UnionType},
+        type_::{DynType, EnumType, StructType, Type, UnionType},
     },
     std::{fmt, sync::Arc},
     syn::Ident,
@@ -104,6 +104,18 @@ pub struct Instantiations {
     pub enums: Cache<EnumType, EnumDefinition>,
     pub unions: Cache<UnionType, UnionDefinition>,
     pub traits: Cache<TraitInstance, TraitDefinition>,
+    /// The traits a `dyn Trait` carries: the principal trait, then its supertraits.
+    ///
+    /// Like `traits` above, the caller's knowns are not in the key. Elaborating the
+    /// supertraits substitutes the trait's own bound list without verifying it, so the
+    /// caller's knowns cannot decide what comes out.
+    pub dyn_traits: Cache<TraitInstance, Arc<Vec<TraitInstance>>>,
+    /// Whether each trait object type is dyn-compatible.
+    ///
+    /// Memoized because the check is re-run on every parse of the type, and a type is parsed
+    /// once per round of body analysis -- and because the check recurses: `Error::source`
+    /// returns `Option<&dyn Error>`, so verifying `dyn Error` verifies `dyn Error`.
+    pub dyn_compatibility: Cache<DynType, ()>,
     /// Cycle-protected: substituting an impl's items verifies their bounds, and proving one
     /// can ask for this very instantiation again. See
     /// [`ResolvedTraitImpl::substitute_params`].
@@ -155,6 +167,8 @@ impl Instantiations {
             enums,
             unions,
             traits,
+            dyn_traits,
+            dyn_compatibility,
             trait_impls,
             trait_impl_queries,
             functions,
@@ -172,6 +186,8 @@ impl Instantiations {
         enums.clear();
         unions.clear();
         traits.clear();
+        dyn_traits.clear();
+        dyn_compatibility.clear();
         trait_impls.clear();
         trait_impl_queries.clear();
         functions.clear();
@@ -189,13 +205,16 @@ impl fmt::Display for Instantiations {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "structs: {}, enums: {}, unions: {}, traits: {}, trait impls: {}, trait impl queries: {}, \
+            "structs: {}, enums: {}, unions: {}, traits: {}, dyn traits: {}, \
+             dyn compatibility: {}, trait impls: {}, trait impl queries: {}, \
              bodies: {}, const bodies: {}, const values: {}, const arg values: {}, \
              memory layouts: {}",
             self.structs.len(),
             self.enums.len(),
             self.unions.len(),
             self.traits.len(),
+            self.dyn_traits.len(),
+            self.dyn_compatibility.len(),
             self.trait_impls.len(),
             self.trait_impl_queries.len(),
             self.function_bodies.len(),
