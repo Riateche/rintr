@@ -4,7 +4,7 @@ use {
         definitions::{SubstitutionContext, TraitInstance},
         error::{Context, ErrorLevel, Result},
         packages::TraitRequest,
-        type_::{ClosureType, Type},
+        type_::{AssociatedTypeKey, ClosureType, Type},
         well_known::WELL_KNOWN,
     },
     serde::{Deserialize, Serialize},
@@ -38,6 +38,18 @@ impl UnresolvedAssociatedType {
     }
 
     fn promote(&self, context: SubstitutionContext<'_>) -> Result<Type> {
+        // A trait object fixed its associated types when it was written, and there is no
+        // `impl Tr for dyn Tr` to read them off. The projection names the trait that declares
+        // the associated type, which is what the binding is keyed on.
+        if let Type::Dyn(dyn_) = &*self.self_type {
+            let key = AssociatedTypeKey::new(
+                self.trait_.trait_().trait_path().clone(),
+                self.ident.clone(),
+            );
+            if let Some(value) = dyn_.binding(&key) {
+                return Ok(value.clone());
+            }
+        }
         // A function pointer has no `impl FnOnce` to look at -- `verify_bound` decides those
         // bounds from the shape of the type -- so its `Output` is read off the type itself.
         if self.trait_.trait_().trait_path() == &WELL_KNOWN.traits.fn_once

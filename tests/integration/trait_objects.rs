@@ -302,3 +302,180 @@ fn refuses_ambiguous_associated_type_between_supertraits() {
     "
     );
 }
+
+/// A trait object implements its own trait: that is what its vtable is for. `?Sized` is
+/// needed because a trait object has no size.
+#[test]
+fn satisfies_its_own_trait_bound() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(&self);
+        }
+
+        fn want<T: Tr + ?Sized>() {
+            println!("{}", 1);
+        }
+
+        fn main() {
+            want::<dyn Tr>();
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn satisfies_supertrait_bound() {
+    assert_output(
+        r#"
+        trait Base {
+            fn base(&self);
+        }
+
+        trait Sub: Base {
+            fn sub(&self);
+        }
+
+        fn want<T: Base + ?Sized>() {
+            println!("{}", 1);
+        }
+
+        fn main() {
+            want::<dyn Sub>();
+        }
+        "#,
+        "1",
+    );
+}
+
+/// `impl Debug for dyn Error` is an ordinary impl written for the trait object like any
+/// other type, so a bound on an unrelated trait is answered by the impl search as usual.
+#[test]
+fn satisfies_bound_through_an_impl_written_for_the_trait_object() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(&self);
+        }
+
+        trait Other {
+            fn g(&self);
+        }
+
+        impl Other for dyn Tr {
+            fn g(&self) {
+                println!("{}", 7);
+            }
+        }
+
+        fn want<T: Other + ?Sized>() {
+            println!("{}", 1);
+        }
+
+        fn main() {
+            want::<dyn Tr>();
+        }
+        "#,
+        "1",
+    );
+}
+
+/// There is no `impl Tr for dyn Tr` to read an associated type off, so the projection is
+/// answered by the binding the trait object was written with.
+#[test]
+fn associated_type_resolves_to_its_binding() {
+    assert_output(
+        r#"
+        trait Tr {
+            type A;
+            fn f(&self);
+        }
+
+        fn id<T: Tr + ?Sized>(x: <T as Tr>::A) -> <T as Tr>::A {
+            x
+        }
+
+        fn main() {
+            println!("{}", id::<dyn Tr<A = u32>>(5));
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn refuses_trait_object_for_a_sized_parameter() {
+    assert_error!(
+        r#"
+        trait Tr {
+            fn f(&self);
+        }
+
+        fn want<T: Tr>() {
+            println!("{}", 1);
+        }
+
+        fn main() {
+            want::<dyn Tr>();
+        }
+        "#,
+        @"
+    Error: the size for values of type `dyn crate::Tr` cannot be known at compilation time
+        ╭─[ main.rs:10:9 ]
+        │
+     10 │     want::<dyn Tr>();
+        │         ─────┬────
+        │              ╰────── doesn't have a size known at compile-time
+        │
+        ├─[ main.rs:10:9 ]
+        │
+      5 │ fn want<T: Tr>() {
+        │         ┬
+        │         ╰── trait bound introduced here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn refuses_trait_object_for_an_unrelated_trait_bound() {
+    assert_error!(
+        r#"
+        trait Tr {
+            fn f(&self);
+        }
+
+        trait Other {
+            fn g(&self);
+        }
+
+        fn want<T: Other + ?Sized>() {
+            println!("{}", 1);
+        }
+
+        fn main() {
+            want::<dyn Tr>();
+        }
+        "#,
+        @"
+    Error: the trait bound `dyn crate::Tr: crate::Other` is not satisfied
+        ╭─[ main.rs:14:9 ]
+        │
+     14 │     want::<dyn Tr>();
+        │         ─────┬────
+        │              ╰────── unsatisfied trait bound
+        │
+        ├─[ main.rs:14:9 ]
+        │
+      9 │ fn want<T: Other + ?Sized>() {
+        │            ──┬──
+        │              ╰──── trait bound introduced here
+        │
+     14 │     want::<dyn Tr>();
+        │         ─────┬────
+        │              ╰────── trait `crate::Other` is not implemented for trait object `dyn crate::Tr`
+    ────╯
+    "
+    );
+}
