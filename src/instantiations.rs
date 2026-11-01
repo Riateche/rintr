@@ -21,6 +21,7 @@ use {
         layout::MemoryLayout,
         scope_path::ScopePath,
         type_::{DynType, EnumType, StructType, Type, UnionType},
+        vtable::VtableLayout,
     },
     std::{fmt, sync::Arc},
     syn::Ident,
@@ -116,6 +117,8 @@ pub struct Instantiations {
     /// once per round of body analysis -- and because the check recurses: `Error::source`
     /// returns `Option<&dyn Error>`, so verifying `dyn Error` verifies `dyn Error`.
     pub dyn_compatibility: Cache<DynType, ()>,
+    /// Which vtable slot each method of a trait object occupies.
+    pub vtable_layouts: Cache<DynType, Arc<VtableLayout>>,
     /// Cycle-protected: substituting an impl's items verifies their bounds, and proving one
     /// can ask for this very instantiation again. See
     /// [`ResolvedTraitImpl::substitute_params`].
@@ -169,6 +172,7 @@ impl Instantiations {
             traits,
             dyn_traits,
             dyn_compatibility,
+            vtable_layouts,
             trait_impls,
             trait_impl_queries,
             functions,
@@ -188,6 +192,7 @@ impl Instantiations {
         traits.clear();
         dyn_traits.clear();
         dyn_compatibility.clear();
+        vtable_layouts.clear();
         trait_impls.clear();
         trait_impl_queries.clear();
         functions.clear();
@@ -206,7 +211,7 @@ impl fmt::Display for Instantiations {
         write!(
             f,
             "structs: {}, enums: {}, unions: {}, traits: {}, dyn traits: {}, \
-             dyn compatibility: {}, trait impls: {}, trait impl queries: {}, \
+             dyn compatibility: {}, vtable layouts: {}, trait impls: {}, trait impl queries: {}, \
              bodies: {}, const bodies: {}, const values: {}, const arg values: {}, \
              memory layouts: {}",
             self.structs.len(),
@@ -215,6 +220,7 @@ impl fmt::Display for Instantiations {
             self.traits.len(),
             self.dyn_traits.len(),
             self.dyn_compatibility.len(),
+            self.vtable_layouts.len(),
             self.trait_impls.len(),
             self.trait_impl_queries.len(),
             self.function_bodies.len(),

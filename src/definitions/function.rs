@@ -613,6 +613,16 @@ impl FunctionDefinition {
         &self.0.fn_scope_path
     }
 
+    /// Type of `Self` in the function's parent trait or impl (if any).
+    pub fn self_type(&self) -> Option<&Type> {
+        self.0.self_type.as_ref()
+    }
+
+    /// The trait this function is an item of, where it is one.
+    pub fn trait_instance(&self) -> Option<&TraitInstance> {
+        self.0.trait_instance.as_ref()
+    }
+
     pub fn params(&self) -> &Parameters {
         &self.0.params
     }
@@ -783,6 +793,12 @@ impl FunctionDefinition {
         // Technically we could replace it earlier when it's provided by a generic impl,
         // but attempting it too early can result in an error.
         if self_type.has_params() {
+            return Ok(self);
+        }
+        // Which implementation a trait object's method runs is decided by its vtable, at the
+        // call, so there is nothing to resolve here -- and no `impl Tr for dyn Tr` to find
+        // if we asked.
+        if self_type.is_dyn() {
             return Ok(self);
         }
 

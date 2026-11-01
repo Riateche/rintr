@@ -36,6 +36,7 @@ use {
         },
         type_::{RefType, Type},
         type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
+        vtable::vtable_layout,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -580,7 +581,10 @@ impl CallExpression {
         // function value first.
         let callee = match &self.callable.kind {
             ExpressionKind::FunctionPointer(callable) => {
-                Callee::Function(callable.definition.clone())
+                match vtable_slot(&callable.definition, ctx)? {
+                    Some(slot) => Callee::VtableSlot(slot),
+                    None => Callee::Function(callable.definition.clone()),
+                }
             }
             _ => Callee::Place(self.callable.lower_operand(ctx, out)?),
         };
@@ -590,6 +594,38 @@ impl CallExpression {
             span: self.operation_span.clone(),
         }))
     }
+}
+
+/// The vtable slot a call reaches, for a method whose `Self` is a trait object.
+///
+/// Analysis only resolves a call to a trait item with a trait object `Self`
+/// when the receiver is a trait object.
+fn vtable_slot(
+    definition: &FunctionDefinition,
+    ctx: &mut LoweringContext,
+) -> Result<Option<usize>> {
+    let (Some(Type::Dyn(dyn_)), Some(trait_)) =
+        (definition.self_type(), definition.trait_instance())
+    else {
+        return Ok(None);
+    };
+    let layout = vtable_layout(
+        dyn_,
+        ctx.definitions(),
+        &Knowns::EMPTY,
+        ErrorLevel::Detailed,
+    )?;
+    // A method with no slot cannot be reached through a trait object, and method search does
+    // not offer one -- so arriving here with `None` means the two disagree.
+    let slot = layout
+        .slot(trait_.trait_().trait_path(), definition.ident())
+        .with_context(ErrorLevel::Detailed, || {
+            format!(
+                "`{dyn_}` has no vtable slot for method `{}`",
+                definition.ident()
+            )
+        })?;
+    Ok(Some(slot))
 }
 
 impl BinaryExpression {

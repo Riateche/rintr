@@ -89,6 +89,9 @@ pub enum Callee {
     Function(FunctionDefinition),
     /// A function value held in a place.
     Place(Operand),
+    /// A method of a trait object: the function pointer is in the vtable the receiver
+    /// carries, at this slot. The receiver is the first argument.
+    VtableSlot(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -160,6 +163,8 @@ impl Rvalue {
                         Callee::Function(function.substitute_params(context)?)
                     }
                     Callee::Place(operand) => Callee::Place(operand.substitute_params(context)?),
+                    // A slot index mentions no type and no place.
+                    Callee::VtableSlot(slot) => Callee::VtableSlot(*slot),
                 },
                 arguments: arguments
                     .iter()

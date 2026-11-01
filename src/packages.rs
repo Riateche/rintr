@@ -5,7 +5,8 @@ use {
             Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
             ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping, Parameter,
             ParameterValue, ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl,
-            TraitImplItem, TraitInstance, TraitItem, TraitItemItem, TraitPath, UnionItem,
+            TraitImplItem, TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath,
+            UnionItem, dyn_trait_impls,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -23,6 +24,7 @@ use {
         type_check::{
             UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
         },
+        vtable::{VtableLayout, vtable_layout},
         well_known::WELL_KNOWN,
     },
     derive_more::From,
@@ -707,20 +709,40 @@ impl Packages {
                 possible_trait_implementors.push(reference.target().clone());
             }
             let knowns = query.knowns;
-            let items = possible_trait_implementors
-                .iter()
-                .flat_map(|type_| {
-                    knowns
-                        .trait_impls(type_)
-                        .into_iter()
-                        .map(|trait_| (type_.clone(), trait_))
-                })
-                .flat_map(|(self_type, trait_)| {
+            // What each candidate is known to implement, and -- for a trait object -- the
+            // vtable layout that says which of those methods it can actually dispatch.
+            //
+            // A trait object has to be listed here rather than left to the impl search
+            // below: there is no `impl Tr for dyn Tr` in any package, because carrying an
+            // implementation is what the vtable itself does.
+            let mut implementors = Vec::<(Type, TraitInstance, Option<Arc<VtableLayout>>)>::new();
+            for type_ in &possible_trait_implementors {
+                for trait_ in knowns.trait_impls(type_) {
+                    implementors.push((type_.clone(), trait_, None));
+                }
+                if let Type::Dyn(dyn_) = type_ {
+                    let layout = vtable_layout(dyn_, query.ctx, knowns, query.error_level)?;
+                    for trait_ in dyn_trait_impls(dyn_, query.ctx, knowns, query.error_level)? {
+                        implementors.push((type_.clone(), trait_, Some(layout.clone())));
+                    }
+                }
+            }
+            let items = implementors
+                .into_iter()
+                .flat_map(|(self_type, trait_, layout)| {
                     trait_
                         .trait_()
                         .items()
                         .iter()
                         .find(|item| item.ident == ident)
+                        // A method the vtable has no slot for is unreachable through a trait
+                        // object, which is what `where Self: Sized` on a trait method asks for.
+                        .filter(|item| match (&layout, &item.kind) {
+                            (Some(layout), TraitItemItemKind::Method { .. }) => layout
+                                .slot(trait_.trait_().trait_path(), &item.ident)
+                                .is_some(),
+                            _ => true,
+                        })
                         .map(|item| (self_type, trait_.clone(), item.clone()))
                 });
 

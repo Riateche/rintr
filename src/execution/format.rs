@@ -336,6 +336,7 @@ impl BodyDisplay<'_> {
                         write!(f, "{}", scope_path(function.fn_scope_path()))?
                     }
                     Callee::Place(operand) => write!(f, "({})", self.operand(operand))?,
+                    Callee::VtableSlot(slot) => write!(f, "vtable[{slot}]")?,
                 }
                 write!(f, "({})", self.operands(arguments))
             }

@@ -1,6 +1,6 @@
 //! `dyn Trait`: the type, the rules a trait has to satisfy to become one, and the dispatch.
 
-use crate::{assert_error, runner::assert_output};
+use crate::{assert_body, assert_error, runner::assert_output};
 
 #[test]
 fn refuses_generic_method() {
@@ -614,6 +614,109 @@ fn refuses_unsizing_a_parameter_with_no_bound() {
        │               │
        │               ╰────── trait object introduced here
     ───╯
+    "
+    );
+}
+
+/// A method call on a trait object receiver resolves to the trait's own declaration, and
+/// lowers to a vtable slot rather than to a named function. Slots 0 to 2 are the header
+/// (`drop_in_place`, size, align), so the trait's first method is slot 3.
+#[test]
+fn method_call_lowers_to_a_vtable_slot() {
+    assert_body!(
+        r#"
+        trait Print {
+            fn print(&self);
+            fn also(&self);
+        }
+
+        fn show(x: &dyn Print) {
+            x.also();
+        }
+
+        fn main() {}
+        "#,
+        "show",
+        @"
+    fn show(x: &dyn crate::Print) -> () {
+        let _return: ();
+        let _low1: ();
+
+        {
+            _low1 = vtable[4](x);
+            drop _low1;
+        }
+        drop x;
+    }
+    "
+    );
+}
+
+/// Supertrait methods share the trait object's vtable, after the principal trait's own.
+#[test]
+fn supertrait_method_gets_its_own_slot() {
+    assert_body!(
+        r#"
+        trait Base {
+            fn base(&self);
+        }
+
+        trait Sub: Base {
+            fn sub(&self);
+        }
+
+        fn show(x: &dyn Sub) {
+            x.base();
+        }
+
+        fn main() {}
+        "#,
+        "show",
+        @"
+    fn show(x: &dyn crate::Sub) -> () {
+        let _return: ();
+        let _low1: ();
+
+        {
+            _low1 = vtable[4](x);
+            drop _low1;
+        }
+        drop x;
+    }
+    "
+    );
+}
+
+/// `where Self: Sized` keeps a method out of the vtable, so it is not among the methods a
+/// trait object receiver can call.
+#[test]
+fn refuses_a_method_excluded_by_sized() {
+    assert_body!(
+        r#"
+        trait Tr {
+            fn ok(&self);
+            fn only_sized(&self)
+            where
+                Self: Sized,
+            {
+            }
+        }
+
+        fn show(x: &dyn Tr) {
+            x.only_sized();
+        }
+
+        fn main() {}
+        "#,
+        "show",
+        @"
+    Error: no method `only_sized` found for type `&dyn crate::Tr` in the current scope
+        ╭─[ main.rs:11:7 ]
+        │
+     11 │     x.only_sized();
+        │       ─────┬────
+        │            ╰────── unresolved name
+    ────╯
     "
     );
 }
