@@ -44,6 +44,7 @@ use {
         package_id::LANGUAGE_PRELUDE_PACKAGE_ID,
         packages::Definitions,
         scope_path::{ScopePath, ScopePathComponent},
+        vtable::vtable_pointee_size,
     },
     derive_more::From,
     proc_macro2::Span,
@@ -681,6 +682,11 @@ pub fn pointee_byte_size(
         }
         // A `str`'s byte length is the length of its memory, with no element size to apply.
         Type::Str => memory.slice(word..2 * word)?.load_value::<usize>(),
+        // A trait object's vtable records the size of the type it erased.
+        Type::Dyn(_) => {
+            let vtable = memory.slice(word..2 * word)?.load_value::<usize>()?;
+            vtable_pointee_size(vtable, context)
+        }
         _ => target.byte_size(context),
     }
 }
@@ -694,12 +700,17 @@ pub fn load_pointee(
     // Sliced rather than loaded whole: `load_value::<usize>` wants exactly one word.
     let addr = memory.slice(..word)?.load_value::<usize>()?;
     let size = pointee_byte_size(memory, target, context)?;
-    // A slice is the one pointee that needs a sized stand-in to be a place: following the
-    // pointer yields the `[T; n]` whose length the pointer carried.
+    // An unsized pointee needs a sized stand-in to be a place. For a slice, following the
+    // pointer yields the `[T; n]` whose length the pointer carried; for a trait object, the
+    // concrete type its vtable recorded.
     let target = match target {
         Type::Slice(slice) => {
             let count = memory.slice(word..2 * word)?.load_value::<usize>()?;
             ArrayType::new(slice.item().clone(), ConstParameterValue::from_usize(count)).into()
+        }
+        Type::Dyn(_) => {
+            let vtable = memory.slice(word..2 * word)?.load_value::<usize>()?;
+            context.memory.vtable(vtable)?.concrete_type().clone()
         }
         target => target.clone(),
     };

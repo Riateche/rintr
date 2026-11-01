@@ -7,7 +7,9 @@
 
 use {
     crate::{
-        ErrorLevel, bail, ensure,
+        ErrorLevel, bail,
+        definitions::Knowns,
+        ensure,
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
             Block, Body, CallFrame, CallerLocation, ExecutionContext, FrameLayout, MemoryRef,
@@ -19,10 +21,59 @@ use {
         layout::MemoryLayoutKind,
         type_::{Type, load_pointee},
         type_check::{Label, Literal, MacroKind},
+        vtable::vtable,
     },
     proc_macro2::Span,
     std::borrow::Cow,
 };
+
+/// What a wide pointer to `pointee` has to carry beside the address, for a place of
+/// `place_type`.
+///
+/// A function of its own rather than a `match` inside [`Rvalue::execute`]: that one is on the
+/// host stack at every level of interpreted recursion, and in a debug build its frame is
+/// most of what caps how deep interpreted calls can go.
+fn pointer_metadata(
+    pointee: &Type,
+    place_type: &Type,
+    place: &MemoryRef,
+    span: &Span,
+    context: &ExecutionContext<'_, '_>,
+) -> Result<usize> {
+    match pointee {
+        // A trait object carries a vtable for whatever the place holds.
+        // The vtable is already built, so this is a cache hit.
+        Type::Dyn(dyn_) => Ok(vtable(
+            place_type,
+            dyn_,
+            context.definitions,
+            &Knowns::EMPTY,
+            span,
+            context.error_level,
+        )
+        .or_err_span(span)?
+        .addr()),
+        // Slice pointers are wide. Every slice place is typed `[T; n]`, so the length can be
+        // fetched from the place type, whether it came from an array or a pointer.
+        _ => match place_type {
+            Type::Array(array) => array
+                .length_value()
+                .context(context.error_level, "array length is not a concrete value")
+                .or_err_span(span),
+            // A `str` place is exactly its bytes: the dereference that produced it sized the
+            // memory from the pointer's own length word, and a `str` is one byte per element.
+            // A slice cannot be measured this way -- its elements may be zero-sized.
+            Type::Str => Ok(place.len()),
+            _ => bail!(Error::new(
+                ErrorId::Internal,
+                span,
+                format!("cannot take a reference to `{place_type}` as a pointer to `{pointee}`"),
+                "not a slice",
+                context.error_level,
+            )),
+        },
+    }
+}
 
 /// Whether a body may `return`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -509,29 +560,9 @@ impl Rvalue {
                 let (target, target_type) = place.resolve(body, context)?;
                 let word = size_of::<usize>();
                 memory.slice(..word)?.store_value(&target.addr())?;
-                if type_.pointee().is_some_and(Type::is_unsized) {
-                    let count = match &target_type {
-                        // Slice pointers are wide. Every slice place is typed `[T; n]`, so
-                        // the length is there to be read whether it came from an array or a
-                        // pointer.
-                        Type::Array(array) => array
-                            .length_value()
-                            .context(context.error_level, "array length is not a concrete value")
-                            .or_err_span(span)?,
-                        // A `str` place is exactly its bytes: the dereference that produced
-                        // it sized the memory from the pointer's own length word, and a `str`
-                        // is one byte per element. A slice cannot be measured this way --
-                        // its elements may be zero-sized.
-                        Type::Str => target.len(),
-                        _ => bail!(Error::new(
-                            ErrorId::Internal,
-                            span,
-                            format!("cannot take a reference to `{target_type}` as `{type_}`"),
-                            "not a slice",
-                            context.error_level,
-                        )),
-                    };
-                    memory.slice(word..2 * word)?.store_value(&count)?;
+                if let Some(pointee) = type_.pointee().filter(|pointee| pointee.is_unsized()) {
+                    let metadata = pointer_metadata(pointee, &target_type, &target, span, context)?;
+                    memory.slice(word..2 * word)?.store_value(&metadata)?;
                 }
             }
             Rvalue::Call {

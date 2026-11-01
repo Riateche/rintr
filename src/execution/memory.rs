@@ -3,6 +3,7 @@
 use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, bail, definitions::FunctionDefinition, ensure,
+        vtable::Vtable,
     },
     parking_lot::{ArcMutexGuard, Mutex, RawMutex},
     std::{
@@ -662,6 +663,10 @@ static EMPTY_BUFFER: LazyLock<MemoryBuffer> = LazyLock::new(|| MemoryBuffer {
 struct MemoryInner {
     buffers: BTreeMap<usize, MemoryBuffer>,
     function_pointers: BTreeMap<usize, FunctionDefinition>,
+    /// Vtables by address, so that following a trait object pointer can recover the type
+    /// that was erased. Append-only, like `function_pointers`: an address handed to
+    /// interpreted code has to stay meaningful.
+    vtables: BTreeMap<usize, Arc<Vtable>>,
 }
 
 #[derive(Debug, Clone)]
@@ -672,6 +677,7 @@ impl Memory {
         Self(Arc::new(Mutex::new(MemoryInner {
             buffers: BTreeMap::new(),
             function_pointers: BTreeMap::new(),
+            vtables: BTreeMap::new(),
         })))
     }
 
@@ -730,6 +736,22 @@ impl Memory {
         if let btree_map::Entry::Vacant(entry) = inner.function_pointers.entry(function.addr()) {
             entry.insert(function.clone());
         }
+    }
+
+    pub fn register_vtable(&self, vtable: &Arc<Vtable>) {
+        let mut inner = self.0.lock();
+        if let btree_map::Entry::Vacant(entry) = inner.vtables.entry(vtable.addr()) {
+            entry.insert(vtable.clone());
+        }
+    }
+
+    pub fn vtable(&self, addr: usize) -> Result<Arc<Vtable>> {
+        let inner = self.0.lock();
+        Ok(inner
+            .vtables
+            .get(&addr)
+            .context(ErrorLevel::Detailed, "invalid vtable pointer")?
+            .clone())
     }
 
     pub fn function(&self, addr: usize) -> Result<FunctionDefinition> {

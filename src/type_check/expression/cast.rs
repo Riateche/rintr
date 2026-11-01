@@ -20,9 +20,11 @@ use {
         error::{
             Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported_spanless,
         },
+        packages::Definitions,
         scoped,
         type_::{DynType, EnumType, FloatType, IntegerType, NumericType, RefType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
+        vtable::vtable,
         well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
@@ -125,6 +127,37 @@ impl Display for NumberTarget {
 }
 
 impl CastAction {
+    /// Fill in the vtable pointer, once the type being erased is concrete.
+    ///
+    /// A no-op for every other action, and for a trait object cast in a body that is still
+    /// generic: the substitution each call site makes gets another chance at it.
+    pub fn resolve_vtable(&self, context: Definitions<'_>, span: &Span) -> Result<Self> {
+        let CastAction::UnsizeToDyn {
+            source,
+            target,
+            vtable: None,
+        } = self
+        else {
+            return Ok(self.clone());
+        };
+        if source.has_params() || target.has_params() {
+            return Ok(self.clone());
+        }
+        let vtable = vtable(
+            source,
+            target,
+            context,
+            &Knowns::EMPTY,
+            span,
+            ErrorLevel::Detailed,
+        )?;
+        Ok(CastAction::UnsizeToDyn {
+            source: source.clone(),
+            target: target.clone(),
+            vtable: Some(vtable.addr()),
+        })
+    }
+
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let output = match self {
             CastAction::Unsize(length) => {

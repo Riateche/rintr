@@ -514,6 +514,9 @@ impl CastExpression {
                 self.base.type_, self.destination_type
             )
         })?;
+        // The vtable can be built here when the body is not generic; otherwise the
+        // substitution each call site makes is what settles the type being erased.
+        let action = action.resolve_vtable(ctx.definitions(), &self.as_span)?;
         Ok(Lowered::Value(Rvalue::Cast {
             operand: self.base.lower_operand(ctx, out)?,
             span: self.as_span.clone(),
