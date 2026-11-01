@@ -21,7 +21,7 @@ use {
         layout::MemoryLayout,
         scope_path::ScopePath,
         type_::{DynType, EnumType, StructType, Type, UnionType},
-        vtable::VtableLayout,
+        vtable::{Vtable, VtableLayout},
     },
     std::{fmt, sync::Arc},
     syn::Ident,
@@ -87,6 +87,13 @@ pub struct ConstArgument {
     pub type_: Type,
 }
 
+/// One concrete vtable: the type that was erased, seen as one trait object.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct VtableKey {
+    pub type_: Type,
+    pub dyn_: DynType,
+}
+
 /// Value of a `core::panic::Location`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SourceLocation {
@@ -119,6 +126,9 @@ pub struct Instantiations {
     pub dyn_compatibility: Cache<DynType, ()>,
     /// Which vtable slot each method of a trait object occupies.
     pub vtable_layouts: Cache<DynType, Arc<VtableLayout>>,
+    /// The filled vtables, kept alive for the life of the interpreter so that a trait object
+    /// an interpreted value holds stays usable -- the same reason `const_values` is kept.
+    pub vtables: Cache<VtableKey, Arc<Vtable>>,
     /// Cycle-protected: substituting an impl's items verifies their bounds, and proving one
     /// can ask for this very instantiation again. See
     /// [`ResolvedTraitImpl::substitute_params`].
@@ -173,6 +183,7 @@ impl Instantiations {
             dyn_traits,
             dyn_compatibility,
             vtable_layouts,
+            vtables,
             trait_impls,
             trait_impl_queries,
             functions,
@@ -193,6 +204,7 @@ impl Instantiations {
         dyn_traits.clear();
         dyn_compatibility.clear();
         vtable_layouts.clear();
+        vtables.clear();
         trait_impls.clear();
         trait_impl_queries.clear();
         functions.clear();

@@ -106,6 +106,12 @@ impl DynType {
         self.binding_values.get(index)
     }
 
+    /// Whether the trait object still mentions a generic parameter, in its trait's arguments
+    /// or in a binding, and so has no single vtable yet.
+    pub fn has_params(&self) -> bool {
+        self.trait_.has_type_params() || self.binding_values.iter().any(Type::has_params)
+    }
+
     pub fn owner_package(&self) -> &PackageId {
         self.trait_
             .trait_()

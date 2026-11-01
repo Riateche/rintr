@@ -178,7 +178,9 @@ impl Rvalue {
                 span,
             } => Rvalue::Cast {
                 operand: operand.substitute_params(context)?,
-                action: action.substitute_params(context)?,
+                action: action
+                    .substitute_params(context)?
+                    .resolve_vtable(context.definitions, span)?,
                 span: span.clone(),
             },
             Rvalue::Aggregate {

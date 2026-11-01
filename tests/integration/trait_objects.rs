@@ -720,3 +720,325 @@ fn refuses_a_method_excluded_by_sized() {
     "
     );
 }
+
+#[test]
+fn dispatches_to_the_erased_type() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct A;
+        struct B;
+
+        impl Print for A {
+            fn print(&self) {
+                println!("{}", 1);
+            }
+        }
+
+        impl Print for B {
+            fn print(&self) {
+                println!("{}", 2);
+            }
+        }
+
+        fn show(x: &dyn Print) {
+            x.print();
+        }
+
+        fn main() {
+            let a = A;
+            let b = B;
+            show(&a as &dyn Print);
+            show(&b as &dyn Print);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn dispatches_a_mutating_method() {
+    assert_output(
+        r#"
+        trait Bump {
+            fn bump(&mut self);
+            fn get(&self) -> u32;
+        }
+
+        struct C {
+            n: u32,
+        }
+
+        impl Bump for C {
+            fn bump(&mut self) {
+                self.n = self.n + 1;
+            }
+
+            fn get(&self) -> u32 {
+                self.n
+            }
+        }
+
+        fn go(x: &mut dyn Bump) {
+            x.bump();
+            x.bump();
+        }
+
+        fn main() {
+            let mut c = C { n: 5 };
+            go(&mut c as &mut dyn Bump);
+            println!("{}", c.get());
+        }
+        "#,
+        "7",
+    );
+}
+
+/// A trait object's vtable holds whichever body runs for the erased type: the trait's own
+/// default, or the impl's override.
+#[test]
+fn dispatches_a_default_method_and_its_override() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(&self) {
+                println!("{}", 10);
+            }
+        }
+
+        struct A;
+        struct B;
+
+        impl Tr for A {}
+
+        impl Tr for B {
+            fn f(&self) {
+                println!("{}", 20);
+            }
+        }
+
+        fn show(x: &dyn Tr) {
+            x.f();
+        }
+
+        fn main() {
+            let a = A;
+            let b = B;
+            show(&a as &dyn Tr);
+            show(&b as &dyn Tr);
+        }
+        "#,
+        "
+        10
+        20
+        ",
+    );
+}
+
+#[test]
+fn dispatches_a_supertrait_method() {
+    assert_output(
+        r#"
+        trait Base {
+            fn base(&self);
+        }
+
+        trait Sub: Base {
+            fn sub(&self);
+        }
+
+        struct S;
+
+        impl Base for S {
+            fn base(&self) {
+                println!("{}", 1);
+            }
+        }
+
+        impl Sub for S {
+            fn sub(&self) {
+                println!("{}", 2);
+            }
+        }
+
+        fn show(x: &dyn Sub) {
+            x.base();
+            x.sub();
+        }
+
+        fn main() {
+            let s = S;
+            show(&s as &dyn Sub);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+#[test]
+fn dispatches_a_method_returning_an_associated_type() {
+    assert_output(
+        r#"
+        trait Tr {
+            type A;
+            fn get(&self) -> Self::A;
+        }
+
+        struct S;
+
+        impl Tr for S {
+            type A = u32;
+
+            fn get(&self) -> u32 {
+                42
+            }
+        }
+
+        fn show(x: &dyn Tr<A = u32>) {
+            println!("{}", x.get());
+        }
+
+        fn main() {
+            let s = S;
+            show(&s as &dyn Tr<A = u32>);
+        }
+        "#,
+        "42",
+    );
+}
+
+/// The body is analysed once with `T` as parameter, so the vtable is built by the substitution
+/// each call site makes rather than by lowering.
+#[test]
+fn builds_the_vtable_per_instantiation() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct A;
+        struct B;
+
+        impl Print for A {
+            fn print(&self) {
+                println!("{}", 1);
+            }
+        }
+
+        impl Print for B {
+            fn print(&self) {
+                println!("{}", 2);
+            }
+        }
+
+        fn show<T: Print>(x: &T) {
+            let d = x as &dyn Print;
+            d.print();
+        }
+
+        fn main() {
+            let a = A;
+            let b = B;
+            show(&a);
+            show(&b);
+        }
+        "#,
+        "
+        1
+        2
+        ",
+    );
+}
+
+/// `&*x` takes the trait object apart and puts it back together: the vtable the place was
+/// reached through is the vtable the new reference carries.
+#[test]
+fn reborrows_a_trait_object() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        impl Print for S {
+            fn print(&self) {
+                println!("{}", 1);
+            }
+        }
+
+        fn main() {
+            let s = S;
+            let x = &s as &dyn Print;
+            let y = &*x;
+            y.print();
+        }
+        "#,
+        "1",
+    );
+}
+
+/// A reference to a trait object is two words: the data pointer and the vtable pointer.
+#[test]
+fn a_trait_object_reference_is_wide() {
+    assert_output(
+        r#"
+        trait Tr {
+            fn f(&self);
+        }
+
+        fn main() {
+            println!("{}", core::mem::size_of::<&dyn Tr>());
+            println!("{}", core::mem::size_of::<&u32>());
+        }
+        "#,
+        "
+        16
+        8
+        ",
+    );
+}
+
+/// A raw pointer to a trait object is formed the same way, and casting it back to a thin
+/// pointer drops the vtable.
+#[test]
+fn raw_pointer_to_a_trait_object() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S {
+            n: u32,
+        }
+
+        impl Print for S {
+            fn print(&self) {
+                println!("{}", self.n);
+            }
+        }
+
+        fn main() {
+            let s = S { n: 3 };
+            let wide = &s as *const dyn Print;
+            let thin = wide as *const S;
+            unsafe {
+                println!("{}", (*thin).n);
+            }
+        }
+        "#,
+        "3",
+    );
+}
