@@ -466,7 +466,7 @@ fn reference_cast(
 /// Legal when `S: Tr` bound is satisfied, so it is answered by the same code --
 /// which matters inside a generic body, where the source is a parameter and the caller's
 /// bounds are the only evidence that it implements the trait.
-fn unsize_to_dyn(
+pub(super) fn unsize_to_dyn(
     source: &Type,
     source_target: &Type,
     destination: &Type,

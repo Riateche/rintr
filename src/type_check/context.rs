@@ -14,7 +14,7 @@ use {
         type_::{ClosureType, Type, UnknownType, syn_type_to_type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, LocalId,
-            expression::{Expression, coerce_deref, coerce_pointer},
+            expression::{Expression, coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
             insert_unknowns_mapping,
             label::Label,
             resolver::SynFnOrConst,
@@ -475,8 +475,9 @@ impl<'a> AnalysisContext<'a> {
     /// Returns `true` when the caller has to leave the two types alone for this round. See
     /// [`Self::may_still_coerce`].
     pub fn coerce(&mut self, expr: &mut Expression, expected: &Type) -> Result<bool> {
-        if let Some(coerced) =
-            coerce_deref(self, expr, expected)?.or(coerce_pointer(expr, expected)?)
+        if let Some(coerced) = coerce_deref(self, expr, expected)?
+            .or(coerce_unsize_to_dyn(self, expr, expected)?)
+            .or(coerce_pointer(expr, expected)?)
         {
             *expr = coerced;
             *self.had_progress = true;

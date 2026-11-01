@@ -42,7 +42,7 @@ pub use self::{
     cast::CastExpression,
     cast::{CastAction, NumberSource, NumberTarget},
     closure::ClosureExpression,
-    deref::{coerce_deref, coerce_pointer},
+    deref::{coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
     field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
     local_binding_value::LocalBindingValueExpression,

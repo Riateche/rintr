@@ -1042,3 +1042,188 @@ fn raw_pointer_to_a_trait_object() {
         "3",
     );
 }
+
+/// Every coercion site reaches a trait object without an `as`: an argument, an ascribed
+/// `let`, and the expression a block hands back.
+#[test]
+fn coerces_to_a_trait_object_implicitly() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        impl Print for S {
+            fn print(&self) {
+                println!("{}", 1);
+            }
+        }
+
+        fn show(x: &dyn Print) {
+            x.print();
+        }
+
+        fn erase(s: &S) -> &dyn Print {
+            s
+        }
+
+        fn main() {
+            let s = S;
+            show(&s);
+            let x: &dyn Print = &s;
+            x.print();
+            erase(&s).print();
+        }
+        "#,
+        "
+        1
+        1
+        1
+        ",
+    );
+}
+
+#[test]
+fn coerces_a_mutable_reference_to_a_trait_object() {
+    assert_output(
+        r#"
+        trait Bump {
+            fn bump(&mut self);
+            fn get(&self) -> u32;
+        }
+
+        struct C {
+            n: u32,
+        }
+
+        impl Bump for C {
+            fn bump(&mut self) {
+                self.n = self.n + 1;
+            }
+
+            fn get(&self) -> u32 {
+                self.n
+            }
+        }
+
+        fn go(x: &mut dyn Bump) {
+            x.bump();
+        }
+
+        fn main() {
+            let mut c = C { n: 1 };
+            go(&mut c);
+            println!("{}", c.get());
+        }
+        "#,
+        "2",
+    );
+}
+
+/// A reference reaches a raw pointer to a trait object too, which is two coercions at once.
+#[test]
+fn coerces_a_reference_to_a_trait_object_pointer() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S {
+            n: u32,
+        }
+
+        impl Print for S {
+            fn print(&self) {
+                println!("{}", self.n);
+            }
+        }
+
+        fn main() {
+            let s = S { n: 4 };
+            let p: *const dyn Print = &s;
+            let thin = p as *const S;
+            unsafe {
+                println!("{}", (*thin).n);
+            }
+        }
+        "#,
+        "4",
+    );
+}
+
+/// A shared reference never reaches a `&mut` trait object, so no coercion applies and the
+/// type mismatch is reported.
+#[test]
+fn refuses_coercing_a_shared_reference_to_a_mutable_trait_object() {
+    assert_error!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        impl Print for S {
+            fn print(&self) {}
+        }
+
+        fn show(x: &mut dyn Print) {
+            x.print();
+        }
+
+        fn main() {
+            let s = S;
+            show(&s);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&mut dyn crate::Print`, provided `&crate::S`
+        ╭─[ main.rs:17:10 ]
+        │
+     17 │     show(&s);
+        │          ─┬
+        │           ╰── type mismatch
+    ────╯
+    "
+    );
+}
+
+/// The coercion does not apply, so the mismatch is reported -- and it carries the
+/// reason the coercion was not available.
+#[test]
+fn refuses_coercing_a_type_that_does_not_implement_the_trait() {
+    assert_error!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        struct S;
+
+        fn show(x: &dyn Print) {
+            x.print();
+        }
+
+        fn main() {
+            let s = S;
+            show(&s);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&dyn crate::Print`, provided `&crate::S`
+        ╭─[ main.rs:13:10 ]
+        │
+     13 │     show(&s);
+        │          ─┬
+        │           ╰── type mismatch
+        │
+        │ Note 1: the trait bound `crate::S: crate::Print` is not satisfied
+        │
+        │ Note 2: trait `crate::Print` is not implemented for struct `crate::S`
+    ────╯
+    "
+    );
+}
