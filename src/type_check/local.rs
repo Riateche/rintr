@@ -6,7 +6,7 @@ use {
         type_::Type,
         type_check::{
             context::AnalysisContext,
-            expression::{Expression, coerce_deref, coerce_pointer},
+            expression::{Expression, coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
             pattern::Pattern,
         },
     },
@@ -96,6 +96,7 @@ impl Local {
                 context.may_still_coerce(&type_ascription, &init_value.type_);
             if !initializer_may_still_coerce
                 && let Some(coerced) = coerce_deref(context, init_value, &type_ascription)?
+                    .or(coerce_unsize_to_dyn(context, init_value, &type_ascription)?)
                     .or(coerce_pointer(init_value, &type_ascription)?)
             {
                 self.init_value = Some(LocalInitValue::Expression(coerced));

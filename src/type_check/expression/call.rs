@@ -13,7 +13,7 @@ use {
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind, FunctionPointerExpression,
-                deref::{coerce_deref, coerce_pointer, coerce_reborrow},
+                deref::{coerce_deref, coerce_pointer, coerce_reborrow, coerce_unsize_to_dyn},
             },
         },
         well_known::WELL_KNOWN,
@@ -376,6 +376,18 @@ impl CallExpression {
                     // where `&T` is wanted.
                     let coerced = results
                         .add_value(coerce_deref(context, &self.arguments[index], expected))
+                        .flatten();
+                    if let Some(coerced) = coerced {
+                        self.arguments[index] = coerced;
+                        *context.had_progress = true;
+                    }
+                    // `&S` coerces to `&dyn Tr`.
+                    let coerced = results
+                        .add_value(coerce_unsize_to_dyn(
+                            context,
+                            &self.arguments[index],
+                            expected,
+                        ))
                         .flatten();
                     if let Some(coerced) = coerced {
                         self.arguments[index] = coerced;

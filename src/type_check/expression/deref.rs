@@ -17,7 +17,7 @@ use {
             expression::{
                 Expression, ExpressionKind,
                 call::CallExpression,
-                cast::{CastAction, CastExpression},
+                cast::{CastAction, CastExpression, unsize_to_dyn},
                 unary::UnaryExpression,
                 unsize::UnsizeExpression,
             },
@@ -401,6 +401,96 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
     if base.type_ == expected {
         return Ok(None);
     }
+    Ok(Some(Expression {
+        type_: expected.clone(),
+        span: base.span.clone(),
+        kind: ExpressionKind::Cast(CastExpression {
+            base: Box::new(base.clone()),
+            destination_type: expected.clone(),
+            // Both sides are settled by the time the action is chosen above, so it is
+            // recorded now rather than left to a `resolve` pass that a coercion made on the
+            // last iteration would never get.
+            action: Some(action),
+            // A compiler-inserted cast: every span it carries is the expression it wraps.
+            destination_type_span: base.span.clone(),
+            as_span: base.span.clone(),
+            span: base.span.clone(),
+        }),
+    }))
+}
+
+/// Coerce `&S` to `&dyn Tr`, and the `&mut`, `*const` and `*mut` variants.
+///
+/// Rust calls this an unsizing coercion, like `&[T; N]` to `&[T]` -- but that one is carried
+/// as a [`DerefKind::Unsize`] step, because every search that looks *through* a type wants it
+/// where a `Deref` step would be. Nothing looks through a trait object, so this one is only
+/// ever applied at a coercion site, and it is a cast rather than a place: the vtable pointer
+/// has to be written somewhere.
+pub fn coerce_unsize_to_dyn(
+    context: &mut AnalysisContext<'_>,
+    base: &Expression,
+    expected: &Type,
+) -> Result<Option<Expression>> {
+    // Both sides have to be settled. Rewriting against a type still being inferred would
+    // commit to a cast a later iteration could contradict, and there would be no way back:
+    // the operand has already been replaced.
+    if base.type_ == *expected
+        || base.type_.has_inference_variables()
+        || expected.has_inference_variables()
+    {
+        return Ok(None);
+    }
+    let Some(Type::Dyn(target)) = expected.pointee() else {
+        return Ok(None);
+    };
+    // Mutability may be weakened on the way but never gained, and a reference may become a
+    // pointer but not the other way round.
+    let source_target = match (&base.type_, expected) {
+        (Type::Ref(source), Type::Ref(expected)) => {
+            (source.is_mutable() || !expected.is_mutable()).then(|| source.target())
+        }
+        (Type::Ref(source), Type::Pointer(expected)) => {
+            (source.is_mutable() || !expected.is_mutable()).then(|| source.target())
+        }
+        (Type::Pointer(source), Type::Pointer(expected)) => {
+            (source.is_mutable() || !expected.is_mutable()).then(|| source.target())
+        }
+        _ => None,
+    };
+    let Some(source_target) = source_target else {
+        return Ok(None);
+    };
+    // A coercion site offers a conversion rather than demanding one, so a source that cannot
+    // reach the trait object is not an error here. Its
+    // reason is kept as a detail, which is what makes that mismatch say `the trait bound
+    // `S: Tr` is not satisfied` rather than only naming the two types.
+    let action = match unsize_to_dyn(
+        &base.type_,
+        source_target,
+        expected,
+        target,
+        context,
+        &base.span,
+    ) {
+        Ok(action) => action,
+        Err(error) => {
+            if context.error_level != ErrorLevel::Minimal {
+                // Only the explanatory details. The one that points at a span points at this
+                // very expression, where no bound was written, and the mismatch already
+                // reports that location.
+                for detail in error.details().iter().filter(|d| d.span().is_none()) {
+                    if !context
+                        .details
+                        .iter()
+                        .any(|existing| existing.message() == detail.message())
+                    {
+                        context.details.push(detail.clone());
+                    }
+                }
+            }
+            return Ok(None);
+        }
+    };
     Ok(Some(Expression {
         type_: expected.clone(),
         span: base.span.clone(),
