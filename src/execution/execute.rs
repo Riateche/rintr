@@ -539,13 +539,6 @@ impl Rvalue {
                 arguments,
                 span: call_site,
             } => {
-                let function = match callee {
-                    Callee::Function(function) => function.clone(),
-                    Callee::Place(operand) => {
-                        let (memory, _) = operand.resolve(body, context)?;
-                        memory.load_fn(context.memory())?
-                    }
-                };
                 let mut values = Vec::with_capacity(arguments.len());
                 for argument in arguments {
                     context.frame.ensure_operand_initialized(argument)?;
@@ -553,6 +546,31 @@ impl Rvalue {
                     // Each argument reports against its own source, not the call's.
                     values.push((Cow::Borrowed(&argument.span), value));
                 }
+                let function = match callee {
+                    Callee::Function(function) => function.clone(),
+                    Callee::Place(operand) => {
+                        let (memory, _) = operand.resolve(body, context)?;
+                        memory.load_fn(context.memory())?
+                    }
+                    Callee::VtableSlot(slot) => {
+                        let word = size_of::<usize>();
+                        let (_, receiver) = values
+                            .first_mut()
+                            .context(context.error_level, "a vtable call has no receiver")
+                            .or_err_span(span)?;
+                        // The receiver is a wide pointer: the data address, then the vtable.
+                        let vtable = receiver.slice(word..2 * word)?.load_value::<usize>()?;
+                        let function = context
+                            .memory()
+                            .load_ref(vtable + slot * word, word)?
+                            .load_fn(context.memory())?;
+                        // The method this reaches takes `&Concrete`, which is one word, so
+                        // the metadata the call site carried is dropped here.
+                        let data = receiver.slice(..word)?;
+                        *receiver = data;
+                        function
+                    }
+                };
                 call_function(context, &function, values, memory, span, Some(call_site))?;
                 for argument in arguments {
                     let (value, _) = argument.resolve(body, context)?;

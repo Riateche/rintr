@@ -1,7 +1,7 @@
 use {
     crate::{
         Context, ScopePath, bail,
-        definitions::{ParamMapping, SubstitutionContext, TraitInstance, dyn_traits},
+        definitions::{ParamMapping, SubstitutionContext, TraitInstance, dyn_trait_impls},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         packages::Definitions,
@@ -543,29 +543,16 @@ pub fn verify_bound(
     //
     // Falling through rather than refusing when nothing matches: `impl Debug for dyn Error`
     // is an ordinary impl written for the trait object like any other type.
-    if let Type::Dyn(dyn_) = type_ {
-        let traits = dyn_traits(
-            dyn_.trait_(),
+    if let Type::Dyn(dyn_) = type_
+        && dyn_trait_impls(
+            dyn_,
             context.definitions,
             context.knowns,
             context.error_level,
-        )?;
-        // The list is elaborated with `Self` left as the trait's own parameter, so that one
-        // entry serves every trait object over that trait. Here `Self` is this trait object,
-        // which is what a supertrait like `Base<Self>` has to be compared as.
-        let mapping = ParamMapping::from_type_pair(
-            Type::Parameter(dyn_.trait_().trait_().self_param().clone()),
-            type_.clone(),
-        );
-        let substitution = SubstitutionContext {
-            mapping: &mapping,
-            ..context
-        };
-        for candidate in &*traits {
-            if candidate.substitute_params(substitution)? == *trait_instance {
-                return Ok(());
-            }
-        }
+        )?
+        .contains(trait_instance)
+    {
+        return Ok(());
     }
 
     // Every type implements `Destruct`.

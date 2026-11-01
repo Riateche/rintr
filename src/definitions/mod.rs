@@ -23,7 +23,10 @@ mod union_;
 pub use {
     bounds::{Bound, Bounds, Knowns, Requirement, parse_requirements, verify_bound},
     const_::{ConstDefinition, ConstItem},
-    dyn_compat::{DynCompatibility, dyn_traits, method_dyn_compatibility, resolve_trait_object},
+    dyn_compat::{
+        DynCompatibility, dyn_binding_mapping, dyn_trait_impls, dyn_traits,
+        method_dyn_compatibility, resolve_trait_object,
+    },
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
         EnumVariantItem, EnumVariantValueItem,

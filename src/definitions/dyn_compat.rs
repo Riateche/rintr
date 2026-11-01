@@ -184,12 +184,38 @@ pub fn method_dyn_compatibility(
     Ok(DynCompatibility::Dispatchable)
 }
 
+/// Every trait this trait object implements by construction: its principal trait and the supertraits,
+/// each with `Self` replaced by the trait object itself.
+///
+/// This is what a trait object contributes where [`Knowns::trait_impls`] is consulted: a
+/// bound to verify, or a method to find.
+pub fn dyn_trait_impls(
+    dyn_: &DynType,
+    context: Definitions<'_>,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Vec<TraitInstance>> {
+    let self_type = Type::Dyn(dyn_.clone());
+    // The list is elaborated with `Self` left as the trait's own parameter, so that one entry
+    // serves every trait object over that trait. Here `Self` is this trait object, which is
+    // what a supertrait like `Base<Self>` has to be read as.
+    let mapping = ParamMapping::from_type_pair(
+        Type::Parameter(dyn_.trait_().trait_().self_param().clone()),
+        self_type,
+    );
+    let substitution = SubstitutionContext::new(context, &mapping, knowns, error_level);
+    dyn_traits(dyn_.trait_(), context, knowns, error_level)?
+        .iter()
+        .map(|trait_| trait_.substitute_params(substitution))
+        .collect()
+}
+
 /// What the trait object fixed, as a substitution: `<Self as Tr>::A` to the bound type.
 ///
 /// `traits` is the list [`dyn_traits`] produced. A projection names the trait that *declares*
 /// the associated type together with that trait's own arguments, so the key's path is looked
 /// back up in `traits` to recover them.
-fn binding_mapping(dyn_: &DynType, traits: &[TraitInstance]) -> Result<ParamMapping> {
+pub fn dyn_binding_mapping(dyn_: &DynType, traits: &[TraitInstance]) -> Result<ParamMapping> {
     let mut mapping = ParamMapping::new();
     for (key, value) in dyn_.bindings() {
         let declaring_trait = traits
@@ -295,7 +321,7 @@ fn check_dyn_compatible(
     error_level: ErrorLevel,
 ) -> Result<()> {
     let traits = dyn_traits(dyn_.trait_(), context, knowns, error_level)?;
-    let bindings_mapping = binding_mapping(dyn_, &traits)?;
+    let bindings_mapping = dyn_binding_mapping(dyn_, &traits)?;
     let bindings_substitution_context =
         SubstitutionContext::new(context, &bindings_mapping, knowns, error_level);
     for trait_ in traits.iter() {
