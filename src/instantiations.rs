@@ -34,6 +34,9 @@ use {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TraitImplInstantiation {
+    /// Which impl is instantiated. Overlapping impls -- specialization, as in
+    /// `SpecExtend` -- can instantiate to the same type and trait instance.
+    pub impl_scope_path: Option<ScopePath>,
     pub type_: Type,
     pub trait_instance: TraitInstance,
 }

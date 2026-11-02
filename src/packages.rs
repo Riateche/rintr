@@ -995,6 +995,7 @@ impl Packages {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
+        let impl_scope_path = trait_impl.impl_scope_path().cloned();
         let trait_impl = trait_impl.resolved(ctx, error_level)?;
         if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
             return Ok(trait_impl);
@@ -1116,6 +1117,7 @@ impl Packages {
             .bounds()
             .substitute_params(substitution_context)?;
         let key = TraitImplInstantiation {
+            impl_scope_path,
             type_: new_type,
             trait_instance: new_trait_instance,
         };

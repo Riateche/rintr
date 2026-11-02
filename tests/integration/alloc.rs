@@ -73,11 +73,12 @@ fn panic_expanded() {
 }
 
 /// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
-/// builds but nothing can yet consume. What has to land first is specialization:
+/// builds but nothing can yet consume. In order, what has to land first:
 ///
-/// * `Vec::extend_from_slice` calls `SpecExtend::spec_extend`, and for a `Copy` element both
-///   the `T: Clone` impl and the `T: Copy` one apply -- the call fails at execution with
-///   "`spec_extend` was not resolved to an implementation", which is as far as it gets today;
+/// * `Vec::extend_from_slice` calls `SpecExtend::spec_extend`, which for a `Copy` element runs
+///   the `default` impl. Its body calls `iterator.cloned()`, and `Iterator::cloned`'s `T` has
+///   to come from the impl's `I: Iterator<Item = &'a T>` bound -- "cannot infer type parameter
+///   `T` of this method", which is as far as it gets today;
 /// * `Write::write_fmt`'s default body specializes over `&mut W` with a `default fn`.
 ///
 /// See `tests/integration/format_args.rs` for what does work.

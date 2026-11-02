@@ -2191,3 +2191,48 @@ fn trait_param_inferred_from_impl() {
         ",
     );
 }
+
+/// Overlapping impls are specialization, which is not implemented: the impl that declares the
+/// method `default` runs, since it is correct for every type it accepts. Rust would pick the
+/// `T: Copy` impl here and print `2`.
+///
+/// Both impls instantiate to `V<u32>: Spec<It<u32>>`, so this also checks that the second one
+/// is not handed the first one's cached instantiation.
+#[test]
+fn overlapping_impls_choose_default() {
+    assert_output(
+        r#"
+        struct V<T>(T);
+        struct It<T>(T);
+
+        trait Spec<I> {
+            fn spec(&self, iter: I) -> u32;
+        }
+
+        impl<T: Clone, I> Spec<I> for V<T> {
+            default fn spec(&self, _iter: I) -> u32 {
+                1
+            }
+        }
+
+        impl<T: Copy> Spec<It<T>> for V<T> {
+            fn spec(&self, _iter: It<T>) -> u32 {
+                2
+            }
+        }
+
+        impl<T: Clone> V<T> {
+            fn call(&self) -> u32 {
+                self.spec(It(self.0.clone()))
+            }
+        }
+
+        fn main() {
+            println!("{}", V(1_u32).call());
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
