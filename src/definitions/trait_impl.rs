@@ -1056,4 +1056,17 @@ impl ResolvedTraitImpl {
     pub fn syn_item(&self) -> &Arc<syn::ItemImpl> {
         &self.0.syn_item
     }
+
+    /// Whether the impl leaves `ident` open to specialization: it is a `default impl`, or it
+    /// declares that item `default`.
+    pub fn is_default_item(&self, ident: &Ident) -> bool {
+        let syn_item = self.syn_item();
+        syn_item.defaultness.is_some()
+            || syn_item.items.iter().any(|item| match item {
+                syn::ImplItem::Fn(item) => item.sig.ident == *ident && item.defaultness.is_some(),
+                syn::ImplItem::Const(item) => item.ident == *ident && item.defaultness.is_some(),
+                syn::ImplItem::Type(item) => item.ident == *ident && item.defaultness.is_some(),
+                _ => false,
+            })
+    }
 }

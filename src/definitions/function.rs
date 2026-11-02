@@ -884,8 +884,26 @@ impl FunctionDefinition {
             &self.0.knowns,
             error_level,
         )?;
-        let [trait_impl] = &candidates[..] else {
-            return Ok(self);
+        let trait_impl = match &candidates[..] {
+            [trait_impl] => trait_impl,
+            // Overlapping impls for a fully known instance are specialization:
+            // `Vec<u8>: SpecExtend<&u8, slice::Iter<'_, u8>>` has both the `T: Clone` impl
+            // with its `default fn` and the `T: TrivialClone` one. Specialization is not
+            // implemented, so the `default` impl, which is correct for every type it accepts,
+            // is the one that runs.
+            _ => {
+                if trait_instance.has_unknowns() {
+                    return Ok(self);
+                } else {
+                    let mut defaults = candidates
+                        .iter()
+                        .filter(|candidate| candidate.is_default_item(&self.0.ident));
+                    match (defaults.next(), defaults.next()) {
+                        (Some(trait_impl), None) => trait_impl,
+                        _ => return Ok(self),
+                    }
+                }
+            }
         };
         match trait_impl.item(&self.0.ident) {
             Ok(item) => {
