@@ -2139,3 +2139,55 @@ fn trait_default_methods_with_mutual_bounds_on_generic_impls() {
         ",
     );
 }
+
+/// The trait's `T` appears nowhere in the method's signature, so only the impl that matches
+/// `Self` and `I` can tell what it is -- the pattern of `Vec::extend_from_slice`, which calls
+/// `SpecExtend<T, I>::spec_extend` with a `slice::Iter` from inside a generic impl. The
+/// `Iterator<Item = T>` impl has to be ruled out for that, even though `T` is a parameter.
+#[test]
+fn trait_param_inferred_from_impl() {
+    assert_output(
+        r#"
+        struct V<T>(T);
+        struct It<'a, T>(&'a T);
+
+        impl<'a, T> Iterator for It<'a, T> {
+            type Item = &'a T;
+            fn next(&mut self) -> Option<&'a T> {
+                None
+            }
+        }
+
+        trait Spec<T, I> {
+            fn spec(&mut self, iter: I) -> u32;
+        }
+
+        impl<'a, T: 'a, I: Iterator<Item = &'a T>> Spec<&'a T, I> for V<T> {
+            fn spec(&mut self, _iter: I) -> u32 {
+                7
+            }
+        }
+
+        impl<T, I: Iterator<Item = T>> Spec<T, I> for V<T> {
+            default fn spec(&mut self, _iter: I) -> u32 {
+                1
+            }
+        }
+
+        impl<T> V<T> {
+            fn extend_from(&mut self, other: &T) -> u32 {
+                self.spec(It(other))
+            }
+        }
+
+        fn main() {
+            let mut v = V(1_u32);
+            let x = 1_u32;
+            println!("{}", v.extend_from(&x));
+        }
+        "#,
+        "
+        7
+        ",
+    );
+}
