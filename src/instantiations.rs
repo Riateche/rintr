@@ -45,6 +45,7 @@ pub struct TraitImplInstantiation {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TraitRequestKey {
     Instance(TraitInstance),
+    Partial(TraitInstance),
     Path(TraitPath),
 }
 

@@ -2,11 +2,11 @@ use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, STD_PACKAGE_ID, bail,
         definitions::{
-            Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem, ImplItemDefinition,
-            ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping, Parameter,
-            ParameterValue, ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl,
-            TraitImplItem, TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath,
-            UnionItem, dyn_trait_impls,
+            Bound, Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem,
+            ImplItemDefinition, ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping,
+            Parameter, ParameterValue, Parameters, ResolvedTraitImpl, StructItem,
+            SubstitutionContext, TraitImpl, TraitImplItem, TraitInstance, TraitItem, TraitItemItem,
+            TraitItemItemKind, TraitPath, UnionItem, dyn_trait_impls,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -20,7 +20,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         scoped,
-        type_::{ClosureType, Type, TypeKey, TypeParameter},
+        type_::{ClosureType, Type, TypeKey, TypeParameter, UnresolvedAssociatedType},
         type_check::{
             UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
         },
@@ -755,11 +755,36 @@ impl Packages {
                 {
                     continue;
                 }
+                // A self type with a shape of its own is proven to implement the trait by its
+                // impls, which is also how the trait's arguments get chosen, so they are left
+                // open for the call to settle. The bound that names it is usually the trait
+                // impl's own assumption about `Self`, and taking its arguments as given would
+                // bind every call to that one instance: inside
+                // `impl<I> SpecExtend<&T, I> for Vec<T>`, `self.spec_extend(iter.cloned())` is
+                // a call of `SpecExtend<_, Cloned<I>>`, not of `SpecExtend<&T, I>`.
+                let trait_with_unknowns = if !self_type.is_parameter()
+                    && !self_type.is_associated_type()
+                    && !self_type.is_inference_variable()
+                    && !self_type.is_dyn()
+                    && !trait_.params().is_empty()
+                    && query.trait_.is_none()
+                    && let Some(unknown_factory) = query.unknown_factory.as_deref_mut()
+                {
+                    let trait_item = trait_.trait_().clone();
+                    let params = trait_item
+                        .explicit_params()
+                        .iter()
+                        .map(|param| param.unknown_value(unknown_factory))
+                        .collect();
+                    TraitInstance::new(trait_item, params)
+                } else {
+                    trait_.clone()
+                };
                 match self.check_associated_item(
                     query,
                     AssociatedItem::Trait {
                         self_type,
-                        trait_: trait_.clone(),
+                        trait_: trait_with_unknowns,
                         item: item.clone(),
                     },
                 ) {
@@ -990,14 +1015,14 @@ impl Packages {
         &self,
         ctx: Definitions<'_>,
         type_: &Type,
-        trait_: TraitRequest<'_>,
+        trait_request: TraitRequest<'_>,
         trait_impl: &TraitImpl,
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<ResolvedTraitImpl> {
         let impl_scope_path = trait_impl.impl_scope_path().cloned();
         let trait_impl = trait_impl.resolved(ctx, error_level)?;
-        if trait_impl.type_() == type_ && trait_.matches(trait_impl.trait_instance()) {
+        if trait_impl.type_() == type_ && trait_request.matches(trait_impl.trait_instance()) {
             return Ok(trait_impl);
         }
 
@@ -1022,7 +1047,7 @@ impl Packages {
                         "`{}` implements trait `{}`, not `{}`",
                         trait_impl.type_(),
                         trait_impl.trait_instance(),
-                        trait_
+                        trait_request
                     ),
                     "not applicable",
                     error_level,
@@ -1036,12 +1061,16 @@ impl Packages {
             }
             .into(),
         ];
-        if let TraitRequest::Instance(trait_) = trait_ {
+        let is_partial = trait_request.is_partial();
+        if let TraitRequest::Instance(trait_) | TraitRequest::Partial(trait_) = trait_request {
             for (expected, provided) in trait_
                 .params()
                 .iter()
                 .zip(trait_impl.trait_instance().params())
             {
+                if is_partial && expected.as_type().is_some_and(Type::is_inference_variable) {
+                    continue;
+                }
                 points.push(
                     InferenceParamPoint {
                         expected: expected.clone(),
@@ -1051,7 +1080,7 @@ impl Packages {
                 );
             }
         }
-        let mapping = infer_params(&points, error_level).map_err(|_err| {
+        let mut mapping = infer_params(&points, error_level).map_err(|_err| {
             Error::new(
                 ErrorId::Internal,
                 &trait_impl.syn_item().impl_token,
@@ -1090,20 +1119,50 @@ impl Packages {
         let new_trait_instance = trait_impl
             .trait_instance()
             .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))?;
-        if !trait_.matches(&new_trait_instance) {
+        if !trait_request.matches(&new_trait_instance) {
             bail!(Error::new(
                 ErrorId::Internal,
                 &trait_impl.syn_item().impl_token,
                 format!(
                     "this `impl` is not applicable: trait mismatch after substitution: \
-                     looking for `{trait_}`, got `{new_trait_instance}`"
+                     looking for `{trait_request}`, got `{new_trait_instance}`"
                 ),
                 "not applicable",
                 error_level,
             ));
         }
-        // `infer_params` builds its points from the impl's self type and trait instance alone, so
-        // a parameter absent from both cannot be in `mapping` at all. Those two with `mapping`
+        // A parameter absent from both can still be pinned by an equality constraint:
+        // `impl<'a, I: Iterator<Item = &'a T>, T: Clone> Iterator for Cloned<I>` names `T`
+        // nowhere else, and left unmapped, `<Cloned<I> as Iterator>::Item` would come out as
+        // that impl's own `T`. Done only now that the candidate is known to apply, for the
+        // reason above: the projection asks for another impl.
+        //
+        // A parameter that does occur in either is settled, even when `mapping` has no entry
+        // for it: an identity match -- a call inside the impl, on its own `Vec<T, A>` -- adds
+        // nothing to it.
+        let settled: Vec<&Type> = trait_impl
+            .type_()
+            .all_inner_types()
+            .chain(
+                trait_impl
+                    .trait_instance()
+                    .params()
+                    .iter()
+                    .filter_map(|param| param.as_type())
+                    .flat_map(|type_| type_.all_inner_types()),
+            )
+            .collect();
+        apply_associated_type_bounds(
+            ctx,
+            trait_impl.generics(),
+            &settled,
+            &mut mapping,
+            knowns,
+            error_level,
+        )?;
+        // `infer_params` builds its points from the impl's self type and trait instance, plus
+        // the equality constraints that those settle, so a parameter absent from all of them
+        // cannot be in `mapping` at all. The self type and trait instance with `mapping`
         // applied therefore pin it exactly -- and unlike the `TraitRequest` they were checked
         // against, they do not distinguish a `Path` request from an `Instance` one that resolved
         // to the same place.
@@ -1967,7 +2026,13 @@ pub struct AssociatedItemQuery<'a> {
 
 #[derive(Debug, Clone, Copy, From)]
 pub enum TraitRequest<'a> {
+    #[from]
     Instance(&'a TraitInstance),
+    /// Like `Instance`, but a bare inference variable among the arguments
+    /// matches whatever the impl puts there, instead of having to agree with what the
+    /// impl's self type already fixed. For inferring those arguments from the impls.
+    Partial(&'a TraitInstance),
+    #[from]
     Path(&'a TraitPath),
 }
 
@@ -1977,20 +2042,25 @@ impl<'a> TraitRequest<'a> {
             TraitRequest::Instance(trait_instance) => {
                 TraitRequestKey::Instance(trait_instance.clone())
             }
+            TraitRequest::Partial(trait_instance) => {
+                TraitRequestKey::Partial(trait_instance.clone())
+            }
             TraitRequest::Path(trait_path) => TraitRequestKey::Path(trait_path.clone()),
         }
     }
 
     fn trait_path(self) -> &'a TraitPath {
         match self {
-            TraitRequest::Instance(trait_instance) => trait_instance.trait_().trait_path(),
+            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
+                trait_instance.trait_().trait_path()
+            }
             TraitRequest::Path(trait_path) => trait_path,
         }
     }
 
-    fn matches(self, instance: &TraitInstance) -> bool {
+    pub fn matches(self, instance: &TraitInstance) -> bool {
         match self {
-            TraitRequest::Instance(trait_instance) => {
+            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
                 trait_instance == instance
                     || trait_instance.trait_().trait_path() == instance.trait_().trait_path()
                         && trait_instance.params().len() == instance.params().len()
@@ -2024,16 +2094,28 @@ impl<'a> TraitRequest<'a> {
 
     fn description_for_error(&self) -> String {
         match self {
-            TraitRequest::Instance(trait_instance) => trait_instance.description_for_error(),
+            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
+                trait_instance.description_for_error()
+            }
             TraitRequest::Path(trait_path) => format!("trait `{}`", trait_path),
         }
+    }
+
+    /// Returns `true` if the trait request is [`Partial`].
+    ///
+    /// [`Partial`]: TraitRequest::Partial
+    #[must_use]
+    pub fn is_partial(&self) -> bool {
+        matches!(self, Self::Partial(..))
     }
 }
 
 impl Display for TraitRequest<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TraitRequest::Instance(trait_instance) => write!(f, "{}", trait_instance),
+            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
+                write!(f, "{}", trait_instance)
+            }
             TraitRequest::Path(trait_path) => write!(f, "{}", trait_path),
         }
     }
@@ -2166,6 +2248,115 @@ pub struct InferenceParamPoint {
 pub enum InferencePoint {
     Type(InferenceTypePoint),
     Param(InferenceParamPoint),
+}
+
+/// Extend `mapping` with the parameters of `params` that only an equality constraint names,
+/// such as `T` in `I: Iterator<Item = &'a T>` once `I` is mapped. `settled` are the types
+/// already pinned some other way. A constraint whose projection cannot be resolved yet is
+/// skipped.
+///
+/// With strict bounds, a constraint is also checked, and an error returned when it does not
+/// hold. That is decided here rather than with the rest of the bounds because it needs every
+/// parameter of `params` settled: what remains in the constraint is then the caller's, and
+/// rigid -- `<slice::Iter<T> as Iterator>::Item` is `&T`, which is not `T` for any `T`. The
+/// ordinary verification only compares constraints that are fully concrete.
+fn apply_associated_type_bounds(
+    ctx: Definitions<'_>,
+    params: &Parameters,
+    settled: &[&Type],
+    mapping: &mut ParamMapping,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    let mut unmapped: Vec<Type> = params
+        .params()
+        .iter()
+        .filter(|param| !mapping.has_param(param))
+        .filter_map(|param| param.as_type())
+        .map(|param| Type::from(param.clone()))
+        .filter(|param| !settled.contains(&param))
+        .collect();
+    let associated_type_bounds = || {
+        params
+            .bounds()
+            .items()
+            .iter()
+            .filter_map(|bound| match bound {
+                Bound::AssociatedType {
+                    projection,
+                    value,
+                    span,
+                } => Some((projection, value, span)),
+                Bound::Type { .. } => None,
+            })
+    };
+    let resolve = |projection: &UnresolvedAssociatedType, mapping: &ParamMapping| {
+        Type::from(projection.clone())
+            .substitute_params(SubstitutionContext::new(
+                ctx,
+                mapping,
+                knowns,
+                ErrorLevel::Minimal,
+            ))
+            .ok()
+            .filter(|resolved| !resolved.is_associated_type())
+    };
+    for (projection, value, _) in associated_type_bounds() {
+        if !value
+            .all_inner_types()
+            .any(|inner| unmapped.contains(inner))
+        {
+            continue;
+        }
+        let Some(resolved) = resolve(projection, mapping) else {
+            continue;
+        };
+        let point = InferenceTypePoint {
+            expected: resolved,
+            provided: value.clone(),
+        };
+        let Ok(inferred) = infer_params(&[point.into()], error_level) else {
+            continue;
+        };
+        for (from, to) in inferred.types() {
+            if let Some(index) = unmapped.iter().position(|param| param == from) {
+                unmapped.remove(index);
+                mapping.insert_type_mapping(from.clone(), to.clone());
+            }
+        }
+    }
+
+    if !ctx.strict_bounds() || !unmapped.is_empty() {
+        return Ok(());
+    }
+    let undecided = |type_: &Type| {
+        type_.has_unknowns()
+            || type_
+                .all_inner_types()
+                .any(|inner| inner.is_associated_type())
+    };
+    for (projection, value, span) in associated_type_bounds() {
+        let Some(resolved) = resolve(projection, mapping) else {
+            continue;
+        };
+        let ctx = SubstitutionContext::new(ctx, mapping, knowns, ErrorLevel::Minimal);
+        let Ok(value) = value.substitute_params(ctx) else {
+            continue;
+        };
+        if undecided(&resolved) || undecided(&value) || resolved == value {
+            continue;
+        }
+        bail!(Error::new(
+            ErrorId::TraitBoundNotSatisfied,
+            span,
+            format!(
+                "type mismatch resolving associated type: expected `{value}`, found `{resolved}`"
+            ),
+            "associated type bound not satisfied",
+            error_level,
+        ));
+    }
+    Ok(())
 }
 
 pub fn infer_params(points: &[InferencePoint], error_level: ErrorLevel) -> Result<ParamMapping> {

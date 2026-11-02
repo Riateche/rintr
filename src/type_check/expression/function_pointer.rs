@@ -1,7 +1,9 @@
 use {
     crate::{
         bail,
-        definitions::{FunctionDefinition, SubstitutionContext},
+        definitions::{
+            Bound, FunctionDefinition, ParamMapping, ResolvedTraitImpl, SubstitutionContext,
+        },
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         packages::TraitRequest,
         type_::Type,
@@ -70,6 +72,7 @@ impl FunctionPointerExpression {
             None,
         )?;
         self.infer_trait_params_from_impl(context)?;
+        self.infer_params_from_associated_type_bounds(context)?;
 
         if context.ensure_full_resolution {
             for (param, value) in self.definition.params().pairs() {
@@ -184,21 +187,54 @@ impl FunctionPointerExpression {
         else {
             return Ok(());
         };
+        // A bare parameter or projection has no shape to pick an impl by: a blanket
+        // `impl<F: FnPtr> PartialEq for F` would fit it with its bound deferred.
         if !self_type.has_params()
             || self_type.has_unknowns()
+            || self_type.is_parameter()
+            || self_type.is_associated_type()
             || self_type.is_dyn()
             || !trait_instance.has_unknowns()
         {
             return Ok(());
         }
+        // An open argument is a hole in the request rather than something to agree with:
+        // `impl<T, I> SpecExtend<T, I> for Vec<T, A>` has `T` from `Vec<T, A>` before it
+        // meets the `_` in `SpecExtend<_, Cloned<I>>`.
+        //
         // An error only means the search could not settle anything yet.
         let Ok(candidates) = context.definitions.with_strict_bounds().trait_impls(
             self_type,
-            TraitRequest::Instance(trait_instance),
+            TraitRequest::Partial(trait_instance),
             context.knowns,
             ErrorLevel::Minimal,
         ) else {
             return Ok(());
+        };
+        // A position names the impl's own parameter when nothing in the search fixed it --
+        // `impl<T, I: SliceIndex<[T]>> Index<I> for [T]` comes back as `Index<I>` with its
+        // own `I` -- and then says nothing about the argument. One in the self type is
+        // settled: that matched the caller's, and is the caller's parameter.
+        let arguments = |candidate: &ResolvedTraitImpl| {
+            let open: Vec<Type> = candidate
+                .generics()
+                .pairs()
+                .filter(|(param, value)| value.is_param(param))
+                .filter_map(|(param, _)| param.as_type())
+                .map(|param| Type::from(param.clone()))
+                .filter(|param| !candidate.type_().all_inner_types().any(|t| t == param))
+                .collect();
+            candidate
+                .trait_instance()
+                .params()
+                .iter()
+                .map(|value| {
+                    value
+                        .as_type()
+                        .filter(|type_| !type_.all_inner_types().any(|t| open.contains(t)))
+                        .cloned()
+                })
+                .collect::<Vec<_>>()
         };
         // Every candidate that is left has to agree. Specialization keeps several around --
         // `SpecExtend` has a `default` impl next to the specialized ones -- but they all
@@ -206,19 +242,71 @@ impl FunctionPointerExpression {
         let Some((first, rest)) = candidates.split_first() else {
             return Ok(());
         };
-        let provided = first.trait_instance().params();
+        let provided = arguments(first);
         if rest
             .iter()
-            .any(|candidate| candidate.trait_instance().params() != provided)
+            .any(|candidate| arguments(candidate) != provided)
         {
             return Ok(());
         }
-        for (expected, provided) in trait_instance.params().iter().zip(provided) {
-            if let (Some(expected), Some(provided)) = (expected.as_type(), provided.as_type())
+        for (expected, provided) in trait_instance.params().iter().zip(&provided) {
+            if let (Some(expected), Some(provided)) = (expected.as_type(), provided)
                 && expected.has_unknowns()
             {
                 context.equalize_types(expected, &self.span, provided, None)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Infer a parameter from an equality constraint on an associated type: for
+    /// `fn cloned<'a, T>(self) where Self: Iterator<Item = &'a T>` called on a
+    /// `slice::Iter<u32>`, `T` is only known once `<slice::Iter<u32> as Iterator>::Item`
+    /// is resolved to `&u32`. Resolving it goes through the impl for a concrete self type
+    /// and through the caller's own equality constraints for a generic one.
+    fn infer_params_from_associated_type_bounds(
+        &self,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<()> {
+        // Every inference this could make has been made by now, and `equalize_types`
+        // would only report the leftover unknowns less precisely than the check that
+        // follows.
+        if context.ensure_full_resolution {
+            return Ok(());
+        }
+        let bounds = self.definition.params().bounds().items().iter().chain(
+            self.definition
+                .impl_or_trait_params()
+                .into_iter()
+                .flat_map(|params| params.bounds().items()),
+        );
+        let mut points = Vec::new();
+        for bound in bounds {
+            let Bound::AssociatedType {
+                projection,
+                value,
+                span,
+            } = bound
+            else {
+                continue;
+            };
+            if !value.has_unknowns() {
+                continue;
+            }
+            // Undecidable for now -- the self type may still be an inference variable, or the
+            // impl not be selectable yet -- is not an error: a later round may settle it.
+            let Ok(resolved) = Type::from(projection.clone())
+                .substitute_params(context.substitution(&ParamMapping::new()))
+            else {
+                continue;
+            };
+            if resolved.is_associated_type() {
+                continue;
+            }
+            points.push((value.clone(), resolved, span.clone()));
+        }
+        for (value, resolved, span) in points {
+            context.equalize_types(&resolved, &self.span, &value, Some(&span))?;
         }
         Ok(())
     }
