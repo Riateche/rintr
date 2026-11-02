@@ -182,6 +182,9 @@ const COMPILER_GENERATED_IMPLS: &str = "\
 impl<T> crate::ptr::Pointee for [T] {
     type Metadata = usize;
 }
+impl<T> crate::ptr::Pointee for str {
+    type Metadata = usize;
+}
 impl<T: crate::marker::Sized> crate::ptr::Pointee for T {
     type Metadata = ();
 }
