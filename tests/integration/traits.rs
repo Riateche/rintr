@@ -2236,3 +2236,88 @@ fn overlapping_impls_choose_default() {
         ",
     );
 }
+
+/// `T` is named only by the equality constraint on `I`, so it is inferred from
+/// `<slice::Iter<u32> as Iterator>::Item`.
+#[test]
+fn fn_param_inferred_from_associated_type_bound() {
+    assert_output(
+        r#"
+        fn first<T, I: Iterator<Item = T>>(mut iter: I) -> T {
+            iter.next().unwrap()
+        }
+
+        fn main() {
+            let a = [1_u32, 2, 3];
+            println!("{}", first(a.iter()));
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}
+
+/// The parameters only an equality constraint names, in three places: `count`'s `T` at the
+/// call, `Iterator::cloned`'s `T` from `Self: Iterator<Item = &'a T>` in a generic body, and
+/// the `T` of `impl Iterator for Cloned<I>`, which is what `Cloned<I>::Item` is.
+#[test]
+fn impl_param_inferred_from_associated_type_bound() {
+    assert_output(
+        r#"
+        fn count<'a, T: Clone + 'a, I: Iterator<Item = &'a T>>(iter: I) -> u32 {
+            let mut n = 0;
+            for _ in iter.cloned() {
+                n += 1;
+            }
+            n
+        }
+
+        fn main() {
+            let a = [1_u32, 2, 3];
+            println!("{}", count(a.iter()));
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
+
+/// Inside a trait impl, a call of the trait's method is not tied to the impl's own trait
+/// arguments: `self.spec(W(iter))` is a call of `Spec<W<I>>`, which the other impl provides.
+#[test]
+fn trait_impl_calls_method_of_other_instance() {
+    assert_output(
+        r#"
+        struct V(u32);
+        struct W<I>(I);
+
+        trait Plain {}
+        impl Plain for u8 {}
+
+        trait Spec<I> {
+            fn spec(&self, iter: I) -> u32;
+        }
+
+        impl<I: Plain> Spec<I> for V {
+            fn spec(&self, iter: I) -> u32 {
+                self.spec(W(iter))
+            }
+        }
+
+        impl<I> Spec<W<I>> for V {
+            fn spec(&self, _iter: W<I>) -> u32 {
+                5
+            }
+        }
+
+        fn main() {
+            println!("{}", V(1).spec(1_u8));
+        }
+        "#,
+        "
+        5
+        ",
+    );
+}
