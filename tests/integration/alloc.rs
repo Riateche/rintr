@@ -73,10 +73,11 @@ fn panic_expanded() {
 }
 
 /// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
-/// builds but nothing can yet consume. In order, what has to land first:
+/// builds but nothing can yet consume. What has to land first is specialization:
 ///
-/// * `core::fmt::write` takes a `&mut dyn Write` and `Formatter` holds one, and there are no
-///   trait objects, which is as far as it gets today;
+/// * `Vec::extend_from_slice` calls `SpecExtend::spec_extend`, and for a `Copy` element both
+///   the `T: Clone` impl and the `T: Copy` one apply -- the call fails at execution with
+///   "`spec_extend` was not resolved to an implementation", which is as far as it gets today;
 /// * `Write::write_fmt`'s default body specializes over `&mut W` with a `default fn`.
 ///
 /// See `tests/integration/format_args.rs` for what does work.
