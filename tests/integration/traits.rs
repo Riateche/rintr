@@ -2192,14 +2192,13 @@ fn trait_param_inferred_from_impl() {
     );
 }
 
-/// Overlapping impls are specialization, which is not implemented: the impl that declares the
-/// method `default` runs, since it is correct for every type it accepts. Rust would pick the
-/// `T: Copy` impl here and print `2`.
+/// Overlapping impls are specialization: the `T: Copy` impl is the more specific one, since
+/// `Copy: Clone`, and it overrides a `default fn`.
 ///
 /// Both impls instantiate to `V<u32>: Spec<It<u32>>`, so this also checks that the second one
 /// is not handed the first one's cached instantiation.
 #[test]
-fn overlapping_impls_choose_default() {
+fn overlapping_impls_choose_most_specific() {
     assert_output(
         r#"
         struct V<T>(T);
@@ -2232,7 +2231,7 @@ fn overlapping_impls_choose_default() {
         }
         "#,
         "
-        1
+        2
         ",
     );
 }
@@ -2318,6 +2317,136 @@ fn trait_impl_calls_method_of_other_instance() {
         "#,
         "
         5
+        ",
+    );
+}
+
+/// Overlapping impls where neither declares the method `default` are a conflict, not
+/// specialization.
+#[test]
+fn overlapping_impls_without_default_conflict() {
+    assert_error!(
+        r#"
+        struct V<T>(T);
+
+        trait Spec {
+            fn spec(&self) -> u32;
+        }
+
+        impl<T: Clone> Spec for V<T> {
+            fn spec(&self) -> u32 {
+                1
+            }
+        }
+
+        impl<T: Copy> Spec for V<T> {
+            fn spec(&self) -> u32 {
+                2
+            }
+        }
+
+        fn call<T: Clone>(v: &V<T>) -> u32 {
+            v.spec()
+        }
+
+        fn main() {
+            println!("{}", call(&V(1_u32)));
+        }
+        "#,
+        @"
+    Error: conflicting implementations of trait `crate::Spec` for type `crate::V<u32>`
+        ╭─[ main.rs:7:1 ]
+        │
+      7 │ impl<T: Clone> Spec for V<T> {
+        │ ──┬─
+        │   ╰─── matching implementation here
+        │
+     13 │ impl<T: Copy> Spec for V<T> {
+        │ ──┬─
+        │   ╰─── this implementation is the most specific, but `spec` is not `default` in every one it overrides
+    ────╯
+    "
+    );
+}
+
+/// Neither impl is more specific than the other, so `default` does not help.
+#[test]
+fn overlapping_impls_without_most_specific_conflict() {
+    assert_error!(
+        r#"
+        struct V<T>(T);
+
+        trait Spec {
+            fn spec(&self) -> u32;
+        }
+
+        impl<T: Clone> Spec for V<T> {
+            default fn spec(&self) -> u32 {
+                1
+            }
+        }
+
+        impl<T: PartialEq> Spec for V<T> {
+            default fn spec(&self) -> u32 {
+                2
+            }
+        }
+
+        fn call<T: Clone>(v: &V<T>) -> u32 {
+            v.spec()
+        }
+
+        fn main() {
+            println!("{}", call(&V(1_u32)));
+        }
+        "#,
+        @"
+    Error: conflicting implementations of trait `crate::Spec` for type `crate::V<u32>`
+        ╭─[ main.rs:7:1 ]
+        │
+      7 │ impl<T: Clone> Spec for V<T> {
+        │ ──┬─
+        │   ╰─── matching implementation here
+        │
+     13 │ impl<T: PartialEq> Spec for V<T> {
+        │ ──┬─
+        │   ╰─── matching implementation here
+    ────╯
+    "
+    );
+}
+
+/// `impl<T: Show>` is implicitly `T: Sized`, which makes it more specific than
+/// `impl<T: Show + ?Sized>` -- the pattern of `Write::write_fmt`'s `SpecWriteFmt`.
+#[test]
+fn sized_impl_specializes_unsized_one() {
+    assert_output(
+        r#"
+        trait Show {}
+        impl Show for u32 {}
+
+        trait Spec {
+            fn spec(self) -> u32;
+        }
+
+        impl<T: Show + ?Sized> Spec for &T {
+            default fn spec(self) -> u32 {
+                1
+            }
+        }
+
+        impl<T: Show> Spec for &T {
+            fn spec(self) -> u32 {
+                2
+            }
+        }
+
+        fn main() {
+            println!("{}", (&1_u32).spec());
+        }
+        "#,
+        "
+        2
         ",
     );
 }

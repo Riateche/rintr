@@ -11,6 +11,7 @@ use {
             impl_trait::{impl_trait_param_ident, replace_impl_trait},
             parameter::Parameters,
             parse_requirements,
+            trait_impl::most_specific_impl,
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -886,22 +887,21 @@ impl FunctionDefinition {
         )?;
         let trait_impl = match &candidates[..] {
             [trait_impl] => trait_impl,
-            // Overlapping impls for a fully known instance are specialization:
-            // `Vec<u8>: SpecExtend<&u8, slice::Iter<'_, u8>>` has both the `T: Clone` impl
-            // with its `default fn` and the `T: TrivialClone` one. Specialization is not
-            // implemented, so the `default` impl, which is correct for every type it accepts,
-            // is the one that runs.
             _ => {
-                if trait_instance.has_unknowns() {
+                if trait_instance.has_type_params() {
+                    // With the arguments still open or generic, more than one impl fitting is no
+                    // conflict yet: a bound on a parameter is only decided once it is substituted.
                     return Ok(self);
                 } else {
-                    let mut defaults = candidates
-                        .iter()
-                        .filter(|candidate| candidate.is_default_item(&self.0.ident));
-                    match (defaults.next(), defaults.next()) {
-                        (Some(trait_impl), None) => trait_impl,
-                        _ => return Ok(self),
-                    }
+                    // Overlapping impls for a fully known instance: specialization, or a conflict.
+                    most_specific_impl(
+                        context,
+                        &candidates,
+                        self_type,
+                        trait_instance,
+                        &self.0.ident,
+                        error_level,
+                    )?
                 }
             }
         };

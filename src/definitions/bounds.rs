@@ -1084,4 +1084,47 @@ impl Knowns {
     pub fn as_bounds(&self) -> &Bounds {
         &self.0
     }
+
+    /// Whether `bound`, one of another impl's, holds wherever this `Knowns` applies.
+    pub fn implies(&self, bound: &Bound, substitution: SubstitutionContext<'_>) -> bool {
+        match bound {
+            Bound::Type {
+                type_,
+                requirements,
+                ..
+            } => {
+                let Ok(type_) = type_.substitute_params(substitution) else {
+                    return false;
+                };
+                requirements.iter().all(|requirement| {
+                    let Requirement::Trait(trait_instance) = requirement;
+                    let Ok(trait_instance) = trait_instance.substitute_params(substitution) else {
+                        return false;
+                    };
+                    if self.trait_impls(&type_).contains(&trait_instance) {
+                        return true;
+                    }
+                    // The strict check still waves a bound on a bare parameter through,
+                    // so for one of those only `self`'s own bounds count.
+                    if type_.is_parameter() || type_.is_associated_type() {
+                        return false;
+                    }
+                    let mut single = Bounds::empty();
+                    single.add(Bound::Type {
+                        type_: type_.clone(),
+                        requirements: vec![Requirement::Trait(trait_instance)],
+                        span: proc_macro2::Span::call_site(),
+                    });
+                    single.substitute_params(substitution).is_ok()
+                })
+            }
+            Bound::AssociatedType {
+                projection, value, ..
+            } => {
+                let resolved = Type::from(projection.clone()).substitute_params(substitution);
+                let value = value.substitute_params(substitution);
+                matches!((resolved, value), (Ok(resolved), Ok(value)) if resolved == value)
+            }
+        }
+    }
 }

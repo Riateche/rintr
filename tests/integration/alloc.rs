@@ -73,15 +73,10 @@ fn panic_expanded() {
 }
 
 /// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
-/// builds but nothing can yet consume. In order, what has to land first:
-///
-/// * `Vec::extend_from_slice` calls `SpecExtend::spec_extend`, which for a `Copy` element runs
-///   the `default` impl, and that calls `spec_extend` again with `iter.cloned()`. Both the
-///   `I: Iterator<Item = T>` impl and the `I: TrustedLen<Item = T>` one apply to
-///   `Cloned<slice::Iter<u8>>`, and both declare `default fn` -- the call fails at execution
-///   with "`spec_extend` was not resolved to an implementation", which is as far as it gets
-///   today;
-/// * `Write::write_fmt`'s default body specializes over `&mut W` with a `default fn`.
+/// builds but nothing can yet consume. What has to land first: an `Option<NonZero<u32>>`
+/// is laid out in 8 bytes rather than in the 4 its niche allows, so `core`'s
+/// `transmute_unchecked` from a `u32` to one fails with "invalid transmute", which is as far
+/// as it gets today.
 ///
 /// See `tests/integration/format_args.rs` for what does work.
 #[test]

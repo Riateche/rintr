@@ -13,7 +13,9 @@ use {
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         instantiations::TraitImplInstantiation,
         namespace::NamespaceKind,
-        packages::Definitions,
+        packages::{
+            Definitions, InferenceParamPoint, InferencePoint, InferenceTypePoint, infer_params,
+        },
         path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
         scoped,
@@ -587,6 +589,8 @@ impl AssociatedTypeDefinition {
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct ResolvedTraitImplInner {
+    /// Which impl this is, so that its generic form can be found from any instantiation.
+    impl_scope_path: ScopePath,
     type_: Type,
     trait_instance: TraitInstance,
     trait_: TraitDefinition,
@@ -661,6 +665,7 @@ impl ResolvedTraitImpl {
         // Resolving this impl's items can lead back to the impl, so publish a skeleton
         // first and fill it in as items are parsed.
         partial.publish(Self(Arc::new(ResolvedTraitImplInner {
+            impl_scope_path: impl_scope_path.clone(),
             type_: self_type.clone(),
             trait_instance: trait_instance.clone(),
             trait_: trait_definition.clone(),
@@ -981,6 +986,7 @@ impl ResolvedTraitImpl {
         let new_trait_instance = self.0.trait_instance.substitute_params(context)?;
 
         let mut inner = ResolvedTraitImplInner {
+            impl_scope_path: self.0.impl_scope_path.clone(),
             type_: new_self_type,
             trait_instance: new_trait_instance,
             trait_: self.0.trait_.clone(),
@@ -1057,6 +1063,76 @@ impl ResolvedTraitImpl {
         &self.0.syn_item
     }
 
+    /// The impl as declared, before any substitution.
+    pub fn generic(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Self> {
+        context
+            .trait_impl_by_scope(&self.0.impl_scope_path)
+            .context(error_level, "missing trait impl")?
+            .resolved(context, error_level)
+    }
+
+    /// Whether `self` specializes `other`: every instance `self` applies to, `other` applies to
+    /// as well. That is, `other`'s self type and trait instance can be instantiated to
+    /// `self`'s, and `other`'s bounds then follow from `self`'s. Both must be generic forms.
+    ///
+    /// Bounds are decided strictly -- one that cannot be shown from `self`'s does not hold --
+    /// and a bound on a parameter only holds if `self` states it. That includes the implicit
+    /// `Sized`, which is how `impl<W: Write> SpecWriteFmt for &mut W` specializes
+    /// `impl<W: Write + ?Sized> SpecWriteFmt for &mut W`.
+    pub fn specializes(&self, other: &Self, context: Definitions<'_>) -> bool {
+        let mut points: Vec<InferencePoint> = vec![
+            InferenceTypePoint {
+                expected: self.0.type_.clone(),
+                provided: other.0.type_.clone(),
+            }
+            .into(),
+        ];
+        for (expected, provided) in self
+            .0
+            .trait_instance
+            .params()
+            .iter()
+            .zip(other.0.trait_instance.params())
+        {
+            points.push(
+                InferenceParamPoint {
+                    expected: expected.clone(),
+                    provided: provided.clone(),
+                }
+                .into(),
+            );
+        }
+        let Ok(mapping) = infer_params(&points, ErrorLevel::Minimal) else {
+            return false;
+        };
+        let substitution = SubstitutionContext::new(
+            context.with_strict_bounds(),
+            &mapping,
+            &self.0.knowns,
+            ErrorLevel::Minimal,
+        );
+        // `infer_params` maps parameters on either side, so the instantiation has to be
+        // checked to really produce `self`'s header.
+        if other.0.type_.substitute_params(substitution).ok().as_ref() != Some(&self.0.type_)
+            || other
+                .0
+                .trait_instance
+                .substitute_params(substitution)
+                .ok()
+                .as_ref()
+                != Some(&self.0.trait_instance)
+        {
+            return false;
+        }
+        other
+            .0
+            .params
+            .bounds()
+            .items()
+            .iter()
+            .all(|bound| self.0.knowns.implies(bound, substitution))
+    }
+
     /// Whether the impl leaves `ident` open to specialization: it is a `default impl`, or it
     /// declares that item `default`.
     pub fn is_default_item(&self, ident: &Ident) -> bool {
@@ -1069,4 +1145,58 @@ impl ResolvedTraitImpl {
                 _ => false,
             })
     }
+}
+
+/// The impl that runs `item` when all of `candidates` apply: the one that specializes every
+/// other, each of which has to leave `item` open to specialization by declaring it, or the
+/// whole impl, `default`. `Vec<u8>: SpecExtend<u8, Cloned<slice::Iter<'_, u8>>>` has the
+/// `I: Iterator<Item = T>` impl and the `I: TrustedLen<Item = T>` one, which specializes it.
+///
+/// Anything else -- no impl specializes all the others, or one of those it does overrides an
+/// item that is not `default` -- is a conflict.
+pub fn most_specific_impl<'c>(
+    context: Definitions<'_>,
+    candidates: &'c [ResolvedTraitImpl],
+    self_type: &Type,
+    trait_instance: &TraitInstance,
+    item: &Ident,
+    error_level: ErrorLevel,
+) -> Result<&'c ResolvedTraitImpl> {
+    let generics = candidates
+        .iter()
+        .map(|candidate| candidate.generic(context, error_level))
+        .collect::<Result<Vec<_>>>()?;
+    let most_specific = (0..candidates.len()).find(|&index| {
+        generics.iter().enumerate().all(|(other, generic)| {
+            other == index
+                || generics[index].specializes(generic, context)
+                    && !generic.specializes(&generics[index], context)
+        })
+    });
+    if let Some(index) = most_specific
+        && candidates
+            .iter()
+            .enumerate()
+            .all(|(other, candidate)| other == index || candidate.is_default_item(item))
+    {
+        return Ok(&candidates[index]);
+    }
+    let mut error = Error::new_without_snippet(
+        ErrorId::ConflictingTraitImpl,
+        &candidates[0].syn_item().impl_token,
+        format!("conflicting implementations of trait `{trait_instance}` for type `{self_type}`"),
+        error_level,
+    );
+    for (index, candidate) in candidates.iter().enumerate() {
+        let message = if most_specific == Some(index) {
+            format!(
+                "this implementation is the most specific, but `{item}` is not `default` \
+                 in every one it overrides"
+            )
+        } else {
+            "matching implementation here".to_owned()
+        };
+        error = error.with_detail(&candidate.syn_item().impl_token, message);
+    }
+    bail!(error)
 }

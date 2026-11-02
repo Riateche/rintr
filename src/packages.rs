@@ -845,6 +845,11 @@ impl Packages {
             let mut by_trait = IndexMap::<TraitPath, Vec<TraitImplItem>>::new();
             // The key is the outer loop: which impl of a trait is reached first has to be
             // decided by how well its self type fits, not by the order of the packages.
+            //
+            // Deduplicated per shape of the self type, though: two impls of one trait instance
+            // for the same shape overlap, and which of them runs -- specialization, or a
+            // conflict -- is decided once the self type is known, from the trait's declaration.
+            let mut found_impls = HashSet::new();
             for key in &keys_to_search {
                 let items = self
                     .0
@@ -853,9 +858,15 @@ impl Packages {
                     .flatten()
                     .flat_map(|impl_| impl_.item(query.ident));
                 for item in items {
-                    if !found_trait_impls.insert(item.trait_impl().trait_instance().clone()) {
+                    let trait_instance = item.trait_impl().trait_instance();
+                    if found_trait_impls.contains(trait_instance)
+                        || found_impls.iter().any(|(found_key, found_instance)| {
+                            found_instance == trait_instance && found_key != key
+                        })
+                    {
                         continue;
                     }
+                    found_impls.insert((key.clone(), trait_instance.clone()));
                     by_trait
                         .entry(
                             item.trait_impl()
@@ -1864,6 +1875,14 @@ impl<'a> Definitions<'a> {
     ) -> Result<Option<ResolvedTraitImpl>> {
         self.packages()
             .find_trait_impl(*self, type_, trait_, knowns, error_level)
+    }
+
+    /// The trait impl declared at `scope_path`, if that is one.
+    pub fn trait_impl_by_scope(&self, scope_path: &ScopePath) -> Option<&'a TraitImpl> {
+        match self.packages().impl_by_scope(scope_path)? {
+            ImplRef::Trait(trait_impl) => Some(trait_impl),
+            ImplRef::Inherent(_) => None,
+        }
     }
 
     pub fn trait_impls_for_type(
