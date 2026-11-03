@@ -688,8 +688,8 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2-send"
-version = "1.0.106"
-source = "git+https://github.com/Riateche/proc-macro2.git?branch=send#4573cc1ad121249430ca441c06f3310088d7397a"
+version = "1.0.107"
+source = "git+https://github.com/Riateche/proc-macro2.git?branch=send#30598f2577dde7f3bda2937404d1245b23dc321c"
 dependencies = [
  "serde",
  "serde_rc",
@@ -707,8 +707,8 @@ dependencies = [
 
 [[package]]
 name = "quote-send"
-version = "1.0.45"
-source = "git+https://github.com/Riateche/quote.git?branch=send#5b64d9c77faeacc9826391e1ddbcd701e831b7f1"
+version = "1.0.47"
+source = "git+https://github.com/Riateche/quote.git?branch=send#857b33ab3e043b71d87b063a2dd055b0f45f98e0"
 dependencies = [
  "proc-macro2-send",
 ]
@@ -1000,8 +1000,8 @@ dependencies = [
 
 [[package]]
 name = "syn-send"
-version = "2.0.117"
-source = "git+https://github.com/Riateche/syn.git?branch=send#f442f730e89df6c400b06dc14ac2295da1357838"
+version = "3.0.9"
+source = "git+https://github.com/Riateche/syn.git?branch=send#852184f1f71b504a453c405ce978682be0fc0964"
 dependencies = [
  "proc-macro2-send",
  "quote-send",
