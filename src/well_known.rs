@@ -13,7 +13,7 @@ use {
 fn type_(path: &str) -> ScopePath {
     let tokens = parse_tokens("<built-in>", path).expect("invalid path");
     let mut path: syn::Path = syn::parse2(tokens).expect("invalid path");
-    let last = path.segments.pop().expect("empty path").into_value();
+    let last = path.segments.pop().expect("empty path");
 
     assert!(last.arguments.is_empty(), "unsupported path arguments");
     ScopePath::parse_std_module_path_from_syn(&path)
@@ -24,7 +24,7 @@ fn type_(path: &str) -> ScopePath {
 fn trait_(path: &str) -> TraitPath {
     let tokens = parse_tokens("<built-in>", path).expect("invalid path");
     let mut path: syn::Path = syn::parse2(tokens).expect("invalid path");
-    let last = path.segments.pop().expect("empty path").into_value();
+    let last = path.segments.pop().expect("empty path");
 
     assert!(last.arguments.is_empty(), "unsupported path arguments");
 

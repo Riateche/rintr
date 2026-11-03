@@ -59,7 +59,7 @@ pub fn expand_macros_in_item(item: &mut syn::Item) -> Result<()> {
         }
         syn::Item::Impl(item) => {
             expand_macros_in_generics(&mut item.generics)?;
-            if let Some((_, path, _)) = &mut item.trait_ {
+            if let Some((path, _)) = &mut item.trait_ {
                 expand_macros_in_path(path)?;
             }
             expand_macros_in_type(&mut item.self_ty)?;
@@ -170,7 +170,7 @@ pub fn expand_macros_in_type(type_: &mut syn::Type) -> Result<()> {
             expand_macros_in_type(&mut type_.elem)?;
             expand_macros_in_expression(&mut type_.len)?;
         }
-        syn::Type::BareFn(type_) => {
+        syn::Type::FnPtr(type_) => {
             if let Some(lifetimes) = &mut type_.lifetimes {
                 expand_macros_in_bound_lifetimes(lifetimes)?;
             }
@@ -303,9 +303,6 @@ pub fn expand_macros_in_expression(expr: &mut syn::Expr) -> Result<()> {
             expand_macros_in_expression(&mut expr.expr)?;
             for arm in &mut expr.arms {
                 expand_macros_in_pattern(&mut arm.pat)?;
-                if let Some((_, guard)) = &mut arm.guard {
-                    expand_macros_in_expression(guard)?;
-                }
                 expand_macros_in_expression(&mut arm.body)?;
             }
         }
@@ -380,7 +377,11 @@ pub fn expand_macros_in_signature(signature: &mut syn::Signature) -> Result<()> 
     expand_macros_in_generics(&mut signature.generics)?;
     for input in &mut signature.inputs {
         match input {
-            syn::FnArg::Receiver(receiver) => expand_macros_in_type(&mut receiver.ty)?,
+            syn::FnArg::Receiver(receiver) => {
+                if let syn::ReceiverKind::Typed(_, type_) = &mut receiver.kind {
+                    expand_macros_in_type(type_)?;
+                }
+            }
             syn::FnArg::Typed(pat_type) => {
                 expand_macros_in_pattern(&mut pat_type.pat)?;
                 expand_macros_in_type(&mut pat_type.ty)?;
@@ -414,6 +415,10 @@ pub fn expand_macros_in_pattern(pattern: &mut syn::Pat) -> Result<()> {
             }
         }
         syn::Pat::Paren(pattern) => expand_macros_in_pattern(&mut pattern.pat)?,
+        syn::Pat::Guard(pattern) => {
+            expand_macros_in_pattern(&mut pattern.pat)?;
+            expand_macros_in_expression(&mut pattern.guard)?;
+        }
         syn::Pat::Path(pattern) => {
             expand_macros_in_qself(&mut pattern.qself)?;
             expand_macros_in_path(&mut pattern.path)?;
@@ -533,13 +538,13 @@ pub fn expand_macros_in_generic_param(param: &mut syn::GenericParam) -> Result<(
             for bound in &mut param.bounds {
                 expand_macros_in_type_param_bound(bound)?;
             }
-            if let Some(default) = &mut param.default {
+            if let Some((_, default)) = &mut param.default {
                 expand_macros_in_type(default)?;
             }
         }
         syn::GenericParam::Const(param) => {
             expand_macros_in_type(&mut param.ty)?;
-            if let Some(default) = &mut param.default {
+            if let Some((_, default)) = &mut param.default {
                 expand_macros_in_expression(default)?;
             }
         }
@@ -579,7 +584,7 @@ pub fn expand_macros_in_path(path: &mut syn::Path) -> Result<()> {
             }
             syn::PathArguments::Parenthesized(arguments) => {
                 for input in &mut arguments.inputs {
-                    expand_macros_in_type(input)?;
+                    expand_macros_in_type(&mut input.ty)?;
                 }
                 expand_macros_in_return_type(&mut arguments.output)?;
             }

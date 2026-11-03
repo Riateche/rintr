@@ -122,7 +122,7 @@ fn override_fn(
         PathContext::Regular,
         ErrorLevel::Detailed,
     )?;
-    override_fn_in_scope(context, &parent_scope_path, &last.value().ident, f)
+    override_fn_in_scope(context, &parent_scope_path, &last.ident, f)
 }
 
 /// Replace the body of the function declared as `ident` in `scope`.

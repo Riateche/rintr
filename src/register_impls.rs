@@ -53,8 +53,8 @@ fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Re
     };
     context.scopes.scope_mut(impl_scope_path)?.self_type = Some(self_type.clone());
 
-    if let Some((negative, trait_path, _for)) = &item_impl.trait_ {
-        if let Some(negative) = negative {
+    if let Some((trait_path, _for)) = &item_impl.trait_ {
+        if let Some(negative) = &item_impl.modifiers.polarity {
             context.scopes.add_failed_impl(
                 &package_id,
                 Arc::clone(item_impl),

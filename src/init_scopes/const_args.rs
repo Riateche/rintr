@@ -42,7 +42,7 @@ pub fn prepare_const_args_in_type(
                 prepare_const_args_in_type(context, scope_path, type_)?;
             }
         }
-        syn::Type::BareFn(type_) => {
+        syn::Type::FnPtr(type_) => {
             for argument in &type_.inputs {
                 prepare_const_args_in_type(context, scope_path, &argument.ty)?;
             }
@@ -97,8 +97,8 @@ pub fn prepare_const_args_in_path(
                 prepare_const_args_in_generic_arguments(context, scope_path, arguments)?;
             }
             syn::PathArguments::Parenthesized(arguments) => {
-                for type_ in &arguments.inputs {
-                    prepare_const_args_in_type(context, scope_path, type_)?;
+                for argument in &arguments.inputs {
+                    prepare_const_args_in_type(context, scope_path, &argument.ty)?;
                 }
                 prepare_const_args_in_return_type(context, scope_path, &arguments.output)?;
             }
@@ -164,13 +164,13 @@ pub fn prepare_const_args_in_generics(
         match param {
             syn::GenericParam::Type(param) => {
                 prepare_const_args_in_bounds(context, scope_path, &param.bounds)?;
-                if let Some(default) = &param.default {
+                if let Some((_eq, default)) = &param.default {
                     prepare_const_args_in_type(context, scope_path, default)?;
                 }
             }
             syn::GenericParam::Const(param) => {
                 prepare_const_args_in_type(context, scope_path, &param.ty)?;
-                if let Some(default) = &param.default {
+                if let Some((_eq, default)) = &param.default {
                     prepare_const_arg(context, scope_path, default)?;
                 }
             }
@@ -197,8 +197,11 @@ pub fn prepare_const_args_in_signature(
     prepare_const_args_in_generics(context, fn_scope_path, &signature.generics)?;
     for argument in &signature.inputs {
         match argument {
+            // The shorthand `self` and `&self` name no type that could hold a const argument.
             syn::FnArg::Receiver(receiver) => {
-                prepare_const_args_in_type(context, fn_scope_path, &receiver.ty)?;
+                if let syn::ReceiverKind::Typed(_colon, type_) = &receiver.kind {
+                    prepare_const_args_in_type(context, fn_scope_path, type_)?;
+                }
             }
             syn::FnArg::Typed(argument) => {
                 prepare_const_args_in_type(context, fn_scope_path, &argument.ty)?;
@@ -276,6 +279,11 @@ pub fn prepare_const_args_in_pattern(
             }
         }
         syn::Pat::Paren(pattern) => {
+            prepare_const_args_in_pattern(context, scope_path, &pattern.pat)?;
+        }
+        // The guard is an expression: the match arm builds it, and that prepares its const
+        // arguments.
+        syn::Pat::Guard(pattern) => {
             prepare_const_args_in_pattern(context, scope_path, &pattern.pat)?;
         }
         syn::Pat::Reference(pattern) => {

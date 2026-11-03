@@ -327,11 +327,11 @@ pub fn build_expr(
                     spans: Arc::new(ClosureSpans {
                         full: span_of(expr),
                         move_: expr.capture.clone(),
-                        or1_token: expr.or1_token.clone(),
-                        or2_token: expr.or2_token.clone(),
+                        or1_token: expr.inputs_begin.clone(),
+                        or2_token: expr.inputs_end.clone(),
                         arguments: join_spans(
-                            &join_spans(&expr.or1_token.span, &expr.inputs.span()),
-                            &expr.or2_token.span,
+                            &join_spans(&expr.inputs_begin.span, &expr.inputs.span()),
+                            &expr.inputs_end.span,
                         ),
                         return_type: match &expr.output {
                             // TODO: refine to last expression span
@@ -498,16 +498,19 @@ pub fn build_expr(
                 let scope = context
                     .scopes
                     .add_unnamed_scope(scope_path, UnnamedScopeKind::MatchArm)?;
-                prepare_const_args_in_pattern(context, &scope, &arm.pat)?;
+                // `syn` parses an arm's `if` guard as part of its pattern.
+                let (pat, guard) = match &arm.pat {
+                    syn::Pat::Guard(pat) => (&*pat.pat, Some(&pat.guard)),
+                    pat => (pat, None),
+                };
+                prepare_const_args_in_pattern(context, &scope, pat)?;
                 arms.push(Arm {
                     span: span_of(arm),
-                    pat: Arc::new(arm.pat.clone()),
+                    pat: Arc::new(pat.clone()),
                     // The guard sees the pattern's bindings, so it belongs to the arm scope
                     // just as the body does.
-                    guard: arm
-                        .guard
-                        .as_ref()
-                        .map(|(_if, guard)| build_expr(context, &scope, guard))
+                    guard: guard
+                        .map(|guard| build_expr(context, &scope, guard))
                         .transpose()?,
                     body: build_expr(context, &scope, &arm.body)?,
                     scope,

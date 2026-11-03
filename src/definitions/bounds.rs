@@ -186,7 +186,7 @@ fn parse_requirements_with_implicit_sized(
                     PathContext::Regular,
                     None,
                 )?;
-                if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+                if bound.maybe.is_some() {
                     ensure!(
                         !traits.is_empty() && traits.iter().all(is_sized_trait),
                         Error::new(
@@ -462,6 +462,7 @@ pub fn parse_type_param(
     error_level: ErrorLevel,
 ) -> Result<Vec<Bound>> {
     let syn_type = syn::Type::Path(syn::TypePath {
+        attrs: Vec::new(),
         qself: None,
         path: syn::Path {
             leading_colon: None,

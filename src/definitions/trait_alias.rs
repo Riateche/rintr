@@ -189,7 +189,7 @@ impl TraitAliasDefinition {
                 continue;
             };
             // Auto trait opt-out (e.g. `?Sized`) is not supported yet.
-            if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+            if bound.maybe.is_some() {
                 continue;
             }
             ensure!(

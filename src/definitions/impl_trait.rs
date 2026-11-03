@@ -84,6 +84,7 @@ fn replace_in_place(type_: &mut syn::Type, found: &mut Vec<syn::TypeImplTrait>) 
             let ident = impl_trait_param_ident(found.len(), impl_trait.impl_token.span.clone());
             found.push(impl_trait.clone());
             *type_ = syn::Type::Path(syn::TypePath {
+                attrs: Vec::new(),
                 qself: None,
                 path: ident.into(),
             });
@@ -147,9 +148,10 @@ fn contains_impl_trait(type_: &syn::Type) -> bool {
                                 _ => false,
                             })
                         }
-                        syn::PathArguments::Parenthesized(arguments) => {
-                            arguments.inputs.iter().any(contains_impl_trait)
-                        }
+                        syn::PathArguments::Parenthesized(arguments) => arguments
+                            .inputs
+                            .iter()
+                            .any(|argument| contains_impl_trait(&argument.ty)),
                     })
         }
         // `impl Trait` cannot appear in the remaining positions: not in the signature of a
@@ -176,5 +178,10 @@ fn generic_arguments_mut(
             syn::GenericArgument::AssocType(assoc) => Some(&mut assoc.ty),
             _ => None,
         })
-        .chain(parenthesized.into_iter().flatten())
+        .chain(
+            parenthesized
+                .into_iter()
+                .flatten()
+                .map(|argument| &mut argument.ty),
+        )
 }

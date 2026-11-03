@@ -279,8 +279,12 @@ impl Pattern {
                 syn::Pat::TupleStruct(pattern) => {
                     parse_tuple_struct_pattern(pattern.clone(), context)?
                 }
+                // A match arm takes its guard apart before it gets here.
+                syn::Pat::Guard(_) => {
+                    bail!(ErrorLevel::Detailed, "unexpected guard pattern");
+                }
                 syn::Pat::Macro(_) | syn::Pat::Verbatim(_) | _ => {
-                    bail!(unsupported(&syn_repr, "pattern", context.error_level))
+                    bail!(unsupported(&syn_repr, "pattern", context.error_level));
                 }
             },
             type_: Type::Unknown(context.create_unknown_type()),

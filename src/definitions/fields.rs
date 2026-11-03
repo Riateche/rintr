@@ -4,7 +4,7 @@ use {
     crate::{
         bail,
         definitions::{Knowns, SubstitutionContext},
-        error::{Context, ErrorLevel, Result, WithErrSpan},
+        error::{Context, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::MemoryRef,
         layout::FieldMemoryLayout,
         packages::Definitions,
@@ -284,6 +284,9 @@ impl FieldDefinition {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        if let Some((_eq, default)) = &item.default {
+            bail!(unsupported(default, "default field value", error_level));
+        }
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
