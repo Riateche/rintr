@@ -32,6 +32,8 @@ pub fn prepare_const_args_in_type(
         }
         syn::Type::Group(type_) => prepare_const_args_in_type(context, scope_path, &type_.elem)?,
         syn::Type::Paren(type_) => prepare_const_args_in_type(context, scope_path, &type_.elem)?,
+        // The pattern's bounds are not evaluated, so only the inner type matters.
+        syn::Type::Pattern(type_) => prepare_const_args_in_type(context, scope_path, &type_.ty)?,
         syn::Type::Ptr(type_) => prepare_const_args_in_type(context, scope_path, &type_.elem)?,
         syn::Type::Reference(type_) => {
             prepare_const_args_in_type(context, scope_path, &type_.elem)?;

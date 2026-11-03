@@ -19,7 +19,6 @@ use {
         instantiations::FunctionBodyInstantiation,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
-        parser::ItemFnNoBody,
         path_resolver::PathContext,
         scope_path::{ScopePath, ScopePathComponent},
         scoped::{self, ClosureSpans},
@@ -67,11 +66,6 @@ pub enum FunctionItemKind {
         #[debug(skip)]
         Arc<syn::TraitItemFn>,
     ),
-    NoBody(
-        #[serde(with = "serde_rc")]
-        #[debug(skip)]
-        Arc<ItemFnNoBody>,
-    ),
 }
 
 impl FunctionItemKind {
@@ -80,7 +74,6 @@ impl FunctionItemKind {
             FunctionItemKind::Regular(item) => &item.sig,
             FunctionItemKind::Foreign(item) => &item.sig,
             FunctionItemKind::Associated(item) => &item.sig,
-            FunctionItemKind::NoBody(item) => &item.sig,
             FunctionItemKind::TraitDefault(item) => &item.sig,
         }
     }
@@ -93,10 +86,10 @@ impl FunctionItemKind {
     /// The function's body, for the kinds that have one.
     pub fn block(&self) -> Option<&syn::Block> {
         match self {
-            FunctionItemKind::Regular(item) => Some(&item.block),
+            FunctionItemKind::Regular(item) => item.block.as_deref(),
             FunctionItemKind::Associated(item) => Some(&item.block),
             FunctionItemKind::TraitDefault(item) => item.default.as_ref(),
-            FunctionItemKind::Foreign(_) | FunctionItemKind::NoBody(_) => None,
+            FunctionItemKind::Foreign(_) => None,
         }
     }
 
@@ -105,7 +98,6 @@ impl FunctionItemKind {
             FunctionItemKind::Regular(item) => &item.attrs,
             FunctionItemKind::Foreign(item) => &item.attrs,
             FunctionItemKind::Associated(item) => &item.attrs,
-            FunctionItemKind::NoBody(item) => &item.attrs,
             FunctionItemKind::TraitDefault(item) => &item.attrs,
         }
     }
@@ -374,6 +366,10 @@ impl FunctionDefinition {
         let params = Parameters::new(params, bounds);
         let fn_type = FnType::new(arguments, return_type);
         let implementation = match item {
+            // A bodiless declaration of a compiler intrinsic: `fn abort() -> !;`.
+            FunctionItemKind::Regular(item) if item.block.is_none() => {
+                FunctionImplementation::NoBody(item.clone())
+            }
             FunctionItemKind::Regular(_)
             | FunctionItemKind::Associated { .. }
             | FunctionItemKind::TraitDefault { .. } => {
@@ -381,9 +377,7 @@ impl FunctionDefinition {
                     FunctionItemKind::Regular(item) => item.clone().into(),
                     FunctionItemKind::Associated(item) => item.clone().into(),
                     FunctionItemKind::TraitDefault(item) => item.clone().into(),
-                    FunctionItemKind::Foreign(_) | FunctionItemKind::NoBody(_) => {
-                        unreachable!()
-                    }
+                    FunctionItemKind::Foreign(_) => unreachable!(),
                 };
                 let input = FunctionAnalysisInput::new(
                     syn_repr,
@@ -397,7 +391,6 @@ impl FunctionDefinition {
                 FunctionImplementation::Regular(input)
             }
             FunctionItemKind::Foreign(item) => FunctionImplementation::Foreign(item.clone()),
-            FunctionItemKind::NoBody(item) => FunctionImplementation::NoBody(item.clone()),
         };
 
         Ok(FunctionDefinition(Arc::new(FunctionDefinitionInner {
@@ -1060,10 +1053,11 @@ pub enum FunctionImplementation {
         #[debug(skip)]
         Arc<syn::ForeignItemFn>,
     ),
+    /// A bodiless declaration of a compiler intrinsic: `fn abort() -> !;`.
     NoBody(
         #[serde(with = "serde_rc")]
         #[debug(skip)]
-        Arc<ItemFnNoBody>,
+        Arc<syn::ItemFn>,
     ),
 }
 

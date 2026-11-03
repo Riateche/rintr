@@ -1903,15 +1903,15 @@ fn associated_function_with_no_matching_trait_impl() {
             │
             ├─[ core.rs:999:9 ]
             │
-            │         impl<T> From<NonZero<T>> for T where T: ZeroablePrimitive {
+            │         impl<T> const From<NonZero<T>> for T where T: ZeroablePrimitive {
             │         ──┬─
             │           ╰─── this `impl` is not applicable: trait mismatch after substitution: looking for `core::convert::From<bool>`, got `core::convert::From<core::num::nonzero::NonZero<crate::S>>`
             │
-            │     impl<T> From<T> for T {
+            │     impl<T> const From<T> for T {
             │     ──┬─
             │       ╰─── this `impl` is not applicable (cannot infer generic params)
             │
-            │     impl<T> From<!> for T {
+            │     impl<T> const From<!> for T {
             │     ──┬─
             │       ╰─── this `impl` is not applicable: trait mismatch after substitution: looking for `core::convert::From<bool>`, got `core::convert::From<!>`
     ────────╯

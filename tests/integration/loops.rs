@@ -1536,9 +1536,9 @@ fn for_loop_over_non_iterator() {
             │
             ├─[ core.rs:999:9 ]
             │
-            │             impl<I: Iterator> IntoIterator for I {
-            │                     ────┬───
-            │                         ╰───── trait bound introduced here
+            │             impl<I: [const] Iterator> const IntoIterator for I {
+            │                     ────────┬───────
+            │                             ╰───────── trait bound introduced here
             │
             ├─[ main.rs:2:14 ]
             │

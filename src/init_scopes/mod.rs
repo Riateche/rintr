@@ -24,7 +24,6 @@ use {
             ValueNamespaceItem, ValueNamespaceItemKind, Visibility,
         },
         packages::ItemGraph,
-        parser::{ItemFnNoBody, NightlyMacroItem},
         path_resolver::{PathContext, resolve_path_as_module},
         scope::{Scope, UnnamedScopeKind},
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
@@ -735,50 +734,23 @@ fn init_scopes_for_non_impl_item(
                     .add_pending_import_scope(scope_path.clone());
             }
         }
-        syn::Item::Verbatim(tokens) => {
-            if let Ok(macro_item) = syn::parse2::<NightlyMacroItem>(tokens.clone()) {
-                let visibility = parse_visibility(
-                    ItemGraph::new(&context.scopes),
-                    scope_path,
-                    &macro_item.vis,
-                    ErrorLevel::Detailed,
-                )?;
-                tracing::trace!("registering macro {} in {}", macro_item.ident, scope_path);
-                context.scopes.scope_mut(scope_path)?.macro_namespace.add(
-                    &macro_item.ident,
-                    MacroNamespaceItem {
-                        visibility,
-                        is_macro_rules_item: false,
-                        parent_scope: scope_path.clone(),
-                        ident: macro_item.ident.clone(),
-                    },
-                )?;
-            } else if let Ok(fn_no_body) = syn::parse2::<ItemFnNoBody>(tokens.clone()) {
-                let fn_scope_path = context.scopes.add_scope(
-                    scope_path,
-                    ScopePathComponent::Function(fn_no_body.sig.ident.clone()),
-                )?;
-                let generics =
-                    register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &fn_no_body.sig)?;
-                let visibility = parse_visibility(
-                    ItemGraph::new(&context.scopes),
-                    scope_path,
-                    &fn_no_body.vis,
-                    ErrorLevel::Detailed,
-                )?;
-                context.scopes.scope_mut(scope_path)?.value_namespace.add(
-                    &fn_no_body.sig.ident,
-                    ValueNamespaceItem {
-                        visibility,
-                        kind: ValueNamespaceItemKind::Function(FunctionItem::new(
-                            fn_scope_path,
-                            generics,
-                            Arc::new(fn_no_body.clone()),
-                            None,
-                        )),
-                    },
-                )?;
-            }
+        syn::Item::Macro2(item) => {
+            let visibility = parse_visibility(
+                ItemGraph::new(&context.scopes),
+                scope_path,
+                &item.vis,
+                ErrorLevel::Detailed,
+            )?;
+            tracing::trace!("registering macro {} in {}", item.ident, scope_path);
+            context.scopes.scope_mut(scope_path)?.macro_namespace.add(
+                &item.ident,
+                MacroNamespaceItem {
+                    visibility,
+                    is_macro_rules_item: false,
+                    parent_scope: scope_path.clone(),
+                    ident: item.ident.clone(),
+                },
+            )?;
         }
         other => warn!(?other, "unknown item"),
     }

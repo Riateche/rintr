@@ -41,7 +41,9 @@ pub fn expand_macros_in_item(item: &mut syn::Item) -> Result<()> {
         syn::Item::ExternCrate(_) => {}
         syn::Item::Fn(item) => {
             expand_macros_in_signature(&mut item.sig)?;
-            expand_macros_in_block(&mut item.block)?;
+            if let Some(block) = &mut item.block {
+                expand_macros_in_block(block)?;
+            }
         }
         syn::Item::ForeignMod(item) => {
             for item in &mut item.items {
@@ -191,6 +193,7 @@ pub fn expand_macros_in_type(type_: &mut syn::Type) -> Result<()> {
         }
         syn::Type::Never(_) => {}
         syn::Type::Paren(type_) => expand_macros_in_type(&mut type_.elem)?,
+        syn::Type::Pattern(type_) => expand_macros_in_type(&mut type_.ty)?,
         syn::Type::Path(type_) => {
             expand_macros_in_qself(&mut type_.qself)?;
             expand_macros_in_path(&mut type_.path)?;
