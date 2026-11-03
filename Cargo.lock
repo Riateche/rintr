@@ -812,7 +812,6 @@ dependencies = [
  "fs-err",
  "postcard",
  "proc-macro2-send",
- "regex",
  "syn-send",
 ]
 
@@ -1001,7 +1000,7 @@ dependencies = [
 [[package]]
 name = "syn-send"
 version = "3.0.9"
-source = "git+https://github.com/Riateche/syn.git?branch=send#852184f1f71b504a453c405ce978682be0fc0964"
+source = "git+https://github.com/Riateche/syn.git?branch=send#b611b7ed2e336b4d8103c61ca3dc8e8d9ba84ec2"
 dependencies = [
  "proc-macro2-send",
  "quote-send",

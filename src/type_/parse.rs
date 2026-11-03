@@ -94,6 +94,17 @@ pub fn syn_type_to_type(
             unknown_factory,
             error_level,
         ),
+        // `u32 is 1..` is a `u32` restricted to a range. The restriction only
+        // gives the type a niche, which is not modelled, so it is just the inner type.
+        syn::Type::Pattern(pattern) => syn_type_to_type(
+            context,
+            scope_path,
+            &pattern.ty,
+            path_context,
+            knowns,
+            unknown_factory,
+            error_level,
+        ),
         syn::Type::Reference(reference) => {
             let target = syn_type_to_type(
                 context,
