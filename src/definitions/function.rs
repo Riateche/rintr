@@ -14,7 +14,7 @@ use {
             trait_impl::most_specific_impl,
         },
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         execution,
         instantiations::FunctionBodyInstantiation,
         package_id::CORE_PACKAGE_ID,
@@ -326,7 +326,7 @@ impl FunctionDefinition {
                     syn::FnArg::Typed(pat_type) => {
                         replace_impl_trait(&pat_type.ty, &mut impl_traits)
                     }
-                    syn::FnArg::Receiver(receiver) => Cow::Borrowed(&*receiver.ty),
+                    syn::FnArg::Receiver(receiver) => receiver_type(receiver, error_level)?,
                 };
                 syn_type_to_type(
                     context,
@@ -1164,4 +1164,30 @@ fn map_fn_params_to_trait_fn_params(
         mapping.insert_param_mapping(param.clone(), value.clone());
     }
     Ok(mapping)
+}
+
+/// The type of a method's `self` argument: written out after `self:`, or the `Self` or
+/// `&'a mut Self` that the shorthand `self` or `&'a mut self` stands for.
+fn receiver_type(receiver: &syn::Receiver, error_level: ErrorLevel) -> Result<Cow<'_, syn::Type>> {
+    let self_type = || {
+        syn::Type::Path(syn::TypePath {
+            attrs: Vec::new(),
+            qself: None,
+            path: Ident::new("Self", receiver.self_token.span.clone()).into(),
+        })
+    };
+    Ok(match &receiver.kind {
+        syn::ReceiverKind::Value => Cow::Owned(self_type()),
+        syn::ReceiverKind::Reference(and_token, lifetime, mutability) => {
+            Cow::Owned(syn::Type::Reference(syn::TypeReference {
+                attrs: Vec::new(),
+                and_token: and_token.clone(),
+                lifetime: lifetime.clone(),
+                mutability: mutability.clone(),
+                elem: Box::new(self_type()),
+            }))
+        }
+        syn::ReceiverKind::Typed(_colon, type_) => Cow::Borrowed(&**type_),
+        _ => bail!(unsupported(receiver, "receiver", error_level)),
+    })
 }

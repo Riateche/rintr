@@ -116,14 +116,18 @@ pub fn syn_type_to_type(
                 unknown_factory,
                 error_level,
             )?;
-            Ok(PointerType::new(target, type_.mutability.is_some()).into())
+            Ok(PointerType::new(
+                target,
+                matches!(type_.mutability, syn::PointerMutability::Mut(_)),
+            )
+            .into())
         }
         // A function pointer. `unsafe`, `extern "C"` and a `for<'a>` binder change nothing
         // a `FnType` can hold: the value is an address either way, and calling through it
         // reaches the definition that address names, not this signature. `...` is the one
         // part that cannot be dropped silently -- a variadic takes its arguments outside the
         // signature, so a `FnType` would misdescribe the call.
-        syn::Type::BareFn(type_) => {
+        syn::Type::FnPtr(type_) => {
             if let Some(variadic) = &type_.variadic {
                 return Err(unsupported(
                     variadic,
@@ -215,7 +219,7 @@ fn syn_trait_object_to_type(
         if bound.lifetimes.is_some() {
             return Err(unsupported(bound, "for<> trait bound", error_level));
         }
-        if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)) {
+        if bound.maybe.is_some() {
             // `dyn Trait + ?Sized`: a trait object is never sized, so nothing to record.
             continue;
         }
@@ -235,7 +239,7 @@ fn syn_trait_object_to_type(
             None,
         )?;
         for trait_ in traits {
-            if trait_.trait_().syn_item().auto_token.is_some() {
+            if trait_.trait_().syn_item().modifiers.auto_token.is_some() {
                 continue;
             }
             if let Some((first, _)) = &principal {

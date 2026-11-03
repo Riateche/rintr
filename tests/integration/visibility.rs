@@ -17,7 +17,7 @@ fn invalid_visibility_pub_empty() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
        │
      1 │ pub() fn x() {}
@@ -38,7 +38,7 @@ fn invalid_visibility_no_in_regular_ident() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
        │
      1 │ pub(abc) fn x() {}
@@ -60,7 +60,7 @@ fn invalid_visibility_no_in_regular_ident_existing_module_above() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:2:4 ]
        │
      2 │ pub(abc) fn x() {}
@@ -82,7 +82,7 @@ fn invalid_visibility_no_in_regular_ident_existing_module_below() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
        │
      1 │ pub(abc) fn x() {}
@@ -104,7 +104,7 @@ fn invalid_visibility_pub_Self() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
        │
      1 │ pub(Self) fn x() {}
@@ -211,7 +211,7 @@ fn invalid_visibility_pub_super_super() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
        │
      1 │ pub(super::super) fn x() {}
@@ -236,7 +236,7 @@ fn invalid_visibility_pub_no_in_super_super() {
         }
         "#,
         @"
-    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `trait`, `auto`, `impl`, `default`, `macro`
+    Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:3:12 ]
        │
      3 │         pub(super::super) fn x() {}

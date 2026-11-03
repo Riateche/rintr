@@ -72,7 +72,7 @@ pub fn init_scopes_for_item(
             // Under the impl's own scope: that is where impl registration resolves these.
             prepare_const_args_in_generics(context, &scope, &item.generics)?;
             prepare_const_args_in_type(context, &scope, &item.self_ty)?;
-            if let Some((_negative, trait_path, _for)) = &item.trait_ {
+            if let Some((trait_path, _for)) = &item.trait_ {
                 prepare_const_args_in_path(context, &scope, trait_path)?;
             }
             let mut items = scoped::AssociatedItems::default();
@@ -870,7 +870,7 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
                 let param = TypeParameter::new(
                     scope.path.clone(),
                     param.ident.clone(),
-                    param.default.clone(),
+                    param.default.as_ref().map(|(_eq, default)| default.clone()),
                 );
                 output.push(param.into());
             }
@@ -879,7 +879,7 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
                     scope.path.clone(),
                     param.ident.clone(),
                     param.ty.clone(),
-                    param.default.clone(),
+                    param.default.as_ref().map(|(_eq, default)| default.clone()),
                 );
                 output.push(param.into());
             }

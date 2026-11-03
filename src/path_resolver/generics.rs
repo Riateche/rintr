@@ -77,7 +77,7 @@ pub fn parse_params(
                     ctx.interpreter
                         .require_definitions(ctx.path, ctx.error_level)?,
                     ctx.original_scope_path,
-                    argument,
+                    &argument.ty,
                     ctx.path_context,
                     ctx.knowns,
                     ctx.unknown_factory.as_deref_mut(),

@@ -161,11 +161,11 @@ impl TraitImpl {
             None,
             error_level,
         )?;
-        let (negative, trait_path, _for) = item
+        let (trait_path, _for) = item
             .trait_
             .as_ref()
             .context(error_level, "expected trait impl")?;
-        if negative.is_some() {
+        if item.modifiers.polarity.is_some() {
             bail!(error_level, "unsupported negative trait impl");
         }
         // TODO: provide trait impl bounds?
@@ -1137,11 +1137,17 @@ impl ResolvedTraitImpl {
     /// declares that item `default`.
     pub fn is_default_item(&self, ident: &Ident) -> bool {
         let syn_item = self.syn_item();
-        syn_item.defaultness.is_some()
+        syn_item.modifiers.defaultness.is_some()
             || syn_item.items.iter().any(|item| match item {
-                syn::ImplItem::Fn(item) => item.sig.ident == *ident && item.defaultness.is_some(),
-                syn::ImplItem::Const(item) => item.ident == *ident && item.defaultness.is_some(),
-                syn::ImplItem::Type(item) => item.ident == *ident && item.defaultness.is_some(),
+                syn::ImplItem::Fn(item) => {
+                    item.sig.ident == *ident && item.modifiers.defaultness.is_some()
+                }
+                syn::ImplItem::Const(item) => {
+                    item.ident == *ident && item.modifiers.defaultness.is_some()
+                }
+                syn::ImplItem::Type(item) => {
+                    item.ident == *ident && item.modifiers.defaultness.is_some()
+                }
                 _ => false,
             })
     }
