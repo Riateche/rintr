@@ -327,25 +327,20 @@ fn shared_reference_where_mutable_expected() {
     );
 }
 
+/// The other direction is a coercion: a `&mut` is accepted where a `&` is expected.
 #[test]
 fn mutable_reference_where_shared_expected() {
-    assert_error!(
+    assert_output(
         r#"
-        fn f(x: &u32) {}
+        fn f(x: &u32) -> u32 {
+            *x
+        }
         fn main() {
             let mut a = 1_u32;
-            f(&mut a);
+            println!("{}", f(&mut a));
         }
         "#,
-        @"
-    Error: type mismatch: expected `&u32`, provided `&mut u32`
-       ╭─[ main.rs:4:7 ]
-       │
-     4 │     f(&mut a);
-       │       ───┬──
-       │          ╰──── type mismatch
-    ───╯
-    "
+        "1",
     );
 }
 

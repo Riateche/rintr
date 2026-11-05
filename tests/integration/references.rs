@@ -645,3 +645,91 @@ fn return_coerces_to_pointer() {
         ",
     );
 }
+
+/// A `&mut T` is accepted where a `&T` is expected, at every coercion site, and stays
+/// usable afterwards: what is passed on is a shared reborrow of the referent, not the
+/// reference itself.
+#[test]
+fn mutable_reference_coerces_to_shared() {
+    assert_output(
+        r#"
+        fn read(p: &u32) -> u32 {
+            *p
+        }
+        fn shared(r: &mut u32) -> &u32 {
+            r
+        }
+        fn generic<T: Copy>(p: &T) -> T {
+            *p
+        }
+        fn main() {
+            let mut x = 1u32;
+            let r = &mut x;
+            println!("{}", read(r));
+            *r += 1;
+            println!("{}", read(r));
+            let s: &u32 = r;
+            println!("{}", *s);
+            println!("{}", *shared(r));
+            println!("{}", generic(r));
+            let mut y = 5u32;
+            let mut a: &u32 = &0u32;
+            a = &mut y;
+            println!("{}", *a);
+            println!("{}", read(&mut 7));
+        }
+        "#,
+        "
+        1
+        2
+        2
+        2
+        2
+        5
+        7
+        ",
+    );
+}
+
+/// Dropping `mut` combines with deref coercion: `&mut Vec<T>` reaches `&[T]`, `&mut String`
+/// reaches `&str`, and `&mut &mut T` reaches `&T`.
+#[test]
+fn mutable_reference_coerces_to_shared_through_deref() {
+    assert_output(
+        r#"
+        use alloc::{string::String, vec::Vec};
+        fn slice(s: &[u8]) -> usize {
+            s.len()
+        }
+        fn text(s: &str) -> usize {
+            s.len()
+        }
+        fn read(p: &u32) -> u32 {
+            *p
+        }
+        fn main() {
+            let mut v = Vec::new();
+            v.push(1u8);
+            let m = &mut v;
+            println!("{}", slice(m));
+            m.push(2);
+            println!("{}", slice(m));
+            let mut s = String::new();
+            println!("{}", text(&mut s));
+            let mut array = [1u8, 2, 3];
+            println!("{}", slice(&mut array));
+            let mut x = 4u32;
+            let mut y = &mut x;
+            let nested = &mut y;
+            println!("{}", read(nested));
+        }
+        "#,
+        "
+        1
+        2
+        0
+        3
+        4
+        ",
+    );
+}

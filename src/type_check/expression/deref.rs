@@ -334,6 +334,26 @@ pub fn coerce_reborrow(provided: &Expression) -> Option<Expression> {
     Some(Expression::new_reference(deref, true))
 }
 
+/// `r` -> `&*r`: a `&mut T` read as a `&T`.
+///
+/// A fresh borrow of the referent rather than the reference itself:
+/// moving `r` would leave it unusable afterwards.
+fn shared_reborrow(provided: &Expression, provided_ref: &RefType) -> Expression {
+    let span = provided.span.clone();
+    let deref = Expression {
+        type_: provided_ref.target().clone(),
+        span: span.clone(),
+        kind: UnaryExpression {
+            base: Box::new(provided.clone()),
+            is_mutable_place: false,
+            op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+            span: span.clone(),
+        }
+        .into(),
+    };
+    Expression::new_reference(deref, false)
+}
+
 /// Coerce `provided` to a raw pointer:
 /// * from `&T` to `*const T`
 /// * from `&mut T` to `*mut T` or `*const T`
@@ -509,7 +529,8 @@ pub fn coerce_unsize_to_dyn(
     }))
 }
 
-/// Coerce `provided` from `&A` to `&B`, where `A` dereferences to `B`.
+/// Coerce `provided` from `&A` to `&B`, where `A` dereferences to `B`, or from `&mut A`
+/// to `&B`.
 ///
 /// Returns the rewritten expression, or `None` when coercion to expected type is not possible.
 ///
@@ -517,18 +538,16 @@ pub fn coerce_unsize_to_dyn(
 /// `Deref::deref(provided)` (or `DerefMut` if target reference is mutable).
 /// If coercion from `&&T` to `&T` is needed, it returns `*provided`.
 /// It can also apply multiple coercions in sequence.
+///
+/// A `&mut` reaching a `&` is first reborrowed as shared, `&*provided`, and any deref steps
+/// start from there: `&mut T` -> `&T` is that reborrow alone, and `&mut Vec<T>` -> `&[T]`
+/// hands `Deref::deref` the shared reference it takes.
 pub fn coerce_deref(
     context: &mut AnalysisContext<'_>,
     provided: &Expression,
     expected: &Type,
 ) -> Result<Option<Expression>> {
-    // Both sides have to be settled. Coercing against a type still being inferred would
-    // commit to a rewrite that a later iteration could contradict, and there would be no
-    // way back: the argument has already been replaced.
-    if provided.type_ == *expected
-        || provided.type_.has_inference_variables()
-        || expected.has_inference_variables()
-    {
+    if provided.type_ == *expected {
         return Ok(None);
     }
     let (Type::Ref(provided_ref), Type::Ref(expected_ref)) = (&provided.type_, expected) else {
@@ -536,6 +555,29 @@ pub fn coerce_deref(
     };
     // A shared reference never yields a mutable one.
     if expected_ref.is_mutable() && !provided_ref.is_mutable() {
+        return Ok(None);
+    }
+    let weakens = provided_ref.is_mutable() && !expected_ref.is_mutable();
+    // Both sides have to be settled. Coercing against a type still being inferred would
+    // commit to a rewrite that a later iteration could contradict, and there would be no
+    // way back: the argument has already been replaced.
+    //
+    // The shared reborrow is the exception: whatever the pointees turn out to be, a `&mut`
+    // reaching a `&` goes through it first, so it can never be contradicted. It is still
+    // held back while the site waits for the types to settle -- the caller equalizes right
+    // after a coercion, which would pin the pointees together before a deref could be
+    // found -- unless the pointee is a literal still choosing its type, which never derefs:
+    // waiting would only let it fall back to `i32` first, and `f(&mut 1)` for
+    // `fn f(_: &u32)` needs the `u32`. `f(r)` for `fn f<T>(_: &T)` needs the reborrow too.
+    // Any deref still to come is found from the `&` it leaves, on a later round.
+    if provided.type_.has_inference_variables() || expected.has_inference_variables() {
+        let literal_pointee = matches!(
+            provided_ref.target(),
+            Type::Numeric(numeric) if numeric.is_unknown()
+        );
+        if weakens && (literal_pointee || !context.may_still_coerce(expected, &provided.type_)) {
+            return Ok(Some(shared_reborrow(provided, provided_ref)));
+        }
         return Ok(None);
     }
     let mutable = expected_ref.is_mutable();
@@ -556,12 +598,15 @@ pub fn coerce_deref(
         steps.push(step);
     }
     if steps.is_empty() {
-        // The pointees already agree, so the two types differ only in mutability. That
-        // is `&mut T` -> `&T`, which is a different coercion and not one we perform.
-        return Ok(None);
+        // The pointees already agree, so the two types differ only in mutability.
+        return Ok(weakens.then(|| shared_reborrow(provided, provided_ref)));
     }
 
-    let mut expression = provided.clone();
+    let mut expression = if weakens {
+        shared_reborrow(provided, provided_ref)
+    } else {
+        provided.clone()
+    };
     for step in &steps {
         // Every step keeps the value behind a reference, so the type gained is `&Target`
         // rather than the `Target` a `*` would produce.
@@ -571,16 +616,30 @@ pub fn coerce_deref(
         let span = expression.span.clone();
         expression = match &step.kind {
             // `&&T` -> `&T`: plain dereference.
-            DerefKind::Builtin => Expression {
-                type_,
-                span: span.clone(),
-                kind: ExpressionKind::Unary(UnaryExpression {
-                    base: Box::new(expression),
-                    is_mutable_place: mutable,
-                    op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+            DerefKind::Builtin => {
+                let Type::Ref(outer) = &expression.type_ else {
+                    return Ok(None);
+                };
+                // The reference found behind the outer one, as it is: `&mut T` for
+                // `&&mut T`, which a shared result reads through a reborrow.
+                let inner = outer.target().clone();
+                let deref = Expression {
+                    type_: inner.clone(),
                     span: span.clone(),
-                }),
-            },
+                    kind: ExpressionKind::Unary(UnaryExpression {
+                        base: Box::new(expression),
+                        is_mutable_place: mutable,
+                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+                        span: span.clone(),
+                    }),
+                };
+                match &inner {
+                    Type::Ref(inner_ref) if inner_ref.is_mutable() && !mutable => {
+                        shared_reborrow(&deref, inner_ref)
+                    }
+                    _ => Expression { type_, ..deref },
+                }
+            }
             DerefKind::Trait { method, .. } => {
                 let call = CallExpression::from_method(
                     method,
