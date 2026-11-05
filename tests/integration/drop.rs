@@ -2173,3 +2173,84 @@ fn labeled_block_break_drops_locals() {
         ",
     );
 }
+
+/// A tuple is `Copy` only when every field is, and so is anything built on it, such as an
+/// `Option` of one. Taken as `Copy`, moving the value would leave the original behind to be
+/// dropped as well.
+#[test]
+fn move_enum_of_tuple_with_drop() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let a: Option<(u8, S)> = Some((0, S(1)));
+            drop(a);
+            let b: Result<(S,), ()> = Ok((S(2),));
+            let c = b;
+            let d = c;
+            println!("{}", 0);
+        }
+        "#,
+        "
+        1
+        0
+        2
+        ",
+    );
+}
+
+/// The other side of the same rule: a tuple of `Copy` fields keeps an `Option` of it `Copy`.
+#[test]
+fn copy_enum_of_copy_tuple() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = Some(((1u8, true), (2u16, 3u32)));
+            let b = a;
+            println!("{}", a);
+            println!("{}", b);
+        }
+        "#,
+        "
+        Some(((1, true), (2, 3)))
+        Some(((1, true), (2, 3)))
+        ",
+    );
+}
+
+#[test]
+fn use_of_moved_enum_of_tuple() {
+    assert_error!(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let a = Some((0u8, S(1)));
+            let b = a;
+            let c = a;
+        }
+        "#,
+        @"
+    Error: attempt to use binding `a` without initializing it
+        ╭─[ main.rs:12:13 ]
+        │
+     12 │     let c = a;
+        │             ┬
+        │             ╰── uninitialized
+    ────╯
+    "
+    );
+}

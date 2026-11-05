@@ -585,9 +585,13 @@ pub fn verify_bound(
     }
 
     // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
-    // so there is no impl to find.
-    if (trait_ == &WELL_KNOWN.traits.copy || trait_ == &WELL_KNOWN.traits.clone) && type_.is_tuple()
+    // so there is no impl to find: a tuple has them when every field does.
+    if (trait_ == &WELL_KNOWN.traits.copy || trait_ == &WELL_KNOWN.traits.clone)
+        && let Some(tuple) = type_.as_tuple()
     {
+        for field in tuple.fields() {
+            verify_bound(context, field, trait_instance, span)?;
+        }
         return Ok(());
     }
 
