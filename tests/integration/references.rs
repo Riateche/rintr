@@ -212,7 +212,6 @@ fn mutable_and_immutable_reference() {
 }
 
 #[test]
-#[ignore]
 fn double_mutable_reference_in_scopes() {
     assert_output(
         r#"
