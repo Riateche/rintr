@@ -203,6 +203,18 @@ impl fmt::Display for IntegerType {
 }
 
 impl IntegerType {
+    pub fn is_signed(&self) -> bool {
+        matches!(
+            self,
+            IntegerType::I8
+                | IntegerType::I16
+                | IntegerType::I32
+                | IntegerType::I64
+                | IntegerType::I128
+                | IntegerType::ISize
+        )
+    }
+
     pub fn byte_size(&self) -> usize {
         match self {
             IntegerType::I8 => size_of::<i8>(),
@@ -323,7 +335,6 @@ pub enum IntegerValue {
 }
 
 impl IntegerValue {
-    #[allow(dead_code)]
     pub fn type_(self) -> IntegerType {
         match self {
             IntegerValue::I8(_) => IntegerType::I8,
@@ -339,6 +350,25 @@ impl IntegerValue {
             IntegerValue::ISize(_) => IntegerType::ISize,
             IntegerValue::USize(_) => IntegerType::USize,
         }
+    }
+
+    /// The value's two's complement bits, as wide as its type: `-1i8` is `0xff`.
+    pub fn to_bits(self) -> u128 {
+        let bits = match self {
+            IntegerValue::I8(value) => value as u128,
+            IntegerValue::I16(value) => value as u128,
+            IntegerValue::I32(value) => value as u128,
+            IntegerValue::I64(value) => value as u128,
+            IntegerValue::I128(value) => value as u128,
+            IntegerValue::U8(value) => value.into(),
+            IntegerValue::U16(value) => value.into(),
+            IntegerValue::U32(value) => value.into(),
+            IntegerValue::U64(value) => value.into(),
+            IntegerValue::U128(value) => value,
+            IntegerValue::ISize(value) => value as u128,
+            IntegerValue::USize(value) => value as u128,
+        };
+        bits & (u128::MAX >> (128 - 8 * self.type_().byte_size()))
     }
 
     /// The value as a `usize`, when it is one.

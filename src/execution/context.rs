@@ -89,7 +89,12 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             || Ok(FunctionDefinition::new_drop_code(type_.clone(), span)),
         )?;
         let drop_arg_memory = self.frame.drop_arg_memory()?;
-        drop_arg_memory.store_value(&memory.addr())?;
+        // Never null, like any `&mut self`: see `Rvalue::Ref`.
+        let address = match memory.addr() {
+            0 => type_.memory_layout(self.definitions)?.alignment,
+            address => address,
+        };
+        drop_arg_memory.store_value(&address)?;
         call_function(
             self,
             &drop_fn,
@@ -190,24 +195,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 }
             }
             MemoryLayoutKind::Enum(layout) => {
-                // TODO: deduplicate
-                let variant_layout = if let Some(range) = layout.discriminant_byte_range.clone() {
-                    let discriminant = memory.slice(range)?;
-                    layout
-                        .variants
-                        .iter()
-                        .find(|variant| {
-                            discriminant
-                                .data_equals_slice(&variant.discriminant)
-                                .is_ok_and(|x| x)
-                        })
-                        .context(self.error_level, "invalid discriminant value")?
-                } else {
-                    layout
-                        .variants
-                        .first()
-                        .context(self.error_level, "empty enum at run time")?
-                };
+                let variant_layout = layout.active_variant_after_moves(memory)?;
                 for (index, field) in variant_layout.fields.iter().enumerate() {
                     if !field.layout.needs_drop {
                         continue;

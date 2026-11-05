@@ -122,6 +122,10 @@ struct StructDefinitionInner {
     fields: FieldsDefinitionKind,
     params: Parameters,
     repr: Repr,
+    /// The range of values the struct's single scalar field may hold, as specified in
+    /// `#[rustc_layout_scalar_valid_range_start(N)]` and `_end(N)` attributes.
+    /// Each end is `Some()` if specified, `None` if unlimited.
+    scalar_valid_range: Option<(Option<u128>, Option<u128>)>,
 }
 
 const _: () = const {
@@ -194,6 +198,7 @@ impl StructDefinition {
             fields,
             params: Parameters::new(type_parameters, bounds),
             repr: Repr::parse(&item.attrs, ReprItemKind::Struct, error_level)?,
+            scalar_valid_range: parse_scalar_valid_range(&item.attrs, error_level)?,
         })))
     }
 
@@ -214,6 +219,7 @@ impl StructDefinition {
             params,
             // A closure has no syntax to carry an attribute on.
             repr: Repr::default(),
+            scalar_valid_range: None,
         }))
     }
 
@@ -223,6 +229,10 @@ impl StructDefinition {
 
     pub fn repr(&self) -> Repr {
         self.0.repr
+    }
+
+    pub fn scalar_valid_range(&self) -> Option<(Option<u128>, Option<u128>)> {
+        self.0.scalar_valid_range
     }
 
     pub fn kind(&self) -> &StructDefinitionKind {
@@ -289,6 +299,7 @@ impl StructDefinition {
             kind: self.0.kind.clone(),
             fields: self.0.fields.substitute_params(context)?,
             repr: self.0.repr,
+            scalar_valid_range: self.0.scalar_valid_range,
         })))
     }
 
@@ -374,4 +385,39 @@ impl StructValueItem {
                 },
             )
     }
+}
+
+/// The `#[rustc_layout_scalar_valid_range_start/end(N)]` attributes among `attrs`.
+fn parse_scalar_valid_range(
+    attrs: &[syn::Attribute],
+    error_level: ErrorLevel,
+) -> Result<Option<(Option<u128>, Option<u128>)>> {
+    let mut start = None;
+    let mut end = None;
+    for attr in attrs {
+        let bound = if attr
+            .path()
+            .is_ident("rustc_layout_scalar_valid_range_start")
+        {
+            &mut start
+        } else if attr.path().is_ident("rustc_layout_scalar_valid_range_end") {
+            &mut end
+        } else {
+            continue;
+        };
+        let value = attr
+            .parse_args::<syn::LitInt>()
+            .and_then(|literal| literal.base10_parse::<u128>())
+            .map_err(|error| {
+                Error::new(
+                    ErrorId::InvalidLiteral,
+                    attr,
+                    format!("invalid valid range: {error}"),
+                    "expected an integer",
+                    error_level,
+                )
+            })?;
+        *bound = Some(value);
+    }
+    Ok((start.is_some() || end.is_some()).then_some((start, end)))
 }

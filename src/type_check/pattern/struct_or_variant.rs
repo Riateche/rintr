@@ -112,29 +112,10 @@ impl StructOrVariantPattern {
                     .as_enum()
                     .context(ErrorLevel::Detailed, "enum memory layout kind mismatch")?;
 
-                let variant_memory_layout = if let Some(discriminant_byte_range) =
-                    enum_memory_layout.discriminant_byte_range.clone()
-                {
-                    let discriminant = value.slice(discriminant_byte_range)?;
-                    let variant_memory_layout = enum_memory_layout
-                        .variants
-                        .iter()
-                        .find(|v| {
-                            discriminant
-                                .data_equals_slice(&v.discriminant)
-                                .is_ok_and(|x| x)
-                        })
-                        .context(ErrorLevel::Detailed, "invalid discriminant value")?;
-                    if variant_memory_layout.variant.ident() != definition.ident() {
-                        return Ok(false);
-                    }
-                    variant_memory_layout
-                } else {
-                    enum_memory_layout
-                        .variants
-                        .first()
-                        .context(ErrorLevel::Detailed, "empty enum encountered at run time")?
-                };
+                let variant_memory_layout = enum_memory_layout.active_variant(value)?;
+                if variant_memory_layout.variant.ident() != definition.ident() {
+                    return Ok(false);
+                }
 
                 variant_memory_layout.fields.clone()
             }
