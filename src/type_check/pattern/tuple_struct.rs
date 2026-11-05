@@ -57,6 +57,16 @@ pub fn parse_tuple_struct_pattern(
             "not a valid pattern",
             context.error_level,
         )),
+        ValueDefinition::Static(definition) => bail!(Error::new(
+            ErrorId::ExpectedTupleStructOrVariant,
+            &syn_repr,
+            format!(
+                "expected tuple struct or tuple variant, found static `{}`",
+                definition.ident()
+            ),
+            "not a valid pattern",
+            context.error_level,
+        )),
         ValueDefinition::ConstParameter(param) => bail!(Error::new(
             ErrorId::ExpectedTupleStructOrVariant,
             &syn_repr,

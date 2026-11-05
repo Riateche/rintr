@@ -1,12 +1,13 @@
 use {
     crate::{
-        definitions::ConstDefinition,
+        definitions::{ConstDefinition, StaticDefinition},
         error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
             self, CallFrame, CallerLocation, ExecutionContext, InitFlags, MemoryRef, Stack,
             memory::OwnedMemoryBuffer,
         },
         packages::Definitions,
+        type_::Type,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -99,14 +100,41 @@ pub fn evaluate_const_with_tmp_stack(
         })
 }
 
+/// Write the address of a static's memory into `output_memory`, evaluating the static's
+/// initializer the first time it is asked for.
+///
+/// Unlike [`evaluate_const_in_execution_context`], nothing is copied: every use of the static
+/// gets the same address, so a `static mut` written through it is seen by every later read.
+pub fn static_address_in_execution_context(
+    context: &mut ExecutionContext<'_, '_>,
+    definition: &StaticDefinition,
+    output_memory: &MemoryRef,
+    span: &Span,
+) -> Result<()> {
+    let definitions = context.definitions;
+    let error_level = context.error_level;
+    let value = definition.value(
+        definitions,
+        |body| {
+            initializer_value(
+                definitions,
+                body,
+                definition.type_(),
+                span,
+                context.stack,
+                error_level,
+            )
+        },
+        error_level,
+    )?;
+    // Even a zero-sized static has a buffer, and so an aligned address of its own.
+    output_memory
+        .store_value(&value.buffer().as_ref().addr())
+        .or_err_span(span)?;
+    Ok(())
+}
+
 /// Run a const's body, into memory of its own.
-///
-/// The value outlives this call: it is handed out as a [`MemoryRef`], so it is allocated from
-/// the interpreter's [`Memory`](crate::execution::Memory) rather than from the caller's frame,
-/// and stays addressable for as long as the interpreter does.
-///
-/// Const evaluation gets a frame of its own and no stdout: a const must not have side
-/// effects, and it can run during item type resolution, long before the program does.
 fn const_value(
     definitions: Definitions<'_>,
     definition: &ConstDefinition,
@@ -118,13 +146,36 @@ fn const_value(
         params.ensure_all_set(error_level).or_err_span(span)?;
     }
     let body = definition.lowered_body(definitions, error_level)?;
-    let layout = definition
-        .type_()
-        .memory_layout(definitions)
-        .or_err_span(span)?;
+    initializer_value(
+        definitions,
+        &body,
+        definition.type_(),
+        span,
+        stack,
+        error_level,
+    )
+}
+
+/// Run the lowered initializer of a const or a static, into memory of its own.
+///
+/// The value outlives this call: it is handed out as a [`MemoryRef`], so it is allocated from
+/// the interpreter's [`Memory`](crate::execution::Memory) rather than from the caller's frame,
+/// and stays addressable for as long as the interpreter does.
+///
+/// Evaluation gets a frame of its own and no stdout: an initializer must not have side
+/// effects, and a const can run during item type resolution, long before the program does.
+fn initializer_value(
+    definitions: Definitions<'_>,
+    body: &execution::Body,
+    type_: &Type,
+    span: &Span,
+    stack: &mut Stack,
+    error_level: ErrorLevel,
+) -> Result<OwnedMemoryBuffer> {
+    let layout = type_.memory_layout(definitions).or_err_span(span)?;
     let size = layout
         .size
-        .context(ErrorLevel::Detailed, "a const cannot be unsized")
+        .context(ErrorLevel::Detailed, "a const or static cannot be unsized")
         .or_err_span(span)?;
     let output_memory = definitions.memory.allocate_buffer(size, layout.alignment)?;
     let locals_stack_memory = IndexMap::new();

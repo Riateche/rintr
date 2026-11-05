@@ -53,6 +53,7 @@ pub use self::{
     cast::cast_value,
     const_::{
         evaluate_const_in_execution_context, evaluate_const_with_tmp_stack, execute_const_body,
+        static_address_in_execution_context,
     },
     context::ExecutionContext,
     drop_code::{call_drop_impl, execute_drop_code, find_drop_impl, find_drop_impl_fn},
