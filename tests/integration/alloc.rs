@@ -74,8 +74,8 @@ fn panic_expanded() {
 
 /// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
 /// builds but nothing can yet consume. What has to land first: `core`'s integer formatting
-/// passes a `&mut [MaybeUninit<u8>]` where a `&[MaybeUninit<u8>]` is expected, and that
-/// coercion is rejected as a type mismatch, which is as far as it gets today.
+/// reads its digits out of the `static DECIMAL_PAIRS` table, and static items are not
+/// supported yet, which is as far as it gets today.
 ///
 /// See `tests/integration/format_args.rs` for what does work.
 #[test]
