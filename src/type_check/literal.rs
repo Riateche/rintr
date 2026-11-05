@@ -1,10 +1,10 @@
 use {
     crate::{
         bail,
-        definitions::SubstitutionContext,
+        definitions::{ConstParameterValue, SubstitutionContext},
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
-        execution::{ExecutionContext, MemoryRef, MemoryStore},
-        type_::{FloatType, IntegerType, NumericType, Type},
+        execution::{ExecutionContext, MemoryRef, MemoryStore, OwnedMemoryBuffer},
+        type_::{ArrayType, FloatType, IntegerType, NumericType, Type},
         type_check::context::AnalysisContext,
     },
     quote::ToTokens,
@@ -23,7 +23,15 @@ impl Literal {
     pub fn new(syn_repr: syn::Lit, context: &mut AnalysisContext<'_>) -> Result<Self> {
         let type_ = match &syn_repr {
             syn::Lit::Str(_) => Type::new_ref(Type::Str),
-            syn::Lit::ByteStr(_) | syn::Lit::CStr(_) => {
+            // Unlike a `str` literal, a byte string has a sized type: `&'static [u8; N]`.
+            syn::Lit::ByteStr(literal) => Type::new_ref(
+                ArrayType::new(
+                    Type::U8,
+                    ConstParameterValue::from_usize(literal.value().len()),
+                )
+                .into(),
+            ),
+            syn::Lit::CStr(_) => {
                 bail!(unsupported(&syn_repr, "literal", context.error_level))
             }
             syn::Lit::Byte(_) => Type::Numeric(NumericType::Integer(IntegerType::U8)),
@@ -145,15 +153,7 @@ impl Literal {
                 if !ref_type.is_mutable() && ref_type.target() == &Type::Str =>
             {
                 let value = literal.value();
-                let static_buffer = context
-                    .definitions
-                    .instantiations
-                    .byte_literals
-                    .get_or_compute(value.as_bytes(), context.error_level, || {
-                        let buffer = context.memory().allocate_buffer(value.len(), 1)?;
-                        buffer.as_ref().set_from_slice(value.as_bytes())?;
-                        Ok(Arc::new(buffer))
-                    })?;
+                let static_buffer = byte_literal_buffer(value.as_bytes(), context)?;
                 output_memory
                     .slice(..size_of::<usize>())?
                     .store_value(&static_buffer.buffer().range().start)?;
@@ -161,6 +161,17 @@ impl Literal {
                     .slice(size_of::<usize>()..)?
                     .store_value(&value.len())?;
                 Ok(output_memory.clone())
+            }
+            (Type::Ref(ref_type), syn::Lit::ByteStr(literal))
+                if !ref_type.is_mutable()
+                    && ref_type
+                        .target()
+                        .as_array()
+                        .is_some_and(|array| array.item() == &Type::U8) =>
+            {
+                // The length is in the type, so the reference is just the address.
+                let static_buffer = byte_literal_buffer(&literal.value(), context)?;
+                output_memory.store_and_clone(&static_buffer.buffer().range().start)
             }
             _ => bail!(Error::new(
                 ErrorId::Internal,
@@ -175,6 +186,25 @@ impl Literal {
             )),
         }
     }
+}
+
+/// The memory holding the bytes of a string or byte string literal.
+///
+/// Kept for the life of the interpreter, as a `'static` reference to it requires, and shared
+/// by every literal with the same bytes: they are immutable, so nothing can tell them apart.
+fn byte_literal_buffer(
+    bytes: &[u8],
+    context: &ExecutionContext<'_, '_>,
+) -> Result<Arc<OwnedMemoryBuffer>> {
+    context
+        .definitions
+        .instantiations
+        .byte_literals
+        .get_or_compute(bytes, context.error_level, || {
+            let buffer = context.memory().allocate_buffer(bytes.len(), 1)?;
+            buffer.as_ref().set_from_slice(bytes)?;
+            Ok(Arc::new(buffer))
+        })
 }
 
 /// Lets [`Literal::value`] parse `LitInt` and `LitFloat` through one code path.
