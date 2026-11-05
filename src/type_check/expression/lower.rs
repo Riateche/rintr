@@ -359,9 +359,15 @@ impl UnaryExpression {
             );
         };
         // Whatever produced the pointer, the pointee is owned elsewhere -- so this is a
-        // place, and writing through it writes the pointee.
+        // place, and writing through it writes the pointee. A box is the exception: it owns
+        // its pointee, which is what lets `*b` be moved out of.
+        let projection = if self.base.type_.box_target().is_some() {
+            Projection::BoxDeref
+        } else {
+            Projection::Deref
+        };
         let base = self.base.lower_operand(ctx, out)?;
-        Ok(Lowered::Place(base.place.project(Projection::Deref)))
+        Ok(Lowered::Place(base.place.project(projection)))
     }
 }
 

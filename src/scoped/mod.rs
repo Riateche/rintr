@@ -180,8 +180,10 @@ pub enum ExprKind {
         start: Option<Box<Expr>>,
         end: Option<Box<Expr>>,
     },
+    /// `&base` or `&mut base`, or with `is_raw` set, `&raw const base` or `&raw mut base`.
     Reference {
         is_mutable: bool,
+        is_raw: bool,
         base: Box<Expr>,
     },
     /// `[value; len]`.
@@ -262,7 +264,6 @@ pub enum UnsupportedExpr {
     Await,
     Infer,
     Let,
-    RawAddr,
     TryBlock,
     Yield,
     Other,
@@ -275,7 +276,6 @@ impl UnsupportedExpr {
             Self::Await => "await",
             Self::Infer => "inferred value outside a const generic argument",
             Self::Let => "`let` expression in this position",
-            Self::RawAddr => "raw addr expression",
             Self::TryBlock => "unstable try block",
             Self::Yield => "unstable yield expression",
             Self::Other => "expression",

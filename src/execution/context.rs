@@ -3,9 +3,9 @@ use {
         bail,
         context::StdoutSink,
         definitions::FunctionDefinition,
-        error::{Context, ErrorLevel, Result},
+        error::{Context, ErrorLevel, Result, WithErrSpan},
         execution::{
-            CallFrame, Memory, MemoryRef, Stack, call_function,
+            CallFrame, Memory, MemoryRef, Stack, box_pointee, call_drop_impl, call_function,
             place::{Operand, Place, Projection},
         },
         layout::MemoryLayoutKind,
@@ -154,6 +154,19 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         let memory_layout = type_.memory_layout(self.definitions)?;
         if !memory_layout.needs_drop {
             return Ok(());
+        }
+        // A box whose contents were moved out, in whole or in part: what is left of them is
+        // dropped by their own flags. `Drop::drop` of the `Box` itself always runs to free the allocation.
+        if type_.box_target().is_some() {
+            let (pointee, pointee_type) =
+                box_pointee(memory, type_, self.definitions, self.error_level).or_err_span(span)?;
+            let pointee_place = place.clone().project(Projection::BoxDeref);
+            self.drop_value(&pointee_place, span, &pointee, &pointee_type)?;
+            let drop_fn = memory_layout
+                .drop_impl_method
+                .as_ref()
+                .context(ErrorLevel::Detailed, "a box with no `Drop` impl")?;
+            return call_drop_impl(self, drop_fn, memory, memory_layout.alignment, span);
         }
         if memory_layout.drop_impl_method.is_some() {
             bail!(

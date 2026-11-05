@@ -572,6 +572,21 @@ pub fn build_expr(
             (
                 ExprKind::Reference {
                     is_mutable: expr.mutability.is_some(),
+                    is_raw: false,
+                    base,
+                },
+                span,
+            )
+        }
+        syn::Expr::RawAddr(expr) => {
+            let base = build_box_expr(context, scope_path, &expr.expr)?;
+            let span = with_attrs(&expr.attrs, outer, || {
+                join_spans(&expr.and_token.span, &base.span)
+            });
+            (
+                ExprKind::Reference {
+                    is_mutable: matches!(expr.mutability, syn::PointerMutability::Mut(_)),
+                    is_raw: true,
                     base,
                 },
                 span,
@@ -689,10 +704,6 @@ pub fn build_expr(
         syn::Expr::Await(_) => (ExprKind::Unsupported(UnsupportedExpr::Await), span_of(expr)),
         syn::Expr::Infer(_) => (ExprKind::Unsupported(UnsupportedExpr::Infer), span_of(expr)),
         syn::Expr::Let(_) => (ExprKind::Unsupported(UnsupportedExpr::Let), span_of(expr)),
-        syn::Expr::RawAddr(_) => (
-            ExprKind::Unsupported(UnsupportedExpr::RawAddr),
-            span_of(expr),
-        ),
         syn::Expr::TryBlock(_) => (
             ExprKind::Unsupported(UnsupportedExpr::TryBlock),
             span_of(expr),

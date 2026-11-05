@@ -4,7 +4,7 @@ use {
     crate::{
         definitions::{Knowns, MethodDefinition, ResolvedTraitImpl},
         error::{Context, ErrorLevel, Result, WithErrSpan},
-        execution::{ExecutionContext, MemoryRef, call_function},
+        execution::{ExecutionContext, MemoryRef, box_pointee, call_function},
         layout::MemoryLayoutKind,
         packages::{Definitions, TraitRequest},
         type_::{Type, load_pointee},
@@ -38,22 +38,21 @@ pub fn execute_drop_code(
     if !memory_layout.needs_drop {
         return Ok(());
     }
+    // What a box owns is dropped before the box's own `Drop::drop` runs, which only frees
+    // the allocation. The compiler does this, not `alloc`, so the source has no trace of it.
+    if let Some(target) = type_.box_target() {
+        let (pointee, pointee_type) =
+            box_pointee(&memory, &type_, context.definitions, context.error_level)
+                .or_err_span(span)?;
+        // Asked here rather than left to the drop code: a `str` has nothing to drop, and the
+        // thin pointer the drop code is handed could not say how long it is.
+        if pointee_type.memory_layout(context.definitions)?.needs_drop {
+            tracing::trace!("dropping the `{target}` owned by a box");
+            context.call_drop_code(&pointee, &pointee_type, span)?;
+        }
+    }
     if let Some(drop_fn) = &memory_layout.drop_impl_method {
-        let drop_arg_memory = context.frame.drop_arg_memory()?;
-        // Never null, like any `&mut self`: see `Rvalue::Ref`.
-        let address = match memory.addr() {
-            0 => memory_layout.alignment,
-            address => address,
-        };
-        drop_arg_memory.store_value(&address)?;
-        call_function(
-            context,
-            drop_fn.as_function(),
-            vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
-            &MemoryRef::empty(),
-            span,
-            None,
-        )?;
+        call_drop_impl(context, drop_fn, &memory, memory_layout.alignment, span)?;
     }
     match &memory_layout.kind {
         MemoryLayoutKind::StructOrTuple(layout) => {
@@ -100,6 +99,34 @@ pub fn execute_drop_code(
         MemoryLayoutKind::Single => {}
     }
 
+    Ok(())
+}
+
+/// Run `Drop::drop` on the value at `memory`, and nothing else: its fields are not dropped.
+///
+/// `alignment` stands in for the address of a value with no bytes, as in `Rvalue::Ref`.
+pub fn call_drop_impl(
+    context: &mut ExecutionContext<'_, '_>,
+    drop_fn: &MethodDefinition,
+    memory: &MemoryRef,
+    alignment: usize,
+    span: &Span,
+) -> Result<()> {
+    let drop_arg_memory = context.frame.drop_arg_memory()?;
+    // Never null, like any `&mut self`: see `Rvalue::Ref`.
+    let address = match memory.addr() {
+        0 => alignment,
+        address => address,
+    };
+    drop_arg_memory.store_value(&address)?;
+    call_function(
+        context,
+        drop_fn.as_function(),
+        vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
+        &MemoryRef::empty(),
+        span,
+        None,
+    )?;
     Ok(())
 }
 

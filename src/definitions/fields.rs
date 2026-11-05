@@ -8,7 +8,9 @@ use {
         },
         error::{Context, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::MemoryRef,
+        init_scopes::parse_visibility,
         layout::{FieldMemoryLayout, WrappingRange},
+        namespace::Visibility,
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePath,
@@ -271,6 +273,9 @@ pub struct FieldDefinition {
     /// `u32` type and `1..=u32::MAX` valid range.
     /// It influences the memory layout.
     valid_range: Option<WrappingRange>,
+    /// Where `value.field` may name this field.
+    /// Always `Public` for fields of an enum variant.
+    visibility: Visibility,
 }
 
 impl FieldDefinition {
@@ -281,6 +286,7 @@ impl FieldDefinition {
             index,
             span,
             valid_range: None,
+            visibility: Visibility::Public,
         }
     }
 
@@ -317,13 +323,19 @@ impl FieldDefinition {
             ),
             None => None,
         };
+        let visibility = parse_visibility(context.item_graph, scope_path, &item.vis, error_level)?;
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
             index,
             type_,
             valid_range,
+            visibility,
         })
+    }
+
+    pub fn visibility(&self) -> &Visibility {
+        &self.visibility
     }
 
     pub fn type_(&self) -> &Type {
@@ -353,6 +365,7 @@ impl FieldDefinition {
             index: self.index,
             span: self.span.clone(),
             valid_range: self.valid_range,
+            visibility: self.visibility.clone(),
         })
     }
 }

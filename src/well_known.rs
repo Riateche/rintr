@@ -282,19 +282,23 @@ impl WellKnownTraits {
 }
 
 pub struct WellKnownTypes {
+    pub box_: ScopePath,
     pub control_flow: ScopePath,
     pub option: ScopePath,
     pub ordering: ScopePath,
     pub location: ScopePath,
+    pub manually_drop: ScopePath,
 }
 
 impl WellKnownTypes {
     pub fn new() -> Self {
         Self {
+            box_: type_("alloc::boxed::Box"),
             control_flow: type_("core::ops::control_flow::ControlFlow"),
             option: type_("core::option::Option"),
             ordering: type_("core::cmp::Ordering"),
             location: type_("core::panic::location::Location"),
+            manually_drop: type_("core::mem::manually_drop::ManuallyDrop"),
         }
     }
 
@@ -307,6 +311,10 @@ impl WellKnownTypes {
     }
 
     pub fn all_structs(&self) -> Vec<(&'static str, &ScopePath)> {
-        vec![("location", &self.location)]
+        vec![
+            ("box", &self.box_),
+            ("location", &self.location),
+            ("manually_drop", &self.manually_drop),
+        ]
     }
 }

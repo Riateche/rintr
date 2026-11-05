@@ -1,10 +1,12 @@
 use {
     crate::{
         definitions::{
-            FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext, UnionDefinition,
+            FieldDefinition, FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext,
+            UnionDefinition,
         },
         error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
         packages::Definitions,
+        scope_path::ScopePath,
         scoped,
         type_::{TupleType, Type},
         type_check::{
@@ -93,21 +95,29 @@ impl FieldAccessExpression {
         // The steps are only collected here, not applied: an access that resolves to
         // nothing should leave the tree as it found it, and the error should name the
         // type the user wrote rather than the deepest one tried.
+        //
+        // A field that is not visible from here is skipped:
+        // `b.0` on a `Box<(u32, u32)>` reaches the tuple, not the box's own field `0`.
         let span = self.base_span.clone();
         let mut steps = Vec::new();
         let mut current = self.base.type_().clone();
+        let mut private_field_owner = None;
         let found = loop {
             let field = field_of(
                 context.definitions,
                 context.knowns,
                 context.error_level,
+                &context.scope_path,
                 &current,
                 &self.member,
             )
             .or_err_span(&self.base_span);
             match field {
-                Ok(Some(found)) => break Some(found),
-                Ok(None) => {}
+                Ok(FieldLookup::Found(found)) => break Some(found),
+                Ok(FieldLookup::Private) => {
+                    private_field_owner.get_or_insert_with(|| current.clone());
+                }
+                Ok(FieldLookup::Missing) => {}
                 Err(err) => {
                     results.add(Err(err));
                     return results.into();
@@ -133,6 +143,20 @@ impl FieldAccessExpression {
         };
 
         let Some((kind, field_type)) = found else {
+            if let Some(type_) = private_field_owner {
+                results.add(Err(Error::new(
+                    ErrorId::UnresolvedName,
+                    &self.base_span,
+                    format!(
+                        "field `{}` of {} is private",
+                        member_text(&self.member),
+                        type_.description_for_error(),
+                    ),
+                    "private field",
+                    context.error_level,
+                )));
+                return results.into();
+            }
             match self.base.type_() {
                 // Nothing to say yet: the base is still being inferred.
                 Type::Unknown(_) => {}
@@ -195,22 +219,37 @@ impl FieldAccessExpression {
     }
 }
 
-/// The kind and type of `member` on `type_`, or `None` if it has no such field.
+/// What looking for a field on one type found.
+enum FieldLookup {
+    Found((FieldAccessKind, Type)),
+    /// The field exists, but `scope` may not name it.
+    Private,
+    Missing,
+}
+
+/// The kind and type of `member` on `type_`, as seen from `scope`.
 fn field_of(
     context: Definitions<'_>,
     knowns: &Knowns,
     error_level: ErrorLevel,
+    scope: &ScopePath,
     type_: &Type,
     member: &syn::Member,
-) -> Result<Option<(FieldAccessKind, Type)>> {
-    Ok(match type_ {
+) -> Result<FieldLookup> {
+    // Whether `scope` may name it, its type, and how it is reached.
+    let found = |field: &FieldDefinition, kind| {
+        (
+            field.visibility().is_visible_in(scope),
+            field.type_().clone(),
+            kind,
+        )
+    };
+    let lookup = match type_ {
         Type::Struct(type_) => {
             let definition = type_.struct_definition(context, knowns, error_level)?;
-            let field_type = match definition.fields() {
+            let field = match definition.fields() {
                 FieldsDefinitionKind::Named(fields) => match member {
-                    syn::Member::Named(ident) => {
-                        fields.get(ident).map(|field| field.type_().clone())
-                    }
+                    syn::Member::Named(ident) => fields.get(ident),
                     syn::Member::Unnamed(_) => None,
                 },
                 FieldsDefinitionKind::Unnamed(fields) => match member {
@@ -219,25 +258,23 @@ fn field_of(
                         .index
                         .try_into_type::<usize>()
                         .ok()
-                        .and_then(|index| fields.get(index))
-                        .map(|field| field.type_().clone()),
+                        .and_then(|index| fields.get(index)),
                 },
                 FieldsDefinitionKind::Unit => None,
             };
-            field_type.map(|field_type| (FieldAccessKind::Struct(definition.clone()), field_type))
+            field.map(|field| found(field, FieldAccessKind::Struct(definition.clone())))
         }
         Type::Union(type_) => {
             let definition = type_.union_definition(context, knowns, error_level)?;
             // A union's fields are always named, so a numbered member never matches one.
-            let field_type = match member {
+            let field = match member {
                 syn::Member::Named(ident) => definition
                     .fields()
                     .as_named()
-                    .and_then(|fields| fields.get(ident))
-                    .map(|field| field.type_().clone()),
+                    .and_then(|fields| fields.get(ident)),
                 syn::Member::Unnamed(_) => None,
             };
-            field_type.map(|field_type| (FieldAccessKind::Union(definition.clone()), field_type))
+            field.map(|field| found(field, FieldAccessKind::Union(definition.clone())))
         }
         Type::Tuple(type_) => {
             let field_type = match member {
@@ -248,8 +285,18 @@ fn field_of(
                     .ok()
                     .and_then(|index| type_.fields().get(index).cloned()),
             };
-            field_type.map(|field_type| (FieldAccessKind::Tuple(type_.clone()), field_type))
+            return Ok(match field_type {
+                Some(field_type) => {
+                    FieldLookup::Found((FieldAccessKind::Tuple(type_.clone()), field_type))
+                }
+                None => FieldLookup::Missing,
+            });
         }
         _ => None,
+    };
+    Ok(match lookup {
+        Some((true, field_type, kind)) => FieldLookup::Found((kind, field_type)),
+        Some((false, ..)) => FieldLookup::Private,
+        None => FieldLookup::Missing,
     })
 }

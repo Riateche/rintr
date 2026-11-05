@@ -19,8 +19,8 @@ use {
         definitions::Knowns,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{
-            Arm, Block, Callee, InitFlags, InitFlagsBuilder, Operand, Place, Rvalue, Statement,
-            find_drop_impl, type_of_place,
+            Arm, Block, Callee, InitFlags, InitFlagsBuilder, Operand, Place, Projection, Rvalue,
+            Statement, find_drop_impl, type_of_place,
         },
         packages::Definitions,
         type_::Type,
@@ -207,8 +207,13 @@ impl Collector {
         context: Definitions<'_>,
         span: &Span,
     ) -> Result<()> {
-        let mut ancestor = place.parent();
-        while let Some(current) = ancestor {
+        let mut child = place.clone();
+        while let Some(current) = child.parent() {
+            // Even if the content of the box is moved out, its `Drop` impl still runs --
+            // it only frees the allocation.
+            if child.projections.last() == Some(&Projection::BoxDeref) {
+                break;
+            }
             // A place inside an enum has no static type; the enum itself, further up, does.
             if let Some(type_) = type_of_place(locals, &current, context)?
                 && find_drop_impl(context, &type_, knowns, ErrorLevel::Detailed).is_some()
@@ -224,7 +229,7 @@ impl Collector {
                     ErrorLevel::Detailed,
                 ));
             }
-            ancestor = current.parent();
+            child = current;
         }
         Ok(())
     }

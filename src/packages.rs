@@ -43,7 +43,9 @@ pub struct Packages(IndexMap<PackageId, Package>);
 #[derive(Debug, Clone, From)]
 enum AssociatedItem {
     Impl(ImplItem),
-    /// An item of a trait a bound proves `implementor` implements.
+    /// An item of a trait, as the trait declares it, for a `self_type` that implements the
+    /// trait without one impl being known to provide it: a bound proves it, or several
+    /// overlapping impls fit and which one runs is decided later.
     Trait {
         self_type: Type,
         trait_: TraitInstance,
@@ -438,6 +440,28 @@ impl Packages {
             .kind
             .as_trait()
             .context(ErrorLevel::Detailed, "invalid trait path: not a trait")
+    }
+
+    /// `query.ident` as `trait_instance` declares it, with `Self` = `query.self_type`.
+    ///
+    /// For a self type that several impls of the trait fit while it is still generic --
+    /// `impl<T: Clone> CopySpec for T` and its specialization `impl<T: TrivialClone>` both
+    /// fit `T`. Which one runs can only be decided once `T` is known, and instantiation does
+    /// that from the declaration this returns.
+    fn trait_declared_item(
+        &self,
+        query: &mut AssociatedItemQuery<'_>,
+        trait_instance: &TraitInstance,
+    ) -> Result<ImplItemDefinition> {
+        let item = trait_instance.trait_().item(query.ident)?.clone();
+        self.check_associated_item(
+            query,
+            AssociatedItem::Trait {
+                self_type: query.self_type.clone(),
+                trait_: trait_instance.clone(),
+                item,
+            },
+        )
     }
 
     fn check_associated_item(
@@ -841,8 +865,11 @@ impl Packages {
             // Grouped by trait, because one trait can offer the name from several of its
             // impls: `From<u32> for S`, `From<bool> for S` and `core`'s blanket
             // `From<T> for T` all have a `from`.
+            //
+            // Each group also records the self type its impls were found for: the receiver,
+            // or -- under a key only the referent produced -- what the receiver refers to.
             #[allow(clippy::mutable_key_type)]
-            let mut by_trait = IndexMap::<TraitPath, Vec<TraitImplItem>>::new();
+            let mut by_trait = IndexMap::<TraitPath, (Type, Vec<TraitImplItem>)>::new();
             // The key is the outer loop: which impl of a trait is reached first has to be
             // decided by how well its self type fits, not by the order of the packages.
             //
@@ -867,7 +894,15 @@ impl Packages {
                         continue;
                     }
                     found_impls.insert((key.clone(), trait_instance.clone()));
-                    by_trait
+                    let self_type = if let Some(reference) = query.self_type.as_ref_type()
+                        && referent_keys.contains(key)
+                        && !self_keys.contains(key)
+                    {
+                        reference.target()
+                    } else {
+                        query.self_type
+                    };
+                    let (_self_type, items) = by_trait
                         .entry(
                             item.trait_impl()
                                 .trait_instance()
@@ -875,11 +910,11 @@ impl Packages {
                                 .trait_path()
                                 .clone(),
                         )
-                        .or_default()
-                        .push(item);
+                        .or_insert_with(|| (self_type.clone(), Vec::new()));
+                    items.push(item);
                 }
             }
-            for group in by_trait.into_values() {
+            for (group_self_type, group) in by_trait.into_values() {
                 let trait_instance = group[0].trait_impl().trait_instance();
                 let associated_item = match &group[..] {
                     [item] => ImplItem::Trait(item.clone()).into(),
@@ -888,7 +923,9 @@ impl Packages {
                     // the trait's input type nowhere. So the name resolves to the trait's
                     // own declaration with the trait's parameters left open -- the same
                     // thing `From::from(5u32)` resolves to, only with `Self` already known
-                    // -- and inference picks the impl from there.
+                    // -- and inference picks the impl from there. Several impls for one
+                    // shape -- `Box<T, A>`, `Box<str>` and `Box<[T], A>` all implement
+                    // `Clone` -- end up here too, and are told apart once `Self` is known.
                     _ => {
                         if let Some(unknown_factory) = query.unknown_factory.as_deref_mut() {
                             let trait_item = trait_instance.trait_().clone();
@@ -899,7 +936,7 @@ impl Packages {
                                 .map(|param| param.unknown_value(unknown_factory))
                                 .collect();
                             AssociatedItem::Trait {
-                                self_type: query.self_type.clone(),
+                                self_type: group_self_type,
                                 trait_: TraitInstance::new(trait_item, params),
                                 item: declaration,
                             }
@@ -1272,6 +1309,28 @@ impl Packages {
         let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
         if type_.owner_package() != trait_package_id {
             package_ids.push(trait_package_id);
+        }
+        // The orphan rule lets an impl live with any type it names, not only with the self
+        // type or the trait: `impl From<Box<T>> for Pin<Box<T>>` is in `alloc`, while `Pin`
+        // and `From` are both in `core`.
+        let trait_args = match trait_ {
+            TraitRequest::Instance(instance) | TraitRequest::Partial(instance) => instance.params(),
+            TraitRequest::Path(_) => &[],
+        };
+        let named_types = type_.all_inner_types().chain(
+            trait_args
+                .iter()
+                .filter_map(|arg| match arg {
+                    ParameterValue::Type(type_) => Some(type_),
+                    ParameterValue::Const(_) => None,
+                })
+                .flat_map(Type::all_inner_types),
+        );
+        for named in named_types {
+            let package_id = named.owner_package();
+            if !package_ids.contains(&package_id) && self.0.contains_key(package_id) {
+                package_ids.push(package_id);
+            }
         }
         let mut candidates = Vec::new();
         for package_id in package_ids {
@@ -1838,6 +1897,15 @@ impl<'a> Definitions<'a> {
         query: &mut AssociatedItemQuery<'_>,
     ) -> Result<ImplItemDefinition> {
         self.packages().associated_item(query)
+    }
+
+    /// See [`Packages::trait_declared_item`].
+    pub fn trait_declared_item(
+        &self,
+        query: &mut AssociatedItemQuery<'_>,
+        trait_instance: &TraitInstance,
+    ) -> Result<ImplItemDefinition> {
+        self.packages().trait_declared_item(query, trait_instance)
     }
 
     pub fn trait_impls(
