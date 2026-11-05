@@ -1216,3 +1216,34 @@ fn overflow_checks_reports_the_configuration() {
         assert_eq!(stdout, format!("{enabled}\n"));
     }
 }
+
+/// `mem::replace` reads and writes through the same `&mut` with `read_via_copy` and
+/// `write_via_move`; `swap` and `take` are built on it.
+#[test]
+fn mem_replace_swap_take() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 5u32;
+            println!("{}", core::mem::replace(&mut x, 6));
+            println!("{}", x);
+            let mut p = 1u8;
+            let mut q = 2u8;
+            core::mem::swap(&mut p, &mut q);
+            println!("{}", p);
+            println!("{}", q);
+            let mut t = 3u16;
+            println!("{}", core::mem::take(&mut t));
+            println!("{}", t);
+        }
+        "#,
+        "
+        5
+        6
+        2
+        1
+        3
+        0
+        ",
+    );
+}

@@ -12,3 +12,44 @@ fn option_some() {
         "Some(1)",
     );
 }
+
+/// `take` and `replace` go through `mem::replace`, which hands its `&mut` on to
+/// `read_via_copy` as a raw pointer and then uses it again.
+#[test]
+fn option_take_and_replace() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let mut a = Some(1u32);
+            let taken = a.take();
+            println!("{}", a.is_none());
+            println!("{}", taken.unwrap());
+            let old = a.replace(2);
+            println!("{}", old.is_none());
+            println!("{}", a.unwrap());
+            let mut b = Some(S(3));
+            let c = b.take();
+            println!("{}", b.is_none());
+            drop(c);
+            println!("{}", 0);
+        }
+        "#,
+        "
+        true
+        1
+        true
+        2
+        true
+        3
+        0
+        ",
+    );
+}
