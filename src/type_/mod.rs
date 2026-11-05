@@ -45,6 +45,7 @@ use {
         packages::Definitions,
         scope_path::{ScopePath, ScopePathComponent},
         vtable::vtable_pointee_size,
+        well_known::WELL_KNOWN,
     },
     derive_more::From,
     proc_macro2::Span,
@@ -339,6 +340,23 @@ impl Type {
         }
     }
 
+    /// If `self` is `Box<T, A>`, returns `T`.
+    ///
+    /// `Box` is a lang item that the compiler dereferences and drops the contents of by
+    /// itself, so it is recognized by path rather than by its impls.
+    pub fn box_target(&self) -> Option<&Type> {
+        let Type::Struct(struct_) = self else {
+            return None;
+        };
+        if struct_.struct_scope_path() != &WELL_KNOWN.types.box_ {
+            return None;
+        }
+        match struct_.params().first() {
+            Some(ParameterValue::Type(target)) => Some(target),
+            _ => None,
+        }
+    }
+
     /// Whether a reference or pointer to this type has to carry metadata beside the address.
     // TODO: structs can be unsized, too.
     pub fn is_unsized(&self) -> bool {
@@ -548,7 +566,7 @@ impl Type {
         }
     }
 
-    pub fn as_ref(&self) -> Option<&RefType> {
+    pub fn as_ref_type(&self) -> Option<&RefType> {
         if let Self::Ref(v) = self {
             Some(v)
         } else {

@@ -422,7 +422,7 @@ impl BodyDisplay<'_> {
                         let _ = write!(output, ".{index}");
                     }
                 },
-                Projection::Deref => output = format!("(*{output})"),
+                Projection::Deref | Projection::BoxDeref => output = format!("(*{output})"),
                 Projection::Index(index) => {
                     let _ = write!(output, "[{}]", self.place(index));
                 }

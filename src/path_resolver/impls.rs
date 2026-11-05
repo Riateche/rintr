@@ -128,6 +128,11 @@ pub fn lookup_trait_item(
             // resolve to something callable now, and the bound that proves `T: Trait` is
             // what names it: the item `T::item` would find, with the trait written down
             // rather than searched for.
+            //
+            // Several impls fitting a generic `T` is a different situation: no single impl
+            // provides the item yet, but which one does is decided once `T` is known, so the
+            // path names the trait's own declaration and instantiation picks the impl. Only a
+            // conflict says that much -- an impl that is missing must stay an error.
             let impl_ = match impl_ {
                 Ok(impl_) => impl_,
                 Err(err) => {
@@ -146,7 +151,12 @@ pub fn lookup_trait_item(
                             namespace: Some(ctx.segment_namespace),
                             trait_: Some(trait_request),
                         };
-                        if let Ok(item) = definitions.associated_item(&mut query) {
+                        let item = if err.id() == ErrorId::ConflictingTraitImpl {
+                            definitions.trait_declared_item(&mut query, &trait_instance)
+                        } else {
+                            definitions.associated_item(&mut query)
+                        };
+                        if let Ok(item) = item {
                             return Ok(ResolvedPath::ImplItem(item));
                         }
                     }

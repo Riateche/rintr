@@ -14,7 +14,7 @@ use {
         execution::{
             Block, Body, CallFrame, CallerLocation, ExecutionContext, FrameLayout, MemoryRef,
             StackFrame, Statement, call_function, cast_value, evaluate_const_in_execution_context,
-            place::{Operand, Place, Projection, field_at},
+            place::{Operand, Place, Projection, box_pointee, field_at},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
         },
@@ -528,6 +528,11 @@ impl Place {
                     // A slice comes back as `[T; n]`: the length moves into the type.
                     (memory, type_) =
                         load_pointee(&memory, &target, context.definitions).or_err_span(span)?;
+                }
+                Projection::BoxDeref => {
+                    (memory, type_) =
+                        box_pointee(&memory, &type_, context.definitions, context.error_level)
+                            .or_err_span(span)?;
                 }
                 Projection::Index(_) => {
                     bail!(unsupported(span, "indexing", context.error_level))

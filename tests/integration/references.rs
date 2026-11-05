@@ -733,3 +733,49 @@ fn mutable_reference_coerces_to_shared_through_deref() {
         ",
     );
 }
+
+#[test]
+fn raw_address_of_local() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 5u32;
+            let p = &raw mut x;
+            unsafe {
+                *p += 1;
+            }
+            let q = &raw const x;
+            println!("{}", unsafe { *q });
+        }
+        "#,
+        "
+        6
+        ",
+    );
+}
+
+#[test]
+fn raw_address_of_field() {
+    assert_output(
+        r#"
+        struct T {
+            a: u32,
+            b: u32,
+        }
+
+        fn main() {
+            let mut t = T { a: 1, b: 3 };
+            let p = &raw mut t.b;
+            unsafe {
+                *p = 4;
+            }
+            println!("{}", t.a);
+            println!("{}", t.b);
+        }
+        "#,
+        "
+        1
+        4
+        ",
+    );
+}

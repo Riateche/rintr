@@ -8,6 +8,7 @@ mod arrays;
 mod assert;
 mod assignments;
 mod bool;
+mod boxed;
 mod builtins;
 mod casts;
 mod closures;

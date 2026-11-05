@@ -38,6 +38,8 @@ pub const MAX_AUTODEREF_STEPS: usize = 16;
 pub enum DerefKind {
     /// `&T`, `&mut T` or `*const T`: the machine dereference, no trait involved.
     Builtin,
+    /// `Box<T>`: also built in, follows the pointer it holds.
+    Box,
     /// A `Deref`/`DerefMut` impl, or a `T: Deref` bound in a generic body.
     Trait {
         method: MethodDefinition,
@@ -123,6 +125,12 @@ pub fn deref_lookup(
         return Ok(TypeDerefInfo::Step(DerefStep {
             kind: DerefKind::Builtin,
             target,
+        }));
+    }
+    if let Some(target) = type_.box_target() {
+        return Ok(TypeDerefInfo::Step(DerefStep {
+            kind: DerefKind::Box,
+            target: target.clone(),
         }));
     }
 
@@ -244,7 +252,7 @@ pub fn deref_step_to_expression(
         });
     }
     let base = match &step.kind {
-        DerefKind::Builtin => base,
+        DerefKind::Builtin | DerefKind::Box => base,
         DerefKind::Unsize => unreachable!("handled above"),
         DerefKind::Trait { method, mutable } => {
             let call = CallExpression::from_method(
@@ -639,6 +647,33 @@ pub fn coerce_deref(
                     }
                     _ => Expression { type_, ..deref },
                 }
+            }
+            // `&Box<T>` -> `&T`: `&**expression`, through the reference and then the box.
+            DerefKind::Box => {
+                let Type::Ref(outer) = &expression.type_ else {
+                    return Ok(None);
+                };
+                let box_ = Expression {
+                    type_: outer.target().clone(),
+                    span: span.clone(),
+                    kind: ExpressionKind::Unary(UnaryExpression {
+                        base: Box::new(expression),
+                        is_mutable_place: mutable,
+                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+                        span: span.clone(),
+                    }),
+                };
+                let target = Expression {
+                    type_: step.target.clone(),
+                    span: span.clone(),
+                    kind: ExpressionKind::Unary(UnaryExpression {
+                        base: Box::new(box_),
+                        is_mutable_place: mutable,
+                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+                        span: span.clone(),
+                    }),
+                };
+                Expression::new_reference(target, mutable)
             }
             DerefKind::Trait { method, .. } => {
                 let call = CallExpression::from_method(

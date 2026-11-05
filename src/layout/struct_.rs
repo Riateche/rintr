@@ -15,6 +15,7 @@ use {
         execution::find_drop_impl_fn,
         packages::Definitions,
         type_::{NumericType, StructType, TupleType, Type},
+        well_known::WELL_KNOWN,
     },
     serde::{Deserialize, Serialize},
 };
@@ -84,14 +85,16 @@ pub(super) fn struct_layout(
     };
     let drop_impl_method = find_drop_impl_fn(context, type_, &Knowns::EMPTY, ErrorLevel::Detailed)?;
     let alignment = raised_alignment(fields.alignment, &repr);
+    // The whole point of `ManuallyDrop<T>`: the compiler never drops the `T` inside it.
+    let needs_drop = struct_type.struct_scope_path() != &WELL_KNOWN.types.manually_drop
+        && (drop_impl_method.is_some() || fields.fields.iter().any(|item| item.layout.needs_drop));
 
     Ok(Some(MemoryLayout {
         size: fields.padded_size(alignment)?,
         alignment,
         // Same as enum: nominal types take `Copy` from the impl.
         is_copy: context.is_copy(type_, &Knowns::EMPTY),
-        needs_drop: drop_impl_method.is_some()
-            || fields.fields.iter().any(|item| item.layout.needs_drop),
+        needs_drop,
         drop_impl_method,
         niche,
         is_uninhabited: fields.is_uninhabited(),

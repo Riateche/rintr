@@ -572,7 +572,7 @@ fn create_closure_redirect_fn(
         (ClosureKind::FnMut, ClosureKind::Fn) => {
             let new_self_arg_type = Type::new_ref(
                 self_arg_type
-                    .as_ref()
+                    .as_ref_type()
                     .context(ErrorLevel::Detailed, "expected ref in self arg type")?
                     .target()
                     .clone(),
@@ -875,6 +875,15 @@ fn node_captures(
                     CaptureMode::Ref
                 };
                 return place_captures(&reference.base, mode, definitions, knowns);
+            }
+            // A box owns what it points at, so reading `*b` is reading a part of `b`, the
+            // same as reading a field: a value that is not `Copy` moves out of it.
+            ExpressionKind::Unary(unary)
+                if matches!(unary.op, syn::UnOp::Deref(_))
+                    && unary.base.type_.box_target().is_some() =>
+            {
+                let mode = read_mode(&expr.type_);
+                return place_captures(&unary.base, mode, definitions, knowns);
             }
             // Reading through a reference needs the reference and nothing more, so hold the
             // place it names by shared reference instead of moving it out of the caller.

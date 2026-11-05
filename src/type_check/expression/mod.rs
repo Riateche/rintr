@@ -288,9 +288,11 @@ impl Expression {
                 K::Range { start, end } => {
                     RangeExpression::new(span, start.as_deref(), end.as_deref(), context)?.into()
                 }
-                K::Reference { is_mutable, base } => {
-                    ReferenceExpression::new(span, *is_mutable, base, context)?.into()
-                }
+                K::Reference {
+                    is_mutable,
+                    is_raw,
+                    base,
+                } => ReferenceExpression::new(span, *is_mutable, *is_raw, base, context)?.into(),
                 K::Repeat { len, value } => {
                     RepeatExpression::new(span, len, value, context)?.into()
                 }
@@ -351,6 +353,7 @@ impl Expression {
             kind: ExpressionKind::Reference(ReferenceExpression {
                 span: target.span.clone(),
                 is_mutable,
+                is_raw: false,
                 base: Box::new(target),
             }),
         }

@@ -980,3 +980,59 @@ fn pub_in_module_not_available_in_another_crate() {
     ───╯
     ");
 }
+
+#[test]
+fn private_field_not_accessible_outside_module() {
+    assert_error!(
+        r#"
+        mod m {
+            pub struct S(u32);
+
+            pub fn make() -> S {
+                S(1)
+            }
+        }
+
+        fn main() {
+            let s = m::make();
+            println!("{}", s.0);
+        }
+        "#,
+        @r#"
+    Error: field `0` of struct `crate::m::S` is private
+        ╭─[ main.rs:11:20 ]
+        │
+     11 │     println!("{}", s.0);
+        │                    ┬
+        │                    ╰── private field
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn private_field_accessible_inside_module() {
+    assert_output(
+        r#"
+        mod m {
+            pub struct S(u32);
+
+            pub fn make() -> S {
+                S(1)
+            }
+
+            pub fn read(s: &S) -> u32 {
+                s.0
+            }
+        }
+
+        fn main() {
+            let s = m::make();
+            println!("{}", m::read(&s));
+        }
+        "#,
+        "
+        1
+        ",
+    );
+}

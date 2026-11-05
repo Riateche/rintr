@@ -5,9 +5,10 @@ use {
         Result, bail,
         definitions::{Knowns, SubstitutionContext},
         error::{Context, ErrorLevel, WithErrSpan},
+        execution::MemoryRef,
         layout::MemoryLayoutKind,
         packages::Definitions,
-        type_::Type,
+        type_::{Type, load_pointee},
         type_check::LocalId,
     },
     indexmap::IndexMap,
@@ -41,7 +42,7 @@ impl Display for Place {
                         write!(string, ".{index}")?;
                     }
                 }
-                Projection::Deref => string = format!("*{string}"),
+                Projection::Deref | Projection::BoxDeref => string = format!("*{string}"),
                 Projection::Index(place) => write!(string, "[{place}]")?,
             }
         }
@@ -67,16 +68,17 @@ impl Place {
 
     /// The part of this place that an initialization flag can describe.
     ///
-    /// Only the leading run of field projections qualifies. A `Deref` ends it:
+    /// Only the leading run of field and box projections qualifies. A `Deref` ends it:
     /// reading or writing through `*r` says nothing about
     /// whether the local holding `r` is initialized.
     /// That is also what keeps `self.0` inside a `Drop::drop` body -- which
-    /// is `(*self).0` -- out of the flag table.
+    /// is `(*self).0` -- out of the flag table. A box owns what it points at, so
+    /// `*b` can be moved out of like a field can.
     pub fn flag_path(&self) -> Self {
         let fields = self
             .projections
             .iter()
-            .take_while(|projection| projection.is_field())
+            .take_while(|projection| projection.is_init_flag_path())
             .cloned()
             .collect();
         Self {
@@ -89,7 +91,7 @@ impl Place {
     pub fn is_init_flag_path(&self) -> bool {
         self.projections
             .iter()
-            .all(|projection| projection.is_field())
+            .all(|projection| projection.is_init_flag_path())
     }
 
     /// This place with its last projection removed, or `None` for a bare local.
@@ -120,6 +122,8 @@ pub enum Projection {
     },
     /// Derefernce of a reference or pointer.
     Deref,
+    /// Dereference of a `Box`: the value it owns, behind the pointer it holds.
+    BoxDeref,
     // TODO: use for slice indexing or remove
     // TODO: impl slices
     #[allow(dead_code)]
@@ -133,6 +137,7 @@ impl PartialEq for Projection {
                 index == other
             }
             (Projection::Deref, Projection::Deref) => true,
+            (Projection::BoxDeref, Projection::BoxDeref) => true,
             (Projection::Index(place), Projection::Index(other)) => place == other,
             _ => false,
         }
@@ -146,7 +151,7 @@ impl Hash for Projection {
         discriminant(self).hash(state);
         match self {
             Projection::Field { index, .. } => index.hash(state),
-            Projection::Deref => {}
+            Projection::Deref | Projection::BoxDeref => {}
             Projection::Index(place) => place.hash(state),
         }
     }
@@ -164,12 +169,11 @@ impl Projection {
         }
     }
 
-    /// Returns `true` if the projection is [`Field`].
-    ///
-    /// [`Field`]: Projection::Field
+    /// Whether a place ending in this projection can have an initialization flag of its own:
+    /// a field, or the content of a box.
     #[must_use]
-    pub fn is_field(&self) -> bool {
-        matches!(self, Self::Field { .. })
+    pub fn is_init_flag_path(&self) -> bool {
+        matches!(self, Self::Field { .. } | Self::BoxDeref)
     }
 }
 
@@ -275,6 +279,31 @@ pub(super) fn field_at(
     }
 }
 
+/// The value a box owns, and its type, given the memory of the `Box<T, A>` itself.
+///
+/// A box is `Box(Unique<T>, A)`, `Unique { pointer: NonNull<T>, .. }` and
+/// `NonNull { pointer: *const T }`, so the pointer is field `0` three levels down. Following it
+/// is then an ordinary deref.
+pub fn box_pointee(
+    memory: &MemoryRef,
+    box_type: &Type,
+    context: Definitions<'_>,
+    error_level: ErrorLevel,
+) -> Result<(MemoryRef, Type)> {
+    let mut memory = memory.clone();
+    let mut type_ = box_type.clone();
+    for _ in 0..3 {
+        let (offset, size, field_type) = field_at(&type_, 0, context, error_level)?;
+        let size = size.context(error_level, "unsized pointer field in a box")?;
+        memory = memory.slice(offset..offset + size)?;
+        type_ = field_type;
+    }
+    let target = type_
+        .pointee()
+        .context(error_level, "a box does not hold a pointer")?;
+    load_pointee(&memory, target, context)
+}
+
 /// The type of the field at `index`, for a struct, tuple or array.
 pub(super) fn field_type_at(
     type_: &Type,
@@ -330,17 +359,30 @@ pub fn type_of_place(
         .or_err_span(place.local.ident())?
         .clone();
     for projection in &place.projections {
-        let Projection::Field { index, .. } = projection else {
-            bail!(
+        match projection {
+            Projection::BoxDeref => {
+                type_ = type_
+                    .box_target()
+                    .context(
+                        ErrorLevel::Detailed,
+                        "box projection of a type that is not a box",
+                    )
+                    .or_err_span(place.local.ident())?
+                    .clone();
+                continue;
+            }
+            Projection::Field { index, .. } => {
+                if matches!(type_, Type::Enum(_)) {
+                    return Ok(None);
+                }
+                type_ = field_type_at(&type_, *index, context, ErrorLevel::Detailed)
+                    .or_err_span(place.local.ident())?;
+            }
+            Projection::Deref | Projection::Index(_) => bail!(
                 ErrorLevel::Detailed,
-                "`{place}` is not a field path, so it has no static type"
-            );
-        };
-        if matches!(type_, Type::Enum(_)) {
-            return Ok(None);
+                "`{place}` is not a field path or box content, so it has no static type"
+            ),
         }
-        type_ = field_type_at(&type_, *index, context, ErrorLevel::Detailed)
-            .or_err_span(place.local.ident())?;
     }
     Ok(Some(type_))
 }

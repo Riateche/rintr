@@ -72,13 +72,13 @@ fn panic_message(
         .fn_type
         .arguments()
         .first()
-        .and_then(Type::as_ref)
+        .and_then(Type::as_ref_type)
         .context(ErrorLevel::Detailed, "`panic_impl` takes a `&PanicInfo`")?;
     let (info, info_type) =
         load_pointee(&input.arguments[0].value, info_ref.target(), definitions)?;
     // `PanicInfo::message` is a `&Arguments`, and `format` takes the `Arguments` by value.
     let (message, message_type) = field(&info, &info_type, "message", definitions)?;
-    let message_ref = message_type.as_ref().context(
+    let message_ref = message_type.as_ref_type().context(
         ErrorLevel::Detailed,
         "`PanicInfo::message` is not a reference",
     )?;

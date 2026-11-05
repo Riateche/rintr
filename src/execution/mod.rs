@@ -55,11 +55,11 @@ pub use self::{
         evaluate_const_in_execution_context, evaluate_const_with_tmp_stack, execute_const_body,
     },
     context::ExecutionContext,
-    drop_code::{execute_drop_code, find_drop_impl, find_drop_impl_fn},
+    drop_code::{call_drop_impl, execute_drop_code, find_drop_impl, find_drop_impl_fn},
     frame_layout::FrameLayout,
     init_flags::{InitFlagId, InitFlags, InitFlagsBuilder},
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore, OwnedMemoryBuffer},
-    place::{Operand, Place, Projection, type_of_place},
+    place::{Operand, Place, Projection, box_pointee, type_of_place},
     rvalue::{AggregateKind, Callee, Rvalue},
     stack::{
         DEFAULT_MAX_CALL_DEPTH, DEFAULT_STACK_SIZE, Stack, StackConfig, StackFrame,
