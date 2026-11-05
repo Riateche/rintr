@@ -3,14 +3,16 @@
 use {
     crate::{
         bail,
-        definitions::{Knowns, SubstitutionContext},
+        definitions::{
+            ConstParameterValue, Knowns, SubstitutionContext, evaluate_const_param_expr,
+        },
         error::{Context, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::MemoryRef,
-        layout::FieldMemoryLayout,
+        layout::{FieldMemoryLayout, WrappingRange},
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePath,
-        type_::{Type, syn_type_to_type},
+        type_::{NumericType, Type, syn_type_to_type},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
@@ -264,6 +266,11 @@ pub struct FieldDefinition {
     /// Position of this field within its struct or variant, in declaration order.
     index: usize,
     span: Span,
+    /// The values a pattern type allows.
+    /// Unstable `u32 is 1..` syntax is represented as
+    /// `u32` type and `1..=u32::MAX` valid range.
+    /// It influences the memory layout.
+    valid_range: Option<WrappingRange>,
 }
 
 impl FieldDefinition {
@@ -273,6 +280,7 @@ impl FieldDefinition {
             type_,
             index,
             span,
+            valid_range: None,
         }
     }
 
@@ -287,19 +295,34 @@ impl FieldDefinition {
         if let Some((_eq, default)) = &item.default {
             bail!(unsupported(default, "default field value", error_level));
         }
+        let type_ = syn_type_to_type(
+            context,
+            scope_path,
+            &item.ty,
+            PathContext::Regular,
+            knowns,
+            None,
+            error_level,
+        )?;
+        let valid_range = match pattern_type(&item.ty) {
+            Some(pattern) => Some(
+                PatternRangeContext {
+                    context,
+                    scope_path,
+                    knowns,
+                    type_: &type_,
+                    error_level,
+                }
+                .valid_range(&pattern.pat)?,
+            ),
+            None => None,
+        };
         Ok(Self {
             span: item.span().into_owned(),
             ident: item.ident.clone(),
             index,
-            type_: syn_type_to_type(
-                context,
-                scope_path,
-                &item.ty,
-                PathContext::Regular,
-                knowns,
-                None,
-                error_level,
-            )?,
+            type_,
+            valid_range,
         })
     }
 
@@ -319,12 +342,142 @@ impl FieldDefinition {
         &self.span
     }
 
+    pub fn valid_range(&self) -> Option<WrappingRange> {
+        self.valid_range
+    }
+
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             ident: self.ident.clone(),
             type_: self.type_.substitute_params(context)?,
             index: self.index,
             span: self.span.clone(),
+            valid_range: self.valid_range,
         })
+    }
+}
+
+/// The pattern type `type_` is, looking through the groups a macro expansion leaves.
+fn pattern_type(type_: &syn::Type) -> Option<&syn::TypePattern> {
+    match type_ {
+        syn::Type::Pattern(pattern) => Some(pattern),
+        syn::Type::Group(group) => pattern_type(&group.elem),
+        syn::Type::Paren(paren) => pattern_type(&paren.elem),
+        _ => None,
+    }
+}
+
+/// What turning a pattern type's pattern into the range of values it allows needs.
+///
+/// Only the shapes `core`'s niche types use are understood: one range (`1..`,
+/// `0..=HALF_USIZE`, `0..u32::MAX`), or two that leave a gap of values out between them
+/// (`..0 | 1..`, `..-1 | 0..`) -- the shapes a single [`WrappingRange`] can hold.
+struct PatternRangeContext<'a, 'b> {
+    context: Definitions<'a>,
+    scope_path: &'b ScopePath,
+    knowns: &'b Knowns,
+    /// The pattern type's base type, which every bound is evaluated as.
+    type_: &'b Type,
+    error_level: ErrorLevel,
+}
+
+impl PatternRangeContext<'_, '_> {
+    fn valid_range(&self, pattern: &syn::TyPat) -> Result<WrappingRange> {
+        let (min, max) = self.bounds(pattern)?;
+        match pattern {
+            syn::TyPat::Range(range) => {
+                let (start, end) = self.range(range, min, max)?;
+                Ok(WrappingRange { start, end })
+            }
+            syn::TyPat::Or(or) => {
+                let ranges = or
+                    .cases
+                    .iter()
+                    .map(|case| match case {
+                        syn::TyPat::Range(range) => self.range(range, min, max),
+                        _ => bail!(self.unsupported(case)),
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                // Everything below a gap, then everything above it: valid from just past
+                // the gap round to just before it.
+                match ranges[..] {
+                    [(low_start, low_end), (high_start, high_end)]
+                        if low_start == min && high_end == max =>
+                    {
+                        Ok(WrappingRange {
+                            start: high_start,
+                            end: low_end,
+                        })
+                    }
+                    _ => bail!(self.unsupported(pattern)),
+                }
+            }
+            _ => bail!(self.unsupported(pattern)),
+        }
+    }
+
+    /// A range's inclusive bounds, as bits of the base type.
+    fn range(&self, range: &syn::TyPatRange, min: u128, max: u128) -> Result<(u128, u128)> {
+        let start = match &range.start {
+            Some(start) => self.bound(&start.expr)?,
+            None => min,
+        };
+        let end = match (&range.end, &range.limits) {
+            (Some(end), syn::RangeLimits::Closed(_)) => self.bound(&end.expr)?,
+            (Some(end), syn::RangeLimits::HalfOpen(_)) => {
+                self.bound(&end.expr)?.wrapping_sub(1) & self.mask()?
+            }
+            (None, _) => max,
+        };
+        Ok((start, end))
+    }
+
+    /// The lowest and highest value of the base type, as its bits.
+    fn bounds(&self, pattern: &syn::TyPat) -> Result<(u128, u128)> {
+        match self.type_ {
+            Type::Numeric(NumericType::Integer(type_)) => {
+                let mask = self.mask()?;
+                if type_.is_signed() {
+                    Ok((mask / 2 + 1, mask / 2))
+                } else {
+                    Ok((0, mask))
+                }
+            }
+            Type::Numeric(NumericType::Char) => Ok((0, char::MAX.into())),
+            _ => bail!(self.unsupported(pattern)),
+        }
+    }
+
+    fn mask(&self) -> Result<u128> {
+        let size = match self.type_ {
+            Type::Numeric(NumericType::Integer(type_)) => type_.byte_size(),
+            Type::Numeric(NumericType::Char) => size_of::<char>(),
+            _ => bail!(
+                ErrorLevel::Detailed,
+                "pattern type over the non-scalar `{}`",
+                self.type_
+            ),
+        };
+        Ok(u128::MAX >> (128 - 8 * size))
+    }
+
+    fn bound(&self, expr: &syn::Expr) -> Result<u128> {
+        let value = evaluate_const_param_expr(
+            self.context,
+            self.scope_path,
+            expr,
+            self.type_,
+            self.knowns,
+            self.error_level,
+        )?;
+        match value {
+            ConstParameterValue::Integer(value) => Ok(value.to_bits()),
+            ConstParameterValue::Char(value) => Ok(u32::from(value).into()),
+            _ => bail!(self.unsupported(expr)),
+        }
+    }
+
+    fn unsupported(&self, what: &impl Spanned) -> crate::Error {
+        unsupported(what, "pattern type", self.error_level)
     }
 }

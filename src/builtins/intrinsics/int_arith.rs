@@ -16,7 +16,6 @@ use {
             override_fn,
         },
         context::InterpreterContext,
-        ensure,
         execution::MemoryRef,
         layout::MemoryLayout,
         type_::{EnumType, IntegerType, Type},
@@ -139,28 +138,27 @@ fn unit_variant_bytes(type_: &Type, layout: &MemoryLayout, variant: &str) -> Res
         .kind
         .as_enum()
         .with_context(ErrorLevel::Detailed, || format!("`{type_}` is not an enum"))?;
-    let found = enum_layout
+    let index = enum_layout
         .variants
         .iter()
-        .find(|candidate| *candidate.variant.ident() == variant)
+        .position(|candidate| *candidate.variant.ident() == variant)
         .with_context(ErrorLevel::Detailed, || {
             format!("`{type_}` has no variant `{variant}`")
         })?;
-    let discriminant = enum_layout
-        .discriminant_byte_range
-        .clone()
+    let byte_range = enum_layout
+        .tag
+        .byte_range()
         .with_context(ErrorLevel::Detailed, || {
             format!("`{type_}` has no discriminant")
         })?;
-    ensure!(
-        discriminant.len() == found.discriminant.len(),
-        ErrorLevel::Detailed,
-        "`{type_}::{variant}` has a {}-byte discriminant in a {}-byte slot",
-        found.discriminant.len(),
-        discriminant.len()
-    );
+    let tag = enum_layout.variants[index]
+        .tag
+        .as_ref()
+        .with_context(ErrorLevel::Detailed, || {
+            format!("`{type_}::{variant}` has no tag of its own")
+        })?;
     let mut bytes = vec![0; size];
-    bytes[discriminant].copy_from_slice(&found.discriminant);
+    bytes[byte_range].copy_from_slice(tag);
     Ok(bytes)
 }
 

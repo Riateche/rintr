@@ -90,20 +90,10 @@ fn assert_inhabited(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef
     Ok(MemoryRef::empty())
 }
 
-/// Whether `type_` has no values at all.
-///
-/// `!` and an enum with no variants are the cases that arise. Uninhabitedness is really
-/// structural -- a struct with an uninhabited field has no values either -- but nothing
-/// asks for that yet, and answering "inhabited" is the permissive direction.
+/// Whether `type_` has no values at all: `!`, an enum with no variants, or anything that
+/// holds one by value. The layout works it out, because enum layout depends on it too.
 fn is_uninhabited(type_: &Type, context: Definitions<'_>) -> Result<bool> {
-    if type_ == &Type::Never {
-        return Ok(true);
-    }
-    let layout = type_.memory_layout(context)?;
-    Ok(layout
-        .kind
-        .as_enum()
-        .is_some_and(|layout| layout.variants.is_empty()))
+    Ok(type_.memory_layout(context)?.is_uninhabited)
 }
 
 /// `variant_count::<T>()`: how many variants the enum `T` declares.

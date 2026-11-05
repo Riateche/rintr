@@ -603,6 +603,15 @@ impl MemoryRef {
         }
     }
 
+    /// Whether every byte here holds a value.
+    /// Unlike the load operation, hitting uninitialized bytes here is `Ok(false)`, not an error.
+    pub fn is_initialized(&self) -> Result<bool> {
+        if self.len() == 0 {
+            return Ok(true);
+        }
+        Ok(self.lock_buffer()?.state.is_initialized(self.range.clone()))
+    }
+
     pub fn data_equals_slice(&self, other: &[u8]) -> Result<bool> {
         ensure!(
             self.len() == other.len(),

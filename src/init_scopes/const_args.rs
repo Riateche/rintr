@@ -32,8 +32,10 @@ pub fn prepare_const_args_in_type(
         }
         syn::Type::Group(type_) => prepare_const_args_in_type(context, scope_path, &type_.elem)?,
         syn::Type::Paren(type_) => prepare_const_args_in_type(context, scope_path, &type_.elem)?,
-        // The pattern's bounds are not evaluated, so only the inner type matters.
-        syn::Type::Pattern(type_) => prepare_const_args_in_type(context, scope_path, &type_.ty)?,
+        syn::Type::Pattern(type_) => {
+            prepare_const_args_in_type(context, scope_path, &type_.ty)?;
+            prepare_const_args_in_type_pattern(context, scope_path, &type_.pat)?;
+        }
         syn::Type::Ptr(type_) => prepare_const_args_in_type(context, scope_path, &type_.elem)?,
         syn::Type::Reference(type_) => {
             prepare_const_args_in_type(context, scope_path, &type_.elem)?;
@@ -67,6 +69,28 @@ pub fn prepare_const_args_in_type(
         | syn::Type::Macro(_)
         | syn::Type::Never(_)
         | syn::Type::Verbatim(_) => {}
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The same, for the bounds of a pattern type's pattern: `1..`, `..-1 | 0..`.
+fn prepare_const_args_in_type_pattern(
+    context: &mut InterpreterContext,
+    scope_path: &ScopePath,
+    pattern: &syn::TyPat,
+) -> Result<()> {
+    match pattern {
+        syn::TyPat::Range(range) => {
+            for bound in range.start.iter().chain(&range.end) {
+                prepare_const_arg(context, scope_path, &bound.expr)?;
+            }
+        }
+        syn::TyPat::Or(or) => {
+            for case in &or.cases {
+                prepare_const_args_in_type_pattern(context, scope_path, case)?;
+            }
+        }
         _ => {}
     }
     Ok(())

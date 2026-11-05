@@ -40,7 +40,12 @@ pub fn execute_drop_code(
     }
     if let Some(drop_fn) = &memory_layout.drop_impl_method {
         let drop_arg_memory = context.frame.drop_arg_memory()?;
-        drop_arg_memory.store_value(&memory.addr())?;
+        // Never null, like any `&mut self`: see `Rvalue::Ref`.
+        let address = match memory.addr() {
+            0 => memory_layout.alignment,
+            address => address,
+        };
+        drop_arg_memory.store_value(&address)?;
         call_function(
             context,
             drop_fn.as_function(),
@@ -75,24 +80,7 @@ pub fn execute_drop_code(
             }
         }
         MemoryLayoutKind::Enum(layout) => {
-            // TODO: deduplicate
-            let variant_layout = if let Some(range) = layout.discriminant_byte_range.clone() {
-                let discriminant = memory.slice(range)?;
-                layout
-                    .variants
-                    .iter()
-                    .find(|variant| {
-                        discriminant
-                            .data_equals_slice(&variant.discriminant)
-                            .is_ok_and(|x| x)
-                    })
-                    .context(context.error_level, "invalid discriminant value")?
-            } else {
-                layout
-                    .variants
-                    .first()
-                    .context(context.error_level, "empty enum at run time")?
-            };
+            let variant_layout = layout.active_variant(&memory)?;
             for field in &variant_layout.fields {
                 if !field.layout.needs_drop {
                     continue;

@@ -73,10 +73,9 @@ fn panic_expanded() {
 }
 
 /// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
-/// builds but nothing can yet consume. What has to land first: an `Option<NonZero<u32>>`
-/// is laid out in 8 bytes rather than in the 4 its niche allows, so `core`'s
-/// `transmute_unchecked` from a `u32` to one fails with "invalid transmute", which is as far
-/// as it gets today.
+/// builds but nothing can yet consume. What has to land first: `core`'s integer formatting
+/// passes a `&mut [MaybeUninit<u8>]` where a `&[MaybeUninit<u8>]` is expected, and that
+/// coercion is rejected as a type mismatch, which is as far as it gets today.
 ///
 /// See `tests/integration/format_args.rs` for what does work.
 #[test]

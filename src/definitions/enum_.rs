@@ -261,45 +261,19 @@ impl EnumDefinition {
             .as_enum()
             .context(ErrorLevel::Detailed, "enum memory layout kind mismatch")?;
 
-        if let Some(discriminant_byte_range) = enum_memory_layout.discriminant_byte_range.clone() {
-            let discriminant = memory.slice(discriminant_byte_range)?;
-            let variant_memory_layout = enum_memory_layout
-                .variants
-                .iter()
-                .find(|v| {
-                    discriminant
-                        .data_equals_slice(&v.discriminant)
-                        .is_ok_and(|x| x)
-                })
-                .context(ErrorLevel::Detailed, "invalid discriminant value")?;
-            // `memory`, not the payload slice: a variant's field offsets are relative to
-            // the whole value and already step over the discriminant.
-            let fields = variant_memory_layout.variant.fields().display(
-                &variant_memory_layout.fields,
-                memory,
-                context,
-            )?;
-            Ok(format!(
-                "{}{}",
-                variant_memory_layout.variant.ident(),
-                fields
-            ))
-        } else {
-            ensure!(
-                self.0.variants.len() == 1,
-                ErrorLevel::Detailed,
-                "assertion failed: self.0.variants.len() == 1"
-            );
-            let variant = &self.0.variants[0];
-            let variant_memory_layout = enum_memory_layout
-                .variants
-                .first()
-                .context(ErrorLevel::Detailed, "missing variant memory layout")?;
-            let fields = variant
-                .fields
-                .display(&variant_memory_layout.fields, memory, context)?;
-            Ok(format!("{}{}", variant.ident, fields))
-        }
+        let variant_memory_layout = enum_memory_layout.active_variant(memory)?;
+        // `memory`, not the payload slice: a variant's field offsets are relative to the
+        // whole value and already step over any tag.
+        let fields = variant_memory_layout.variant.fields().display(
+            &variant_memory_layout.fields,
+            memory,
+            context,
+        )?;
+        Ok(format!(
+            "{}{}",
+            variant_memory_layout.variant.ident(),
+            fields
+        ))
     }
 
     pub fn params(&self) -> &Parameters {
@@ -753,11 +727,7 @@ impl EnumVariantDefinition {
             .variants
             .get(self.info.index)
             .context(ErrorLevel::Detailed, "invalid enum variant index")?;
-        if let Some(discriminant_byte_range) = enum_memory_layout.discriminant_byte_range.clone() {
-            output_memory
-                .slice(discriminant_byte_range)?
-                .set_from_slice(&variant_memory_layout.discriminant)?;
-        }
+        enum_memory_layout.write_tag(self.info.index, output_memory)?;
         ensure!(
             variant_memory_layout.fields.len() == args.len(),
             ErrorLevel::Detailed,

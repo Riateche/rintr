@@ -35,6 +35,7 @@ mod macros;
 mod matching;
 mod methods;
 mod nested_items;
+mod niche;
 mod operators;
 mod option;
 mod paths;

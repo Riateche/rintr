@@ -559,7 +559,14 @@ impl Rvalue {
                 context.frame.ensure_operand_initialized(place)?;
                 let (target, target_type) = place.resolve(body, context)?;
                 let word = size_of::<usize>();
-                memory.slice(..word)?.store_value(&target.addr())?;
+                let address = match target.addr() {
+                    // Memory with no bytes has no buffer, so no address of its own.
+                    // However, a reference cannot be null, so the alignment value
+                    // is used instead.
+                    0 => target_type.memory_layout(context.definitions)?.alignment,
+                    address => address,
+                };
+                memory.slice(..word)?.store_value(&address)?;
                 if let Some(pointee) = type_.pointee().filter(|pointee| pointee.is_unsized()) {
                     let metadata = pointer_metadata(pointee, &target_type, &target, span, context)?;
                     memory.slice(word..2 * word)?.store_value(&metadata)?;
@@ -637,16 +644,10 @@ impl Rvalue {
                     "memory length mismatch"
                 );
 
-                if let MemoryLayoutKind::Enum(enum_layout) = &memory_layout.kind
-                    && let Some(range) = enum_layout.discriminant_byte_range.clone()
-                {
+                if let MemoryLayoutKind::Enum(enum_layout) = &memory_layout.kind {
                     let variant_index =
                         variant_index.context(ErrorLevel::Detailed, "missing variant index")?;
-                    let variant = enum_layout
-                        .variants
-                        .get(variant_index)
-                        .context(ErrorLevel::Detailed, "invalid variant index")?;
-                    memory.slice(range)?.set_from_slice(&variant.discriminant)?;
+                    enum_layout.write_tag(variant_index, memory)?;
                 }
 
                 for (index, operand) in operands.iter().enumerate() {
