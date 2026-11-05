@@ -176,9 +176,12 @@ pub enum ExprKind {
         #[serde(with = "serde_rc")]
         path: Arc<syn::ExprPath>,
     },
+    /// `start..end`, or `start..=end` with `is_inclusive` set. Either bound may be absent,
+    /// except the end of an inclusive range.
     Range {
         start: Option<Box<Expr>>,
         end: Option<Box<Expr>>,
+        is_inclusive: bool,
     },
     /// `&base` or `&mut base`, or with `is_raw` set, `&raw const base` or `&raw mut base`.
     Reference {

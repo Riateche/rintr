@@ -287,9 +287,18 @@ impl Expression {
                     ParenthesizedExpression::new(span, inner, context)?.into()
                 }
                 K::Path { path } => parse_path_expression(span, path, context)?,
-                K::Range { start, end } => {
-                    RangeExpression::new(span, start.as_deref(), end.as_deref(), context)?.into()
-                }
+                K::Range {
+                    start,
+                    end,
+                    is_inclusive,
+                } => RangeExpression::new(
+                    span,
+                    start.as_deref(),
+                    end.as_deref(),
+                    *is_inclusive,
+                    context,
+                )?
+                .into(),
                 K::Reference {
                     is_mutable,
                     is_raw,
