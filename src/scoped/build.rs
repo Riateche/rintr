@@ -561,6 +561,7 @@ pub fn build_expr(
             ExprKind::Range {
                 start: build_option_box_expr(context, scope_path, expr.start.as_deref())?,
                 end: build_option_box_expr(context, scope_path, expr.end.as_deref())?,
+                is_inclusive: matches!(expr.limits, syn::RangeLimits::Closed(_)),
             },
             span_of(expr),
         ),

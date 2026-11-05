@@ -288,6 +288,13 @@ pub struct WellKnownTypes {
     pub ordering: ScopePath,
     pub location: ScopePath,
     pub manually_drop: ScopePath,
+    /// The structs a range expression builds, by which bounds it has.
+    pub range: ScopePath,
+    pub range_from: ScopePath,
+    pub range_full: ScopePath,
+    pub range_inclusive: ScopePath,
+    pub range_to: ScopePath,
+    pub range_to_inclusive: ScopePath,
 }
 
 impl WellKnownTypes {
@@ -299,6 +306,12 @@ impl WellKnownTypes {
             ordering: type_("core::cmp::Ordering"),
             location: type_("core::panic::location::Location"),
             manually_drop: type_("core::mem::manually_drop::ManuallyDrop"),
+            range: type_("core::ops::range::Range"),
+            range_from: type_("core::ops::range::RangeFrom"),
+            range_full: type_("core::ops::range::RangeFull"),
+            range_inclusive: type_("core::ops::range::RangeInclusive"),
+            range_to: type_("core::ops::range::RangeTo"),
+            range_to_inclusive: type_("core::ops::range::RangeToInclusive"),
         }
     }
 
@@ -315,6 +328,12 @@ impl WellKnownTypes {
             ("box", &self.box_),
             ("location", &self.location),
             ("manually_drop", &self.manually_drop),
+            ("range", &self.range),
+            ("range_from", &self.range_from),
+            ("range_full", &self.range_full),
+            ("range_inclusive", &self.range_inclusive),
+            ("range_to", &self.range_to),
+            ("range_to_inclusive", &self.range_to_inclusive),
         ]
     }
 }

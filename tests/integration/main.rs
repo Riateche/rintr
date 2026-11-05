@@ -41,6 +41,7 @@ mod operators;
 mod option;
 mod paths;
 mod plus;
+mod ranges;
 mod references;
 mod repr;
 mod runner;

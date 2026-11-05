@@ -17,6 +17,7 @@ use {
         loop_::LoopExpression,
         macro_::MacroExpression,
         match_::MatchExpression,
+        range::{RangeExpression, field_member},
         reference::ReferenceExpression,
         repeat::RepeatExpression,
         return_::ReturnExpression,
@@ -30,7 +31,7 @@ use {
         bail,
         definitions::{FunctionDefinition, Knowns, StructVariantOrUnionDefinition},
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
+        error::{Context, Error, ErrorId, ErrorLevel, Result},
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
@@ -185,6 +186,7 @@ impl Expression {
             ExpressionKind::Array(expression) => expression.lower(ctx, &self.type_, out),
             ExpressionKind::Repeat(expression) => expression.lower(ctx, out),
             ExpressionKind::StructOrVariant(expression) => expression.lower(ctx, &self.type_, out),
+            ExpressionKind::Range(expression) => expression.lower(ctx, &self.type_, out),
             ExpressionKind::Macro(expression) => expression.lower(ctx, out),
 
             // Sugar analysis should have promoted, and constructs not supported yet.
@@ -209,9 +211,6 @@ impl Expression {
                 "unresolved closure",
                 ErrorLevel::Detailed,
             )),
-            ExpressionKind::Range(_) => {
-                bail!(unsupported(&span, "range expression", ErrorLevel::Detailed))
-            }
         }
     }
 
@@ -1215,6 +1214,53 @@ impl StructOrVariantExpression {
             type_: self_type.clone(),
             memory_layout: self_type.try_memory_layout(ctx.definitions())?,
             variant_index: self.definition.as_variant().map(|v| v.index()),
+            operands,
+        }))
+    }
+}
+
+impl RangeExpression {
+    /// A range is a literal of the struct analysis chose for it: the bounds that were written
+    /// are its fields, in declaration order like any other aggregate's operands.
+    ///
+    /// `RangeInclusive` has one more field, `exhausted`, private to `core`. A range written
+    /// out has not been iterated, so it starts `false`, as `RangeInclusive::new` sets it.
+    fn lower(&self, ctx: &mut LoweringContext, self_type: &Type, out: &mut Out) -> Result<Lowered> {
+        let fields = self.definition.fields();
+        let mut operands: Vec<Option<Operand>> = vec![None; fields.len()];
+        for (name, bound) in self.limits() {
+            let index = fields.field_index(&field_member(name))?;
+            operands[index] = Some(bound.lower_operand(ctx, out)?);
+        }
+        if self.start.is_some() && self.is_inclusive {
+            let index = fields.field_index(&field_member("exhausted"))?;
+            let place = Place::local(ctx.new_temp(self.span.clone(), Type::BOOL));
+            out.push(execution::Statement::Assign {
+                place: place.clone(),
+                value: Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(false, self.span.clone()))),
+                span: self.span.clone(),
+            });
+            operands[index] = Some(Operand::new(
+                place,
+                self.span.clone(),
+                Type::BOOL,
+                ctx.definitions(),
+            ));
+        }
+        let operands = operands
+            .into_iter()
+            .enumerate()
+            .map(|(index, operand)| {
+                operand.with_context(ErrorLevel::Detailed, || {
+                    format!("range field {index} has no value")
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Lowered::Value(Rvalue::Aggregate {
+            kind: AggregateKind::StructOrVariant(self.definition.clone().into()),
+            type_: self_type.clone(),
+            memory_layout: self_type.try_memory_layout(ctx.definitions())?,
+            variant_index: None,
             operands,
         }))
     }
