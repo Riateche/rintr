@@ -76,6 +76,16 @@ pub fn parse_ident_pattern(
             syn_repr: Arc::new(syn_repr.clone()).into(),
             value: None,
         })),
+        Ok(ValueDefinition::Static(definition)) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr.ident,
+            format!(
+                "match bindings cannot shadow statics, found static `{}`",
+                definition.ident()
+            ),
+            "cannot be named the same as a static",
+            context.error_level
+        )),
         Ok(ValueDefinition::ConstParameter(_)) => bail!(Error::new(
             ErrorId::InvalidPattern,
             &syn_repr.ident,

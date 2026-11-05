@@ -3,10 +3,10 @@ use {
         bail,
         definitions::{
             ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
-            FunctionDefinition, ImplItemDefinition, Knowns, Parameters, StructDefinition,
-            StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
+            FunctionDefinition, ImplItemDefinition, Knowns, Parameters, StaticDefinition,
+            StructDefinition, StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
         },
-        error::{ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
+        error::{ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -391,8 +391,8 @@ impl<'a> ResolutionContext<'a> {
                 ValueNamespaceItemKind::Const(item) => {
                     Ok(item.definition(context, error_level)?.into())
                 }
-                ValueNamespaceItemKind::Static(_) => {
-                    Err(unsupported(path, "static item", error_level))
+                ValueNamespaceItemKind::Static(item) => {
+                    Ok(item.definition(context, error_level)?.into())
                 }
             },
             ResolvedPath::ImplItem(item) => match item {
@@ -487,6 +487,7 @@ pub enum ValueDefinition {
     Struct(StructDefinition),
     Variant(EnumVariantDefinition),
     Const(ConstDefinition),
+    Static(StaticDefinition),
     ConstParameter(ConstParameter),
 }
 
@@ -496,7 +497,9 @@ impl ValueDefinition {
             ValueDefinition::Function(definition) => Some(definition.params()),
             ValueDefinition::Struct(definition) => Some(definition.params()),
             ValueDefinition::Variant(definition) => Some(definition.enum_().params()),
-            ValueDefinition::Const(_) | ValueDefinition::ConstParameter(_) => None,
+            ValueDefinition::Const(_)
+            | ValueDefinition::Static(_)
+            | ValueDefinition::ConstParameter(_) => None,
         }
     }
 
@@ -506,6 +509,8 @@ impl ValueDefinition {
             ValueDefinition::Struct(definition) => definition.substitute_params(context)?.into(),
             ValueDefinition::Variant(definition) => definition.substitute_params(context)?.into(),
             ValueDefinition::Const(definition) => definition.substitute_params(context)?.into(),
+            // A static is never generic.
+            ValueDefinition::Static(definition) => definition.clone().into(),
             ValueDefinition::ConstParameter(param) => {
                 if let Some(mapped) = context
                     .mapping

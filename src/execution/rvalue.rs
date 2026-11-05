@@ -3,8 +3,8 @@
 use {
     crate::{
         definitions::{
-            ConstDefinition, ConstParameterValue, FunctionDefinition, StructOrVariantDefinition,
-            SubstitutionContext, UnionDefinition,
+            ConstDefinition, ConstParameterValue, FunctionDefinition, StaticDefinition,
+            StructOrVariantDefinition, SubstitutionContext, UnionDefinition,
         },
         error::Result,
         execution::place::{Operand, Place},
@@ -75,6 +75,12 @@ pub enum Rvalue {
     ConstParameterValue(ConstParameterValue),
     FunctionPointer(FunctionDefinition),
     Const(ConstDefinition),
+    /// The address of a static's memory, initializing it on first use.
+    ///
+    /// Lowering makes a use of a static a dereference of this, so that it is a place like
+    /// any other: reading it copies out of the static's memory, and writing or borrowing it
+    /// reaches that memory itself.
+    StaticAddress(StaticDefinition),
     /// One of the handful of macros the interpreter implements natively.
     Macro {
         kind: MacroKind,
@@ -138,6 +144,7 @@ impl Rvalue {
             Rvalue::Literal(_)
             | Rvalue::FunctionPointer(_)
             | Rvalue::Const(_)
+            | Rvalue::StaticAddress(_)
             | Rvalue::ConstParameterValue(_) => {}
         }
         Ok(())
@@ -224,6 +231,8 @@ impl Rvalue {
                 Rvalue::FunctionPointer(function.substitute_params(context)?)
             }
             Rvalue::Const(definition) => Rvalue::Const(definition.substitute_params(context)?),
+            // A static is never generic.
+            Rvalue::StaticAddress(definition) => Rvalue::StaticAddress(definition.clone()),
             Rvalue::ConstParameterValue(param) => {
                 Rvalue::ConstParameterValue(param.substitute_params(context.mapping))
             }

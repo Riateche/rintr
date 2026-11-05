@@ -9,7 +9,7 @@ use {
             context::AnalysisContext,
             expression::{
                 ConstExpression, ExpressionKind, FunctionPointerExpression,
-                LocalBindingValueExpression, UnitStructOrVariantValueExpression,
+                LocalBindingValueExpression, StaticExpression, UnitStructOrVariantValueExpression,
                 const_parameter::ConstParameterExpression,
             },
         },
@@ -137,6 +137,7 @@ pub fn parse_path_expression(
 
             ConstExpression::new(definition, span).into()
         }
+        ValueDefinition::Static(definition) => StaticExpression::new(definition, span).into(),
         ValueDefinition::ConstParameter(param) => {
             let type_ = syn_type_to_type(
                 context.definitions,

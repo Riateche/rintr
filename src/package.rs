@@ -5,8 +5,8 @@ use {
         context::Digest,
         definitions::{
             Bounds, ConstDefinition, EnumDefinition, FunctionDefinition, ImplRef, InherentImpl,
-            ResolvedInherentImpl, ResolvedTraitImpl, StructDefinition, TraitAliasDefinition,
-            TraitDefinition, TraitImpl, TypeAliasDefinition, UnionDefinition,
+            ResolvedInherentImpl, ResolvedTraitImpl, StaticDefinition, StructDefinition,
+            TraitAliasDefinition, TraitDefinition, TraitImpl, TypeAliasDefinition, UnionDefinition,
         },
         error::{ErrorLevel, Result},
         execution,
@@ -115,8 +115,8 @@ pub struct Package {
 
 /// Memoized definitions for one package's items, keyed by the item's scope path.
 ///
-/// Consts are keyed by their parent scope and name instead, because a free-standing const
-/// introduces no scope of its own.
+/// Consts and statics are keyed by their parent scope and name instead, because they
+/// introduce no scope of their own.
 #[derive(Debug, Default)]
 pub struct PackageCaches {
     pub structs: CycleProtectedCache<ScopePath, StructDefinition>,
@@ -126,6 +126,7 @@ pub struct PackageCaches {
     pub type_aliases: CycleProtectedCache<ScopePath, TypeAliasDefinition>,
     pub trait_aliases: CycleProtectedCache<ScopePath, TraitAliasDefinition>,
     pub consts: CycleProtectedCache<(ScopePath, Ident), ConstDefinition>,
+    pub statics: CycleProtectedCache<(ScopePath, Ident), StaticDefinition>,
     pub traits: CycleProtectedCache<ScopePath, TraitDefinition>,
     pub inherent_impls: CycleProtectedCache<ScopePath, ResolvedInherentImpl>,
     pub trait_impls: CycleProtectedCache<ScopePath, ResolvedTraitImpl>,
@@ -137,6 +138,10 @@ pub struct PackageCaches {
     pub lowered_bodies: CycleProtectedCache<ScopePath, Arc<execution::Body>>,
     pub lowered_const_bodies: CycleProtectedCache<(ScopePath, Ident), Arc<execution::Body>>,
     pub const_bodies: CycleProtectedCache<(ScopePath, Ident), ConstBody>,
+    /// The memory of each static, initialized on first use and never dropped: anything may
+    /// hold a pointer into it, and a `static mut` is written in place. See
+    /// [`StaticDefinition::value`].
+    pub static_values: CycleProtectedCache<(ScopePath, Ident), Arc<execution::OwnedMemoryBuffer>>,
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: CycleProtectedCache<ScopePath, Bounds>,
 

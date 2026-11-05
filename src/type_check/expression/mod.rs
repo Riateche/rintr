@@ -29,6 +29,7 @@ mod range;
 mod reference;
 mod repeat;
 mod return_;
+mod static_;
 mod struct_or_variant;
 mod try_;
 mod tuple;
@@ -63,9 +64,9 @@ use {
         match_::MatchExpression, method_call::MethodCallExpression,
         parenthesized::ParenthesizedExpression, path::parse_path_expression,
         range::RangeExpression, reference::ReferenceExpression, repeat::RepeatExpression,
-        return_::ReturnExpression, try_::desugar_try_operator, tuple::TupleExpression,
-        unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
-        while_loop::WhileLoopExpression,
+        return_::ReturnExpression, static_::StaticExpression, try_::desugar_try_operator,
+        tuple::TupleExpression, unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
+        unsize::UnsizeExpression, while_loop::WhileLoopExpression,
     },
     crate::{
         ErrorId, bail,
@@ -107,6 +108,7 @@ pub enum ExpressionKind {
     UnitStructOrVariantValue(UnitStructOrVariantValueExpression),
     Const(ConstExpression),
     ConstParameter(ConstParameterExpression),
+    Static(StaticExpression),
     Range(RangeExpression),
     Repeat(RepeatExpression),
     Reference(ReferenceExpression),
@@ -486,6 +488,7 @@ impl Expression {
             ExpressionKind::UnitStructOrVariantValue(e) => e.resolve(context, &self.type_),
             ExpressionKind::Const(e) => e.resolve(context, &self.type_),
             ExpressionKind::ConstParameter(e) => e.resolve(context, &self.type_),
+            ExpressionKind::Static(e) => e.resolve(context, &self.type_),
             ExpressionKind::Parenthesized(e) => e.resolve(context, &self.type_),
             ExpressionKind::Range(e) => e.resolve(context, &self.type_),
             ExpressionKind::Repeat(e) => e.resolve(context, &self.type_),
@@ -547,6 +550,7 @@ impl ExpressionKind {
             ExpressionKind::UnitStructOrVariantValue(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Const(e) => e.substitute_params(context)?.into(),
             ExpressionKind::ConstParameter(e) => e.substitute_params(context)?.into(),
+            ExpressionKind::Static(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Range(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Repeat(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Reference(e) => e.substitute_params(context)?.into(),

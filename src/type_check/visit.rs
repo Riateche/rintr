@@ -186,6 +186,7 @@ pub fn visit_direct_children(
             | ExpressionKind::FunctionPointer(_)
             | ExpressionKind::Literal(_)
             | ExpressionKind::LocalBindingValue(_)
+            | ExpressionKind::Static(_)
             | ExpressionKind::UnitStructOrVariantValue(_) => {}
         },
         Node::Pattern(pattern) => match pattern.kind() {
@@ -398,6 +399,7 @@ pub fn visit_mut(
                 | ExpressionKind::FunctionPointer(_)
                 | ExpressionKind::Literal(_)
                 | ExpressionKind::LocalBindingValue(_)
+                | ExpressionKind::Static(_)
                 | ExpressionKind::UnitStructOrVariantValue(_) => {}
             }
         }

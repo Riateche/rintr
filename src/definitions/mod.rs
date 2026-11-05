@@ -45,7 +45,7 @@ pub use {
         evaluate_const_param_expr_from_syn_type, unwrap_const_arg_expr,
     },
     repr::{Repr, ReprItemKind, ReprKind},
-    static_::StaticItem,
+    static_::{StaticDefinition, StaticItem},
     struct_::{StructDefinition, StructDefinitionKind, StructItem, StructValueItem},
     trait_::{
         TraitDefinition, TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath,

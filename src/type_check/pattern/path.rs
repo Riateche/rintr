@@ -89,6 +89,16 @@ pub fn parse_path_pattern(
             syn_repr: Arc::new(syn_repr.clone()).into(),
             value: None,
         })),
+        ValueDefinition::Static(definition) => bail!(Error::new(
+            ErrorId::InvalidPattern,
+            &syn_repr,
+            format!(
+                "expected unit struct, unit variant or constant, found static `{}`",
+                definition.ident()
+            ),
+            "not a valid pattern",
+            context.error_level,
+        )),
         ValueDefinition::ConstParameter(_) => bail!(Error::new(
             ErrorId::InvalidPattern,
             &syn_repr,

@@ -17,6 +17,7 @@ use {
             place::{Operand, Place, Projection, box_pointee, field_at},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
+            static_address_in_execution_context,
         },
         layout::MemoryLayoutKind,
         type_::{Type, load_pointee},
@@ -765,6 +766,9 @@ impl Rvalue {
             }
             Rvalue::Const(definition) => {
                 evaluate_const_in_execution_context(context, definition, memory, span)?;
+            }
+            Rvalue::StaticAddress(definition) => {
+                static_address_in_execution_context(context, definition, memory, span)?;
             }
             Rvalue::Macro { kind, arguments } => {
                 execute_macro(body, *kind, arguments, span, context)?;

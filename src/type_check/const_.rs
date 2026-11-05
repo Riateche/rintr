@@ -156,6 +156,13 @@ pub enum SynConst {
         #[debug(skip)]
         Arc<syn::TraitItemConst>,
     ),
+    /// The initializer of a `static`. A static is not a const, but its initializer is
+    /// analyzed and evaluated exactly like one.
+    Static(
+        #[serde(with = "serde_rc")]
+        #[debug(skip)]
+        Arc<syn::ItemStatic>,
+    ),
     /// Discriminant of an enum variant (`Variant = expr`). It is not a `const` item, but
     /// it is analyzed and evaluated exactly like one.
     Discriminant(
@@ -178,6 +185,7 @@ impl SynConst {
             SynConst::Regular(item) => Some(&item.ident),
             SynConst::Impl(item) => Some(&item.ident),
             SynConst::Trait(item) => Some(&item.ident),
+            SynConst::Static(item) => Some(&item.ident),
             SynConst::Discriminant(item) => Some(&item.ident),
             SynConst::Anonymous(_) => None,
         }
@@ -191,6 +199,7 @@ impl SynConst {
             SynConst::Regular(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Impl(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Trait(item) => Cow::Borrowed(item.ident.span()),
+            SynConst::Static(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Discriminant(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Anonymous(expr) => expr.span(),
         }
@@ -201,6 +210,7 @@ impl SynConst {
             SynConst::Regular(item) => item.span(),
             SynConst::Impl(item) => item.span(),
             SynConst::Trait(item) => item.span(),
+            SynConst::Static(item) => item.span(),
             SynConst::Discriminant(item) => item.span(),
             SynConst::Anonymous(expr) => expr.span(),
         }

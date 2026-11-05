@@ -48,6 +48,7 @@ mod scopes;
 mod self_type;
 mod slices;
 mod stack;
+mod statics;
 mod str;
 mod structs;
 mod tests;

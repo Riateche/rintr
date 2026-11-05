@@ -34,7 +34,7 @@ use {
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
-        type_::{RefType, Type},
+        type_::{PointerType, RefType, Type},
         type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
         vtable::vtable_layout,
     },
@@ -109,6 +109,22 @@ impl Expression {
             ExpressionKind::Group(expression) => expression.inner.lower(ctx, destination, out),
             ExpressionKind::Parenthesized(expression) => {
                 expression.inner.lower(ctx, destination, out)
+            }
+            // A static's memory is not a local, so it is reached
+            // through a pointer to it. Unlike a const, which is copied into a fresh value,
+            // this keeps reads, writes and borrows on the static's own memory.
+            ExpressionKind::Static(expression) => {
+                let pointer_type = PointerType::new(
+                    expression.definition.type_().clone(),
+                    expression.definition.is_mutable(),
+                );
+                let pointer = Place::local(ctx.new_temp(span.clone(), pointer_type.into()));
+                out.push(execution::Statement::Assign {
+                    place: pointer.clone(),
+                    value: Rvalue::StaticAddress(expression.definition.clone()),
+                    span,
+                });
+                Ok(Lowered::Place(pointer.project(Projection::Deref)))
             }
             ExpressionKind::FieldAccess(expression) => expression.lower(ctx, out),
             ExpressionKind::Unary(expression) => expression.lower(ctx, out),
