@@ -835,3 +835,37 @@ fn pointee_of_a_cast_target_is_inferred_from_a_reference_operand() {
         ",
     );
 }
+
+/// Casting a `&mut` to a raw pointer casts a fresh borrow of the referent rather than the
+/// reference itself, so the reference stays usable -- whether the cast is written as `as`
+/// or is the coercion at an argument or a typed `let`.
+#[test]
+fn mutable_reference_to_pointer_keeps_reference() {
+    assert_output(
+        r#"
+        fn read(p: *const u32) -> u32 {
+            unsafe { *p }
+        }
+        fn write(p: *mut u32, value: u32) {
+            unsafe { *p = value }
+        }
+        fn main() {
+            let mut x = 1u32;
+            let r = &mut x;
+            let explicit = r as *const u32;
+            let coerced: *mut u32 = r;
+            write(r, 2);
+            println!("{}", read(r));
+            println!("{}", unsafe { *explicit });
+            write(coerced, 3);
+            *r += 1;
+            println!("{}", *r);
+        }
+        "#,
+        "
+        2
+        2
+        4
+        ",
+    );
+}

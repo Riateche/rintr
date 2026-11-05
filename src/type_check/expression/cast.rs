@@ -23,7 +23,10 @@ use {
         packages::Definitions,
         scoped,
         type_::{DynType, EnumType, FloatType, IntegerType, NumericType, RefType, Type},
-        type_check::{context::AnalysisContext, expression::Expression},
+        type_check::{
+            context::AnalysisContext,
+            expression::{Expression, deref::coerce_reborrow},
+        },
         vtable::vtable,
         well_known::WELL_KNOWN,
     },
@@ -232,8 +235,23 @@ impl CastExpression {
             ));
         }
         results.add(self.infer_destination_from_source(context));
+        self.reborrow_mutable_operand(context);
         results.add(self.resolve_action(context));
         results.into()
+    }
+
+    /// `r as *const T` with `r: &mut T` casts a fresh borrow of the referent, `&mut *r`,
+    /// not `r` itself. A `&mut` is not `Copy`, so casting it directly would
+    /// move it and leave `r` unusable afterwards. The same goes for the coercions that are
+    /// rewritten into casts -- `&mut T` to `*const T`, `*mut T` or `&T`.
+    fn reborrow_mutable_operand(&mut self, context: &mut AnalysisContext<'_>) {
+        if !matches!(self.destination_type, Type::Pointer(_) | Type::Ref(_)) {
+            return;
+        }
+        if let Some(reborrowed) = coerce_reborrow(&self.base) {
+            *self.base = reborrowed;
+            *context.had_progress = true;
+        }
     }
 
     /// Take the target pointee from the operand, for `x as *mut _` and similar cases.
