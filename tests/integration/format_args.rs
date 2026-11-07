@@ -531,12 +531,7 @@ fn argument_formatted_two_ways_must_be_a_path() {
     );
 }
 
-/// `{:?}` on a type with its own `Debug` impl, through `DebugStruct`. Blocked on closure
-/// parameters bound by a pattern: `DebugStruct::field_with` calls
-/// `self.result.and_then(|_| ...)`, which `closure_with_wildcard_parameter` in `closures.rs`
-/// pins as unsupported.
 #[test]
-#[ignore]
 fn manual_debug_impl() {
     assert_output(
         r#"
@@ -551,7 +546,7 @@ fn manual_debug_impl() {
         fn main() {
             let x = X { a: 2, b: true };
             let s = alloc::fmt::format(format_args!("{:?}", x));
-            println!("{}", s);
+            println!("{}", s.as_str());
 
         }
         "#,
