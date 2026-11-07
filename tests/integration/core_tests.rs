@@ -17,9 +17,9 @@ fn load_core() {
 
         fn main() {
             let a = FpCategory::Zero;
-            println!("{}", a);
+            println_old!("{}", a);
             let b = 1.0;
-            println!("{}", f32::INFINITY);
+            println_old!("{}", f32::INFINITY);
         }
         "#,
         "

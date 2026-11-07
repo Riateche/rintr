@@ -17,8 +17,8 @@ fn deref_read_and_write() {
             let x = *b;
             *b = 6;
             *b += 1;
-            println!("{}", x);
-            println!("{}", *b);
+            println_old!("{}", x);
+            println_old!("{}", *b);
         }
         "#,
         "
@@ -37,7 +37,7 @@ fn deref_nested_box() {
         fn main() {
             let mut b = Box::new(Box::new(3u32));
             **b += 1;
-            println!("{}", **b);
+            println_old!("{}", **b);
         }
         "#,
         "
@@ -69,9 +69,9 @@ fn autoderef_method_and_field() {
         fn main() {
             let mut b = Box::new(T { a: 2 });
             b.inc();
-            println!("{}", b.get());
+            println_old!("{}", b.get());
             b.a += 1;
-            println!("{}", b.a);
+            println_old!("{}", b.a);
         }
         "#,
         "
@@ -91,8 +91,8 @@ fn tuple_field_through_box() {
 
         fn main() {
             let b = Box::new((1u32, 2u32));
-            println!("{}", b.1);
-            println!("{}", b.0);
+            println_old!("{}", b.1);
+            println_old!("{}", b.0);
         }
         "#,
         "
@@ -109,7 +109,7 @@ fn deref_coercion_at_call() {
         use alloc::boxed::Box;
 
         fn show(x: &u32) {
-            println!("{}", *x);
+            println_old!("{}", *x);
         }
 
         fn main() {
@@ -139,8 +139,8 @@ fn deref_trait_impls() {
         fn main() {
             let mut b = Box::new(5u32);
             *DerefMut::deref_mut(&mut b) += 1;
-            println!("{}", *Deref::deref(&b));
-            println!("{}", get(b));
+            println_old!("{}", *Deref::deref(&b));
+            println_old!("{}", get(b));
         }
         "#,
         "
@@ -164,7 +164,7 @@ fn match_on_deref() {
         fn main() {
             let b = Box::new(E::A(9));
             match *b {
-                E::A(x) => println!("{}", x),
+                E::A(x) => println_old!("{}", x),
                 E::B => {}
             }
         }
@@ -185,13 +185,13 @@ fn drop_contents() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let b = Box::new(S(2));
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "
@@ -211,7 +211,7 @@ fn drop_nested_boxes_and_recursive_list() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -223,7 +223,7 @@ fn drop_nested_boxes_and_recursive_list() {
         fn main() {
             let nested = Box::new(Box::new(S(4)));
             let list = List::Cons(S(2), Box::new(List::Cons(S(3), Box::new(List::Nil))));
-            println!("{}", 1);
+            println_old!("{}", 1);
             drop(list);
         }
         "#,
@@ -246,7 +246,7 @@ fn drop_box_field() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -276,13 +276,13 @@ fn drop_zero_sized_contents() {
 
         impl Drop for Z {
             fn drop(&mut self) {
-                println!("{}", 2);
+                println_old!("{}", 2);
             }
         }
 
         fn main() {
             let b = Box::new(Z);
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "
@@ -302,14 +302,14 @@ fn drop_on_reassign() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let mut b = Box::new(S(1));
             b = Box::new(S(3));
-            println!("{}", 2);
+            println_old!("{}", 2);
         }
         "#,
         "
@@ -332,8 +332,8 @@ fn drop_unsized_contents() {
             let s: Box<str> = String::new().into_boxed_str();
             let v: Vec<u32> = Vec::new();
             let b: Box<[u32]> = v.into_boxed_slice();
-            println!("{}", s.len());
-            println!("{}", b.len());
+            println_old!("{}", s.len());
+            println_old!("{}", b.len());
         }
         "#,
         "
@@ -353,7 +353,7 @@ fn move_out_drops_once() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -361,9 +361,9 @@ fn move_out_drops_once() {
             let b = Box::new(S(2));
             {
                 let s = *b;
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
-            println!("{}", 3);
+            println_old!("{}", 3);
         }
         "#,
         "
@@ -384,13 +384,13 @@ fn into_inner() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let s = Box::into_inner(Box::new(S(2)));
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "
@@ -410,7 +410,7 @@ fn reinitialize_after_move() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -419,7 +419,7 @@ fn reinitialize_after_move() {
             let s = *b;
             drop(s);
             *b = S(3);
-            println!("{}", 2);
+            println_old!("{}", 2);
         }
         "#,
         "
@@ -440,7 +440,7 @@ fn partial_move_out_of_contents() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -448,7 +448,7 @@ fn partial_move_out_of_contents() {
             let b = Box::new((S(1), S(3)));
             {
                 let a = b.0;
-                println!("{}", 2);
+                println_old!("{}", 2);
             }
         }
         "#,
@@ -527,7 +527,7 @@ fn closure_moves_out_of_captured_box() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -535,10 +535,10 @@ fn closure_moves_out_of_captured_box() {
             let b = Box::new(S(2));
             let f = || {
                 let s = *b;
-                println!("{}", 1);
+                println_old!("{}", 1);
             };
             f();
-            println!("{}", 3);
+            println_old!("{}", 3);
         }
         "#,
         "
@@ -558,10 +558,10 @@ fn closure_copies_out_of_captured_box() {
         fn main() {
             let b = Box::new(5u32);
             let f = || *b;
-            println!("{}", f());
-            println!("{}", *b);
+            println_old!("{}", f());
+            println_old!("{}", *b);
             let g = move || *b + 1;
-            println!("{}", g());
+            println_old!("{}", g());
         }
         "#,
         "
@@ -584,8 +584,8 @@ fn clone_is_independent() {
             let b = Box::new(5u32);
             let mut c = b.clone();
             *c += 1;
-            println!("{}", *b);
-            println!("{}", *c);
+            println_old!("{}", *b);
+            println_old!("{}", *c);
         }
         "#,
         "
@@ -603,8 +603,8 @@ fn partial_eq() {
 
         fn main() {
             let b = Box::new(5u32);
-            println!("{}", b == Box::new(5));
-            println!("{}", b == Box::new(6));
+            println_old!("{}", b == Box::new(5));
+            println_old!("{}", b == Box::new(6));
         }
         "#,
         "
@@ -622,7 +622,7 @@ fn default() {
 
         fn main() {
             let b: Box<u32> = Default::default();
-            println!("{}", *b);
+            println_old!("{}", *b);
         }
         "#,
         "
@@ -641,7 +641,7 @@ fn as_ref_and_as_mut() {
             let mut b = Box::new(5u32);
             *b.as_mut() += 1;
             let r: &u32 = b.as_ref();
-            println!("{}", *r);
+            println_old!("{}", *r);
         }
         "#,
         "
@@ -660,7 +660,7 @@ fn new_uninit() {
             let mut b = Box::<u32>::new_uninit();
             b.write(4);
             let b = unsafe { b.assume_init() };
-            println!("{}", *b);
+            println_old!("{}", *b);
         }
         "#,
         "
@@ -679,7 +679,7 @@ fn into_raw_and_from_raw() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -688,7 +688,7 @@ fn into_raw_and_from_raw() {
             unsafe {
                 (*p).0 += 1;
             }
-            println!("{}", 1);
+            println_old!("{}", 1);
             let b = unsafe { Box::from_raw(p) };
         }
         "#,
@@ -709,14 +709,14 @@ fn leak() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let r: &mut S = Box::leak(Box::new(S(1)));
             r.0 += 1;
-            println!("{}", r.0);
+            println_old!("{}", r.0);
         }
         "#,
         "
@@ -735,13 +735,13 @@ fn pin_drops_contents() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let p = Box::pin(S(2));
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "
@@ -762,14 +762,14 @@ fn manually_drop_keeps_contents() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let kept = ManuallyDrop::new(Box::new(S(1)));
             let released = ManuallyDrop::new(Box::new(S(3)));
-            println!("{}", 2);
+            println_old!("{}", 2);
             drop(ManuallyDrop::into_inner(released));
         }
         "#,
@@ -804,7 +804,7 @@ fn box_dyn_trait() {
 
         fn main() {
             let b: Box<dyn Tr> = Box::new(S(3));
-            println!("{}", b.f());
+            println_old!("{}", b.f());
         }
         "#,
         "
@@ -825,7 +825,7 @@ fn call_boxed_closure() {
         fn main() {
             let x = 7u32;
             let f = Box::new(move || x);
-            println!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "
@@ -846,7 +846,7 @@ fn option_as_deref() {
         fn main() {
             let o: Option<Box<u32>> = Some(Box::new(2));
             let r: Option<&u32> = o.as_deref();
-            println!("{}", *r.unwrap());
+            println_old!("{}", *r.unwrap());
         }
         "#,
         "
@@ -870,8 +870,8 @@ fn into_boxed_slice() {
             v.push(1u32);
             v.push(2u32);
             let b: Box<[u32]> = v.into_boxed_slice();
-            println!("{}", b.len());
-            println!("{}", b[1]);
+            println_old!("{}", b.len());
+            println_old!("{}", b[1]);
         }
         "#,
         "
@@ -893,7 +893,7 @@ fn pin_deref() {
 
         fn main() {
             let p = Box::pin(3u32);
-            println!("{}", *p);
+            println_old!("{}", *p);
         }
         "#,
         "

@@ -7,7 +7,7 @@ fn string() {
         use alloc::string::String;
         fn main() {
             let a = String::new();
-            println!("{}", a.len());
+            println_old!("{}", a.len());
         }
         "#,
         "0",
@@ -21,10 +21,10 @@ fn vec_allocate() {
         use alloc::vec::Vec;
         fn main() {
             let mut v = Vec::new();
-            println!("{}", v.len());
+            println_old!("{}", v.len());
             v.push(1);
-            println!("{}", v[0]);
-            println!("{}", v.len());
+            println_old!("{}", v[0]);
+            println_old!("{}", v.len());
         }
         "#,
         "
@@ -49,10 +49,10 @@ fn vec_grow_keeps_elements() {
                 v.push(i * 10);
                 i += 1;
             }
-            println!("{}", v.len());
-            println!("{}", v[0]);
-            println!("{}", v[7]);
-            println!("{}", v[19]);
+            println_old!("{}", v.len());
+            println_old!("{}", v[0]);
+            println_old!("{}", v[7]);
+            println_old!("{}", v[19]);
         }
         "#,
         "
@@ -76,11 +76,11 @@ fn vec_shrink_to_fit_keeps_elements() {
             v.push(2);
             v.push(3);
             v.shrink_to_fit();
-            println!("{}", v.capacity());
-            println!("{}", v[0]);
-            println!("{}", v[2]);
+            println_old!("{}", v.capacity());
+            println_old!("{}", v[0]);
+            println_old!("{}", v[2]);
             v.push(4);
-            println!("{}", v[3]);
+            println_old!("{}", v[3]);
         }
         "#,
         "
@@ -104,8 +104,8 @@ fn string_grow_keeps_contents() {
                 s.push_str("ab");
                 i += 1;
             }
-            println!("{}", s.len());
-            println!("{}", s.as_str());
+            println_old!("{}", s.len());
+            println_old!("{}", s.as_str());
         }
         "#,
         "
@@ -124,7 +124,7 @@ fn vec_grow_moves_droppable_elements() {
         struct S(u32);
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
         fn main() {
@@ -134,7 +134,7 @@ fn vec_grow_moves_droppable_elements() {
             v.push(S(3));
             v.push(S(4));
             v.push(S(5));
-            println!("{}", 100);
+            println_old!("{}", 100);
         }
         "#,
         "
@@ -154,8 +154,8 @@ fn string_format_no_placeholders() {
         r#"
         fn main() {
             let string = alloc::fmt::format(format_args!("abc"));
-            println!("{}", string.len());
-            println!("{}", string.as_str());
+            println_old!("{}", string.len());
+            println_old!("{}", string.as_str());
         }
         "#,
         "
@@ -198,8 +198,8 @@ fn string_format_display_placeholder() {
         fn main() {
             let x: u32 = 1;
             let string = alloc::fmt::format(format_args!("abc{}def", x));
-            println!("{}", string.len());
-            println!("{}", string.as_str());
+            println_old!("{}", string.len());
+            println_old!("{}", string.as_str());
         }
         "#,
         "
@@ -215,7 +215,7 @@ fn format_macro_no_placeholders() {
         r#"
         fn main() {
             let string = format!("abc");
-            println!("{}", string.as_str());
+            println_old!("{}", string.as_str());
         }
         "#,
         "abc",
@@ -232,8 +232,8 @@ fn format_macro_placeholders() {
             let x: u32 = 1;
             let y: u32 = 23;
             let string = format!("abc{}def{y}-{}", x, format!("<{}>", y),);
-            println!("{}", string.len());
-            println!("{}", string.as_str());
+            println_old!("{}", string.len());
+            println_old!("{}", string.as_str());
         }
         "#,
         "

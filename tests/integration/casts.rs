@@ -14,14 +14,14 @@ const INTEGER_TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
 ];
 
-/// `let a = {value}; println!("{}", a as {to})`, as a test over a table of type pairs.
+/// `let a = {value}; println_old!("{}", a as {to})`, as a test over a table of type pairs.
 #[track_caller]
 fn check_cast(value: &str, to: &str, expected: &str) {
     let code = format!(
         r#"
         fn main() {{
             let a = {value};
-            println!("{{}}", a as {to});
+            println_old!("{{}}", a as {to});
         }}
         "#
     );
@@ -112,12 +112,12 @@ fn a_cast_to_the_same_type_is_allowed() {
         struct S { n: u32 }
 
         fn main() {
-            println!("{}", true as bool);
-            println!("{}", 'q' as char);
-            println!("{}", 5u32 as u32);
+            println_old!("{}", true as bool);
+            println_old!("{}", 'q' as char);
+            println_old!("{}", 5u32 as u32);
             let s = S { n: 3 };
             let same = s as S;
-            println!("{}", same.n);
+            println_old!("{}", same.n);
         }
         "#,
         "
@@ -142,14 +142,14 @@ fn enum_becomes_its_discriminant() {
         enum Only { Sole = 5 }
 
         fn main() {
-            println!("{}", Counted::A as i32);
-            println!("{}", Counted::C as i32);
-            println!("{}", Tagged::B as u8);
-            println!("{}", Tagged::B as i8);
-            println!("{}", Negative::A as i32);
-            println!("{}", Negative::B as i32);
-            println!("{}", Negative::A as u8);
-            println!("{}", Only::Sole as u8);
+            println_old!("{}", Counted::A as i32);
+            println_old!("{}", Counted::C as i32);
+            println_old!("{}", Tagged::B as u8);
+            println_old!("{}", Tagged::B as i8);
+            println_old!("{}", Negative::A as i32);
+            println_old!("{}", Negative::B as i32);
+            println_old!("{}", Negative::A as u8);
+            println_old!("{}", Only::Sole as u8);
         }
         "#,
         "
@@ -173,10 +173,10 @@ fn empty_enum_as_number() {
 
         fn main() {
             let e: Never = {
-                println!("{}", 1);
+                println_old!("{}", 1);
                 return;
             };
-            println!("{}", e as u32);
+            println_old!("{}", e as u32);
         }
         "#,
         "
@@ -196,7 +196,7 @@ fn enum_in_a_binding_casts() {
 
         fn main() {
             let e = E::B;
-            println!("{}", e as u32);
+            println_old!("{}", e as u32);
         }
         "#,
         "2",
@@ -213,20 +213,20 @@ fn references_become_pointers() {
             let mut x = 7u32;
             let p = &x as *const u32;
             unsafe {
-                println!("{}", *p);
+                println_old!("{}", *p);
             }
             let q = &mut x as *mut u32;
             unsafe {
                 *q = 8;
-                println!("{}", *q);
+                println_old!("{}", *q);
             }
             // A `&mut` is accepted wherever less is asked for.
             let r = &mut x as *const u32;
             unsafe {
-                println!("{}", *r);
+                println_old!("{}", *r);
             }
             let s = &mut x as &u32;
-            println!("{}", s);
+            println_old!("{}", s);
         }
         "#,
         "
@@ -248,14 +248,14 @@ fn array_reference_becomes_an_element_pointer() {
             let mut a = [1u32, 2, 3];
             let p = &a as *const u32;
             unsafe {
-                println!("{}", *p);
+                println_old!("{}", *p);
             }
             let q = &mut a as *mut u32;
             unsafe {
                 *q = 9;
-                println!("{}", *q);
+                println_old!("{}", *q);
             }
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         "
@@ -277,9 +277,9 @@ fn pointers_and_integers_convert_both_ways() {
             let address = p as usize;
             let back = address as *const u32;
             unsafe {
-                println!("{}", *back);
+                println_old!("{}", *back);
             }
-            println!("{}", p as usize == address);
+            println_old!("{}", p as usize == address);
         }
         "#,
         "
@@ -297,17 +297,17 @@ fn invalid_pointer_dereference() {
         fn main() {
             let x = 8 as *mut u32;
             unsafe {
-                println!("{}", *x);
+                println_old!("{}", *x);
             }
         }
         "#,
         @r#"
     Error: Memory::load_ref: pointer doesn't correspond to any live buffer
-       ╭─[ main.rs:4:24 ]
+       ╭─[ main.rs:4:28 ]
        │
-     4 │         println!("{}", *x);
-       │                        ─┬
-       │                         ╰── Memory::load_ref: pointer doesn't correspond to any live buffer
+     4 │         println_old!("{}", *x);
+       │                            ─┬
+       │                             ╰── Memory::load_ref: pointer doesn't correspond to any live buffer
     ───╯
     "#
     );
@@ -324,9 +324,9 @@ fn function_pointers_have_an_address() {
 
         fn main() {
             let address = double as usize;
-            println!("{}", address != 0);
+            println_old!("{}", address != 0);
             // Narrowing and widening the address again keeps its low byte.
-            println!("{}", address as u8 as u32 <= 255);
+            println_old!("{}", address as u8 as u32 <= 255);
         }
         "#,
         "
@@ -349,14 +349,14 @@ fn pointers_convert_to_other_pointers() {
             let m = c as *mut u32;
             unsafe {
                 *m = 11;
-                println!("{}", *c);
+                println_old!("{}", *c);
             }
             // A wide pointer keeps its address and forgets its length.
             let a = [1u32, 2, 3];
             let wide = &a as *const [u32];
             let thin = wide as *const u32;
             unsafe {
-                println!("{}", *thin);
+                println_old!("{}", *thin);
             }
         }
         "#,
@@ -378,17 +378,17 @@ fn str_casts_behind_a_pointer() {
             let s = "abc";
             let thin = s as *const str as *const u8;
             unsafe {
-                println!("{}", *thin);
-                println!("{}", *thin.add(2));
+                println_old!("{}", *thin);
+                println_old!("{}", *thin.add(2));
             }
-            println!("{}", *unsafe { &*s.as_ptr() });
+            println_old!("{}", *unsafe { &*s.as_ptr() });
 
             let bytes = s as *const str as *const [u8];
-            println!("{}", unsafe { (*bytes).len() });
+            println_old!("{}", unsafe { (*bytes).len() });
 
             // Back to `*const str`: both words carried over, so the address still stands.
             let back = bytes as *const str;
-            println!("{}", back as *const u8 == thin);
+            println_old!("{}", back as *const u8 == thin);
         }
         "#,
         "
@@ -408,16 +408,16 @@ fn refuses_str_pointer_as_integer() {
         r#"
         fn main() {
             let s = "abc";
-            println!("{}", s as *const str as usize);
+            println_old!("{}", s as *const str as usize);
         }
         "#,
         @r#"
     Error: unable to cast from type `*const str` to primitive type `usize`
-       ╭─[ main.rs:3:36 ]
+       ╭─[ main.rs:3:40 ]
        │
-     3 │     println!("{}", s as *const str as usize);
-       │                                    ─┬
-       │                                     ╰── only a thin pointer has an address that fits in an integer
+     3 │     println_old!("{}", s as *const str as usize);
+       │                                        ─┬
+       │                                         ╰── only a thin pointer has an address that fits in an integer
     ───╯
     "#
     );
@@ -444,11 +444,11 @@ fn pointer_cast_in_a_generic_body_serves_both_widths() {
             let thin: *const u8 = &a[0];
             let wide: *const [u8] = &a;
             // A wide pointer's address is its first word, which is all a thin one holds.
-            println!("{}", addr(thin) == addr(wide));
-            println!("{}", addr(wide) == 0);
-            println!("{}", wide.is_null());
-            println!("{}", is_it_null(wide));
-            println!("{}", is_it_null(thin));
+            println_old!("{}", addr(thin) == addr(wide));
+            println_old!("{}", addr(wide) == 0);
+            println_old!("{}", wide.is_null());
+            println_old!("{}", is_it_null(wide));
+            println_old!("{}", is_it_null(thin));
         }
         "#,
         "
@@ -479,19 +479,19 @@ fn pointer_cast_between_generic_pointees() {
 
             // To a sized parameter's pointer: the address stands, the length is dropped.
             unsafe {
-                println!("{}", *retype::<[u8], u8>(wide));
+                println_old!("{}", *retype::<[u8], u8>(wide));
             }
 
             // The same pointee on both sides, so the length survives.
             let same = wide.cast_const();
             unsafe {
-                println!("{}", &*same);
+                println_old!("{}", &*same);
             }
 
             let nn: core::ptr::NonNull<[u8; 3]> = core::ptr::NonNull::from(&mut a);
             let cast: core::ptr::NonNull<u8> = nn.cast();
             unsafe {
-                println!("{}", *cast.as_ptr());
+                println_old!("{}", *cast.as_ptr());
             }
         }
         "#,
@@ -511,16 +511,16 @@ fn arrays_unsize_behind_every_pointer() {
         r#"
         fn main() {
             let mut a = [1u32, 2, 3];
-            println!("{}", &a as &[u32]);
-            println!("{}", &mut a as &[u32]);
-            println!("{}", &mut a as &mut [u32]);
+            println_old!("{}", &a as &[u32]);
+            println_old!("{}", &mut a as &[u32]);
+            println_old!("{}", &mut a as &mut [u32]);
             let p = &a as *const [u32; 3] as *const [u32];
             unsafe {
-                println!("{}", &*p);
+                println_old!("{}", &*p);
             }
             let q = &mut a as *mut [u32; 3] as *const [u32];
             unsafe {
-                println!("{}", &*q);
+                println_old!("{}", &*q);
             }
         }
         "#,
@@ -541,7 +541,7 @@ fn unsizing_cast_in_a_generic_body() {
     assert_output(
         r#"
         fn show<const N: usize>(a: &[u32; N]) {
-            println!("{}", a as &[u32]);
+            println_old!("{}", a as &[u32]);
         }
 
         fn main() {
@@ -569,9 +569,9 @@ fn casts_in_const_position() {
         }
 
         fn main() {
-            println!("{}", NARROW);
-            println!("{}", E::A as isize);
-            println!("{}", E::B as isize);
+            println_old!("{}", NARROW);
+            println_old!("{}", E::A as isize);
+            println_old!("{}", E::B as isize);
         }
         "#,
         "
@@ -587,16 +587,16 @@ fn refuses_bool_as_float() {
     assert_error!(
         r#"
         fn main() {
-            println!("{}", true as f64);
+            println_old!("{}", true as f64);
         }
         "#,
         @r#"
     Error: unable to cast from primitive type `bool` to primitive type `f64`
-       ╭─[ main.rs:2:25 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println!("{}", true as f64);
-       │                         ─┬
-       │                          ╰── a `bool`, `char` or enum can only be cast to an integer
+     2 │     println_old!("{}", true as f64);
+       │                             ─┬
+       │                              ╰── a `bool`, `char` or enum can only be cast to an integer
     ───╯
     "#
     );
@@ -607,16 +607,16 @@ fn refuses_as_bool() {
     assert_error!(
         r#"
         fn main() {
-            println!("{}", 1u8 as bool);
+            println_old!("{}", 1u8 as bool);
         }
         "#,
         @r#"
     Error: unable to cast from primitive type `u8` to primitive type `bool`
-       ╭─[ main.rs:2:24 ]
+       ╭─[ main.rs:2:28 ]
        │
-     2 │     println!("{}", 1u8 as bool);
-       │                        ─┬
-       │                         ╰── nothing can be cast to `bool`; compare it instead, as in `x != 0`
+     2 │     println_old!("{}", 1u8 as bool);
+       │                            ─┬
+       │                             ╰── nothing can be cast to `bool`; compare it instead, as in `x != 0`
     ───╯
     "#
     );
@@ -627,16 +627,16 @@ fn refuses_u16_as_char() {
     assert_error!(
         r#"
         fn main() {
-            println!("{}", 1u16 as char);
+            println_old!("{}", 1u16 as char);
         }
         "#,
         @r#"
     Error: unable to cast from primitive type `u16` to primitive type `char`
-       ╭─[ main.rs:2:25 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println!("{}", 1u16 as char);
-       │                         ─┬
-       │                          ╰── only `u8` can be cast to `char`
+     2 │     println_old!("{}", 1u16 as char);
+       │                             ─┬
+       │                              ╰── only `u8` can be cast to `char`
     ───╯
     "#
     );
@@ -653,16 +653,16 @@ fn refuses_enum_with_fields_as_number() {
 
         fn main() {
             let e = E::A(1);
-            println!("{}", e as u32);
+            println_old!("{}", e as u32);
         }
         "#,
         @r#"
     Error: unable to cast from enum `crate::E` to primitive type `u32`
-       ╭─[ main.rs:8:22 ]
+       ╭─[ main.rs:8:26 ]
        │
-     8 │     println!("{}", e as u32);
-       │                      ─┬
-       │                       ╰── only an enum whose variants all have no fields can be cast to an integer
+     8 │     println_old!("{}", e as u32);
+       │                          ─┬
+       │                           ╰── only an enum whose variants all have no fields can be cast to an integer
     ───╯
     "#
     );
@@ -676,16 +676,16 @@ fn refuses_struct_as_number() {
 
         fn main() {
             let s = S;
-            println!("{}", s as u32);
+            println_old!("{}", s as u32);
         }
         "#,
         @r#"
     Error: unable to cast from struct `crate::S` to primitive type `u32`
-       ╭─[ main.rs:5:22 ]
+       ╭─[ main.rs:5:26 ]
        │
-     5 │     println!("{}", s as u32);
-       │                      ─┬
-       │                       ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+     5 │     println_old!("{}", s as u32);
+       │                          ─┬
+       │                           ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
     ───╯
     "#
     );
@@ -699,7 +699,7 @@ fn refuses_ref_as_ptr_of_other_type() {
         fn main() {
             let x = 5u32;
             let p = &x as *const u8;
-            println!("{}", p as usize == 0);
+            println_old!("{}", p as usize == 0);
         }
         "#,
         @"
@@ -721,16 +721,16 @@ fn refuses_array_as_slice_of_other_type() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println!("{}", &a as &[u8]);
+            println_old!("{}", &a as &[u8]);
         }
         "#,
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `&[u8]`
-       ╭─[ main.rs:3:23 ]
+       ╭─[ main.rs:3:27 ]
        │
-     3 │     println!("{}", &a as &[u8]);
-       │                       ─┬
-       │                        ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
+     3 │     println_old!("{}", &a as &[u8]);
+       │                           ─┬
+       │                            ╰── an `as` expression can only be used to convert between primitive types or to coerce to a specific trait object
     ───╯
     "#
     );
@@ -744,16 +744,16 @@ fn refuses_wide_ptr_as_u32() {
         fn main() {
             let a = [10u32, 20, 30];
             let p = &a as *const [u32];
-            println!("{}", p as usize == 0);
+            println_old!("{}", p as usize == 0);
         }
         "#,
         @r#"
     Error: unable to cast from type `*const [u32]` to primitive type `usize`
-       ╭─[ main.rs:4:22 ]
+       ╭─[ main.rs:4:26 ]
        │
-     4 │     println!("{}", p as usize == 0);
-       │                      ─┬
-       │                       ╰── only a thin pointer has an address that fits in an integer
+     4 │     println_old!("{}", p as usize == 0);
+       │                          ─┬
+       │                           ╰── only a thin pointer has an address that fits in an integer
     ───╯
     "#
     );
@@ -765,7 +765,7 @@ fn refuses_u32_as_wide_ptr() {
         r#"
         fn main() {
             let p = 0usize as *const [u32];
-            println!("{}", p as usize == 0);
+            println_old!("{}", p as usize == 0);
         }
         "#,
         @"
@@ -785,16 +785,16 @@ fn cast_to_f16_is_unsupported() {
     assert_error!(
         r#"
         fn main() {
-            println!("{}", 1u8 as f16);
+            println_old!("{}", 1u8 as f16);
         }
         "#,
         @r#"
     Error: unsupported f16 type
-       ╭─[ main.rs:2:24 ]
+       ╭─[ main.rs:2:28 ]
        │
-     2 │     println!("{}", 1u8 as f16);
-       │                        ─┬
-       │                         ╰── unsupported
+     2 │     println_old!("{}", 1u8 as f16);
+       │                            ─┬
+       │                             ╰── unsupported
     ───╯
     "#
     );
@@ -822,9 +822,9 @@ fn pointee_of_a_cast_target_is_inferred_from_a_reference_operand() {
             let mut value = 7u32;
             let array = [9u32, 10];
             unsafe {
-                println!("{}", *to_ptr(&mut value));
-                println!("{}", *first_byte(&mut value));
-                println!("{}", *as_const(&array));
+                println_old!("{}", *to_ptr(&mut value));
+                println_old!("{}", *first_byte(&mut value));
+                println_old!("{}", *as_const(&array));
             }
         }
         "#,
@@ -855,11 +855,11 @@ fn mutable_reference_to_pointer_keeps_reference() {
             let explicit = r as *const u32;
             let coerced: *mut u32 = r;
             write(r, 2);
-            println!("{}", read(r));
-            println!("{}", unsafe { *explicit });
+            println_old!("{}", read(r));
+            println_old!("{}", unsafe { *explicit });
             write(coerced, 3);
             *r += 1;
-            println!("{}", *r);
+            println_old!("{}", *r);
         }
         "#,
         "

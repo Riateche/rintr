@@ -6,14 +6,14 @@ fn range_forms_build_their_structs() {
         r#"
         fn main() {
             let r = 1u32..4;
-            println!("{}", r.start);
-            println!("{}", r.end);
+            println_old!("{}", r.start);
+            println_old!("{}", r.end);
             let from = 5u8..;
-            println!("{}", from.start);
+            println_old!("{}", from.start);
             let to = ..6i64;
-            println!("{}", to.end);
+            println_old!("{}", to.end);
             let to_inclusive = ..=7u16;
-            println!("{}", to_inclusive.end);
+            println_old!("{}", to_inclusive.end);
             let _full: core::ops::RangeFull = ..;
         }
         "#,
@@ -37,7 +37,7 @@ fn range_bound_types_are_inferred() {
 
         fn main() {
             let a = 3;
-            println!("{}", take(a..10));
+            println_old!("{}", take(a..10));
         }
         "#,
         "
@@ -52,10 +52,10 @@ fn inclusive_range() {
         r#"
         fn main() {
             let r = 2u32..=5;
-            println!("{}", *r.start());
-            println!("{}", *r.end());
-            println!("{}", r.is_empty());
-            println!("{}", (5u32..=2).is_empty());
+            println_old!("{}", *r.start());
+            println_old!("{}", *r.end());
+            println_old!("{}", r.is_empty());
+            println_old!("{}", (5u32..=2).is_empty());
         }
         "#,
         "
@@ -72,10 +72,10 @@ fn range_equality() {
     assert_output(
         r#"
         fn main() {
-            println!("{}", (1u32..4) == (1..4));
-            println!("{}", (1u32..4) == (1..5));
-            println!("{}", (1u32..=4) == (1..=4));
-            println!("{}", (..=4u32) == (..=4));
+            println_old!("{}", (1u32..4) == (1..4));
+            println_old!("{}", (1u32..4) == (1..5));
+            println_old!("{}", (1u32..=4) == (1..=4));
+            println_old!("{}", (..=4u32) == (..=4));
         }
         "#,
         "

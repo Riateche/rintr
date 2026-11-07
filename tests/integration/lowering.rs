@@ -717,7 +717,7 @@ fn macros_lift_their_arguments() {
     assert_body!(
         r#"
         fn show(a: u32, b: u32) {
-            println!("{}", a + b);
+            println_old!("{}", a + b);
         }
 
         fn main() {}
@@ -731,7 +731,7 @@ fn macros_lift_their_arguments() {
 
         {
             _low1 = core::ops::arith::{impl}::add(a, b);
-            _low2 = println!(_low1);
+            _low2 = println_old!(_low1);
             drop _low2, _low1;
         }
         drop b, a;
@@ -1110,7 +1110,7 @@ fn repeat_keeps_a_const_generic_count() {
         }
 
         fn main() {
-            println!("{}", build::<3>());
+            println_old!("{}", build::<3>());
         }
         "#,
         "build",
@@ -1179,7 +1179,7 @@ fn unsizing_an_array_is_a_reborrow() {
     assert_body!(
         r#"
         fn show(s: &[u32]) {
-            println!("{}", s);
+            println_old!("{}", s);
         }
 
         fn main() {

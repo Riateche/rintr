@@ -6,7 +6,7 @@ fn assert_success() {
         r#"
         fn main() {
             assert!(true);
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -17,7 +17,7 @@ fn assert_success() {
         fn main() {
             let a = true;
             assert!(a);
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",

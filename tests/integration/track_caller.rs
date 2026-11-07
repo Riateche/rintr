@@ -14,9 +14,9 @@ fn caller_location() {
 
         fn main() {
             let l = Location::caller();
-            println!("{}", l.file());
-            println!("{}", l.line());
-            println!("{}", l.column());
+            println_old!("{}", l.file());
+            println_old!("{}", l.line());
+            println_old!("{}", l.column());
         }
         "#,
         "
@@ -42,9 +42,9 @@ fn track_caller_function_reports_its_own_call_site() {
         fn main() {
             let first = here();
             let second = here();
-            println!("{}", first.line());
-            println!("{}", second.line());
-            println!("{}", first.column());
+            println_old!("{}", first.line());
+            println_old!("{}", second.line());
+            println_old!("{}", first.column());
         }
         "#,
         "
@@ -75,7 +75,7 @@ fn track_caller_chain_reports_the_original_caller() {
 
         fn main() {
             let l = outer();
-            println!("{}", l.line());
+            println_old!("{}", l.line());
         }
         "#,
         "14",
@@ -96,8 +96,8 @@ fn plain_function_reports_the_line_inside_itself() {
         fn main() {
             let first = plain();
             let second = plain();
-            println!("{}", first.line());
-            println!("{}", second.line());
+            println_old!("{}", first.line());
+            println_old!("{}", second.line());
         }
         "#,
         "
@@ -127,8 +127,8 @@ fn method_call_reports_the_method_name() {
         fn main() {
             let probe = Probe;
             let l = probe.location();
-            println!("{}", l.line());
-            println!("{}", l.column());
+            println_old!("{}", l.line());
+            println_old!("{}", l.column());
         }
         "#,
         "

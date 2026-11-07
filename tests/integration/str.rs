@@ -6,8 +6,8 @@ fn string_literal() {
         r#"
         fn main() {
             let s = "abc";
-            println!("{}", s.len());
-            println!("{}", s);
+            println_old!("{}", s.len());
+            println_old!("{}", s);
         }
         "#,
         "
@@ -26,13 +26,13 @@ fn reborrow_str_through_a_pointer() {
         fn main() {
             let s: &str = "hello";
             let reborrowed: &str = &*s;
-            println!("{}", reborrowed);
-            println!("{}", reborrowed.len());
+            println_old!("{}", reborrowed);
+            println_old!("{}", reborrowed.len());
             let pointer: *const str = s as *const str;
             let restored: &str = unsafe { &*pointer };
-            println!("{}", restored);
-            println!("{}", restored.len());
-            println!("{}", s);
+            println_old!("{}", restored);
+            println_old!("{}", restored.len());
+            println_old!("{}", s);
         }
         "#,
         "

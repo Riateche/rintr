@@ -1,6 +1,6 @@
 //! `char`, byte, byte string and float literals: typing, storage, printing and pattern matching.
 //!
-//! `println!` renders values `Debug`-style, so a `char` prints with its quotes.
+//! `println_old!` renders values `Debug`-style, so a `char` prints with its quotes.
 //!
 //! Only the literals themselves are covered here. Arithmetic and comparison on the values
 //! live in [`crate::floats`] and [`crate::operators`].
@@ -13,7 +13,7 @@ fn char_literal() {
         r#"
         fn main() {
             let c = 'x';
-            println!("{}", c);
+            println_old!("{}", c);
         }
         "#,
         "'x'",
@@ -26,7 +26,7 @@ fn char_annotated() {
         r#"
         fn main() {
             let c: char = 'q';
-            println!("{}", c);
+            println_old!("{}", c);
         }
         "#,
         "'q'",
@@ -41,14 +41,14 @@ fn char_in_aggregates() {
         enum E { A(char), B }
         fn main() {
             let s = S { c: 'z', n: 4 };
-            println!("{}", s.c);
-            println!("{}", s.n);
+            println_old!("{}", s.c);
+            println_old!("{}", s.n);
             let t = ('a', 1);
-            println!("{}", t.0);
+            println_old!("{}", t.0);
             let e = E::A('q');
             match e {
-                E::A(c) => println!("{}", c),
-                E::B => println!("{}", 0),
+                E::A(c) => println_old!("{}", c),
+                E::B => println_old!("{}", 0),
             }
         }
         "#,
@@ -66,7 +66,7 @@ fn char_escape_literals() {
     assert_output(
         r#"
         fn f(c: char) {
-            println!("{}", c);
+            println_old!("{}", c);
         }
         fn main() {
             f('\n');
@@ -85,13 +85,13 @@ fn byte_literal_is_u8() {
     assert_output(
         r#"
         fn f(b: u8) {
-            println!("{}", b);
+            println_old!("{}", b);
         }
         fn main() {
             let b = b'a';
-            println!("{}", b);
+            println_old!("{}", b);
             f(b);
-            println!("{}", b + 1_u8);
+            println_old!("{}", b + 1_u8);
         }
         "#,
         "
@@ -118,11 +118,11 @@ fn byte_string_literal() {
 
         fn main() {
             let b: &[u8; 3] = b"abc";
-            println!("{}", b.len());
-            println!("{}", b[1]);
-            println!("{}", sum(b));
+            println_old!("{}", b.len());
+            println_old!("{}", b[1]);
+            println_old!("{}", sum(b));
             let empty = b"";
-            println!("{}", empty.len());
+            println_old!("{}", empty.len());
         }
         "#,
         "
@@ -141,14 +141,14 @@ fn byte_string_escapes_and_continuation() {
         fn main() {
             let b = b"\x00\n\\\"\
                       z";
-            println!("{}", b.len());
-            println!("{}", b[0]);
-            println!("{}", b[1]);
-            println!("{}", b[2]);
-            println!("{}", b[3]);
-            println!("{}", b[4]);
+            println_old!("{}", b.len());
+            println_old!("{}", b[0]);
+            println_old!("{}", b[1]);
+            println_old!("{}", b[2]);
+            println_old!("{}", b[3]);
+            println_old!("{}", b[4]);
             let raw = br"\n";
-            println!("{}", raw.len());
+            println_old!("{}", raw.len());
         }
         "#,
         "
@@ -174,8 +174,8 @@ fn byte_string_in_static() {
         }
 
         fn main() {
-            println!("{}", digit(2));
-            println!("{}", TABLE as *const [u8; 4] == b"0123" as *const [u8; 4]);
+            println_old!("{}", digit(2));
+            println_old!("{}", TABLE as *const [u8; 4] == b"0123" as *const [u8; 4]);
         }
         "#,
         "
@@ -193,9 +193,9 @@ fn float_literals() {
             let a = 1.5_f32;
             let b = 2.25_f64;
             let inferred = 3.5;
-            println!("{}", a);
-            println!("{}", b);
-            println!("{}", inferred);
+            println_old!("{}", a);
+            println_old!("{}", b);
+            println_old!("{}", inferred);
         }
         "#,
         "
@@ -213,8 +213,8 @@ fn float_annotated() {
         fn main() {
             let a: f32 = 1.5;
             let b: f64 = 2.25;
-            println!("{}", a);
-            println!("{}", b);
+            println_old!("{}", a);
+            println_old!("{}", b);
         }
         "#,
         "
@@ -231,10 +231,10 @@ fn float_in_aggregates() {
         struct S { f: f64, n: i32 }
         fn main() {
             let s = S { f: 1.25_f64, n: 2 };
-            println!("{}", s.f);
-            println!("{}", s.n);
+            println_old!("{}", s.f);
+            println_old!("{}", s.n);
             let t = (0.5_f32, 1_u8);
-            println!("{}", t);
+            println_old!("{}", t);
         }
         "#,
         "
@@ -252,8 +252,8 @@ fn bool_literals() {
         fn main() {
             let t = true;
             let f: bool = false;
-            println!("{}", t);
-            println!("{}", f);
+            println_old!("{}", t);
+            println_old!("{}", f);
         }
         "#,
         "

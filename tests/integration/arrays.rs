@@ -12,7 +12,7 @@ fn array_literal() {
         r#"
         fn main() {
             let a = [1, 2, 3];
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         "
@@ -28,9 +28,9 @@ fn element_type_from_annotation() {
         r#"
         fn main() {
             let a: [u8; 2] = [1, 2];
-            println!("{}", a);
+            println_old!("{}", a);
             let b: [i64; 3] = [-1, 0, 1];
-            println!("{}", b);
+            println_old!("{}", b);
         }
         "#,
         "
@@ -47,8 +47,8 @@ fn element_type_from_fallback() {
         r#"
         fn main() {
             let a = [1, 2, 3];
-            println!("{}", a);
-            println!("{}", core::mem::size_of::<[i32; 3]>());
+            println_old!("{}", a);
+            println_old!("{}", core::mem::size_of::<[i32; 3]>());
         }
         "#,
         "
@@ -64,9 +64,9 @@ fn repeat_expression() {
         r#"
         fn main() {
             let a = [7; 4];
-            println!("{}", a);
+            println_old!("{}", a);
             let b: [u32; 3] = [1; 3];
-            println!("{}", b);
+            println_old!("{}", b);
         }
         "#,
         "
@@ -82,8 +82,8 @@ fn empty_array() {
         r#"
         fn main() {
             let a: [u32; 0] = [];
-            println!("{}", a);
-            println!("{}", core::mem::size_of::<[u32; 0]>());
+            println_old!("{}", a);
+            println_old!("{}", core::mem::size_of::<[u32; 0]>());
         }
         "#,
         "
@@ -101,8 +101,8 @@ fn zero_sized_elements() {
         r#"
         fn main() {
             let a = [(); 3];
-            println!("{}", a);
-            println!("{}", core::mem::size_of::<[(); 3]>());
+            println_old!("{}", a);
+            println_old!("{}", core::mem::size_of::<[(); 3]>());
         }
         "#,
         "
@@ -118,10 +118,10 @@ fn nested_arrays() {
         r#"
         fn main() {
             let a = [[1u8, 2], [3, 4]];
-            println!("{}", a);
+            println_old!("{}", a);
             let b = [[1u8; 2]; 3];
-            println!("{}", b);
-            println!("{}", core::mem::size_of::<[[u8; 3]; 4]>());
+            println_old!("{}", b);
+            println_old!("{}", core::mem::size_of::<[[u8; 3]; 4]>());
         }
         "#,
         "
@@ -139,9 +139,9 @@ fn arrays_and_tuples_nest_both_ways() {
         r#"
         fn main() {
             let a = [(1, true), (2, false)];
-            println!("{}", a);
+            println_old!("{}", a);
             let b: (u8, [u16; 2]) = (1, [2, 3]);
-            println!("{}", b);
+            println_old!("{}", b);
         }
         "#,
         "
@@ -167,18 +167,18 @@ fn array_in_type_positions() {
         }
 
         fn main() {
-            println!("{}", identity([1, 2, 3]));
+            println_old!("{}", identity([1, 2, 3]));
 
             let h = Holder { values: [4, 5] };
-            println!("{}", h.values);
+            println_old!("{}", h.values);
 
             let w: Wrapper<[u8; 2]> = Wrapper([6, 7]);
-            println!("{}", w.0);
+            println_old!("{}", w.0);
 
             let o: Option<[i32; 2]> = Some([8, 9]);
             match o {
-                Some(values) => println!("{}", values),
-                None => println!("{}", 0),
+                Some(values) => println_old!("{}", values),
+                None => println_old!("{}", 0),
             }
         }
         "#,
@@ -198,8 +198,8 @@ fn const_generic_length() {
     assert_output(
         r#"
         fn show<const N: usize>(a: [u32; N]) {
-            println!("{}", a);
-            println!("{}", N);
+            println_old!("{}", a);
+            println_old!("{}", N);
         }
 
         fn repeat<const N: usize>() -> [u8; N] {
@@ -209,7 +209,7 @@ fn const_generic_length() {
         fn main() {
             show([1, 2, 3]);
             show([9; 2]);
-            println!("{}", repeat::<4>());
+            println_old!("{}", repeat::<4>());
         }
         "#,
         "
@@ -230,7 +230,7 @@ fn array_of_copy_elements_is_copy() {
     assert_output(
         r#"
         fn take(a: [u8; 3]) {
-            println!("{}", a);
+            println_old!("{}", a);
         }
 
         fn identity<T: Copy>(x: T) -> T {
@@ -241,9 +241,9 @@ fn array_of_copy_elements_is_copy() {
             let a = [1, 2, 3];
             let b = a;
             take(a);
-            println!("{}", a);
-            println!("{}", b);
-            println!("{}", identity(a));
+            println_old!("{}", a);
+            println_old!("{}", b);
+            println_old!("{}", identity(a));
         }
         "#,
         "
@@ -265,18 +265,18 @@ fn array_of_non_copy_elements_moves() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn take(a: [S; 2]) {
-            println!("{}", 50);
+            println_old!("{}", 50);
         }
 
         fn main() {
             let a = [S(1), S(2)];
             take(a);
-            println!("{}", 99);
+            println_old!("{}", 99);
         }
         "#,
         "
@@ -297,13 +297,13 @@ fn array_elements_are_dropped_in_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let a = [S(1), S(2), S(3)];
-            println!("{}", 0);
+            println_old!("{}", 0);
         }
         "#,
         "
@@ -322,7 +322,7 @@ fn assert_eq_on_arrays() {
         r#"
         fn main() {
             assert_eq!([1, 2], [1, 2]);
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "
@@ -337,7 +337,7 @@ fn length_mismatch() {
         r#"
         fn main() {
             let a: [u32; 4] = [1, 2, 3];
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         @"
@@ -358,7 +358,7 @@ fn mixed_element_types() {
         r#"
         fn main() {
             let a = [1u32, 2u64];
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         @"
@@ -380,7 +380,7 @@ fn empty_array_without_annotation() {
         r#"
         fn main() {
             let a = [];
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         @"
@@ -401,7 +401,7 @@ fn length_must_be_usize() {
         r#"
         fn main() {
             let a: [u32; 4u8] = [1, 1, 1, 1];
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         @"
@@ -424,7 +424,7 @@ fn repeated_value_must_be_copy() {
 
         fn main() {
             let a = [S(1); 3];
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -445,16 +445,16 @@ fn array_has_no_fields() {
         r#"
         fn main() {
             let a = [1, 2];
-            println!("{}", a.0);
+            println_old!("{}", a.0);
         }
         "#,
         @r#"
     Error: array `[i32; 2]` doesn't have fields
-       ╭─[ main.rs:3:20 ]
+       ╭─[ main.rs:3:24 ]
        │
-     3 │     println!("{}", a.0);
-       │                    ┬
-       │                    ╰── invalid field access
+     3 │     println_old!("{}", a.0);
+       │                        ┬
+       │                        ╰── invalid field access
     ───╯
     "#
     );
@@ -468,8 +468,8 @@ fn array_indexing() {
         r#"
         fn main() {
             let a = [1, 2, 3];
-            println!("{}", a[0]);
-            println!("{}", a[2]);
+            println_old!("{}", a[0]);
+            println_old!("{}", a[2]);
         }
         "#,
         "
@@ -488,7 +488,7 @@ fn array_index_from_binding() {
         fn main() {
             let a = [10, 20, 30];
             let i = 1;
-            println!("{}", a[i]);
+            println_old!("{}", a[i]);
         }
         "#,
         "20",

@@ -9,7 +9,7 @@ use {
 /// Kept in step with `MacroExpression::new`. They are listed here because their bodies are
 /// argument lists: a macro written inside one still has to be expanded, and nothing else
 /// would ever look in there.
-const NATIVE_MACROS: [&str; 3] = ["println", "assert", "assert_eq"];
+const NATIVE_MACROS: [&str; 3] = ["println_old", "assert", "assert_eq"];
 
 pub fn expand_macros_in_item(item: &mut syn::Item) -> Result<()> {
     match item {
@@ -481,7 +481,7 @@ fn expand_macros_in_statement(statement: &mut syn::Stmt) -> Result<()> {
         syn::Stmt::Item(item) => expand_macros_in_item(item)?,
         syn::Stmt::Expr(expr, _) => expand_macros_in_expression(expr)?,
         // A macro call with a semicolon is a statement of its own rather than an
-        // expression, which is the shape every `println!(..);` in a body takes.
+        // expression, which is the shape every `println_old!(..);` in a body takes.
         syn::Stmt::Macro(statement_macro) => {
             if let Some(expanded) = expand_macro(&statement_macro.mac)? {
                 let expr = syn::parse2(expanded).context(

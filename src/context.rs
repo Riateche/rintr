@@ -62,7 +62,7 @@ pub struct InterpreterContext {
 ///
 /// This is a capability, not just configuration: an execution that holds one can print, and
 /// one that does not, cannot. Const evaluation is given no sink, which is what makes
-/// `println!` in a const context an error rather than a side effect at resolution time.
+/// `println_old!` in a const context an error rather than a side effect at resolution time.
 #[derive(Debug, Default)]
 pub struct StdoutSink {
     pub capture: bool,

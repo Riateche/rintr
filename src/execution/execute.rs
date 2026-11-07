@@ -796,11 +796,11 @@ fn execute_macro(
         );
     }
     match kind {
-        MacroKind::Println => {
+        MacroKind::PrintlnOld => {
             let mut output = displayed
                 .into_iter()
                 .next()
-                .context(context.error_level, "missing argument for `println!`")
+                .context(context.error_level, "missing argument for `println_old!`")
                 .or_err_span(span)?;
             output.push('\n');
             let stdout = context.stdout.ok_or_else(|| {

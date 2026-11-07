@@ -14,7 +14,7 @@ fn align_must_be_a_power_of_two() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -37,7 +37,7 @@ fn align_must_not_be_too_large() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -60,7 +60,7 @@ fn align_needs_an_argument() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -83,7 +83,7 @@ fn align_and_packed_conflict() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -109,7 +109,7 @@ fn packed_and_align_conflict() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -132,7 +132,7 @@ fn integer_hint_on_a_struct() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -157,7 +157,7 @@ fn integer_hint_on_a_union() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<U>());
+            println_old!("{}", core::mem::size_of::<U>());
         }
         "#,
         @"
@@ -183,7 +183,7 @@ fn packed_on_an_enum() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<E>());
+            println_old!("{}", core::mem::size_of::<E>());
         }
         "#,
         @"
@@ -206,7 +206,7 @@ fn transparent_cannot_be_combined_with_another_hint() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -229,7 +229,7 @@ fn transparent_cannot_be_combined_with_align() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -254,7 +254,7 @@ fn conflicting_integer_hints() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<E>());
+            println_old!("{}", core::mem::size_of::<E>());
         }
         "#,
         @"
@@ -277,7 +277,7 @@ fn conflicting_kind_hints() {
         struct S(u8);
 
         fn main() {
-            println!("{}", core::mem::size_of::<S>());
+            println_old!("{}", core::mem::size_of::<S>());
         }
         "#,
         @"
@@ -341,14 +341,14 @@ fn accepted_repr_attributes() {
         enum Tagged { A = 7 }
 
         fn main() {
-            println!("{}", C { a: 1, b: 2 }.b);
-            println!("{}", Rust { a: 1, b: 3 }.b);
-            println!("{}", Transparent(4).0);
-            println!("{}", Packed { a: 1, b: 5 }.b);
-            println!("{}", PackedTwo { a: 1, b: 6 }.b);
-            println!("{}", Overaligned { a: 7 }.a);
-            println!("{}", Underaligned { a: 8 }.a);
-            println!("{}", Tagged::A as u8);
+            println_old!("{}", C { a: 1, b: 2 }.b);
+            println_old!("{}", Rust { a: 1, b: 3 }.b);
+            println_old!("{}", Transparent(4).0);
+            println_old!("{}", Packed { a: 1, b: 5 }.b);
+            println_old!("{}", PackedTwo { a: 1, b: 6 }.b);
+            println_old!("{}", Overaligned { a: 7 }.a);
+            println_old!("{}", Underaligned { a: 8 }.a);
+            println_old!("{}", Tagged::A as u8);
         }
         "#,
         "

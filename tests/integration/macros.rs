@@ -22,7 +22,7 @@ fn pub_nightly_macro_imported_with_use() {
         }
         use m::foo;
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -43,7 +43,7 @@ fn pub_nightly_macro_re_exported_with_pub_use() {
         }
         use n::foo;
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -66,7 +66,7 @@ fn pub_nightly_macro_imported_with_pub_crate_use() {
             use crate::n::foo;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -147,7 +147,7 @@ fn macro_rules_with_macro_export_visible_at_crate_root() {
             use crate::foo;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -169,7 +169,7 @@ fn macro_rules_with_macro_export_imported_in_another_module() {
             use crate::shared;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -192,7 +192,7 @@ fn macro_rules_with_macro_export_can_be_re_exported() {
             use crate::n::foo;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -259,7 +259,7 @@ fn macro_rules_import() {
             use crate::foo;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -278,7 +278,7 @@ fn macro_rules_self_import_does_not_conflict() {
             pub use crate::foo;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
