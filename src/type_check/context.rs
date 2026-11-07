@@ -629,9 +629,14 @@ pub fn type_substitutions(type1: &Type, type2: &Type) -> Option<ParamMapping> {
         // round is about to resolve, and substitution replaces a mapped type without
         // revisiting what it was replaced with. Wait for the self type instead -- once it
         // is known, substitution promotes the projection and this becomes a real type.
-        if let Type::AssociatedType(associated) = type1
-            && associated.self_type().is_inference_variable()
-        {
+        //
+        //
+        // The projection need not be the whole type, nor the variable its self type: a
+        // method returning `&I::Output` hands back `&<_ as SliceIndex<[T]>>::Output`, and
+        // `<S as Tr<_>>::Output` waits for `_` to pick the impl. What matters is that the
+        // projection is the only place the variable occurs -- in
+        // `fn(&_) -> <_ as ToOwned>::Owned` the `&_` lets a later round recover it.
+        if type1.has_inference_variables_only_in_associated_types() {
             return Some(ParamMapping::new());
         }
         return Some(ParamMapping::from_type_pair(type2.clone(), type1.clone()));

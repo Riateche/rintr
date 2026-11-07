@@ -427,6 +427,31 @@ impl Type {
         })
     }
 
+    /// Whether some inference variable occurs in this type only inside associated types.
+    ///
+    /// Such a variable cannot be recovered by unifying the type with another one: a
+    /// projection is not matched structurally. In `fn(&_) -> <_ as ToOwned>::Owned` the `&_`
+    /// still reaches it; in `&<_ as SliceIndex<[T]>>::Output` nothing does.
+    pub fn has_inference_variables_only_in_associated_types(&self) -> bool {
+        let mut outside = Vec::new();
+        let mut stack = vec![self];
+        while let Some(type_) = stack.pop() {
+            if type_.is_associated_type() {
+                continue;
+            }
+            if type_.is_inference_variable() {
+                outside.push(type_);
+            }
+            let (params, first, second, _consts) = type_.inner_type_slices();
+            stack.extend(params.iter().filter_map(|param| param.as_type()));
+            stack.extend(first.iter().chain(second));
+        }
+        self.all_inner_types()
+            .filter(|type_| type_.is_associated_type())
+            .flat_map(|type_| type_.all_inner_types())
+            .any(|type_| type_.is_inference_variable() && !outside.contains(&type_))
+    }
+
     pub fn has_unknowns(&self) -> bool {
         self.all_inner_types().any(|type_| match type_ {
             Type::Numeric(type_) => type_.is_unknown(),
