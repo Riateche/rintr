@@ -6,7 +6,7 @@ fn option_some() {
         r#"
         fn main() {
             let a = Some(1);
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         "Some(1)",
@@ -23,23 +23,23 @@ fn option_take_and_replace() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
         fn main() {
             let mut a = Some(1u32);
             let taken = a.take();
-            println!("{}", a.is_none());
-            println!("{}", taken.unwrap());
+            println_old!("{}", a.is_none());
+            println_old!("{}", taken.unwrap());
             let old = a.replace(2);
-            println!("{}", old.is_none());
-            println!("{}", a.unwrap());
+            println_old!("{}", old.is_none());
+            println_old!("{}", a.unwrap());
             let mut b = Some(S(3));
             let c = b.take();
-            println!("{}", b.is_none());
+            println_old!("{}", b.is_none());
             drop(c);
-            println!("{}", 0);
+            println_old!("{}", 0);
         }
         "#,
         "

@@ -29,8 +29,8 @@ fn try_desugared() {
         }
 
         fn main() {
-            println!("{}", try_option_some());
-            println!("{}", try_option_none());
+            println_old!("{}", try_option_some());
+            println_old!("{}", try_option_none());
         }
         "#,
         "
@@ -55,8 +55,8 @@ fn try_on_option() {
         }
 
         fn main() {
-            println!("{}", try_option_some());
-            println!("{}", try_option_none());
+            println_old!("{}", try_option_some());
+            println_old!("{}", try_option_none());
         }
         "#,
         "
@@ -81,8 +81,8 @@ fn try_on_result() {
         }
 
         fn main() {
-            println!("{}", try_result_ok());
-            println!("{}", try_result_err());
+            println_old!("{}", try_result_ok());
+            println_old!("{}", try_result_err());
         }
         "#,
         "
@@ -107,8 +107,8 @@ fn try_on_inferred_local() {
         }
 
         fn main() {
-            println!("{}", outer(true));
-            println!("{}", outer(false));
+            println_old!("{}", outer(true));
+            println_old!("{}", outer(false));
         }
         "#,
         "
@@ -141,8 +141,8 @@ fn try_on_inferred_local_converting_error() {
         }
 
         fn main() {
-            println!("{}", outer(true).is_ok());
-            println!("{}", outer(false).is_ok());
+            println_old!("{}", outer(true).is_ok());
+            println_old!("{}", outer(false).is_ok());
         }
         "#,
         "
@@ -165,8 +165,8 @@ fn match_with_only_diverging_arms() {
         }
 
         fn main() {
-            println!("{}", pick(true));
-            println!("{}", pick(false));
+            println_old!("{}", pick(true));
+            println_old!("{}", pick(false));
         }
         "#,
         "
@@ -193,9 +193,9 @@ fn try_alongside_written_match() {
         }
 
         fn main() {
-            println!("{}", classify(Some(3)));
-            println!("{}", classify(Some(0)));
-            println!("{}", classify(None));
+            println_old!("{}", classify(Some(3)));
+            println_old!("{}", classify(Some(0)));
+            println_old!("{}", classify(None));
         }
         "#,
         "

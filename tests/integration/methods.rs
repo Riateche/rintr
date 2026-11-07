@@ -12,7 +12,7 @@ fn normal_method_call() {
         }
 
         fn main() {
-            println!("{}", S.foo(2));
+            println_old!("{}", S.foo(2));
         }
         "#,
         "5",
@@ -31,7 +31,7 @@ fn fully_qualified_method_with_self() {
         }
 
         fn main() {
-            println!("{}", S::foo(S(1), 2));
+            println_old!("{}", S::foo(S(1), 2));
         }
         "#,
         "3",
@@ -50,18 +50,18 @@ fn method_call_without_receiver() {
         }
 
         fn main() {
-            println!("{}", S(1).foo(2));
+            println_old!("{}", S(1).foo(2));
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-       ╭─[ main.rs:9:25 ]
+       ╭─[ main.rs:9:29 ]
        │
-     9 │     println!("{}", S(1).foo(2));
-       │                         ─┬─
-       │                          ╰─── unresolved name
+     9 │     println_old!("{}", S(1).foo(2));
+       │                             ─┬─
+       │                              ╰─── unresolved name
        │
-       ├─[ main.rs:9:25 ]
+       ├─[ main.rs:9:29 ]
        │
      3 │     fn foo(a: u32) -> u32 {
        │        ─┬─
@@ -83,16 +83,16 @@ fn not_enough_arguments() {
         }
 
         fn main() {
-            println!("{}", A::B.foo());
+            println_old!("{}", A::B.foo());
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 1, provided 0
-       ╭─[ main.rs:9:20 ]
+       ╭─[ main.rs:9:24 ]
        │
-     9 │     println!("{}", A::B.foo());
-       │                    ─────┬────
-       │                         ╰────── invalid number of arguments
+     9 │     println_old!("{}", A::B.foo());
+       │                        ─────┬────
+       │                             ╰────── invalid number of arguments
     ───╯
     "#
     );
@@ -110,16 +110,16 @@ fn fully_qualified_method_with_self_missing_arg() {
         }
 
         fn main() {
-            println!("{}", S::foo(2));
+            println_old!("{}", S::foo(2));
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
-       ╭─[ main.rs:9:20 ]
+       ╭─[ main.rs:9:24 ]
        │
-     9 │     println!("{}", S::foo(2));
-       │                    ────┬────
-       │                        ╰────── invalid number of arguments
+     9 │     println_old!("{}", S::foo(2));
+       │                        ────┬────
+       │                            ╰────── invalid number of arguments
     ───╯
     "#
     );
@@ -200,7 +200,7 @@ fn associated_function() {
 
         fn main() {
             let s = S::new(1);
-            println!("{}", s);
+            println_old!("{}", s);
         }
         "#,
         "S { value: 1 }",
@@ -215,7 +215,7 @@ fn method_called_on_wrong_self_type() {
         struct T;
         impl S {
             fn f(&self) {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         fn main() {
@@ -242,7 +242,7 @@ fn method_called_via_qself_on_wrong_self_type() {
         struct T;
         impl S {
             fn f(&self) {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         fn main() {
@@ -283,7 +283,7 @@ fn mutable_method_receiver_is_taken_by_reference() {
             let mut counter = Counter { value: 0 };
             counter.bump();
             counter.bump();
-            println!("{}", counter.get());
+            println_old!("{}", counter.get());
         }
         "#,
         "2",
@@ -311,7 +311,7 @@ fn mutable_method_receiver_from_trait() {
         fn main() {
             let mut counter = Counter { value: 5 };
             counter.bump();
-            println!("{}", counter.value);
+            println_old!("{}", counter.value);
         }
         "#,
         "6",
@@ -330,18 +330,18 @@ fn method_call_failed_to_parse() {
         }
 
         fn main() {
-            println!("{}", S(1).foo(2));
+            println_old!("{}", S(1).foo(2));
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-       ╭─[ main.rs:9:25 ]
+       ╭─[ main.rs:9:29 ]
        │
-     9 │     println!("{}", S(1).foo(2));
-       │                         ─┬─
-       │                          ╰─── unresolved name
+     9 │     println_old!("{}", S(1).foo(2));
+       │                             ─┬─
+       │                              ╰─── unresolved name
        │
-       ├─[ main.rs:9:25 ]
+       ├─[ main.rs:9:29 ]
        │
      2 │ impl NotS {
        │ ──┬─ ──┬─
@@ -386,18 +386,18 @@ fn method_call_failed_to_parse_over_cap() {
         }
 
         fn main() {
-            println!("{}", S(1).foo());
+            println_old!("{}", S(1).foo());
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-        ╭─[ main.rs:28:25 ]
+        ╭─[ main.rs:28:29 ]
         │
-     28 │     println!("{}", S(1).foo());
-        │                         ─┬─
-        │                          ╰─── unresolved name
+     28 │     println_old!("{}", S(1).foo());
+        │                             ─┬─
+        │                              ╰─── unresolved name
         │
-        ├─[ main.rs:28:25 ]
+        ├─[ main.rs:28:29 ]
         │
       3 │ impl MissingA {
         │ ──┬─ ────┬───
@@ -437,16 +437,16 @@ fn method_call_unrelated_failed_impl_not_shown() {
         }
 
         fn main() {
-            println!("{}", S(1).foo());
+            println_old!("{}", S(1).foo());
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-        ╭─[ main.rs:10:25 ]
+        ╭─[ main.rs:10:29 ]
         │
-     10 │     println!("{}", S(1).foo());
-        │                         ─┬─
-        │                          ╰─── unresolved name
+     10 │     println_old!("{}", S(1).foo());
+        │                             ─┬─
+        │                              ╰─── unresolved name
     ────╯
     "#
     );
@@ -463,18 +463,18 @@ fn associated_const_from_failed_impl() {
         }
 
         fn main() {
-            println!("{}", S::LIMIT);
+            println_old!("{}", S::LIMIT);
         }
         "#,
         @r#"
     Error: cannot find `LIMIT` in `crate::S`
-       ╭─[ main.rs:8:23 ]
+       ╭─[ main.rs:8:27 ]
        │
-     8 │     println!("{}", S::LIMIT);
-       │                       ──┬──
-       │                         ╰──── not found
+     8 │     println_old!("{}", S::LIMIT);
+       │                           ──┬──
+       │                             ╰──── not found
        │
-       ├─[ main.rs:8:23 ]
+       ├─[ main.rs:8:27 ]
        │
      3 │ impl MissingA {
        │ ──┬─ ────┬───
@@ -498,7 +498,7 @@ fn associated_type_from_failed_impl() {
 
         fn main() {
             let x: S::Item = 1;
-            println!("{}", x);
+            println_old!("{}", x);
         }
         "#,
         @"
@@ -548,19 +548,19 @@ fn method_on_pointer_to_primitive() {
         fn main() {
             let x = 5;
             let p: *const i32 = &x;
-            println!("{}", p.is_null());
+            println_old!("{}", p.is_null());
 
             let mut y = 7;
             let q: *mut i32 = &mut y;
-            println!("{}", q.is_null());
+            println_old!("{}", q.is_null());
 
             let s = S(1);
             let ps: *const S = &s;
-            println!("{}", ps.is_null());
+            println_old!("{}", ps.is_null());
 
             let c = core::cell::Cell::new(3);
             let pc: *const core::cell::Cell<i32> = &c;
-            println!("{}", pc.is_null());
+            println_old!("{}", pc.is_null());
         }
         "#,
         "
@@ -584,7 +584,7 @@ fn method_on_mutable_slice_skips_a_candidate_whose_bound_cannot_hold() {
         fn main() {
             let mut a = [10u32, 20, 30];
             let s: &mut [u32] = &mut a;
-            println!("{}", count(s));
+            println_old!("{}", count(s));
         }
         "#,
         "3",
@@ -630,9 +630,9 @@ fn method_taking_self_by_value_called_through_a_reference() {
         fn main() {
             let point = Point { x: 2, y: 3 };
             let reference = &point;
-            println!("{}", reference.sum());
-            println!("{}", (&&point).sum());
-            println!("{}", (&21u32).doubled());
+            println_old!("{}", reference.sum());
+            println_old!("{}", (&&point).sum());
+            println_old!("{}", (&21u32).doubled());
         }
         "#,
         "

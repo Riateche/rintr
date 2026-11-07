@@ -12,7 +12,7 @@ fn simple_import() {
         pub use foo::bar;
         mod foo {
             pub fn bar(value: u32) {
-                println!("{}", value);
+                println_old!("{}", value);
             }
         }
 
@@ -31,7 +31,7 @@ fn import_disallows_private() {
         pub use foo::bar;
         mod foo {
             fn bar(value: u32) {
-                println!("{}", value);
+                println_old!("{}", value);
             }
         }
 
@@ -58,7 +58,7 @@ fn import_as() {
             r#"
             pub use foo as bar;
             fn foo(value: u32) {
-                println!("{}", value);
+                println_old!("{}", value);
             }
 
             fn main() {
@@ -74,7 +74,7 @@ fn import_as() {
             r#"
             pub use crate::foo as bar;
             fn foo(value: u32) {
-                println!("{}", value);
+                println_old!("{}", value);
             }
 
             fn main() {
@@ -127,7 +127,7 @@ fn underscore_imports() {
         pub use m::A as _;
         pub use m::B as _;
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -145,7 +145,7 @@ fn useless_underscore_imports() {
         pub use m::A as _;
         pub use m::B as _;
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -164,7 +164,7 @@ fn underscore_import_brings_trait_into_scope() {
                 }
                 impl B for super::A {
                     fn foo(self) {
-                        println!("{}", 1);
+                        println_old!("{}", 1);
                     }
                 }
             }
@@ -189,7 +189,7 @@ fn underscore_import_brings_trait_into_scope() {
                 }
                 impl B for super::A {
                     fn foo(self) {
-                        println!("{}", 1);
+                        println_old!("{}", 1);
                     }
                 }
             }
@@ -210,7 +210,7 @@ fn complex_import() {
         r#"
         pub mod foo {
             pub fn baz(value: u32) {
-                println!("{}", value);
+                println_old!("{}", value);
             }
         }
         pub mod bar {
@@ -240,7 +240,7 @@ fn import_type_and_value_same_name() {
             use crate::mod2::mod1;
         }
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -262,7 +262,7 @@ fn visible_value_invisible_type_import_does_not_conflict_with_other() {
 
         fn main() {
             a();
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -346,7 +346,7 @@ fn import_final_self() {
         mod foo {
             pub mod foo2 {
                 pub fn bar(value: u32) {
-                    println!("{}", value);
+                    println_old!("{}", value);
                 }
             }
         }
@@ -372,7 +372,7 @@ fn import_final_self_rename() {
         mod foo {
             pub mod foo2 {
                 pub fn bar(value: u32) {
-                    println!("{}", value);
+                    println_old!("{}", value);
                 }
             }
         }
@@ -716,7 +716,7 @@ fn glob_import() {
         pub use foo::*;
         mod foo {
             pub fn bar(value: u32) {
-                println!("{}", value);
+                println_old!("{}", value);
             }
         }
 
@@ -734,12 +734,12 @@ fn glob_import_shadowed_by_other() {
         r#"
         mod foo {
             pub fn bar() {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
 
         pub fn bar() {
-            println!("{}", 2);
+            println_old!("{}", 2);
         }
 
         pub use foo::*;
@@ -758,7 +758,7 @@ fn glob_import_non_ambiguous_duplicate() {
         r#"
         mod a {
             pub fn x() {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         mod b {
@@ -780,12 +780,12 @@ fn ambiguous_glob_import() {
         r#"
         mod a {
             pub fn x() {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         mod b {
             pub fn x() {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         use a::*;
@@ -821,7 +821,7 @@ fn glob_import_unresolved_name() {
         r#"
         mod a {
             pub fn x() {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         use a::*;
@@ -847,7 +847,7 @@ fn glob_import_disallows_rename() {
         r#"
         mod a {
             pub fn x() {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
         use a::* as y;
@@ -926,7 +926,7 @@ fn chain_glob_import() {
             pub use crate::a::*;
         }
         fn main() {
-            println!("{}", b::S {});
+            println_old!("{}", b::S {});
         }
         "#,
         "S",
@@ -940,7 +940,7 @@ fn circular_glob_imports() {
         r#"
         fn main() {
             bar::blue();
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
 
         pub mod foo {

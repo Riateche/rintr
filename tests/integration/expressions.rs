@@ -14,7 +14,7 @@ fn if_expression() {
             } else {
                 2
             };
-            println!("{}", r);
+            println_old!("{}", r);
         }
         "#,
         "1",
@@ -32,7 +32,7 @@ fn if_expression2() {
             } else {
                 2
             };
-            println!("{}", r);
+            println_old!("{}", r);
         }
         "#,
         "2",
@@ -50,7 +50,7 @@ fn if_expression_condition_type_mismatch() {
             } else {
                 2
             };
-            println!("{}", r);
+            println_old!("{}", r);
         }
         "#,
         @"
@@ -73,7 +73,7 @@ fn if_expression_disallows_non_unit_value_without_else() {
             let r = if a {
                 1
             };
-            println!("{}", r);
+            println_old!("{}", r);
         }
         "#,
         @"
@@ -101,7 +101,7 @@ fn if_else_if_else() {
             } else {
                 3
             };
-            println!("{}", r);
+            println_old!("{}", r);
         }
         "#,
         "3",
@@ -113,7 +113,7 @@ const OVERFLOW_ADD: &str = r#"
         let a = 0xFFFFFFFF_u32;
         let b = 1_u32;
         let c = a + b;
-        println!("{}", c);
+        println_old!("{}", c);
     }
     "#;
 
@@ -122,7 +122,7 @@ const OVERFLOW_SUB: &str = r#"
         let a = 0_u32;
         let b = 1_u32;
         let c = a - b;
-        println!("{}", c);
+        println_old!("{}", c);
     }
     "#;
 
@@ -131,7 +131,7 @@ const OVERFLOW_ADD_ASSIGN: &str = r#"
         let mut a = 0xFFFFFFFF_u32;
         let b = 1_u32;
         a += b;
-        println!("{}", a);
+        println_old!("{}", a);
     }
     "#;
 
@@ -140,7 +140,7 @@ const OVERFLOW_SUB_ASSIGN: &str = r#"
         let mut a = 0_u32;
         let b = 1_u32;
         a -= b;
-        println!("{}", a);
+        println_old!("{}", a);
     }
     "#;
 
@@ -150,7 +150,7 @@ const OVERFLOW_SHL: &str = r#"
     fn main() {
         let a = 1_u32;
         let b = 32_u8;
-        println!("{}", a << b);
+        println_old!("{}", a << b);
     }
     "#;
 
@@ -200,7 +200,7 @@ fn const_in_module() {
         r#"
         const A: u32 = 1;
         fn main() {
-            println!("{}", A);
+            println_old!("{}", A);
         }
         "#,
         "1",
@@ -216,7 +216,7 @@ fn const_assertions() {
         const _: () = assert!(2 == 2);
 
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -277,7 +277,7 @@ fn const_assertions_not_evaluated_in_impl() {
         }
 
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -337,7 +337,7 @@ fn mutable_reference_where_shared_expected() {
         }
         fn main() {
             let mut a = 1_u32;
-            println!("{}", f(&mut a));
+            println_old!("{}", f(&mut a));
         }
         "#,
         "1",
@@ -359,8 +359,8 @@ fn diverging_if_branch_unifies_with_the_other() {
             x
         }
         fn main() {
-            println!("{}", f(true));
-            println!("{}", f(false));
+            println_old!("{}", f(true));
+            println_old!("{}", f(false));
         }
         "#,
         "
@@ -385,8 +385,8 @@ fn diverging_loop_body_unifies_with_break_value() {
             x
         }
         fn main() {
-            println!("{}", f(true));
-            println!("{}", f(false));
+            println_old!("{}", f(true));
+            println_old!("{}", f(false));
         }
         "#,
         "
@@ -402,16 +402,16 @@ fn read_of_uninitialized_binding() {
         r#"
         fn main() {
             let x: u32;
-            println!("{}", x);
+            println_old!("{}", x);
         }
         "#,
         @r#"
     Error: attempt to use binding `x` without initializing it
-       ╭─[ main.rs:3:20 ]
+       ╭─[ main.rs:3:24 ]
        │
-     3 │     println!("{}", x);
-       │                    ┬
-       │                    ╰── uninitialized
+     3 │     println_old!("{}", x);
+       │                        ┬
+       │                        ╰── uninitialized
     ───╯
     "#
     );
@@ -452,16 +452,16 @@ fn read_of_conditionally_initialized_binding() {
             if false {
                 x = 1;
             }
-            println!("{}", x);
+            println_old!("{}", x);
         }
         "#,
         @r#"
     Error: attempt to use binding `x` without initializing it
-       ╭─[ main.rs:6:20 ]
+       ╭─[ main.rs:6:24 ]
        │
-     6 │     println!("{}", x);
-       │                    ┬
-       │                    ╰── uninitialized
+     6 │     println_old!("{}", x);
+       │                        ┬
+       │                        ╰── uninitialized
     ───╯
     "#
     );

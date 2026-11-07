@@ -6,7 +6,7 @@ fn simple_closure() {
         r#"
         fn main() {
             let a = || 1;
-            println!("{}", a());
+            println_old!("{}", a());
         }
         "#,
         "
@@ -21,7 +21,7 @@ fn closure_with_arg() {
         r#"
         fn main() {
             let a = |x| x + 1;
-            println!("{}", a(2));
+            println_old!("{}", a(2));
         }
         "#,
         "
@@ -39,7 +39,7 @@ fn closure_with_local() {
                 let t = x + 1;
                 t
             };
-            println!("{}", a(2));
+            println_old!("{}", a(2));
         }
         "#,
         "
@@ -55,7 +55,7 @@ fn closure_with_capture() {
         fn main() {
         let b = 3;
             let a = |x| x + b;
-            println!("{}", a(2));
+            println_old!("{}", a(2));
         }
         "#,
         "
@@ -84,8 +84,8 @@ fn closure_capture_by_ref_multiple_uses() {
                 sum += s.get();
                 sum
             };
-            println!("{}", c(1u32));
-            println!("{}", s.get());
+            println_old!("{}", c(1u32));
+            println_old!("{}", s.get());
         }
         "#,
         "
@@ -112,7 +112,7 @@ fn closure_capture_by_move() {
             let c = |x| {
                 x + s.into_inner()
             };
-            println!("{}", c(1u32));
+            println_old!("{}", c(1u32));
         }
         "#,
         "
@@ -138,16 +138,16 @@ fn closure_capture_by_move_unavailable_after_use() {
             let c = |x| {
                 x + s.into_inner()
             };
-            println!("{}", c(1u32));
-            println!("{}", s.0);
+            println_old!("{}", c(1u32));
+            println_old!("{}", s.0);
         }
         "#, @r#"
     Error: attempt to use `s.0` without initializing it
-        ╭─[ main.rs:15:20 ]
+        ╭─[ main.rs:15:24 ]
         │
-     15 │     println!("{}", s.0);
-        │                    ─┬─
-        │                     ╰─── uninitialized
+     15 │     println_old!("{}", s.0);
+        │                        ─┬─
+        │                         ╰─── uninitialized
     ────╯
     "#);
 }
@@ -169,16 +169,16 @@ fn closure_capture_by_move_cannot_be_called_twice() {
             let c = |x| {
                 x + s.into_inner()
             };
-            println!("{}", c(1u32));
-            println!("{}", c(2u32));
+            println_old!("{}", c(1u32));
+            println_old!("{}", c(2u32));
         }
         "#, @r#"
     Error: attempt to use binding `c` without initializing it
-        ╭─[ main.rs:15:20 ]
+        ╭─[ main.rs:15:24 ]
         │
-     15 │     println!("{}", c(2u32));
-        │                    ┬
-        │                    ╰── uninitialized
+     15 │     println_old!("{}", c(2u32));
+        │                        ┬
+        │                        ╰── uninitialized
     ────╯
     "#);
 }
@@ -191,9 +191,9 @@ fn closure_mutates_capture() {
         let b = 3;
             let a = |x| b += x;
             a(2);
-            println!("{}", b);
+            println_old!("{}", b);
             a(3);
-            println!("{}", b);
+            println_old!("{}", b);
         }
         "#,
         "
@@ -216,7 +216,7 @@ fn closure_in_generic_fn_impl_fn() {
         }
 
         fn main() {
-            g(|v| println!("{}", v));
+            g(|v| println_old!("{}", v));
         }
         "#,
         "
@@ -243,8 +243,8 @@ fn closure_in_generic_fn_impl_fn_mut() {
             let mut x = 5;
             g(|v| {
                 x += 1;
-                println!("{}", v);
-                println!("{}", x);
+                println_old!("{}", v);
+                println_old!("{}", x);
             });
         }
         "#,
@@ -272,8 +272,8 @@ fn closure_in_generic_fn_impl_fn_once() {
         fn main() {
             let x = S(5);
             g(|v| {
-                println!("{}", v);
-                println!("{}", x.0);
+                println_old!("{}", v);
+                println_old!("{}", x.0);
                 drop(x);
             });
         }
@@ -301,8 +301,8 @@ fn fn_bound_doesnt_accept_fn_mut() {
             let mut x = 5;
             g(|v| {
                 x += 1;
-                println!("{}", v);
-                println!("{}", x);
+                println_old!("{}", v);
+                println_old!("{}", x);
             });
         }
         "#,
@@ -345,8 +345,8 @@ fn fn_bound_doesnt_accept_fn_once() {
         fn main() {
             let mut x = S(5);
             g(|v| {
-                println!("{}", v);
-                println!("{}", x.0);
+                println_old!("{}", v);
+                println_old!("{}", x.0);
                 drop(x);
             });
         }
@@ -390,8 +390,8 @@ fn fn_mut_bound_doesnt_accept_fn_once() {
         fn main() {
             let mut x = S(5);
             g(|v| {
-                println!("{}", v);
-                println!("{}", x.0);
+                println_old!("{}", v);
+                println_old!("{}", x.0);
                 drop(x);
             });
         }
@@ -426,7 +426,7 @@ fn closure_with_suffixed_literal_body() {
         r#"
         fn main() {
             let a = || 1u32;
-            println!("{}", a());
+            println_old!("{}", a());
         }
         "#,
         "
@@ -451,9 +451,9 @@ fn closure_with_fully_known_body_type() {
             let flag = || true;
             let call = || f();
             let struct_ = || S { v: 9 };
-            println!("{}", flag());
-            println!("{}", call());
-            println!("{}", struct_().v);
+            println_old!("{}", flag());
+            println_old!("{}", call());
+            println_old!("{}", struct_().v);
         }
         "#,
         "
@@ -473,7 +473,7 @@ fn closure_calls_captured_closure() {
         fn main() {
             let a = || 1u32;
             let b = || a() + 1;
-            println!("{}", b());
+            println_old!("{}", b());
         }
         "#,
         "
@@ -491,7 +491,7 @@ fn nested_closure() {
                 let b = || 2u32;
                 b() + 1
             };
-            println!("{}", a());
+            println_old!("{}", a());
         }
         "#,
         "
@@ -514,7 +514,7 @@ fn nested_closure_captures_outer_closure_local() {
                 let b = || t * 2;
                 b()
             };
-            println!("{}", a());
+            println_old!("{}", a());
         }
         "#,
         "
@@ -540,7 +540,7 @@ fn closure_in_method_captures_self() {
 
         fn main() {
             let s = S { n: 3 };
-            println!("{}", s.go());
+            println_old!("{}", s.go());
         }
         "#,
         "
@@ -560,7 +560,7 @@ fn fn_item_declared_in_closure_body() {
                 }
                 inner()
             };
-            println!("{}", a());
+            println_old!("{}", a());
         }
         "#,
         "
@@ -576,7 +576,7 @@ fn closure_returning_closure() {
         r#"
         fn main() {
             let a = || || 7u32;
-            println!("{}", a()());
+            println_old!("{}", a()());
         }
         "#,
         "
@@ -594,8 +594,8 @@ fn closure_reads_through_captured_reference() {
             let v = 5u32;
             let r = &v;
             let f = || *r;
-            println!("{}", f());
-            println!("{}", f());
+            println_old!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "
@@ -616,8 +616,8 @@ fn closure_assigns_through_captured_index() {
             let i = 2usize;
             let mut f = || v[i] = 9;
             f();
-            println!("{}", v[2]);
-            println!("{}", v[0]);
+            println_old!("{}", v[2]);
+            println_old!("{}", v[0]);
         }
         "#,
         "
@@ -641,8 +641,8 @@ fn closure_captures_struct_update_base() {
             let n = 5u32;
             let f = || S { a: n, ..base };
             let r = f();
-            println!("{}", r.a);
-            println!("{}", r.b);
+            println_old!("{}", r.a);
+            println_old!("{}", r.b);
         }
         "#,
         "
@@ -671,7 +671,7 @@ fn closure_captures_in_let_else_diverge() {
                 }
                 total
             };
-            println!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "
@@ -693,9 +693,9 @@ fn closure_captures_field_by_ref() {
         fn main() {
             let s = S { n: 4 };
             let f = || s.n + 1;
-            println!("{}", f());
-            println!("{}", f());
-            println!("{}", s.n);
+            println_old!("{}", f());
+            println_old!("{}", f());
+            println_old!("{}", s.n);
         }
         "#,
         "
@@ -715,7 +715,7 @@ fn closure_returns_from_itself() {
             let f = || {
                 return 3u32;
             };
-            println!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "
@@ -738,7 +738,7 @@ fn closure_returns_early() {
                 }
                 4u32
             };
-            println!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "
@@ -759,7 +759,7 @@ fn closure_returns_with_declared_type() {
         }
 
         fn main() {
-            println!("{}", g());
+            println_old!("{}", g());
         }
         "#,
         "
@@ -778,7 +778,7 @@ fn capture_free_closure_is_copy() {
         }
 
         fn main() {
-            let a = |x| println!("{}", x);
+            let a = |x| println_old!("{}", x);
             g(a);
             g(a);
         }
@@ -799,8 +799,8 @@ fn closure_with_copy_captures_is_copy() {
             let k = 5u32;
             let a = || k + 1;
             let b = a;
-            println!("{}", a());
-            println!("{}", b());
+            println_old!("{}", a());
+            println_old!("{}", b());
         }
         "#,
         "
@@ -933,7 +933,7 @@ fn break_inside_uncalled_closure() {
                 };
                 break true;
             };
-            println!("{}", v);
+            println_old!("{}", v);
         }
         "#,
         @"
@@ -963,7 +963,7 @@ fn break_inside_loop_inside_closure() {
                     }
                 }
             };
-            println!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "
@@ -980,16 +980,16 @@ fn closure_called_with_too_many_arguments() {
         r#"
         fn main() {
             let a = || 1u32;
-            println!("{}", a(5u32));
+            println_old!("{}", a(5u32));
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 0, provided 1
-       ╭─[ main.rs:3:20 ]
+       ╭─[ main.rs:3:24 ]
        │
-     3 │     println!("{}", a(5u32));
-       │                    ───┬───
-       │                       ╰───── invalid number of arguments
+     3 │     println_old!("{}", a(5u32));
+       │                        ───┬───
+       │                           ╰───── invalid number of arguments
     ───╯
     "#
     );
@@ -1005,7 +1005,7 @@ fn fn_bound_called_with_too_many_arguments() {
         }
 
         fn main() {
-            g(|x| println!("{}", x));
+            g(|x| println_old!("{}", x));
         }
         "#,
         @"
@@ -1052,7 +1052,7 @@ fn closure_with_args_called_with_too_many_arguments() {
         r#"
         fn main() {
             let a = |x| x;
-            println!("{}", a(1u32, 2u32));
+            println_old!("{}", a(1u32, 2u32));
         }
         "#,
         @"invalid number of arguments: expected 1, provided 2"
@@ -1066,7 +1066,7 @@ fn closure_with_annotated_parameter() {
         r#"
         fn main() {
             let a = |x: u32| x + 1;
-            println!("{}", a(2));
+            println_old!("{}", a(2));
         }
         "#,
         "
@@ -1081,7 +1081,7 @@ fn closure_with_annotated_parameters_and_return_type() {
         r#"
         fn main() {
             let a = |x: u32, y: u32| -> u32 { x + y };
-            println!("{}", a(2, 3));
+            println_old!("{}", a(2, 3));
         }
         "#,
         "
@@ -1102,7 +1102,7 @@ fn annotated_closure_in_struct_field() {
 
         fn main() {
             let h = H { f: |x: u32| x * 2 };
-            println!("{}", (h.f)(3));
+            println_old!("{}", (h.f)(3));
         }
         "#,
         "
@@ -1122,7 +1122,7 @@ fn annotated_closure_passed_to_fn_bound() {
         }
 
         fn main() {
-            g(|v: u32| println!("{}", v));
+            g(|v: u32| println_old!("{}", v));
         }
         "#,
         "
@@ -1138,16 +1138,16 @@ fn annotated_closure_rejects_wrong_argument() {
         r#"
         fn main() {
             let a = |x: u32| x;
-            println!("{}", a(1u8));
+            println_old!("{}", a(1u8));
         }
         "#,
         @r#"
     Error: type mismatch: expected `u32`, provided `u8`
-       ╭─[ main.rs:3:22 ]
+       ╭─[ main.rs:3:26 ]
        │
-     3 │     println!("{}", a(1u8));
-       │                      ─┬─
-       │                       ╰─── type mismatch
+     3 │     println_old!("{}", a(1u8));
+       │                          ─┬─
+       │                           ╰─── type mismatch
     ───╯
     "#
     );
@@ -1159,7 +1159,7 @@ fn closure_with_wildcard_parameter() {
         r#"
         fn main() {
             let a = |_| 5u32;
-            println!("{}", a(1u32));
+            println_old!("{}", a(1u32));
         }
         "#,
         "
@@ -1189,30 +1189,30 @@ fn closure_parameter_patterns() {
 
         fn main() {
             let inferred = |(a, b)| a * 10 + b;
-            println!("{}", inferred((1u32, 2u32)));
+            println_old!("{}", inferred((1u32, 2u32)));
 
             let ascribed = |(a, b): (u32, u32), _: bool| a + b;
-            println!("{}", ascribed((3, 4), true));
+            println_old!("{}", ascribed((3, 4), true));
 
             let struct_ = |Point { x, y: mut y2 }: Point| {
                 y2 += 1;
                 x * 10 + y2
             };
-            println!("{}", struct_(Point { x: 5, y: 6 }));
+            println_old!("{}", struct_(Point { x: 5, y: 6 }));
 
             let offset = 100;
-            println!("{}", call_fn(|(a, b)| a + b + offset));
-            println!("{}", call_fn_once(|(a, b)| a + b + offset));
+            println_old!("{}", call_fn(|(a, b)| a + b + offset));
+            println_old!("{}", call_fn_once(|(a, b)| a + b + offset));
             let mut total: u32 = 0;
-            println!("{}", call_fn_mut(|(a, b)| {
+            println_old!("{}", call_fn_mut(|(a, b)| {
                 total += a + b;
                 total
             }));
-            println!("{}", call_fn_once(|(a, b)| {
+            println_old!("{}", call_fn_once(|(a, b)| {
                 total += a + b;
                 total
             }));
-            println!("{}", total);
+            println_old!("{}", total);
         }
         "#,
         "
@@ -1237,7 +1237,7 @@ fn closure_parameter_pattern_drop_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", self.0);
+                println_old!("{}", self.0);
             }
         }
 
@@ -1249,9 +1249,9 @@ fn closure_parameter_pattern_drop_order() {
             let captured = S(3);
             call_fn_once(move |(x, _), y| {
                 let _local = S(4);
-                println!("{}", x.0 * 100 + y.0 * 10 + captured.0);
+                println_old!("{}", x.0 * 100 + y.0 * 10 + captured.0);
             });
-            println!("{}", 100);
+            println_old!("{}", 100);
         }
         "#,
         "
@@ -1288,7 +1288,7 @@ fn parenthesized_arguments_on_other_trait() {
         }
 
         fn main() {
-            println!("{}", g(S));
+            println_old!("{}", g(S));
         }
         "#,
         @"
@@ -1316,7 +1316,7 @@ fn closure_using_type_parameter_of_enclosing_fn() {
         }
 
         fn main() {
-            println!("{}", f(1u32));
+            println_old!("{}", f(1u32));
         }
         "#,
         "
@@ -1337,7 +1337,7 @@ fn closure_in_generic_fn_without_type_parameters() {
         }
 
         fn main() {
-            println!("{}", f(5u32));
+            println_old!("{}", f(5u32));
         }
         "#,
         "
@@ -1357,7 +1357,7 @@ fn two_closures_through_separate_bounds() {
         }
 
         fn main() {
-            g(|x| println!("{}", x), |y| println!("{}", y + 10));
+            g(|x| println_old!("{}", x), |y| println_old!("{}", y + 10));
         }
         "#,
         "
@@ -1378,7 +1378,7 @@ fn fn_bound_return_type_is_usable() {
         }
 
         fn main() {
-            println!("{}", g(|x| x));
+            println_old!("{}", g(|x| x));
         }
         "#,
         "
@@ -1400,7 +1400,7 @@ fn parenthesized_arguments_through_alias() {
         }
 
         fn main() {
-            g(|x| println!("{}", x));
+            g(|x| println_old!("{}", x));
         }
         "#,
         "
@@ -1448,8 +1448,8 @@ fn closure_in_generic_fn_instantiated_twice() {
         r#"
         fn f<T: Copy + core::fmt::Display>(t: T) {
             let c = || t;
-            println!("{}", c());
-            println!("{}", c());
+            println_old!("{}", c());
+            println_old!("{}", c());
         }
 
         fn main() {
@@ -1478,8 +1478,8 @@ fn closure_with_generic_parameter_in_signature() {
         }
 
         fn main() {
-            println!("{}", f(1u32));
-            println!("{}", f(7u8));
+            println_old!("{}", f(1u32));
+            println_old!("{}", f(7u8));
         }
         "#,
         "
@@ -1511,7 +1511,7 @@ fn closure_uses_bound_of_enclosing_fn() {
         }
 
         fn main() {
-            println!("{}", f(4u32));
+            println_old!("{}", f(4u32));
         }
         "#,
         "
@@ -1533,7 +1533,7 @@ fn closure_in_generic_impl_method() {
         impl<T: Copy + core::fmt::Display> S<T> {
             fn go(&self) {
                 let c = || self.v;
-                println!("{}", c());
+                println_old!("{}", c());
             }
         }
 
@@ -1562,8 +1562,8 @@ fn closure_uses_const_parameter_of_enclosing_fn() {
         }
 
         fn main() {
-            println!("{}", f::<5>());
-            println!("{}", f::<9>());
+            println_old!("{}", f::<5>());
+            println_old!("{}", f::<9>());
         }
         "#,
         "
@@ -1582,7 +1582,7 @@ fn closure_calls_associated_fn_of_type_parameter() {
         fn f<T: Default + core::fmt::Display>() {
             let c = || {
                 let v: T = T::default();
-                println!("{}", v);
+                println_old!("{}", v);
             };
             c();
         }
@@ -1612,7 +1612,7 @@ fn closure_from_generic_fn_passed_to_fn_bound() {
         }
 
         fn outer<T: Copy + core::fmt::Display>(t: T) {
-            apply(t, |x: T| println!("{}", x));
+            apply(t, |x: T| println_old!("{}", x));
         }
 
         fn main() {
@@ -1636,8 +1636,8 @@ fn generic_closure_is_copy_when_its_captures_are() {
         fn f<T: Copy + core::fmt::Display>(t: T) {
             let c = move || t;
             let d = c;
-            println!("{}", c());
-            println!("{}", d());
+            println_old!("{}", c());
+            println_old!("{}", d());
         }
 
         fn main() {
@@ -1666,8 +1666,8 @@ fn generic_closure_return_type_through_fn_bound() {
         }
 
         fn main() {
-            println!("{}", outer(5u32));
-            println!("{}", outer(false));
+            println_old!("{}", outer(5u32));
+            println_old!("{}", outer(false));
         }
         "#,
         "
@@ -1686,18 +1686,18 @@ fn fn_bound_return_type_mismatch() {
         }
 
         fn main() {
-            println!("{}", g(|_x| true));
+            println_old!("{}", g(|_x| true));
         }
         "#,
         @r#"
     Error: type mismatch resolving `<ClosureStruct(crate::main::Closure(0)) as core::ops::function::FnOnce<(u32,)>>::Output == u32`
-       ╭─[ main.rs:6:20 ]
+       ╭─[ main.rs:6:24 ]
        │
-     6 │     println!("{}", g(|_x| true));
-       │                    ┬
-       │                    ╰── expected `u32`, found `bool`
+     6 │     println_old!("{}", g(|_x| true));
+       │                        ┬
+       │                        ╰── expected `u32`, found `bool`
        │
-       ├─[ main.rs:6:20 ]
+       ├─[ main.rs:6:24 ]
        │
      1 │ fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
        │         ─┬
@@ -1751,7 +1751,7 @@ fn angle_bracket_fn_bound_constrains_no_output() {
         }
 
         fn main() {
-            g(|x| println!("{}", x));
+            g(|x| println_old!("{}", x));
         }
         "#,
         "
@@ -1773,7 +1773,7 @@ fn trait_method_as_fn_pointer_through_fn_bound() {
 
         fn main() {
             let value = 21;
-            println!("{}", apply(core::clone::Clone::clone, &value));
+            println_old!("{}", apply(core::clone::Clone::clone, &value));
         }
         "#,
         "21",
@@ -1807,10 +1807,10 @@ fn fn_pointer_through_fn_bounds() {
         }
 
         fn main() {
-            println!("{}", apply(inc, 1));
-            println!("{}", apply_mut(inc, 2));
-            println!("{}", apply_once(inc, 3));
-            println!("{}", apply(dec, 10));
+            println_old!("{}", apply(inc, 1));
+            println_old!("{}", apply_mut(inc, 2));
+            println_old!("{}", apply_once(inc, 3));
+            println_old!("{}", apply(dec, 10));
         }
         "#,
         "

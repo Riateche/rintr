@@ -10,8 +10,8 @@ fn type_alias_basic() {
         fn main() {
             let a: S = S(1);
             let b: T = S(2);
-            println!("{}", a);
-            println!("{}", b);
+            println_old!("{}", a);
+            println_old!("{}", b);
         }
         "#,
         "
@@ -30,7 +30,7 @@ fn type_alias_generic() {
 
         fn main() {
             let a = A { value: 1 };
-            println!("{}", a);
+            println_old!("{}", a);
         }
         "#,
         "
@@ -119,7 +119,7 @@ fn type_alias_to_generic_struct() {
 
         fn main() {
             let a: Alias = S(1);
-            println!("{}", a.0);
+            println_old!("{}", a.0);
         }
         "#,
         "1",
@@ -145,7 +145,7 @@ fn type_alias_as_trait_impl_self_type() {
 
         fn main() {
             let a: Alias = S(7);
-            println!("{}", a.get());
+            println_old!("{}", a.get());
         }
         "#,
         "7",
@@ -161,9 +161,9 @@ fn type_alias_generic_params() {
 
         fn main() {
             let a: A<u32> = S { value: 1 };
-            println!("{}", a.value);
+            println_old!("{}", a.value);
             let b = A::<bool> { value: true };
-            println!("{}", b.value);
+            println_old!("{}", b.value);
         }
         "#,
         "
@@ -182,8 +182,8 @@ fn type_alias_generic_params_reordered() {
 
         fn main() {
             let s: Swapped<u32, bool> = Two { a: true, b: 2 };
-            println!("{}", s.a);
-            println!("{}", s.b);
+            println_old!("{}", s.a);
+            println_old!("{}", s.b);
         }
         "#,
         "
@@ -202,8 +202,8 @@ fn type_alias_generic_params_partially_applied() {
 
         fn main() {
             let s: HalfApplied<bool> = Two { a: 3, b: false };
-            println!("{}", s.a);
-            println!("{}", s.b);
+            println_old!("{}", s.a);
+            println_old!("{}", s.b);
         }
         "#,
         "
@@ -223,7 +223,7 @@ fn type_alias_generic_params_nested() {
 
         fn main() {
             let n: Nested<u32> = S { value: 4 };
-            println!("{}", n.value);
+            println_old!("{}", n.value);
         }
         "#,
         "4",
@@ -238,8 +238,8 @@ fn type_alias_generic_param_of_tuple() {
 
         fn main() {
             let p: Pair<u32> = (5, 6);
-            println!("{}", p.0);
-            println!("{}", p.1);
+            println_old!("{}", p.0);
+            println_old!("{}", p.1);
         }
         "#,
         "
@@ -257,7 +257,7 @@ fn type_alias_const_generic_param() {
 
         fn main() {
             let a: Arr<3> = [7, 8, 9];
-            println!("{}", a[2]);
+            println_old!("{}", a[2]);
         }
         "#,
         "9",
@@ -273,9 +273,9 @@ fn type_alias_generic_param_default() {
 
         fn main() {
             let a: A = S { value: 10 };
-            println!("{}", a.value);
+            println_old!("{}", a.value);
             let b: A<bool> = S { value: true };
-            println!("{}", b.value);
+            println_old!("{}", b.value);
         }
         "#,
         "
@@ -301,7 +301,7 @@ fn type_alias_generic_param_in_associated_function_call() {
 
         fn main() {
             let a = A::<u32>::new(11);
-            println!("{}", a.value);
+            println_old!("{}", a.value);
         }
         "#,
         "11",
@@ -320,7 +320,7 @@ fn type_alias_generic_param_from_outer_param() {
         }
 
         fn main() {
-            println!("{}", unwrap(S { value: 12 }));
+            println_old!("{}", unwrap(S { value: 12 }));
         }
         "#,
         "12",
@@ -346,7 +346,7 @@ fn type_alias_generic_param_as_trait_impl_self_type() {
 
         fn main() {
             let a: A<u32> = S(13);
-            println!("{}", a.get());
+            println_old!("{}", a.get());
         }
         "#,
         "13",

@@ -21,8 +21,8 @@ use {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MacroKind {
-    /// `println!("{}", value)`
-    Println,
+    /// `println_old!("{}", value)`
+    PrintlnOld,
     /// `assert!(condition)`
     Assert,
     /// `assert_eq!(left, right)`
@@ -33,7 +33,7 @@ pub enum MacroKind {
 pub struct MacroExpression {
     pub kind: MacroKind,
     /// Arguments that produce a value, in evaluation order. The format string of
-    /// `println!` is validated during analysis and is not kept here.
+    /// `println_old!` is validated during analysis and is not kept here.
     pub arguments: Vec<Expression>,
     /// The invocation, kept whole: the macro's own body is not an expression tree, and the
     /// diagnostic for one that does not parse re-reads it.
@@ -46,7 +46,7 @@ pub struct MacroExpression {
 impl MacroKind {
     pub fn name(self) -> &'static str {
         match self {
-            MacroKind::Println => "println",
+            MacroKind::PrintlnOld => "println_old",
             MacroKind::Assert => "assert",
             MacroKind::AssertEq => "assert_eq",
         }
@@ -60,8 +60,8 @@ impl MacroExpression {
         arguments: Option<&[scoped::Expr]>,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
-        let kind = if syn_repr.path.is_ident("println") {
-            MacroKind::Println
+        let kind = if syn_repr.path.is_ident("println_old") {
+            MacroKind::PrintlnOld
         } else if syn_repr.path.is_ident("assert") {
             MacroKind::Assert
         } else if syn_repr.path.is_ident("assert_eq") {
@@ -90,11 +90,11 @@ impl MacroExpression {
         };
 
         let value_args: Vec<&scoped::Expr> = match kind {
-            MacroKind::Println => {
+            MacroKind::PrintlnOld => {
                 if args.len() != 2 {
                     bail!(unsupported(
                         &**syn_repr,
-                        "only `println!(\"{}\", x)` form is supported for now",
+                        "only `println_old!(\"{}\", x)` form is supported for now",
                         context.error_level
                     ));
                 }
@@ -104,7 +104,7 @@ impl MacroExpression {
                     } => s.value(),
                     _ => bail!(unsupported(
                         &args[0].span,
-                        "first argument to `println!` must be a string literal",
+                        "first argument to `println_old!` must be a string literal",
                         context.error_level,
                     )),
                 };
@@ -148,8 +148,8 @@ impl MacroExpression {
             results.add(argument.resolve(context));
         }
         match self.kind {
-            // `println!` accepts anything that can be displayed.
-            MacroKind::Println => {}
+            // `println_old!` accepts anything that can be displayed.
+            MacroKind::PrintlnOld => {}
             MacroKind::Assert => {
                 if let Some(condition) = self.arguments.first() {
                     results.add(context.equalize_types(

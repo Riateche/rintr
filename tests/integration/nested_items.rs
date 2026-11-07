@@ -11,7 +11,7 @@ fn inherent_impl_in_fn_body() {
                     self.0
                 }
             }
-            println!("{}", Local(5).get());
+            println_old!("{}", Local(5).get());
         }
         "#,
         "5",
@@ -33,7 +33,7 @@ fn trait_impl_in_fn_body() {
                     self.0 * 2
                 }
             }
-            println!("{}", Local(5).speak());
+            println_old!("{}", Local(5).speak());
         }
         "#,
         "10",
@@ -65,8 +65,8 @@ fn impl_in_uncalled_fn_is_registered() {
         }
 
         fn main() {
-            println!("{}", Dog.speak());
-            println!("{}", Dog.bark());
+            println_old!("{}", Dog.speak());
+            println_old!("{}", Dog.bark());
         }
         "#,
         "
@@ -88,7 +88,7 @@ fn self_type_in_fn_local_impl() {
                     Self(self.0 * 2)
                 }
             }
-            println!("{}", Outer(6).doubled().0);
+            println_old!("{}", Outer(6).doubled().0);
         }
         "#,
         "12",
@@ -113,8 +113,8 @@ fn generic_impl_in_fn_body_applies_everywhere() {
         }
 
         fn main() {
-            println!("{}", declare().inner());
-            println!("{}", Wrap("hi").inner());
+            println_old!("{}", declare().inner());
+            println_old!("{}", Wrap("hi").inner());
         }
         "#,
         "
@@ -137,7 +137,7 @@ fn impl_in_mod_in_fn_body() {
                     }
                 }
             }
-            println!("{}", inner::T(4).v());
+            println_old!("{}", inner::T(4).v());
         }
         "#,
         "5",
@@ -184,10 +184,10 @@ fn impl_in_block_loop_match_and_closure() {
                 }
             };
             f();
-            println!("{}", S.a());
-            println!("{}", S.b());
-            println!("{}", S.c());
-            println!("{}", S.d());
+            println_old!("{}", S.a());
+            println_old!("{}", S.b());
+            println_old!("{}", S.c());
+            println_old!("{}", S.d());
         }
         "#,
         "
@@ -232,8 +232,8 @@ fn impl_in_method_and_trait_default_bodies() {
         impl Tr for S {}
 
         fn main() {
-            println!("{}", S.outer());
-            println!("{}", S.def());
+            println_old!("{}", S.outer());
+            println_old!("{}", S.def());
         }
         "#,
         "
@@ -278,10 +278,10 @@ fn impl_in_const_and_static_initializers() {
         };
 
         fn main() {
-            println!("{}", S.from_anon_const());
-            println!("{}", S.from_const_init());
-            println!("{}", S.from_static_init());
-            println!("{}", C);
+            println_old!("{}", S.from_anon_const());
+            println_old!("{}", S.from_const_init());
+            println_old!("{}", S.from_static_init());
+            println_old!("{}", C);
         }
         "#,
         "
@@ -312,7 +312,7 @@ fn fn_local_type_satisfies_trait_bound() {
                     21
                 }
             }
-            println!("{}", show(Hidden));
+            println_old!("{}", show(Hidden));
         }
         "#,
         "21",
@@ -344,8 +344,8 @@ fn fn_local_type_shadows_module_level_one() {
                     2
                 }
             }
-            println!("{}", S.which());
-            println!("{}", outside());
+            println_old!("{}", S.which());
+            println_old!("{}", outside());
         }
         "#,
         "
@@ -378,7 +378,7 @@ fn fn_local_impl_is_private_to_its_module() {
         }
 
         fn main() {
-            println!("{}", m::use_it());
+            println_old!("{}", m::use_it());
         }
         "#,
         "31",
@@ -398,7 +398,7 @@ fn fn_local_item_shadows_outer_generic_param() {
                     self.0
                 }
             }
-            println!("{}", T(41).v());
+            println_old!("{}", T(41).v());
         }
 
         fn main() {
@@ -426,26 +426,26 @@ fn fn_local_impl_not_visible_outside_module() {
         }
 
         fn main() {
-            println!("{}", m::S.hidden());
+            println_old!("{}", m::S.hidden());
         }
         "#,
         @r#"
     Error: no method `hidden` found for struct `crate::m::S` in the current scope
-        ╭─[ main.rs:14:25 ]
+        ╭─[ main.rs:14:29 ]
         │
-     14 │     println!("{}", m::S.hidden());
-        │                         ───┬──
-        │                            ╰──── unresolved name
+     14 │     println_old!("{}", m::S.hidden());
+        │                             ───┬──
+        │                                ╰──── unresolved name
         │
-        ├─[ main.rs:14:25 ]
+        ├─[ main.rs:14:29 ]
         │
       6 │             fn hidden(&self) -> u32 {
         │                ───┬──
         │                   ╰──── method `hidden` is unavailable:
         │
-     14 │     println!("{}", m::S.hidden());
-        │                         ───┬──
-        │                            ╰──── method `hidden` is private
+     14 │     println_old!("{}", m::S.hidden());
+        │                             ───┬──
+        │                                ╰──── method `hidden` is private
     ────╯
     "#
     );
@@ -563,7 +563,7 @@ fn self_from_outer_impl() {
         }
 
         fn main() {
-            println!("{}", S::m());
+            println_old!("{}", S::m());
         }
         "#,
         @"

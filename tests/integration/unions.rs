@@ -24,9 +24,9 @@ fn union_type_punning() {
 
         fn main() {
             let b = Bits { i: 1069547520 };
-            println!("{}", unsafe { b.f });
+            println_old!("{}", unsafe { b.f });
             let c = Bits { f: 1.5 };
-            println!("{}", unsafe { c.i });
+            println_old!("{}", unsafe { c.i });
         }
         "#,
         "
@@ -47,7 +47,7 @@ fn union_punning_between_signed_and_unsigned() {
 
         fn main() {
             let s = S { a: 4294967295 };
-            println!("{}", unsafe { s.b });
+            println_old!("{}", unsafe { s.b });
         }
         "#,
         "-1",
@@ -67,16 +67,16 @@ fn reading_past_the_written_union_field_is_uninitialized() {
 
         fn main() {
             let w = Wide { a: 1 };
-            println!("{}", unsafe { w.b });
+            println_old!("{}", unsafe { w.b });
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-       ╭─[ main.rs:8:20 ]
+       ╭─[ main.rs:8:24 ]
        │
-     8 │     println!("{}", unsafe { w.b });
-       │                    ───────┬──────
-       │                           ╰──────── uninitialized
+     8 │     println_old!("{}", unsafe { w.b });
+       │                        ───────┬──────
+       │                               ╰──────── uninitialized
     ───╯
     "#
     );
@@ -99,7 +99,7 @@ fn copying_a_union_carries_its_uninitialized_bytes() {
         fn main() {
             let w = Wide { a: 7 };
             let moved = w;
-            println!("{}", take(moved));
+            println_old!("{}", take(moved));
         }
         "#,
         "7",
@@ -124,17 +124,17 @@ fn union_inside_a_struct_keeps_its_uninitialized_bytes() {
 
         fn main() {
             let t = Tagged { wide: Wide { a: 1 }, tag: 2 };
-            println!("{}", t.tag);
-            println!("{}", unsafe { t.wide.b });
+            println_old!("{}", t.tag);
+            println_old!("{}", unsafe { t.wide.b });
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:14:20 ]
+        ╭─[ main.rs:14:24 ]
         │
-     14 │     println!("{}", unsafe { t.wide.b });
-        │                    ─────────┬─────────
-        │                             ╰─────────── uninitialized
+     14 │     println_old!("{}", unsafe { t.wide.b });
+        │                        ─────────┬─────────
+        │                                 ╰─────────── uninitialized
     ────╯
     "#
     );
@@ -152,7 +152,7 @@ fn union_field_assignment() {
         fn main() {
             let mut b = Bits { i: 0 };
             b.f = 1.5;
-            println!("{}", unsafe { b.i });
+            println_old!("{}", unsafe { b.i });
         }
         "#,
         "1069547520",
@@ -175,8 +175,8 @@ fn union_size_is_the_largest_field() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<Wide>());
-            println!("{}", core::mem::size_of::<Same>());
+            println_old!("{}", core::mem::size_of::<Wide>());
+            println_old!("{}", core::mem::size_of::<Same>());
         }
         "#,
         "
@@ -197,9 +197,9 @@ fn generic_union() {
 
         fn main() {
             let u: U<u32> = U { v: 7 };
-            println!("{}", unsafe { u.v });
-            println!("{}", core::mem::size_of::<U<u32>>());
-            println!("{}", core::mem::size_of::<U<u128>>());
+            println_old!("{}", unsafe { u.v });
+            println_old!("{}", core::mem::size_of::<U<u32>>());
+            println_old!("{}", core::mem::size_of::<U<u128>>());
         }
         "#,
         "
@@ -225,7 +225,7 @@ fn generic_union_inferred_from_an_argument() {
 
         fn main() {
             let u = first(5_u32);
-            println!("{}", unsafe { u.v });
+            println_old!("{}", unsafe { u.v });
         }
         "#,
         "5",
@@ -245,7 +245,7 @@ fn generic_union_bound_is_checked() {
         struct NotCopy(u32);
 
         fn main() {
-            println!("{}", core::mem::size_of::<U<NotCopy>>());
+            println_old!("{}", core::mem::size_of::<U<NotCopy>>());
         }
         "#,
         @"
@@ -293,7 +293,7 @@ fn inherent_impl_on_a_union() {
 
         fn main() {
             let b = Bits::from_int(5);
-            println!("{}", b.as_int());
+            println_old!("{}", b.as_int());
         }
         "#,
         "5",
@@ -320,12 +320,12 @@ fn trait_impl_on_a_union() {
         }
 
         fn show<T: AsBits>(value: &T) {
-            println!("{}", value.bits());
+            println_old!("{}", value.bits());
         }
 
         fn main() {
             let b = Bits { i: 9 };
-            println!("{}", b.bits());
+            println_old!("{}", b.bits());
             show(&b);
         }
         "#,
@@ -360,8 +360,8 @@ fn copy_union_is_not_moved_by_a_call() {
 
         fn main() {
             let b = Bits { i: 3 };
-            println!("{}", take(b));
-            println!("{}", take(b));
+            println_old!("{}", take(b));
+            println_old!("{}", take(b));
         }
         "#,
         "
@@ -384,12 +384,12 @@ fn union_pattern_binds_one_field() {
             let b = Bits { i: 1069547520 };
             unsafe {
                 let Bits { f } = b;
-                println!("{}", f);
+                println_old!("{}", f);
                 match b {
-                    Bits { i } => println!("{}", i),
+                    Bits { i } => println_old!("{}", i),
                 }
                 let Bits { i: raw } = b;
-                println!("{}", raw);
+                println_old!("{}", raw);
             }
         }
         "#,
@@ -412,13 +412,13 @@ fn union_drop_impl_runs() {
 
         impl Drop for D {
             fn drop(&mut self) {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
 
         fn main() {
             let d = D { a: 1 };
-            println!("{}", 0);
+            println_old!("{}", 0);
         }
         "#,
         "
@@ -439,7 +439,7 @@ fn union_fields_are_never_dropped() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println!("{}", 9);
+                println_old!("{}", 9);
             }
         }
 
@@ -451,7 +451,7 @@ fn union_fields_are_never_dropped() {
         fn main() {
             let mut u = U { s: S(1) };
             u.s = S(2);
-            println!("{}", 0);
+            println_old!("{}", 0);
         }
         "#,
         "0",
@@ -474,8 +474,8 @@ fn union_nested_in_a_struct() {
 
         fn main() {
             let t = Tagged { bits: Bits { f: 1.5 }, tag: 1 };
-            println!("{}", unsafe { t.bits.f });
-            println!("{}", t.tag);
+            println_old!("{}", unsafe { t.bits.f });
+            println_old!("{}", t.tag);
         }
         "#,
         "
@@ -503,7 +503,7 @@ fn union_as_argument_and_return() {
         }
 
         fn main() {
-            println!("{}", as_float(make(1069547520)));
+            println_old!("{}", as_float(make(1069547520)));
         }
         "#,
         "1.5",
@@ -528,8 +528,8 @@ fn union_displays_as_a_placeholder() {
         }
 
         fn main() {
-            println!("{}", Bits { i: 1 });
-            println!("{}", Tagged { bits: Bits { i: 1 }, tag: 2 });
+            println_old!("{}", Bits { i: 1 });
+            println_old!("{}", Tagged { bits: Bits { i: 1 }, tag: 2 });
         }
         "#,
         "
@@ -546,7 +546,7 @@ fn empty_union_is_rejected() {
         union U {}
 
         fn main() {
-            println!("{}", core::mem::size_of::<U>());
+            println_old!("{}", core::mem::size_of::<U>());
         }
         "#,
         @"
@@ -573,7 +573,7 @@ fn union_field_must_be_sized() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<U>());
+            println_old!("{}", core::mem::size_of::<U>());
         }
         "#,
         @"
@@ -599,7 +599,7 @@ fn union_literal_with_two_fields() {
 
         fn main() {
             let u = U { a: 1, b: 2.0 };
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -625,7 +625,7 @@ fn union_literal_with_no_fields() {
 
         fn main() {
             let u = U {};
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -652,7 +652,7 @@ fn union_literal_with_rest() {
         fn main() {
             let base = U { a: 1 };
             let u = U { b: 2.0, ..base };
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -678,7 +678,7 @@ fn union_literal_with_unknown_field() {
 
         fn main() {
             let u = U { z: 1 };
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -705,7 +705,7 @@ fn union_pattern_with_two_fields() {
         fn main() {
             let u = U { a: 1 };
             let U { a, b } = u;
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -732,7 +732,7 @@ fn union_pattern_with_rest() {
         fn main() {
             let u = U { a: 1 };
             let U { a, .. } = u;
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"
@@ -759,7 +759,7 @@ fn union_pattern_with_unknown_field() {
         fn main() {
             let u = U { a: 1 };
             let U { z } = u;
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         @"

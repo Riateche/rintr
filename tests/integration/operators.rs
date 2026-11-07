@@ -11,8 +11,8 @@ fn add_provides_type_hint() {
         impl Add<u32> for S {
             type Output = Self;
             fn add(self, other: u32) -> Self {
-                println!("{}", 100);
-                println!("{}", other);
+                println_old!("{}", 100);
+                println_old!("{}", other);
                 S
             }
         }
@@ -40,8 +40,8 @@ fn add_no_type_hint_if_two_impls() {
         impl Add<u32> for S {
             type Output = Self;
             fn add(self, other: u32) -> Self {
-                println!("{}", 100);
-                println!("{}", other);
+                println_old!("{}", 100);
+                println_old!("{}", other);
                 S
             }
         }
@@ -49,8 +49,8 @@ fn add_no_type_hint_if_two_impls() {
         impl Add<u64> for S {
             type Output = Self;
             fn add(self, other: u64) -> Self {
-                println!("{}", 200);
-                println!("{}", other);
+                println_old!("{}", 200);
+                println_old!("{}", other);
                 S
             }
         }
@@ -99,9 +99,9 @@ fn add_assign_dispatches_to_user_impl() {
         fn main() {
             let mut c = Counter { n: 1 };
             c += 2;
-            println!("{}", c.n);
+            println_old!("{}", c.n);
             c += 39;
-            println!("{}", c.n);
+            println_old!("{}", c.n);
         }
         "#,
         "
@@ -130,7 +130,7 @@ fn add_assign_provides_type_hint() {
         fn main() {
             let mut c = Counter { n: 1 };
             c += 2;
-            println!("{}", c.n);
+            println_old!("{}", c.n);
         }
         "#,
         "3",
@@ -160,11 +160,11 @@ fn add_assign_through_trait_bound() {
         fn main() {
             let mut c = Counter { n: 1 };
             bump(&mut c);
-            println!("{}", c.n);
+            println_old!("{}", c.n);
 
             let mut v = 40_u32;
             bump(&mut v);
-            println!("{}", v);
+            println_old!("{}", v);
         }
         "#,
         "
@@ -208,7 +208,7 @@ fn literal_waits_for_the_operand_that_constrains_it() {
         fn main() {
             let n: usize = 3;
             let x = n << 1 | 1;
-            println!("{}", x);
+            println_old!("{}", x);
         }
         "#,
         "7",
@@ -222,13 +222,13 @@ fn char_comparison() {
     assert_output(
         r#"
         fn main() {
-            println!("{}", 'a' == 'a');
-            println!("{}", 'a' == 'b');
-            println!("{}", 'a' != 'b');
-            println!("{}", 'a' < 'b');
-            println!("{}", 'a' <= 'a');
-            println!("{}", 'a' > 'b');
-            println!("{}", 'b' >= 'a');
+            println_old!("{}", 'a' == 'a');
+            println_old!("{}", 'a' == 'b');
+            println_old!("{}", 'a' != 'b');
+            println_old!("{}", 'a' < 'b');
+            println_old!("{}", 'a' <= 'a');
+            println_old!("{}", 'a' > 'b');
+            println_old!("{}", 'b' >= 'a');
         }
         "#,
         "
@@ -254,17 +254,17 @@ fn pointer_comparison() {
             let a = [1u32, 2];
             let first = &a[0] as *const u32;
             let second = &a[1] as *const u32;
-            println!("{}", first == first);
-            println!("{}", first == second);
-            println!("{}", first != second);
-            println!("{}", first < second);
-            println!("{}", second > first);
-            println!("{}", first >= first);
+            println_old!("{}", first == first);
+            println_old!("{}", first == second);
+            println_old!("{}", first != second);
+            println_old!("{}", first < second);
+            println_old!("{}", second > first);
+            println_old!("{}", first >= first);
 
             let mut b = 7u32;
             let mutable = &mut b as *mut u32;
-            println!("{}", mutable == mutable);
-            println!("{}", mutable != mutable);
+            println_old!("{}", mutable == mutable);
+            println_old!("{}", mutable != mutable);
         }
         "#,
         "
@@ -295,10 +295,10 @@ fn wide_pointer_comparison_includes_metadata() {
             let two = slice_from_raw_parts(base, 2);
             let also_three = slice_from_raw_parts(base, 3);
 
-            println!("{}", three as *const u8 as usize == two as *const u8 as usize);
-            println!("{}", three == two);
-            println!("{}", three == also_three);
-            println!("{}", two < three);
+            println_old!("{}", three as *const u8 as usize == two as *const u8 as usize);
+            println_old!("{}", three == two);
+            println_old!("{}", three == also_three);
+            println_old!("{}", two < three);
         }
         "#,
         "
@@ -334,8 +334,8 @@ fn comparison_of_generic_type_does_not_hit_fn_pointer_blanket_impl() {
         }
 
         fn main() {
-            println!("{}", compare(&Wrapper { value: 1 }, &Wrapper { value: 1 }));
-            println!("{}", compare(&Wrapper { value: 1 }, &Wrapper { value: 2 }));
+            println_old!("{}", compare(&Wrapper { value: 1 }, &Wrapper { value: 1 }));
+            println_old!("{}", compare(&Wrapper { value: 1 }, &Wrapper { value: 2 }));
         }
         "#,
         "

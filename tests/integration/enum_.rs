@@ -11,7 +11,7 @@ fn enum_print() {
 
         fn main() {
             let operator = Operator::Add;
-            println!("{}", operator);
+            println_old!("{}", operator);
         }
         "#,
         "Add",
@@ -33,10 +33,10 @@ fn enum_fields_print() {
         }
 
         fn main() {
-            println!("{}", Operator::Add);
-            println!("{}", Operator::Sub(1));
-            println!("{}", Operator::Mul(1_i32, 2_i32));
-            println!("{}", Operator::Div { a: 13_u64, b: true });
+            println_old!("{}", Operator::Add);
+            println_old!("{}", Operator::Sub(1));
+            println_old!("{}", Operator::Mul(1_i32, 2_i32));
+            println_old!("{}", Operator::Div { a: 13_u64, b: true });
         }
         "#,
         "
@@ -64,13 +64,13 @@ fn enum_pattern_matching() {
 
             // Picking the right branch?
             match operator {
-                Operator::Subtract => println!("{}", two),
-                Operator::Add => println!("{}", one),
+                Operator::Subtract => println_old!("{}", two),
+                Operator::Add => println_old!("{}", one),
             }
 
             match operator {
-                _ => println!("{}", two),
-                Operator::Subtract => println!("{}", one),
+                _ => println_old!("{}", two),
+                Operator::Subtract => println_old!("{}", one),
             }
         }
         "#,
@@ -98,8 +98,8 @@ fn enum_const() {
         fn main() {
             let operator = Operator::Y;
             let one = Operator::X;
-            println!("{}", one);
-            println!("{}", operator);
+            println_old!("{}", one);
+            println_old!("{}", operator);
         }
         "#,
         "
@@ -123,18 +123,18 @@ fn enum_const_is_not_method() {
         }
 
         fn main() {
-            println!("{}", Operator::Add.X());
+            println_old!("{}", Operator::Add.X());
         }
         "#,
         @r#"
     Error: no method `X` found for enum `crate::Operator` in the current scope
-        ╭─[ main.rs:11:34 ]
+        ╭─[ main.rs:11:38 ]
         │
-     11 │     println!("{}", Operator::Add.X());
-        │                                  ┬
-        │                                  ╰── unresolved name
+     11 │     println_old!("{}", Operator::Add.X());
+        │                                      ┬
+        │                                      ╰── unresolved name
         │
-        ├─[ main.rs:11:34 ]
+        ├─[ main.rs:11:38 ]
         │
       7 │     const X: u32 = 1;
         │           ┬
@@ -159,13 +159,13 @@ fn enum_discriminants() {
             D = 2 + 5,
         }
         fn main() {
-            println!("{}", E::A);
-            println!("{}", E::C);
-            println!("{}", E::D);
-            println!("{}", E::A as isize);
-            println!("{}", E::B as isize);
-            println!("{}", E::C as isize);
-            println!("{}", E::D as isize);
+            println_old!("{}", E::A);
+            println_old!("{}", E::C);
+            println_old!("{}", E::D);
+            println_old!("{}", E::A as isize);
+            println_old!("{}", E::B as isize);
+            println_old!("{}", E::C as isize);
+            println_old!("{}", E::D as isize);
         }
         "#,
         "
@@ -256,9 +256,9 @@ fn enum_repr_changes_size() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<Untagged>());
-            println!("{}", core::mem::size_of::<Narrow>());
-            println!("{}", core::mem::size_of::<Wide>());
+            println_old!("{}", core::mem::size_of::<Untagged>());
+            println_old!("{}", core::mem::size_of::<Narrow>());
+            println_old!("{}", core::mem::size_of::<Wide>());
         }
         "#,
         "
@@ -287,9 +287,9 @@ fn single_variant_enum_has_no_discriminant() {
         }
 
         fn main() {
-            println!("{}", core::mem::size_of::<Bare>());
-            println!("{}", core::mem::size_of::<Tagged>());
-            println!("{}", core::mem::size_of::<Empty>());
+            println_old!("{}", core::mem::size_of::<Bare>());
+            println_old!("{}", core::mem::size_of::<Tagged>());
+            println_old!("{}", core::mem::size_of::<Empty>());
         }
         "#,
         "
@@ -315,15 +315,15 @@ fn enum_repr_u8() {
         fn main() {
             let a = E::A(7);
             let b = E::B(8);
-            println!("{}", &a);
-            println!("{}", &b);
+            println_old!("{}", &a);
+            println_old!("{}", &b);
             match a {
-                E::A(v) => println!("{}", v),
-                E::B(w) => println!("{}", w),
+                E::A(v) => println_old!("{}", v),
+                E::B(w) => println_old!("{}", w),
             }
             match b {
-                E::A(v) => println!("{}", v),
-                E::B(w) => println!("{}", w),
+                E::A(v) => println_old!("{}", v),
+                E::B(w) => println_old!("{}", w),
             }
         }
         "#,
@@ -350,12 +350,12 @@ fn enum_repr_u64_widens_the_discriminant() {
             let a = E::A(1);
             let b = E::B(2);
             match a {
-                E::A(v) => println!("{}", v),
-                E::B(v) => println!("{}", v),
+                E::A(v) => println_old!("{}", v),
+                E::B(v) => println_old!("{}", v),
             }
             match b {
-                E::A(v) => println!("{}", v),
-                E::B(v) => println!("{}", v),
+                E::A(v) => println_old!("{}", v),
+                E::B(v) => println_old!("{}", v),
             }
         }
         "#,
@@ -378,11 +378,11 @@ fn enum_repr_i32_with_explicit_discriminants() {
 
         fn main() {
             let e = E::B;
-            println!("{}", E::A);
-            println!("{}", &e);
+            println_old!("{}", E::A);
+            println_old!("{}", &e);
             match e {
-                E::A => println!("{}", 1),
-                E::B => println!("{}", 2),
+                E::A => println_old!("{}", 1),
+                E::B => println_old!("{}", 2),
             }
         }
         "#,
@@ -406,9 +406,9 @@ fn enum_repr_on_single_variant() {
 
         fn main() {
             let e = E::V(9);
-            println!("{}", &e);
+            println_old!("{}", &e);
             match e {
-                E::V(v) => println!("{}", v),
+                E::V(v) => println_old!("{}", v),
             }
         }
         "#,
@@ -430,13 +430,13 @@ fn generic_enum() {
 
         fn f(e: E<u32>) {
             match e {
-                E::A(v) => println!("{}", v),
-                E::B => println!("{}", 0),
+                E::A(v) => println_old!("{}", v),
+                E::B => println_old!("{}", 0),
             }
         }
         fn main() {
             let a = E::A(7);
-            println!("{}", a);
+            println_old!("{}", a);
             f(E::A(1));
             f(E::B);
         }
@@ -479,7 +479,7 @@ fn generic_enum_trait_impl_uses_impl_bound() {
         struct S;
         impl Tr for S {
             fn f(self) {
-                println!("{}", 1);
+                println_old!("{}", 1);
             }
         }
 
@@ -575,9 +575,9 @@ fn discriminant_containing_block() {
         }
 
         fn main() {
-            println!("{}", E::A as u32);
-            println!("{}", E::B as u32);
-            println!("{}", E::C as u32);
+            println_old!("{}", E::A as u32);
+            println_old!("{}", E::B as u32);
+            println_old!("{}", E::C as u32);
         }
         "#,
         "
@@ -613,16 +613,16 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
 
         fn main() {
             let r = Raw { e: E::Small };
-            println!("{}", unsafe { r.bits });
+            println_old!("{}", unsafe { r.bits });
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:14:20 ]
+        ╭─[ main.rs:14:24 ]
         │
-     14 │     println!("{}", unsafe { r.bits });
-        │                    ────────┬────────
-        │                            ╰────────── uninitialized
+     14 │     println_old!("{}", unsafe { r.bits });
+        │                        ────────┬────────
+        │                                ╰────────── uninitialized
     ────╯
     "#
     );
@@ -645,7 +645,7 @@ fn largest_variant_initializes_the_whole_enum() {
 
         fn main() {
             let r = Raw { e: E::Big(0) };
-            println!("{}", unsafe { r.bits });
+            println_old!("{}", unsafe { r.bits });
         }
         "#,
         "1",

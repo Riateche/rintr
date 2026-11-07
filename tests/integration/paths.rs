@@ -11,7 +11,7 @@ fn resolves_type_from_module() {
             mod1::X::A
         }
         fn main() {
-            println!("{}", f());
+            println_old!("{}", f());
         }
         "#,
         "A",
@@ -31,7 +31,7 @@ fn resolves_type_from_crate_root() {
             }
         }
         fn main() {
-            println!("{}", mod2::f());
+            println_old!("{}", mod2::f());
         }
         "#,
         "B",
@@ -56,7 +56,7 @@ fn resolves_types_with_keywords() {
         }
 
         fn main() {
-            println!("{}", 1);
+            println_old!("{}", 1);
         }
         "#,
         "1",
@@ -70,7 +70,7 @@ fn resolves_value_ignoring_type() {
         enum X { A, B }
         fn main() {
             let X = 1;
-            println!("{}", X);
+            println_old!("{}", X);
         }
         "#,
         "1",
@@ -91,9 +91,9 @@ fn resolves_function_ignoring_module() {
         }
 
         fn main() {
-            println!("{}", name1());
-            println!("{}", name1::name1());
-            println!("{}", crate::name1::name1());
+            println_old!("{}", name1());
+            println_old!("{}", name1::name1());
+            println_old!("{}", crate::name1::name1());
         }
         "#,
         "
@@ -116,8 +116,8 @@ fn resolves_type_ignoring_value() {
                 X::B
             }
 
-            println!("{}", X::A);
-            println!("{}", f());
+            println_old!("{}", X::A);
+            println_old!("{}", f());
         }
         "#,
         "
@@ -538,9 +538,9 @@ fn lang_prelude_fallback() {
         }
 
         fn main() {
-            println!("{}", f64::X);
+            println_old!("{}", f64::X);
             let y: f64 = 2.0;
-            println!("{}", y);
+            println_old!("{}", y);
         }
         "#,
         "
@@ -557,10 +557,10 @@ fn primitive_associated_consts() {
     assert_output(
         r#"
         fn main() {
-            println!("{}", u8::MAX);
-            println!("{}", u32::MAX);
-            println!("{}", i8::MIN);
-            println!("{}", i64::MAX);
+            println_old!("{}", u8::MAX);
+            println_old!("{}", u32::MAX);
+            println_old!("{}", i8::MIN);
+            println_old!("{}", i64::MAX);
         }
         "#,
         "
