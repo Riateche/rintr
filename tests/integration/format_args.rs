@@ -530,3 +530,27 @@ fn argument_formatted_two_ways_must_be_a_path() {
     "#
     );
 }
+
+#[test]
+#[ignore]
+fn manual_debug_impl() {
+    assert_output(
+        r#"
+        struct X { a: u32, b: bool }
+
+        impl core::fmt::Debug for X {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.debug_struct("X").field("a", &self.a).field("b", &self.b).finish()
+            }
+        }
+
+        fn main() {
+            let x = X { a: 2, b: true };
+            let s = alloc::fmt::format(format_args!("{:?}", x));
+            println!("{}", s);
+
+        }
+        "#,
+        "X { a: 2, b: true }",
+    );
+}
