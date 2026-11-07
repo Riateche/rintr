@@ -3,7 +3,7 @@ mod format_args;
 use {
     crate::{Context, Result},
     proc_macro2::{Span, TokenStream},
-    quote::ToTokens,
+    quote::{ToTokens, quote_spanned},
     syn::{Token, parse::Parser, punctuated::Punctuated},
 };
 
@@ -663,12 +663,40 @@ pub fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
     let Some(name) = macro_.path.segments.last() else {
         return Ok(None);
     };
-    if macro_.path.leading_colon.is_none() && name.ident == "format_args" {
-        let span: Span = name.ident.span().clone();
+    let span: Span = name.ident.span().clone();
+    // `alloc::__export::format_args` is the path `format!` expands to.
+    if (macro_.path.leading_colon.is_none() && name.ident == "format_args")
+        || is_absolute_path(&macro_.path, &["alloc", "__export", "format_args"])
+    {
         return Ok(Some(format_args::expand(macro_, span)?));
+    }
+    if macro_.path.is_ident("format") {
+        return Ok(Some(expand_format(macro_, span)));
     }
 
     Ok(None)
+}
+
+/// `alloc::format!`, as declared, with `$crate` as `::alloc`: the bundled `alloc` comes with
+/// its own invocations already expanded, so an invocation reaching us is never from inside it.
+fn expand_format(macro_: &syn::Macro, span: Span) -> TokenStream {
+    let arguments = &macro_.tokens;
+    quote_spanned! { span =>
+        ::alloc::__export::must_use({
+            ::alloc::fmt::format(::alloc::__export::format_args!(#arguments))
+        })
+    }
+}
+
+/// Whether `path` is `::segments[0]::segments[1]::..`, with no generic arguments.
+fn is_absolute_path(path: &syn::Path, segments: &[&str]) -> bool {
+    path.leading_colon.is_some()
+        && path.segments.len() == segments.len()
+        && path
+            .segments
+            .iter()
+            .zip(segments)
+            .all(|(segment, name)| segment.ident == name && segment.arguments.is_none())
 }
 
 /// Expand the macros written inside the arguments of a macro we do not expand ourselves.

@@ -208,3 +208,37 @@ fn string_format_display_placeholder() {
         ",
     );
 }
+
+#[test]
+fn format_macro_no_placeholders() {
+    assert_output(
+        r#"
+        fn main() {
+            let string = format!("abc");
+            println!("{}", string.as_str());
+        }
+        "#,
+        "abc",
+    );
+}
+
+/// The arguments are expanded as written, so `format!` can be nested and take a trailing
+/// comma.
+#[test]
+fn format_macro_placeholders() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: u32 = 1;
+            let y: u32 = 23;
+            let string = format!("abc{}def{y}-{}", x, format!("<{}>", y),);
+            println!("{}", string.len());
+            println!("{}", string.as_str());
+        }
+        "#,
+        "
+        14
+        abc1def23-<23>
+        ",
+    );
+}
