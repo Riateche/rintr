@@ -634,6 +634,85 @@ fn destructuring_let_binds_a_pattern() {
 }
 
 #[test]
+fn argument_pattern_is_bound_from_its_own_local() {
+    assert_body!(
+        r#"
+        fn sum((a, b): (u32, u32), c: u32) -> u32 {
+            a + b + c
+        }
+
+        fn main() {}
+        "#,
+        "sum",
+        @"
+    fn sum(_arg1: (u32, u32), c: u32) -> u32 {
+        let a: u32;
+        let b: u32;
+        let _return: u32;
+        let _low2: u32;
+        flags _arg1.0, _arg1.1;
+
+        let (a , b) = _arg1;
+        {
+            _low2 = core::ops::arith::{impl}::add(a, b);
+            _return = core::ops::arith::{impl}::add(_low2, c);
+            drop _low2;
+        }
+        drop c, b, a, _arg1;
+    }
+    "
+    );
+}
+
+#[test]
+fn argument_pattern_is_dropped_after_its_bindings() {
+    assert_body!(
+        r#"
+        struct S;
+
+        impl Drop for S {
+            fn drop(&mut self) {}
+        }
+
+        struct Point {
+            x: u32,
+            y: u32,
+        }
+
+        fn first((a, _): (S, S), Point { x, y: mut y }: Point, _: S) -> S {
+            y += x;
+            a
+        }
+
+        fn main() {}
+        "#,
+        "first",
+        @"
+    fn first(_arg1: (crate::S, crate::S), _arg2: crate::Point, _arg3: crate::S) -> crate::S {
+        let a: crate::S;
+        let x: u32;
+        let y: u32;
+        let _return: crate::S;
+        let _low4: &mut u32;
+        let _low5: ();
+        flags _arg1.0, _arg2.x, _arg2.y;
+
+        let (a , _) = _arg1;
+        let Point { x , y : mut y } = _arg2;
+        let _ = _arg3;
+        {
+            _low4 = &mut y;
+            _low5 = core::ops::arith::{impl}::add_assign(_low4, x);
+            drop _low5, _low4;
+        }
+        _return = a;
+        drop _arg3, y, x, _arg2, a, _arg1;
+    }
+    "
+    );
+}
+
+#[test]
 fn macros_lift_their_arguments() {
     assert_body!(
         r#"

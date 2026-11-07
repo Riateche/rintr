@@ -1153,25 +1153,116 @@ fn annotated_closure_rejects_wrong_argument() {
     );
 }
 
-// TODO: support
 #[test]
 fn closure_with_wildcard_parameter() {
-    assert_error!(
+    assert_output(
         r#"
         fn main() {
             let a = |_| 5u32;
             println!("{}", a(1u32));
         }
         "#,
-        @"
-    Error: unsupported closure parameter bound by a pattern
-       ╭─[ main.rs:2:14 ]
-       │
-     2 │     let a = |_| 5u32;
-       │              ┬
-       │              ╰── unsupported
-    ───╯
-    "
+        "
+        5
+        ",
+    );
+}
+
+#[test]
+fn closure_parameter_patterns() {
+    assert_output(
+        r#"
+        struct Point {
+            x: u32,
+            y: u32,
+        }
+
+        fn call_fn(f: impl Fn((u32, u32)) -> u32) -> u32 {
+            f((1, 2))
+        }
+        fn call_fn_mut(mut f: impl FnMut((u32, u32)) -> u32) -> u32 {
+            f((3, 4))
+        }
+        fn call_fn_once(f: impl FnOnce((u32, u32)) -> u32) -> u32 {
+            f((5, 6))
+        }
+
+        fn main() {
+            let inferred = |(a, b)| a * 10 + b;
+            println!("{}", inferred((1u32, 2u32)));
+
+            let ascribed = |(a, b): (u32, u32), _: bool| a + b;
+            println!("{}", ascribed((3, 4), true));
+
+            let struct_ = |Point { x, y: mut y2 }: Point| {
+                y2 += 1;
+                x * 10 + y2
+            };
+            println!("{}", struct_(Point { x: 5, y: 6 }));
+
+            let offset = 100;
+            println!("{}", call_fn(|(a, b)| a + b + offset));
+            println!("{}", call_fn_once(|(a, b)| a + b + offset));
+            let mut total: u32 = 0;
+            println!("{}", call_fn_mut(|(a, b)| {
+                total += a + b;
+                total
+            }));
+            println!("{}", call_fn_once(|(a, b)| {
+                total += a + b;
+                total
+            }));
+            println!("{}", total);
+        }
+        "#,
+        "
+        12
+        7
+        57
+        103
+        111
+        7
+        18
+        18
+        ",
+    );
+}
+
+/// A closure argument bound by a pattern is dropped after the bindings of its pattern.
+#[test]
+fn closure_parameter_pattern_drop_order() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn call_fn_once(f: impl FnOnce((S, S), S)) {
+            f((S(0), S(1)), S(2))
+        }
+
+        fn main() {
+            let captured = S(3);
+            call_fn_once(move |(x, _), y| {
+                let _local = S(4);
+                println!("{}", x.0 * 100 + y.0 * 10 + captured.0);
+            });
+            println!("{}", 100);
+        }
+        "#,
+        "
+        23
+        4
+        2
+        0
+        1
+        3
+        100
+        ",
     );
 }
 

@@ -2254,3 +2254,49 @@ fn use_of_moved_enum_of_tuple() {
     "
     );
 }
+
+/// Each argument is dropped after the bindings of its pattern, and arguments are dropped in
+/// reverse order, after the locals of the body.
+#[test]
+fn argument_patterns_drop_order() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn f((x, _): (S, S), (_, y): (S, S), z: S) {
+            let _local = S(5);
+            println!("{}", x.0 * 100 + y.0 * 10 + z.0);
+        }
+
+        fn moved_out((x, _): (S, S)) -> S {
+            x
+        }
+
+        fn main() {
+            f((S(0), S(1)), (S(2), S(3)), S(4));
+            println!("{}", 100);
+            let _x = moved_out((S(6), S(7)));
+            println!("{}", 101);
+        }
+        "#,
+        "
+        34
+        5
+        4
+        3
+        2
+        0
+        1
+        100
+        7
+        101
+        6
+        ",
+    );
+}
