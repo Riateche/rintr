@@ -4,6 +4,8 @@ mod intrinsics;
 mod operators;
 mod type_to_const_rintr_type;
 
+pub use self::operators::override_function_substitution;
+
 use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID, bail,
