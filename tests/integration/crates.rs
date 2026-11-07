@@ -1,7 +1,7 @@
 use {
     crate::{
         error::with_thread_local_config_for_test,
-        runner::{init, stdout, strip_code_block},
+        runner::{init, stdout, strip_code_block, with_large_stack},
     },
     insta::assert_snapshot,
     proc_macro2::Span,
@@ -12,6 +12,10 @@ use {
 
 #[track_caller]
 fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Result<String> {
+    with_large_stack(|| execute_with_dependency_inner(dep_source, main_source))
+}
+
+fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow::Result<String> {
     let mut interpreter = init();
     let (stdout_sender, stdout_receiver) = mpsc::sync_channel(1000);
     interpreter.set_stdout_sender(Some(stdout_sender));

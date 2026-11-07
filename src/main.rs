@@ -5,7 +5,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Context, DEFAULT_PACKAGE_ID, ErrorLevel, Interpreter,
         PackageConfig, Result,
     },
-    std::path::PathBuf,
+    std::{panic::resume_unwind, path::PathBuf, thread},
     syn::Ident,
     tracing::level_filters::LevelFilter,
     tracing_subscriber::EnvFilter,
@@ -23,6 +23,10 @@ struct Cli {
     file: PathBuf,
 }
 
+/// Stack for the thread the interpreter runs on. Loading `core` and `alloc` recurses deeply
+/// enough to overflow the default main thread stack in a debug build.
+const STACK_SIZE: usize = 64 * 1024 * 1024;
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -35,6 +39,17 @@ fn main() -> Result<()> {
         )
         .init();
 
+    let handle = thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(move || run(&cli))
+        .context(
+            ErrorLevel::Detailed,
+            "failed to spawn the interpreter thread",
+        )?;
+    handle.join().unwrap_or_else(|panic| resume_unwind(panic))
+}
+
+fn run(cli: &Cli) -> Result<()> {
     let mut interpreter = Interpreter::builder().set_cache_enabled(false).build()?;
 
     let code = fs_err::read_to_string(&cli.file)

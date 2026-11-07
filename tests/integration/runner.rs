@@ -211,6 +211,10 @@ fn hide_core_line_numbers(text: &str) -> String {
 /// Load `code` and render the lowered body of `fn_name` as Rust-like source.
 #[track_caller]
 pub fn lowered_body(code: &str, fn_name: &str) -> String {
+    with_large_stack(|| lowered_body_inner(code, fn_name))
+}
+
+fn lowered_body_inner(code: &str, fn_name: &str) -> String {
     let code = strip_code_block(code);
     let mut interpreter = init();
     let core = interpreter
@@ -303,19 +307,27 @@ pub fn try_execute_common_with(
     capture_stdout: bool,
     limits: ExecutionLimits,
 ) -> anyhow::Result<String> {
+    with_large_stack(|| {
+        try_execute_common_with_inner(
+            file_name,
+            code,
+            overflow_checks,
+            test,
+            capture_stdout,
+            limits,
+        )
+    })
+}
+
+/// Run `f` on a thread with [`HOST_STACK_SIZE`] of stack.
+///
+/// Every use of the interpreter goes through this: whichever test touches it first loads
+/// `core` and `alloc`, which does not fit in the default test thread stack.
+pub fn with_large_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(HOST_STACK_SIZE)
-            .spawn_scoped(scope, || {
-                try_execute_common_with_inner(
-                    file_name,
-                    code,
-                    overflow_checks,
-                    test,
-                    capture_stdout,
-                    limits,
-                )
-            })
+            .spawn_scoped(scope, f)
             .expect("failed to spawn interpreter thread")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
