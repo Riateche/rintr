@@ -121,6 +121,15 @@ impl<'a> LoweringContext<'a> {
         local
     }
 
+    /// A fresh local to receive an argument bound by a pattern. Unlike a temporary, it lives
+    /// as long as the function body.
+    fn new_argument(&mut self, span: Span, type_: Type) -> LocalId {
+        self.next_temp_id += 1;
+        let local = LocalId::new(Ident::new(&format!("_arg{}", self.next_temp_id), span));
+        self.locals.insert(local.clone(), type_);
+        local
+    }
+
     pub fn push_temp_scope(&mut self) {
         self.temp_scopes.push(Vec::new());
     }
@@ -300,17 +309,27 @@ impl<'a> LoweringContext<'a> {
         block: &Block,
         destination: Option<&Place>,
     ) -> Result<execution::Block> {
-        let mut out = Vec::new();
-        let last_index = block.statements.len().checked_sub(1);
-        for (index, statement) in block.statements.iter().enumerate() {
+        self.lower_statements(&block.statements, destination, Vec::new(), Vec::new())
+    }
+
+    /// Lower `statements` as a block that starts with the already lowered `out` and already
+    /// declared `declared`.
+    fn lower_statements(
+        &mut self,
+        statements: &[Statement],
+        destination: Option<&Place>,
+        mut out: Vec<execution::Statement>,
+        mut declared: Vec<LocalId>,
+    ) -> Result<execution::Block> {
+        let last_index = statements.len().checked_sub(1);
+        for (index, statement) in statements.iter().enumerate() {
             let is_last = Some(index) == last_index;
             self.lower_statement(statement, is_last, destination, &mut out)?;
         }
 
         // Locals declared here die here. Reverse declaration order, so a binding is dropped
         // before anything it was built from.
-        let mut declared = Vec::new();
-        for statement in &block.statements {
+        for statement in statements {
             if let Statement::Local(local) = statement {
                 collect_bindings(&local.pattern, &mut declared);
             }
@@ -434,8 +453,16 @@ impl FunctionBody {
             self.syn_repr().return_type_span().clone().into_owned(),
         );
 
-        // The resolver prepends one `Local` per argument, in declaration order.
+        // The resolver prepends one `Local` per argument, in declaration order. An argument
+        // bound by a pattern is received into a local of its own and destructured from it,
+        // like `fn f(_arg: T) { let PAT = _arg; .. }`.
         let mut arguments = Vec::new();
+        let mut prologue = Vec::new();
+        // Each argument is declared before the bindings of its pattern, so that it is
+        // dropped after them.
+        let mut declared = Vec::new();
+        let mut argument_count = 0;
+        ctx.push_temp_scope();
         for statement in &self.block().statements {
             let Statement::Local(local) = statement else {
                 break;
@@ -443,17 +470,44 @@ impl FunctionBody {
             if !matches!(local.init_value, Some(LocalInitValue::Argument(_))) {
                 break;
             }
-            let PatternKind::NewBinding(binding) = local.pattern.kind() else {
-                bail!(
-                    ErrorLevel::Detailed,
-                    "an argument bound by a pattern is not supported yet"
-                );
-            };
-            arguments.push(binding.local_id().clone());
+            argument_count += 1;
+            if let PatternKind::NewBinding(binding) = local.pattern.kind() {
+                arguments.push(binding.local_id().clone());
+                declared.push(binding.local_id().clone());
+                continue;
+            }
+            let type_ = local.pattern.type_.clone();
+            let argument = ctx.new_argument(local.span.clone(), type_.clone());
+            arguments.push(argument.clone());
+            declared.push(argument.clone());
+            let pattern = local.pattern.lower(&mut ctx, &mut prologue)?;
+            prologue.push(execution::Statement::Bind {
+                pattern: Box::new(pattern),
+                source: execution::Operand::new(
+                    Place::local(argument),
+                    local.span.clone(),
+                    type_,
+                    context,
+                ),
+                else_block: None,
+            });
+            collect_bindings(&local.pattern, &mut declared);
+        }
+        let temporaries = ctx.pop_temp_scope()?;
+        if !temporaries.is_empty() {
+            prologue = vec![execution::Statement::TemporaryFrame {
+                statements: prologue,
+                temporaries,
+            }];
         }
 
         let return_place = ctx.return_place().clone();
-        let block = ctx.lower_block(self.block(), Some(&return_place))?;
+        let block = ctx.lower_statements(
+            &self.block().statements[argument_count..],
+            Some(&return_place),
+            prologue,
+            declared,
+        )?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
         let locals = ctx.locals();

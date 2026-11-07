@@ -7,11 +7,10 @@ use {
             StructDefinition, TraitPath,
         },
         ensure,
-        error::unsupported,
         packages::Definitions,
         type_::{ClosureType, StructType, Type},
         type_check::{
-            BlockOrExpression, CastAction, FunctionBody, LocalId, Pattern,
+            BlockOrExpression, CastAction, FunctionBody, LocalId,
             block::Block,
             context::{AnalysisContext, MAX_STRENGTH},
             expression::{
@@ -21,7 +20,7 @@ use {
             },
             local::Local,
             pattern::PatternKind,
-            resolver::create_self_local,
+            resolver::{create_argument_local, create_self_local},
             visit::{Node, NodeMut, visit, visit_direct_children, visit_mut},
         },
         well_known::WELL_KNOWN,
@@ -260,13 +259,6 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
     // Desugar nested closures first.
     desugar_closures_in_expr(context, &mut closure.body)?;
 
-    // Before anything is built: a parameter that binds no local cannot be forwarded, and
-    // the failure is far clearer against the parameter than against the lowered body.
-    // TODO: support arbitrary patterns in args.
-    for argument in &closure.arguments {
-        closure_argument_local(argument, context.error_level)?;
-    }
-
     // Collect all locals of the closure.
     let closure_locals_without_self_arg = collect_closure_locals(closure)?;
 
@@ -389,7 +381,6 @@ fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> 
         return_type: &closure_return_type,
         kind: closure_kind,
         fn_definition: &fn_definition,
-        arg_locals: &arg_locals,
     };
     let fn_;
     let fn_mut;
@@ -499,21 +490,6 @@ struct DesugaredClosure<'a> {
     /// `fn_definition` belongs to.
     kind: ClosureKind,
     fn_definition: &'a FunctionDefinition,
-    arg_locals: &'a [Local],
-}
-
-/// The local a closure parameter binds.
-///
-/// One local per parameter is the only form supported for now.
-fn closure_argument_local(argument: &Pattern, error_level: ErrorLevel) -> Result<LocalId> {
-    let PatternKind::NewBinding(binding) = argument.kind() else {
-        bail!(unsupported(
-            &argument.syn_repr.span(),
-            "closure parameter bound by a pattern",
-            error_level,
-        ));
-    };
-    Ok(binding.local_id().clone())
 }
 
 fn create_closure_redirect_fn(
@@ -527,7 +503,6 @@ fn create_closure_redirect_fn(
         return_type: closure_return_type,
         kind: real_closure_kind,
         fn_definition: real_fn_definition,
-        arg_locals,
     } = *real;
     let fn_definition = FunctionDefinition::new_closure(
         closure_struct_type,
@@ -601,10 +576,22 @@ fn create_closure_redirect_fn(
     };
     let mut call_args = vec![new_self_arg];
 
-    for argument in &closure.arguments {
-        let local_id = closure_argument_local(argument, ErrorLevel::Detailed)?;
+    // Each argument is forwarded whole: destructuring it is the real closure's business.
+    let mut arg_locals = Vec::new();
+    for (pos, argument) in closure.arguments.iter().enumerate() {
         let span = argument.syn_repr.span().clone().into_owned();
+        let ident = Ident::new(&format!("arg{pos}"), span.clone());
+        let local_id = LocalId::new(ident.clone());
         closure_locals.insert(local_id.clone(), argument.type_.clone());
+        arg_locals.push(create_argument_local(
+            context.definitions,
+            ident,
+            local_id.clone(),
+            argument.type_.clone(),
+            // Adjust index for `self` argument.
+            pos + 1,
+            span.clone(),
+        ));
         call_args.push(Expression {
             kind: ExpressionKind::LocalBindingValue(LocalBindingValueExpression {
                 local_id,

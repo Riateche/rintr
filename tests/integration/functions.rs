@@ -213,3 +213,59 @@ fn generic_function_parameter_not_inferrable_from_call() {
     "
     );
 }
+
+#[test]
+fn argument_patterns() {
+    assert_output(
+        r#"
+        struct Point {
+            x: u32,
+            y: u32,
+        }
+        struct Wrapper(u32);
+
+        fn tuple((a, b): (u32, u32)) -> u32 {
+            a * 10 + b
+        }
+        fn struct_(Point { x, y: mut y2 }: Point) -> u32 {
+            y2 += 1;
+            x * 10 + y2
+        }
+        fn tuple_struct(Wrapper(value): Wrapper, _: u32) -> u32 {
+            value
+        }
+        fn nested(((a, b), c): ((u32, u32), u32)) -> u32 {
+            a + b + c
+        }
+        fn generic<T>((a, _): (T, u32)) -> T {
+            a
+        }
+
+        impl Point {
+            fn add(&self, (dx, dy): (u32, u32)) -> Point {
+                Point { x: self.x + dx, y: self.y + dy }
+            }
+        }
+
+        fn main() {
+            println!("{}", tuple((1, 2)));
+            println!("{}", struct_(Point { x: 3, y: 4 }));
+            println!("{}", tuple_struct(Wrapper(6), 7));
+            println!("{}", nested(((1, 10), 100)));
+            println!("{}", generic(("generic", 1)));
+            let p = Point { x: 1, y: 2 }.add((10, 20));
+            println!("{}", p.x);
+            println!("{}", p.y);
+        }
+        "#,
+        "
+        12
+        35
+        6
+        111
+        generic
+        11
+        22
+        ",
+    );
+}

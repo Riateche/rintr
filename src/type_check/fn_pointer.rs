@@ -1,7 +1,7 @@
 //! The `Fn`/`FnMut`/`FnOnce` implementations of a function pointer.
 
 use {
-    super::{local::LocalInitValue, statement::Statement},
+    super::statement::Statement,
     crate::{
         Context, ErrorLevel, Result, ScopePath,
         definitions::{FunctionDefinition, Knowns},
@@ -11,14 +11,13 @@ use {
         scoped::ClosureSpans,
         type_::{FnType, Type},
         type_check::{
-            ClosureKind, FunctionBody, LocalId, Pattern, SynFn,
+            ClosureKind, FunctionBody, LocalId, SynFn,
             block::Block,
             expression::{
                 CallExpression, Expression, ExpressionKind, LocalBindingValueExpression,
                 UnaryExpression,
             },
-            local::Local,
-            resolver::create_self_local,
+            resolver::{create_argument_local, create_self_local},
         },
     },
     indexmap::IndexMap,
@@ -81,25 +80,15 @@ pub fn fn_pointer_redirect_fn(
         let ident = Ident::new(&format!("arg{position}"), span.clone());
         let local_id = LocalId::new(ident.clone());
         locals.insert(local_id.clone(), argument_type.clone());
-        statements.push(Statement::Local(Box::new(Local {
-            pattern: Pattern::new_binding(
-                local_id.clone(),
-                argument_type.clone(),
-                syn::PatIdent {
-                    attrs: Vec::new(),
-                    by_ref: None,
-                    mutability: None,
-                    ident,
-                    subpat: None,
-                },
-                definitions,
-            ),
-            type_ascription: Some(argument_type.clone()),
+        statements.push(Statement::Local(Box::new(create_argument_local(
+            definitions,
+            ident,
+            local_id.clone(),
+            argument_type.clone(),
             // Adjust index for the `self` argument.
-            init_value: Some(LocalInitValue::Argument(position + 1)),
-            diverge: None,
-            span: span.clone(),
-        })));
+            position + 1,
+            span.clone(),
+        ))));
         arguments.push(Expression {
             kind: LocalBindingValueExpression {
                 local_id,

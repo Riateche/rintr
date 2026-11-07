@@ -414,24 +414,38 @@ pub fn create_self_local(
     // `self` is an argument like any other. Giving it a local of its own
     // is what lets the body reach the receiver value by position; the
     // binding above only exists to resolve names during analysis.
+    // `receiver.mutability` is the `mut` of `&mut self`, which the
+    // type already carries — it does not make the binding mutable.
+    create_argument_local(
+        definitions,
+        self_ident,
+        self_local_id,
+        self_arg_type,
+        0,
+        span,
+    )
+}
+
+/// A `Local` binding the argument at `position` to a plain, immutable `local_id`.
+pub fn create_argument_local(
+    definitions: Definitions<'_>,
+    ident: Ident,
+    local_id: LocalId,
+    type_: Type,
+    position: usize,
+    span: Span,
+) -> Local {
     let syn_pattern = syn::PatIdent {
         attrs: Vec::new(),
         by_ref: None,
-        // `receiver.mutability` is the `mut` of `&mut self`, which the
-        // type already carries — it does not make the binding mutable.
         mutability: None,
-        ident: self_ident,
+        ident,
         subpat: None,
     };
     Local {
-        pattern: Pattern::new_binding(
-            self_local_id,
-            self_arg_type.clone(),
-            syn_pattern,
-            definitions,
-        ),
-        type_ascription: Some(self_arg_type),
-        init_value: Some(LocalInitValue::Argument(0)),
+        pattern: Pattern::new_binding(local_id, type_.clone(), syn_pattern, definitions),
+        type_ascription: Some(type_),
+        init_value: Some(LocalInitValue::Argument(position)),
         diverge: None,
         span,
     }
