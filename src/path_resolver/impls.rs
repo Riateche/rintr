@@ -1,17 +1,18 @@
 use {
     crate::{
         bail,
+        definitions::{ImplItemDefinition, TraitInstance},
         error::{
             Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, VecErrorDetailExt,
             WithErrSpan,
         },
         namespace::NamespaceKind,
-        packages::AssociatedItemQuery,
+        packages::{AssociatedItemQuery, Definitions, TraitRequest},
         path_resolver::{
             errors::unresolved_name_error,
             types::{ResolutionPos, ResolvedPath, SegmentContext},
         },
-        type_::UnresolvedAssociatedType,
+        type_::{Type, UnresolvedAssociatedType},
     },
     syn::spanned::Spanned,
 };
@@ -90,6 +91,21 @@ pub fn lookup_trait_item(
                     .into(),
                 ));
             }
+            // `<T as Trait>::item` for a value, where a bound in scope proves `T: Trait`. The
+            // bound is what names the item, and the impl is picked once `T` is substituted
+            // -- the same as `x.item()` does. Searching the impls first would let a blanket
+            // `impl<F: FnPtr> Debug for F` claim `T` with its own bound taken on faith, and
+            // instantiating it with a `T` that is no `FnPtr` would then fail.
+            if qself_type.has_params()
+                && ctx
+                    .knowns
+                    .trait_impls(qself_type)
+                    .iter()
+                    .any(|known| TraitRequest::from(&trait_instance).matches(known))
+                && let Ok(item) = bound_item(ctx, definitions, qself_type, &trait_instance, false)
+            {
+                return Ok(ResolvedPath::ImplItem(item));
+            }
             // Fully qualified path with known self type, e.g. `<u32 as Add>::add`.
             tracing::trace!(
                 "segment lookup in trait {} for type {}",
@@ -137,25 +153,13 @@ pub fn lookup_trait_item(
                 Ok(impl_) => impl_,
                 Err(err) => {
                     if qself_type.has_params() {
-                        let trait_request = (&trait_instance).into();
-                        let mut query = AssociatedItemQuery {
-                            ctx: definitions,
-                            self_type: qself_type,
-                            ident: &ctx.segment.ident,
-                            only_methods_with_receiver: false,
-                            only_in_scope: true,
-                            from_scope_path: ctx.original_scope_path,
-                            knowns: ctx.knowns,
-                            unknown_factory: ctx.unknown_factory.as_deref_mut(),
-                            error_level,
-                            namespace: Some(ctx.segment_namespace),
-                            trait_: Some(trait_request),
-                        };
-                        let item = if err.id() == ErrorId::ConflictingTraitImpl {
-                            definitions.trait_declared_item(&mut query, &trait_instance)
-                        } else {
-                            definitions.associated_item(&mut query)
-                        };
+                        let item = bound_item(
+                            ctx,
+                            definitions,
+                            qself_type,
+                            &trait_instance,
+                            err.id() == ErrorId::ConflictingTraitImpl,
+                        );
                         if let Ok(item) = item {
                             return Ok(ResolvedPath::ImplItem(item));
                         }
@@ -205,4 +209,34 @@ pub fn lookup_trait_item(
     }
 
     bail!(unresolved_name_error(pos, ctx).with_details(&error_details));
+}
+
+/// `<T as Trait>::item` for a generic `T`, resolved through what is known about `T` rather
+/// than through one impl: the bound in scope that proves `T: Trait`, or -- when
+/// `declared` -- the trait's own declaration, for a `T` that several impls fit.
+fn bound_item(
+    ctx: &mut SegmentContext<'_>,
+    definitions: Definitions<'_>,
+    qself_type: &Type,
+    trait_instance: &TraitInstance,
+    declared: bool,
+) -> Result<ImplItemDefinition> {
+    let mut query = AssociatedItemQuery {
+        ctx: definitions,
+        self_type: qself_type,
+        ident: &ctx.segment.ident,
+        only_methods_with_receiver: false,
+        only_in_scope: true,
+        from_scope_path: ctx.original_scope_path,
+        knowns: ctx.knowns,
+        unknown_factory: ctx.unknown_factory.as_deref_mut(),
+        error_level: ctx.error_level,
+        namespace: Some(ctx.segment_namespace),
+        trait_: Some(trait_instance.into()),
+    };
+    if declared {
+        definitions.trait_declared_item(&mut query, trait_instance)
+    } else {
+        definitions.associated_item(&mut query)
+    }
 }

@@ -1775,6 +1775,58 @@ fn trait_method_on_parameter_ignores_blanket_impls() {
     );
 }
 
+/// The same through a qualified path: `<T as Tr>::f` with `T: Tr` in scope names the trait's
+/// declaration, as `core::fmt::rt::Argument::new_debug` does with `<T as Debug>::fmt`. Taking
+/// the blanket impl instead would fail as soon as `T` is instantiated with `X`. A `T` that
+/// only the blanket impl covers still reaches it through that impl.
+#[test]
+fn qualified_trait_path_on_parameter_prefers_bound_over_blanket_impl() {
+    assert_output(
+        r#"
+        trait Marker {}
+        trait Tr {
+            fn f(&self) -> u32;
+        }
+        impl<F: Marker> Tr for F {
+            fn f(&self) -> u32 {
+                1
+            }
+        }
+        struct X;
+        impl Tr for X {
+            fn f(&self) -> u32 {
+                2
+            }
+        }
+        struct Y;
+        impl Marker for Y {}
+
+        fn by_bound<T: Tr>(x: &T) -> u32 {
+            <T as Tr>::f(x)
+        }
+        fn by_pointer<T: Tr>(x: &T) -> u32 {
+            let f: fn(&T) -> u32 = <T as Tr>::f;
+            f(x)
+        }
+        fn by_blanket_impl<T: Marker>(x: &T) -> u32 {
+            <T as Tr>::f(x)
+        }
+        fn main() {
+            println!("{}", by_bound(&X));
+            println!("{}", by_bound(&Y));
+            println!("{}", by_pointer(&X));
+            println!("{}", by_blanket_impl(&Y));
+        }
+        "#,
+        "
+        2
+        1
+        2
+        1
+        ",
+    );
+}
+
 /// `S::from(x)` names no trait arguments, so every impl of `From` for `S` offers a `from` --
 /// including `core`'s blanket `From<T> for T`. Which one runs is for the argument to decide,
 /// so the name resolves to the trait's own declaration and inference picks the impl, exactly
