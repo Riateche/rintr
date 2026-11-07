@@ -35,6 +35,119 @@ fn vec_allocate() {
     );
 }
 
+/// Growing past the capacity moves the elements to a bigger allocation through
+/// `__rust_realloc`, several times over.
+#[test]
+fn vec_grow_keeps_elements() {
+    assert_output(
+        r#"
+        use alloc::vec::Vec;
+        fn main() {
+            let mut v = Vec::new();
+            let mut i = 0u32;
+            while i < 20 {
+                v.push(i * 10);
+                i += 1;
+            }
+            println!("{}", v.len());
+            println!("{}", v[0]);
+            println!("{}", v[7]);
+            println!("{}", v[19]);
+        }
+        "#,
+        "
+        20
+        0
+        70
+        190
+        ",
+    );
+}
+
+/// `shrink_to_fit` reallocates to a smaller size, keeping the elements that still fit.
+#[test]
+fn vec_shrink_to_fit_keeps_elements() {
+    assert_output(
+        r#"
+        use alloc::vec::Vec;
+        fn main() {
+            let mut v: Vec<u32> = Vec::with_capacity(16);
+            v.push(1);
+            v.push(2);
+            v.push(3);
+            v.shrink_to_fit();
+            println!("{}", v.capacity());
+            println!("{}", v[0]);
+            println!("{}", v[2]);
+            v.push(4);
+            println!("{}", v[3]);
+        }
+        "#,
+        "
+        3
+        1
+        3
+        4
+        ",
+    );
+}
+
+#[test]
+fn string_grow_keeps_contents() {
+    assert_output(
+        r#"
+        use alloc::string::String;
+        fn main() {
+            let mut s = String::new();
+            let mut i = 0u32;
+            while i < 10 {
+                s.push_str("ab");
+                i += 1;
+            }
+            println!("{}", s.len());
+            println!("{}", s.as_str());
+        }
+        "#,
+        "
+        20
+        abababababababababab
+        ",
+    );
+}
+
+/// Elements moved by a reallocation are still owned by the vector: each is dropped once.
+#[test]
+fn vec_grow_moves_droppable_elements() {
+    assert_output(
+        r#"
+        use alloc::vec::Vec;
+        struct S(u32);
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+        fn main() {
+            let mut v = Vec::new();
+            v.push(S(1));
+            v.push(S(2));
+            v.push(S(3));
+            v.push(S(4));
+            v.push(S(5));
+            println!("{}", 100);
+        }
+        "#,
+        "
+        100
+        1
+        2
+        3
+        4
+        5
+        ",
+    );
+}
+
 #[test]
 fn string_format_no_placeholders() {
     assert_output(
