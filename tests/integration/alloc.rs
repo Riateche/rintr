@@ -72,15 +72,13 @@ fn panic_expanded() {
     );
 }
 
-/// Formatting an `Arguments` with placeholders, which the expansion in `src/macros` now
-/// builds but nothing can yet consume. What has to land first: `core`'s integer formatting
-/// reads its digits out of the `static DECIMAL_PAIRS` table and then slices its buffer
-/// with `buf.get_unchecked(offset..)`, whose `&<I as SliceIndex<[T]>>::Output` return type
-/// cannot be inferred yet, which is as far as it gets today.
+/// Formatting an `Arguments` with placeholders, as built by the expansion in `src/macros`.
+/// `core`'s integer formatting reads its digits out of the `static DECIMAL_PAIRS` table and
+/// slices its buffer with `buf.get_unchecked(offset..)`, whose return type is the
+/// projection `&<I as SliceIndex<[T]>>::Output`.
 ///
-/// See `tests/integration/format_args.rs` for what does work.
+/// See `tests/integration/format_args.rs` for the expansion itself.
 #[test]
-#[ignore]
 fn string_format_display_placeholder() {
     assert_output(
         r#"

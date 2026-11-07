@@ -6,9 +6,8 @@
 //! produces the string, and that a format string the parser rejects says why.
 //!
 //! What the expansion produces is mostly asserted on through the lowered body rather than by
-//! running it, because an `Arguments` with placeholders cannot be formatted yet:
-//! `core::fmt::write` takes a `&mut dyn Write`, and there are no trait objects. See
-//! `string_format_display_placeholder` in `alloc.rs`. What *can* be observed is
+//! running it; formatting an `Arguments` with placeholders end to end is
+//! `string_format_display_placeholder` in `alloc.rs`. Also observed here are
 //! `Arguments::as_str` and `estimated_capacity`, both covered below -- the latter walks the
 //! template, so it is what checks that the bytes are still there to walk.
 //!

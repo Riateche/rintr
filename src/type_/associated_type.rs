@@ -189,6 +189,13 @@ impl UnresolvedAssociatedType {
         match new_associated_type.promote(context) {
             Ok(type_) => Ok(type_),
             Err(err) => {
+                // An open trait argument is as undecided as a generic self type: inference
+                // picks the impl later -- `S.m(1u16)` with `impl Tr<u8> for S` and
+                // `impl Tr<u16> for S` returns `<S as Tr<_>>::Output` until the argument
+                // settles `_`.
+                if new_associated_type.trait_.has_unknowns() {
+                    return Ok(new_type);
+                }
                 if new_associated_type.self_type.has_params() {
                     if let Some(value) = context.knowns.associated_type_value(new_associated_type) {
                         return Ok(value.clone());
