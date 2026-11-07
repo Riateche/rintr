@@ -11,7 +11,9 @@
 use {
     crate::{
         bail,
-        definitions::{MethodDefinition, ParameterValue, SubstitutionContext, TraitInstance},
+        definitions::{
+            MethodDefinition, ParamMapping, ParameterValue, SubstitutionContext, TraitInstance,
+        },
         error::{Context, Error, ErrorId, ErrorLevel, Result, ResultCollector},
         packages::TraitRequest,
         scoped,
@@ -163,17 +165,35 @@ fn accepted_index_types(
     type_: &Type,
     index_type: &Type,
 ) -> Result<Vec<Type>> {
-    let proposals: &[Type] = if index_type
-        .as_numeric()
-        .is_some_and(|type_| type_.is_unknown_integer())
-    {
-        INTEGER_TYPES
-    } else if index_type.has_inference_variables() {
+    // An unsuffixed literal could be any integer, so each is proposed -- whether it is the
+    // index itself (`a[1]`) or a part of it (`a[1..]`, a `RangeFrom<_integer_>`).
+    let mut unknowns: Vec<&Type> = Vec::new();
+    for type_ in index_type.all_inner_types() {
+        let is_unknown = match type_ {
+            Type::Numeric(numeric) => numeric.is_unknown(),
+            Type::Unknown(_) | Type::Infer => true,
+            _ => false,
+        };
+        if is_unknown && !unknowns.contains(&type_) {
+            unknowns.push(type_);
+        }
+    }
+    let proposals: Vec<Type> = match unknowns.as_slice() {
+        [] => vec![index_type.clone()],
+        [Type::Numeric(numeric)] if numeric.is_unknown_integer() => {
+            let unknown = unknowns[0].clone();
+            INTEGER_TYPES
+                .iter()
+                .map(|integer| {
+                    let mut mapping = ParamMapping::new();
+                    mapping.insert_type_mapping(unknown.clone(), integer.clone());
+                    index_type.substitute_params(context.substitution(&mapping))
+                })
+                .collect::<Result<_>>()?
+        }
         // Nothing to propose yet. Asking now would pick an impl on the strength of a type
         // a later iteration could contradict.
-        return Ok(Vec::new());
-    } else {
-        std::slice::from_ref(index_type)
+        _ => return Ok(Vec::new()),
     };
 
     // The answer is needed now and nothing revisits it, so the `where` clause has to be
@@ -181,7 +201,7 @@ fn accepted_index_types(
     // integer, `[T]: Index<i8>` being undecidable for as long as `T` is.
     let definitions = context.definitions.with_strict_bounds();
     let mut accepted = Vec::new();
-    for proposal in proposals {
+    for proposal in &proposals {
         let instance = index_trait(context, false, proposal)?;
         if definitions
             .trait_impl(

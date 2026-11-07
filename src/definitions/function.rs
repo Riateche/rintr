@@ -3,7 +3,7 @@
 use {
     crate::{
         bail,
-        builtins::BuiltinFn,
+        builtins::{self, BuiltinFn},
         definitions::{
             EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
             ParameterValue, StructDefinition, StructOrVariantDefinition, SubstitutionContext,
@@ -766,7 +766,9 @@ impl FunctionDefinition {
             }
         }
 
-        Ok(Self(Arc::new(inner)))
+        let mut definition = Self(Arc::new(inner));
+        builtins::override_function_substitution(&mut definition);
+        Ok(definition)
     }
 
     /// If `self` is a trait default method, convert it to a concrete method from a

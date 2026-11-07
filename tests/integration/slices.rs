@@ -878,3 +878,122 @@ fn generic_trait_impl_for_slice_is_found_by_method_call() {
         "2",
     );
 }
+
+/// Indexing by a range runs `core`'s own `SliceIndex` impl for it. Only the forms whose impl
+/// can run today are here: see `index_by_remaining_ranges`.
+#[test]
+fn index_by_ranges() {
+    assert_output(
+        r#"
+        fn show(s: &[u32]) {
+            println!("{}", s.len());
+            if s.len() > 0 {
+                println!("{}", s[0]);
+            }
+        }
+
+        fn main() {
+            let a = [10u32, 20, 30, 40];
+            show(&a[..]);
+            show(&a[2..]);
+            show(&a[1..=2]);
+            show(&a[4..]);
+            let s: &[u32] = &a;
+            show(&s[3..]);
+            show(&s[1..=3][1..]);
+            let start: usize = 1;
+            show(&s[start..]);
+        }
+        "#,
+        "
+        4
+        10
+        2
+        30
+        2
+        20
+        0
+        1
+        40
+        2
+        30
+        3
+        20
+        ",
+    );
+}
+
+#[test]
+fn mutable_subslice() {
+    assert_output(
+        r#"
+        fn fill(s: &mut [u32], value: u32) {
+            let mut i = 0;
+            while i < s.len() {
+                s[i] = value;
+                i += 1;
+            }
+        }
+
+        fn main() {
+            let mut a = [0u32; 5];
+            fill(&mut a[3..], 7);
+            fill(&mut a[1..=1], 2);
+            a[..][0] = 1;
+            println!("{}", a[0]);
+            println!("{}", a[1]);
+            println!("{}", a[2]);
+            println!("{}", a[4]);
+        }
+        "#,
+        "
+        1
+        2
+        0
+        7
+        ",
+    );
+}
+
+#[test]
+fn subslice_of_zero_sized_elements() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [(), (), ()];
+            println!("{}", a[1..].len());
+        }
+        "#,
+        "
+        2
+        ",
+    );
+}
+
+/// What stops the remaining forms, all inside `core`:
+/// - `a..b` -- `<Range<usize> as SliceIndex<[T]>>::index` is written with a let-chain.
+/// - `..b` and `..=b` -- their impls call `(0..self.end).index(slice)`, and that method
+///   call is not resolved: `Range<usize>` implements both `SliceIndex<[T]>` and
+///   `SliceIndex<str>`, and choosing by the argument fails when the method returns
+///   `&Self::Output` inside a generic function.
+/// - An out-of-range start goes to a panic path that needs the `const_eval_select`
+///   intrinsic.
+#[test]
+#[ignore]
+fn index_by_remaining_ranges() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [10u32, 20, 30, 40];
+            println!("{}", a[1..3].len());
+            println!("{}", a[..2].len());
+            println!("{}", a[..=2].len());
+        }
+        "#,
+        "
+        2
+        2
+        3
+        ",
+    );
+}

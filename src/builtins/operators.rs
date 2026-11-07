@@ -5,9 +5,9 @@ use {
             BuiltinFn, BuiltinFunctionInput, type_to_const_rintr_type::TypeToConstRintrType,
         },
         context::InterpreterContext,
-        definitions::{ParameterValue, TraitPath},
+        definitions::{FunctionDefinition, ParameterValue, TraitPath},
         ensure,
-        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, MemoryStore},
         type_::{PointerType, Type, TypeKey, pointer_byte_size},
         well_known::WELL_KNOWN,
@@ -924,23 +924,6 @@ pub fn override_operators(context: &mut InterpreterContext, overflow_checks: boo
     overrides.extend(float_builtins!(f32));
     overrides.extend(float_builtins!(f64));
 
-    // `impl<T, I> Index<I> for [T]` delegates to `SliceIndex::index(index, self)`, and
-    // `<usize as SliceIndex<[T]>>::index` is `&(*slice)[self]` -- indexing a slice asking a
-    // trait to index a slice. Somewhere in that loop the operation has to be performed
-    // rather than delegated, and this is the outermost point where it can be: overriding
-    // here leaves every `SliceIndex` impl running its own real code.
-    for (trait_path, method) in [
-        (&WELL_KNOWN.traits.index, "index"),
-        (&WELL_KNOWN.traits.index_mut, "index_mut"),
-    ] {
-        overrides.push(TraitImplOverride::new(
-            trait_path,
-            vec![Type::Infer],
-            Type::new_slice(Type::Infer),
-            method,
-            Arc::new(index_by_usize),
-        ));
-    }
     // `Ord::cmp` and `PartialOrd::partial_cmp` for pointers
     // are written in terms of `<` and `==` rather
     // than themselves, so overriding those reaches them; `Eq` has no methods. `PartialEq`
@@ -1078,24 +1061,44 @@ fn pointer_key(
     ))
 }
 
-/// `<[T] as Index<I>>::index` and `<[T] as IndexMut<I>>::index_mut`.
+/// Install a builtin on a function as it is instantiated, for the instantiations that need
+/// one.
 ///
-/// Only `usize` is handled. A range indexes through the `SliceIndex` impls, which need
-/// `slice_get_unchecked` rather than this.
+/// Called by [`FunctionDefinition::substitute_params`] on every instantiation it computes,
+/// and memoized with it. Unlike the overrides installed by [`override_operators`], which
+/// replace a function outright, this leaves the function running its own code everywhere
+/// except where the builtin is needed.
+pub fn override_function_substitution(function: &mut FunctionDefinition) {
+    if function.builtin().is_some() {
+        return;
+    }
+    let Some(trait_instance) = function.trait_instance() else {
+        return;
+    };
+    let trait_path = trait_instance.trait_().trait_path();
+
+    // `impl<T, I> Index<I> for [T]` and its `IndexMut` counterpart.
+    // It delegates to `SliceIndex::index(index, self)`, and
+    // `<usize as SliceIndex<[T]>>::index` is `&(*slice)[self]` --
+    // indexing a slice asking a trait to index a slice.
+    // Somewhere in that loop the operation has to be performed rather than delegated,
+    // and this is the outermost point where it can be.
+    //
+    // Only `I = usize` is built in: a range runs the real `index`,
+    // and through it its own `SliceIndex` impl, which eventually comes
+    // back here with a `usize`.
+    if (trait_path == &WELL_KNOWN.traits.index || trait_path == &WELL_KNOWN.traits.index_mut)
+        && function.fn_scope_path().package_id() == &*CORE_PACKAGE_ID
+        && matches!(function.self_type(), Some(Type::Slice(_)))
+        && trait_instance.params().first() == Some(&ParameterValue::Type(Type::USIZE))
+    {
+        function.set_builtin(Some(Arc::new(index_by_usize)));
+    }
+}
+
+/// `<[T] as Index<usize>>::index` and `<[T] as IndexMut<usize>>::index_mut`.
 fn index_by_usize(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(0, 2)?;
-    let index_type = input.fn_type.arguments().get(1);
-    ensure!(
-        index_type == Some(&Type::USIZE),
-        unsupported(
-            input.call_span,
-            format!(
-                "indexing a slice by `{}`",
-                index_type.map_or_else(|| "?".to_owned(), Type::to_string)
-            ),
-            ErrorLevel::Detailed,
-        )
-    );
     let slice = &input.arguments[0].value;
     let index = input.arguments[1].value.load_value::<usize>()?;
     let (count, stride) =
