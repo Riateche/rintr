@@ -7,19 +7,20 @@ use {
         },
         error::{Context, ErrorLevel, Result, syntax_error},
         execution::{Memory, StackConfig},
+        global_caches::GlobalCaches,
         import::resolve_imports,
         init_scopes::init_scopes_for_items,
-        instantiations::Instantiations,
         macros::expand_macros,
         package::Package,
-        package_config::PackageConfig,
-        package_id::{DEFAULT_PACKAGE_ID, PackageId},
+        package_config::{PackageConfig, PackageDependencyConfig},
+        package_id::PackageId,
         packages::{Definitions, Packages},
         parser::parse_tokens,
         register_impls::register_impls,
         scope_path::ScopePath,
     },
     fs_err::PathExt,
+    parking_lot::RwLock,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     slug::slugify,
@@ -28,34 +29,56 @@ use {
         hash::{BuildHasher, Hash},
         io::{BufWriter, Write, stdout},
         path::{Path, PathBuf},
-        sync::mpsc,
+        sync::{Arc, mpsc},
     },
     syn::Ident,
     tracing::{error, info, warn},
 };
 
-pub struct InterpreterContext {
-    pub scopes: Packages,
-    #[expect(dead_code, reason = "may be useful later")]
-    pub package_id: PackageId,
+/// What loading a package works on: the packages it can see, with the one being loaded among
+/// them and owned exclusively.
+///
+/// Built by [`InterpreterState`] for one load and dropped afterwards. Executions do not use it.
+pub struct LoadContext {
+    /// Packages visibile in this load context.
+    pub packages: Packages,
 
     pub memory: Memory,
 
-    pub instantiations: Instantiations,
-
-    /// How much room a program gets to run in. The stack itself belongs to the execution,
-    /// not to the interpreter -- see [`Stack`](crate::execution::Stack).
-    pub stack_config: StackConfig,
+    /// Private to this load and dropped with it.
+    ///
+    /// The package being loaded is incomplete until the load finishes, so whatever is
+    /// memoized about its items meanwhile can be wrong for good -- `Foo: Clone` asked before
+    /// `impl Clone for Foo` is registered. Keeping those entries out of the shared store is
+    /// what lets the shared store survive a load.
+    pub load_caches: GlobalCaches,
 
     pub overflow_checks: bool,
 
-    /// Whether `core`'s UB precondition checks run. Reached through the
-    /// `core::intrinsics::ub_checks` override, which both of `core`'s gates bottom out in.
-    pub ub_checks: bool,
-
     pub cache_dir: Option<PathBuf>,
+}
 
-    pub stdout: StdoutSink,
+/// State shared by every handle of one [`Interpreter`](crate::Interpreter).
+///
+/// Everything here is either immutable after construction or internally synchronized, so
+/// any number of threads can load packages and run code at once.
+pub struct InterpreterInner {
+    /// Every published package. A published package is never modified again, except
+    /// through its internally synchronized [`PackageCaches`](crate::package::PackageCaches)
+    /// -- or by the rare operation that finds it held by nothing else (see
+    /// [`Packages::package_mut`]).
+    ///
+    /// Held only to look packages up or to publish one, never while code is analyzed or run.
+    all_packages: RwLock<Packages>,
+    /// Packages that every view includes: the language prelude, `core` and `alloc`. The
+    /// interpreter itself refers to their items, whether or not a package depends on them.
+    base_packages: Vec<PackageId>,
+    memory: Memory,
+    /// Cache shared across all executions. Loads use a private store instead (see
+    /// [`InterpreterInner::instantiations`]).
+    global_caches: GlobalCaches,
+    overflow_checks: bool,
+    cache_dir: Option<PathBuf>,
 }
 
 /// Where a running program's output goes.
@@ -89,27 +112,19 @@ impl StdoutSink {
     }
 }
 
-impl InterpreterContext {
+impl LoadContext {
     /// Narrow this context to what item resolution and later stages may use.
     pub fn definitions(&self) -> Definitions<'_> {
         Definitions::new(
-            &self.scopes,
+            &self.packages,
             &self.memory,
-            self.stack_config,
-            &self.instantiations,
+            StackConfig::default(),
+            &self.load_caches,
         )
-    }
-
-    pub fn remove_package(&mut self, package_id: &PackageId) -> Result<()> {
-        self.scopes.remove_package(package_id)?;
-        // Instantiation keys are global (see [`Instantiations`]), so an entry can name a package
-        // that is no longer loaded.
-        self.instantiations.clear();
-        Ok(())
     }
 }
 
-impl std::fmt::Debug for InterpreterContext {
+impl std::fmt::Debug for LoadContext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("InterpreterContext").finish_non_exhaustive()
     }
@@ -127,7 +142,7 @@ fn init_config_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-impl InterpreterContext {
+impl LoadContext {
     pub fn new(config: InterpreterConfig) -> Result<Self> {
         let cache_dir = if config.enable_cache {
             config.cache_dir.or_else(|| {
@@ -141,19 +156,12 @@ impl InterpreterContext {
             None
         };
 
-        let mut context = InterpreterContext {
-            scopes: Packages::new(),
+        let mut context = LoadContext {
+            packages: Packages::new(),
             memory: Memory::new(),
-            instantiations: Instantiations::default(),
-            stack_config: StackConfig::default(),
-            package_id: DEFAULT_PACKAGE_ID.clone(),
+            load_caches: GlobalCaches::default(),
             overflow_checks: config.overflow_checks,
-            ub_checks: config.ub_checks,
             cache_dir: cache_dir.clone(),
-            stdout: StdoutSink {
-                capture: config.capture_stdout,
-                sender: config.stdout_sender,
-            },
         };
 
         register_language_prelude(&mut context)?;
@@ -171,7 +179,7 @@ impl InterpreterContext {
             config.enable_cache,
         )?;
         let core_dep = context
-            .scopes
+            .packages
             .package_as_dependency_config(&CORE_PACKAGE_ID)?;
         context.load_crate(
             PackageConfig {
@@ -199,7 +207,7 @@ impl InterpreterContext {
         content: &str,
         use_cache: bool,
     ) -> Result<()> {
-        if self.scopes.has_package(&config.package_id) {
+        if self.packages.has_package(&config.package_id) {
             bail!(
                 ErrorLevel::Detailed,
                 "package {} already exists",
@@ -221,8 +229,8 @@ impl InterpreterContext {
             let path = cache_dir.join(file_name);
             match load_package_from_cache(&path) {
                 Ok(Some(package)) => {
-                    self.scopes.add_package(package)?;
-                    self.instantiations.clear();
+                    self.packages.add_package(Arc::new(package))?;
+                    self.load_caches.clear();
                     return Ok(());
                 }
                 Ok(None) => {}
@@ -244,10 +252,10 @@ impl InterpreterContext {
         expand_macros(&mut ast)?;
 
         let package = Package::new(config.clone(), Some(digest))?;
-        self.scopes.add_package(package)?;
+        self.packages.add_package(Arc::new(package))?;
         self.load_parsed_file(&config.package_id.root_scope_path(), ast)?;
         if let Some(cache_file_path) = cache_file_path {
-            let package = self.scopes.package(&config.package_id)?;
+            let package = self.packages.package(&config.package_id)?;
             if let Err(error) = save_package_to_cache(package, &cache_file_path) {
                 warn!(
                     ?error,
@@ -276,7 +284,7 @@ impl InterpreterContext {
     fn load_parsed_file(&mut self, scope_path: &ScopePath, ast: syn::File) -> Result<()> {
         let result = self.load_parsed_file_inner(scope_path, ast);
         // Clear cache that is potentially no longer up to date.
-        self.instantiations.clear();
+        self.load_caches.clear();
         result
     }
 
@@ -286,43 +294,200 @@ impl InterpreterContext {
         init_scopes_for_items(self, scope_path, ast.items)?;
         resolve_imports(self, scope_path.package_id())?;
         let impls = self
-            .scopes
+            .packages
             .take_pending_impl_blocks(scope_path.package_id())?;
         register_impls(self, &impls)?;
         Ok(())
     }
+}
 
-    pub fn add_package(&mut self, package: Package) -> Result<()> {
-        self.scopes.add_package(package)?;
-        // Clear cache that is potentially no longer up to date.
-        self.instantiations.clear();
+impl InterpreterInner {
+    pub fn new(config: InterpreterConfig) -> Result<Self> {
+        let LoadContext {
+            packages,
+            memory,
+            load_caches: instantiations,
+            overflow_checks,
+            cache_dir,
+        } = LoadContext::new(config)?;
+        // What construction memoized was computed while `core` and `alloc` were still being
+        // set up, and the builtin overrides have patched definitions since.
+        let shared_caches = GlobalCaches::default();
+        instantiations.move_retained_into(&shared_caches);
+        Ok(Self {
+            base_packages: packages.ids().cloned().collect(),
+            all_packages: RwLock::new(packages),
+            memory,
+            global_caches: shared_caches,
+            overflow_checks,
+            cache_dir,
+        })
+    }
+
+    /// Context for a load that sees `visible_packages`.
+    fn start_load(&self, visible_packages: Packages) -> LoadContext {
+        LoadContext {
+            packages: visible_packages,
+            memory: self.memory.clone(),
+            load_caches: GlobalCaches::default(),
+            overflow_checks: self.overflow_checks,
+            cache_dir: self.cache_dir.clone(),
+        }
+    }
+
+    /// End a load: keep what must outlive it and return the packages it worked on.
+    fn finish_load(&self, context: LoadContext) -> Packages {
+        context.load_caches.move_retained_into(&self.global_caches);
+        context.packages
+    }
+
+    /// The packages an execution of `package_id` can see.
+    pub fn view(&self, package_id: &PackageId) -> Result<Packages> {
+        self.all_packages
+            .read()
+            .view(&self.base_packages, [package_id])
+    }
+
+    /// Narrow `view` to what item resolution and execution may use.
+    pub fn definitions<'a>(
+        &'a self,
+        view: &'a Packages,
+        stack_config: StackConfig,
+    ) -> Definitions<'a> {
+        Definitions::new(view, &self.memory, stack_config, &self.global_caches)
+    }
+
+    pub fn overflow_checks(&self) -> bool {
+        self.overflow_checks
+    }
+
+    pub fn has_package(&self, package_id: &PackageId) -> bool {
+        self.all_packages.read().has_package(package_id)
+    }
+
+    pub fn package_as_dependency_config(
+        &self,
+        package_id: &PackageId,
+    ) -> Result<PackageDependencyConfig> {
+        self.all_packages
+            .read()
+            .package_as_dependency_config(package_id)
+    }
+
+    /// Load and register a package.
+    ///
+    /// Concurrent loads and executions are fine. Nothing memoized is dropped: the shared store
+    /// only holds results about registered packages, and a package that is registered can't
+    /// change what a lookup that names only other packages finds -- lookups go to the packages
+    /// that own the types and traits they name.
+    pub fn load_crate(
+        &self,
+        config: PackageConfig,
+        file_name: &str,
+        content: &str,
+        use_cache: bool,
+    ) -> Result<()> {
+        let package_id = config.package_id.clone();
+        let view = {
+            let registry = self.all_packages.read();
+            if registry.has_package(&package_id) {
+                bail!(
+                    ErrorLevel::Detailed,
+                    "package {} already exists",
+                    package_id.display()
+                );
+            }
+            registry.view(
+                &self.base_packages,
+                config.dependencies.values().map(|d| &d.package_id),
+            )?
+        };
+        let mut context = self.start_load(view);
+        let result = context.load_crate(config, file_name, content, use_cache);
+        let mut view = self.finish_load(context);
+        // On failure the half-loaded package is dropped with the view.
+        result?;
+        let package = view.take_package(&package_id)?;
+        self.all_packages.write().add_package(package)
+    }
+
+    pub fn add_package(&self, package: Arc<Package>) -> Result<()> {
+        self.all_packages.write().add_package(package)
+    }
+
+    /// Remove a package that no other package depends on.
+    ///
+    /// Executions that are already running keep the package until they finish.
+    pub fn remove_package(&self, package_id: &PackageId) -> Result<()> {
+        if self.base_packages.contains(package_id) {
+            bail!(
+                ErrorLevel::Detailed,
+                "cannot remove built-in package {}",
+                package_id.display()
+            );
+        }
+        self.all_packages.write().remove_package(package_id)?;
+        // An entry in a global cache can name a package that is no longer loaded.
+        self.global_caches.clear();
         Ok(())
     }
 
+    /// Fails if anything else holds the dependant package, such as a running execution.
     pub fn add_dependency(
-        &mut self,
+        &self,
         dependant: &PackageId,
         dependency: &PackageId,
         dependency_crate_name: &str,
     ) -> Result<()> {
-        self.scopes
+        self.all_packages
+            .write()
             .add_dependency(dependant, dependency, dependency_crate_name)?;
-        // Clear cache that is potentially no longer up to date.
-        self.instantiations.clear();
+        // What the dependant can see has changed.
+        self.global_caches.clear();
         Ok(())
     }
 
-    /// Print interpreter output (test harness progress, failure reports).
+    /// Load more code into a published package.
     ///
-    /// Program output does not go through here -- it goes through the
-    /// [`StdoutSink`](crate::context::StdoutSink) an execution holds, if it holds one.
-    pub fn print_to_stdout(&self, data: impl AsRef<[u8]>) -> Result<()> {
-        self.stdout.print(data)
+    /// Fails if anything else holds the package, such as a running execution.
+    pub fn load_str_from_source(
+        &self,
+        scope_path: &ScopePath,
+        name: &str,
+        content: &str,
+    ) -> Result<()> {
+        let package_id = scope_path.package_id();
+        // Held throughout, so that nothing can start using the package while it changes.
+        let mut registry = self.all_packages.write();
+        let package = registry.take_package(package_id)?;
+        let result = (|| {
+            let mut view = registry.view(
+                &self.base_packages,
+                package.dependencies().values().map(|d| &d.package_id),
+            )?;
+            view.add_package(Arc::clone(&package))?;
+            Ok(view)
+        })();
+        let mut view = match result {
+            Ok(view) => view,
+            Err(error) => {
+                registry.add_package(package)?;
+                return Err(error);
+            }
+        };
+        drop(package);
+        let mut context = self.start_load(view);
+        let result = context.load_str_from_source(scope_path, name, content);
+        view = self.finish_load(context);
+        registry.add_package(view.take_package(package_id)?)?;
+        // The package's own items have changed.
+        self.global_caches.clear();
+        result
     }
 }
 
-const fn assert_send<T: Send>() {}
-const _: () = assert_send::<InterpreterContext>();
+const fn assert_send_sync<T: Send + Sync>() {}
+const _: () = assert_send_sync::<InterpreterInner>();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Digest(u64);

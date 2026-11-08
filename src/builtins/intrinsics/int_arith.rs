@@ -15,7 +15,7 @@ use {
             },
             override_fn,
         },
-        context::InterpreterContext,
+        context::LoadContext,
         execution::MemoryRef,
         layout::MemoryLayout,
         type_::{EnumType, IntegerType, Type},
@@ -24,7 +24,7 @@ use {
     std::cmp::Ordering,
 };
 
-pub fn override_int_arith_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_int_arith_intrinsics(context: &mut LoadContext) -> Result<()> {
     override_int_binary!(context, wrapping_add, |a, b: T| Ok(a.wrapping_add(b)));
     override_int_binary!(context, wrapping_sub, |a, b: T| Ok(a.wrapping_sub(b)));
     override_int_binary!(context, wrapping_mul, |a, b: T| Ok(a.wrapping_mul(b)));
@@ -106,7 +106,7 @@ struct OrderingBytes {
 }
 
 impl OrderingBytes {
-    fn new(context: &InterpreterContext) -> Result<Self> {
+    fn new(context: &LoadContext) -> Result<Self> {
         let ordering = Type::Enum(EnumType::new(WELL_KNOWN.types.ordering.clone(), Vec::new()));
         let layout = ordering.memory_layout(context.definitions())?;
         Ok(Self {

@@ -2,8 +2,8 @@ use {
     clap::Parser,
     proc_macro2::Span,
     rintr::{
-        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Context, DEFAULT_PACKAGE_ID, ErrorLevel, Interpreter,
-        PackageConfig, Result,
+        ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Context, DEFAULT_PACKAGE_ID, ErrorLevel,
+        ExecutionOptions, Interpreter, PackageConfig, Result,
     },
     std::{panic::resume_unwind, path::PathBuf, thread},
     syn::Ident,
@@ -50,7 +50,7 @@ fn main() -> Result<()> {
 }
 
 fn run(cli: &Cli) -> Result<()> {
-    let mut interpreter = Interpreter::builder().set_cache_enabled(false).build()?;
+    let interpreter = Interpreter::builder().set_cache_enabled(false).build()?;
 
     let code = fs_err::read_to_string(&cli.file)
         .context(ErrorLevel::Detailed, "failed to read source file")?;
@@ -73,6 +73,6 @@ fn run(cli: &Cli) -> Result<()> {
         &code,
         false,
     )?;
-    interpreter.execute_entry_point()?;
+    interpreter.execute_entry_point(&DEFAULT_PACKAGE_ID, &ExecutionOptions::default())?;
     Ok(())
 }

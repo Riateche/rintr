@@ -18,14 +18,14 @@ use {
             intrinsics::dispatch::{ensure_or_ub, overlaps, pointed_memory, type_param},
             override_fn,
         },
-        context::InterpreterContext,
+        context::LoadContext,
         execution::MemoryRef,
         type_::{Type, load_pointee},
     },
     std::cmp::Ordering,
 };
 
-pub fn override_memory_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_memory_intrinsics(context: &mut LoadContext) -> Result<()> {
     for (name, source_arg_index, destination_arg_index, nonoverlapping) in [
         ("copy", 0, 1, false),
         ("copy_nonoverlapping", 0, 1, true),

@@ -64,7 +64,7 @@ impl EnumType {
         // while code runs, and the name lookup and bounds check dominate what it costs.
         if knowns.is_empty() {
             return context
-                .instantiations
+                .global_caches
                 .enums
                 .get_or_compute(self, error_level, || {
                     self.resolve_definition(context, knowns, error_level)
@@ -99,7 +99,7 @@ impl EnumType {
         // differs between their knowns is the bounds of *their* enclosing items, which cannot
         // reach this substitution.
         context
-            .instantiations
+            .global_caches
             .enums
             .get_or_compute(self, error_level, || {
                 definition.substitute_params(substitution_context)

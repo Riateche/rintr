@@ -18,7 +18,7 @@ use {
         ensure,
         error::{Context, WithErrSpan},
         execution::{MemoryRef, evaluate_const_with_tmp_stack, execute_const_body},
-        instantiations::ConstArgument,
+        global_caches::ConstArgument,
         packages::Definitions,
         type_::{IntegerValue, Type},
         type_check::{ConstAnalysisInput, ConstBody, SynConst},
@@ -43,7 +43,7 @@ pub(super) fn evaluate_non_trivial_const_param_expr(
         expr: Arc::new(expr.clone()),
         type_: type_.clone(),
     };
-    context.instantiations.const_arg_values.get_or_compute(
+    context.global_caches.const_arg_values.get_or_compute(
         &key,
         || {
             Error::new(

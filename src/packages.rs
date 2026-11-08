@@ -11,7 +11,7 @@ use {
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{Memory, StackConfig},
-        instantiations::{Instantiations, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
+        global_caches::{GlobalCaches, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         package::{Package, PackageCaches},
         package_config::PackageDependencyConfig,
@@ -30,7 +30,7 @@ use {
     derive_more::From,
     indexmap::IndexMap,
     std::{
-        collections::{BTreeMap, HashSet},
+        collections::{BTreeMap, HashSet, VecDeque},
         fmt::Display,
         sync::Arc,
     },
@@ -38,7 +38,7 @@ use {
 };
 
 #[derive(Debug, Default)]
-pub struct Packages(IndexMap<PackageId, Package>);
+pub struct Packages(IndexMap<PackageId, Arc<Package>>);
 
 #[derive(Debug, Clone, From)]
 enum AssociatedItem {
@@ -134,13 +134,7 @@ impl Packages {
     }
 
     pub fn scope_mut(&mut self, path: &ScopePath) -> Result<&mut Scope> {
-        let mut scope = self
-            .0
-            .get_mut(path.package_id())
-            .with_context(ErrorLevel::Detailed, || {
-                format!("unknown package id: {:?}", path.package_id())
-            })?
-            .root_scope_mut();
+        let mut scope = self.package_mut(path.package_id())?.root_scope_mut();
         for item in path.components() {
             scope = scope
                 .child_scopes
@@ -173,7 +167,7 @@ impl Packages {
         })
     }
 
-    pub fn add_package(&mut self, package: Package) -> Result<()> {
+    pub fn add_package(&mut self, package: Arc<Package>) -> Result<()> {
         let entry = self.0.entry(package.id().clone());
         let indexmap::map::Entry::Vacant(entry) = entry else {
             bail!(
@@ -186,11 +180,62 @@ impl Packages {
         Ok(())
     }
 
+    /// The packages that `base` and `roots` can reach: themselves and all of their
+    /// dependencies, transitively, in breadth-first order.
+    ///
+    /// Code in a package can only name items of its dependency closure, so this view answers
+    /// every question an execution or a load of `roots` can ask -- and it costs as much as the
+    /// closure, not as much as everything else that happens to be loaded.
+    pub fn view<'a>(
+        &self,
+        base: impl IntoIterator<Item = &'a PackageId>,
+        roots: impl IntoIterator<Item = &'a PackageId>,
+    ) -> Result<Packages> {
+        let mut view = Packages::new();
+        let mut pending: VecDeque<&PackageId> = base.into_iter().chain(roots).collect();
+        while let Some(package_id) = pending.pop_front() {
+            if view.0.contains_key(package_id) {
+                continue;
+            }
+            let package = self
+                .0
+                .get(package_id)
+                .with_context(ErrorLevel::Detailed, || {
+                    format!("unknown package id: {package_id:?}")
+                })?;
+            pending.extend(
+                package
+                    .dependencies()
+                    .values()
+                    .map(|dependency| &dependency.package_id),
+            );
+            view.0.insert(package_id.clone(), Arc::clone(package));
+        }
+        Ok(view)
+    }
+
+    /// Remove a package and return it, regardless of whether anything depends on it.
+    pub fn take_package(&mut self, package_id: &PackageId) -> Result<Arc<Package>> {
+        self.0
+            .shift_remove(package_id)
+            .with_context(ErrorLevel::Detailed, || {
+                format!("unknown package id: {package_id:?}")
+            })
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = &PackageId> {
+        self.0.keys()
+    }
+
     pub fn has_package(&self, package_id: &PackageId) -> bool {
         self.0.contains_key(package_id)
     }
 
     pub fn package(&self, package_id: &PackageId) -> Result<&Package> {
+        self.shared_package(package_id).map(|package| &**package)
+    }
+
+    pub fn shared_package(&self, package_id: &PackageId) -> Result<&Arc<Package>> {
         self.0
             .get(package_id)
             .with_context(ErrorLevel::Detailed, || {
@@ -198,12 +243,24 @@ impl Packages {
             })
     }
 
+    /// The package with `package_id`, for modification.
+    ///
+    /// Only a package that is not shared can be modified: the one being loaded, or one that
+    /// was taken out of the registry while nothing else holds it. A published package is
+    /// read concurrently by any number of executions.
     pub fn package_mut(&mut self, package_id: &PackageId) -> Result<&mut Package> {
-        self.0
+        let package = self
+            .0
             .get_mut(package_id)
             .with_context(ErrorLevel::Detailed, || {
                 format!("unknown package id: {package_id:?}")
-            })
+            })?;
+        Arc::get_mut(package).with_context(ErrorLevel::Detailed, || {
+            format!(
+                "package {} is shared and cannot be modified",
+                package_id.display()
+            )
+        })
     }
 
     pub fn remove_package(&mut self, package_id: &PackageId) -> Result<()> {
@@ -232,12 +289,7 @@ impl Packages {
         dependency_crate_name: &str,
     ) -> Result<()> {
         let dependency_config = self.package_as_dependency_config(dependency)?;
-        let package = self
-            .0
-            .get_mut(dependant)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("unknown package id: {dependant:?}")
-            })?;
+        let package = self.package_mut(dependant)?;
         package.add_dependency(dependency_crate_name, dependency_config)?;
         Ok(())
     }
@@ -342,12 +394,7 @@ impl Packages {
         ident: Ident,
         target_package_id: PackageId,
     ) -> Result<()> {
-        let package = self
-            .0
-            .get_mut(package_id)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("unknown package id: {package_id:?}")
-            })?;
+        let package = self.package_mut(package_id)?;
         if package_id != &target_package_id
             && !package
                 .dependencies()
@@ -367,22 +414,12 @@ impl Packages {
     }
 
     pub fn add_impl(&mut self, package_id: &PackageId, item: InherentImpl) -> Result<()> {
-        let package = self
-            .0
-            .get_mut(package_id)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("unknown package id: {package_id:?}")
-            })?;
+        let package = self.package_mut(package_id)?;
         package.add_impl(item)
     }
 
     pub fn add_trait_impl(&mut self, package_id: &PackageId, trait_impl: TraitImpl) -> Result<()> {
-        let package = self
-            .0
-            .get_mut(package_id)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("unknown package id: {package_id:?}")
-            })?;
+        let package = self.package_mut(package_id)?;
         package.add_trait_impl(trait_impl)
     }
 
@@ -422,12 +459,7 @@ impl Packages {
         impl_: Arc<syn::ItemImpl>,
         error: Error,
     ) -> Result<()> {
-        let package = self
-            .0
-            .get_mut(package_id)
-            .with_context(ErrorLevel::Detailed, || {
-                format!("unknown package id: {package_id:?}")
-            })?;
+        let package = self.package_mut(package_id)?;
         package.add_failed_impl(impl_, error);
         Ok(())
     }
@@ -1228,7 +1260,7 @@ impl Packages {
             type_: new_type,
             trait_instance: new_trait_instance,
         };
-        ctx.instantiations.trait_impls.get_or_compute_partial(
+        ctx.global_caches.trait_impls.get_or_compute_partial(
             &key,
             || {
                 Error::new(
@@ -1276,7 +1308,7 @@ impl Packages {
             strict_bounds: ctx.strict_bounds(),
         };
         let (candidates, details) =
-            ctx.instantiations
+            ctx.global_caches
                 .trait_impl_queries
                 .get_or_compute(&key, error_level, || {
                     let mut details = Vec::new();
@@ -1832,7 +1864,7 @@ pub struct Definitions<'a> {
     pub memory: &'a Memory,
     pub stack_config: StackConfig,
     /// Definitions with their type arguments applied, memoized across all packages.
-    pub instantiations: &'a Instantiations,
+    pub global_caches: &'a GlobalCaches,
     /// Whether a bound that cannot be decided counts as unsatisfied. See
     /// [`Self::with_strict_bounds`].
     strict_bounds: bool,
@@ -1843,13 +1875,13 @@ impl<'a> Definitions<'a> {
         packages: &'a Packages,
         memory: &'a Memory,
         stack_config: StackConfig,
-        instantiations: &'a Instantiations,
+        global_caches: &'a GlobalCaches,
     ) -> Self {
         Self {
             item_graph: ItemGraph::new(packages),
             memory,
             stack_config,
-            instantiations,
+            global_caches,
             strict_bounds: false,
         }
     }

@@ -15,8 +15,12 @@ use {
     },
     hashbrown::{HashMap, hash_map},
     indexmap::Equivalent,
-    parking_lot::Mutex,
-    std::{cell::Cell, hash::Hash},
+    parking_lot::RwLock,
+    std::{
+        cell::Cell,
+        hash::Hash,
+        thread::{self, ThreadId},
+    },
 };
 
 /// State of one cache entry.
@@ -25,25 +29,48 @@ use {
 /// [`ErrorLevel::Minimal`], then again at `Detailed` to build the diagnostic -- so caching
 /// the first failure would hand the second run an error with no details.
 #[derive(Debug)]
-enum Slot<T> {
-    /// A parse is running further up the stack. `None` until that parse publishes a partial
-    /// value; re-entering a `None` entry is a cycle.
+struct Slot<T> {
+    /// The finished value, once any parse has produced one.
+    done: Option<T>,
+    /// Parses running further up the stack of one or more threads, each with the partial it has
+    /// published so far: `None` until that parse publishes a partial value. A thread
+    /// re-entering its own `None` entry is a cycle.
     ///
-    /// The context handle is not `Sync`, so a second observer of `InProgress` is always the
-    /// same thread re-entering, never a concurrent resolution.
-    InProgress(Option<T>),
-    Done(T),
+    /// Each thread sees only its own partial. Another thread finding the entry in progress
+    /// starts a partial of its own rather than waiting: waiting could deadlock -- one thread
+    /// resolving A then B while another resolves B then A -- and treating it as re-entry
+    /// would report a cycle that does not exist. The first partial to finish sets `done`; the
+    /// others carry on with their own partial value, which their partial reads back.
+    partials_per_thread: Vec<(ThreadId, Option<T>)>,
+}
+
+impl<T> Slot<T> {
+    fn done(value: T) -> Self {
+        Self {
+            done: Some(value),
+            partials_per_thread: Vec::new(),
+        }
+    }
+
+    fn partial(&mut self, thread: ThreadId) -> Option<&mut Option<T>> {
+        self.partials_per_thread
+            .iter_mut()
+            .find(|(parse_thread, _)| *parse_thread == thread)
+            .map(|(_, partial)| partial)
+    }
 }
 
 #[derive(Debug)]
 pub struct CycleProtectedCache<K, V> {
-    entries: Mutex<HashMap<K, Slot<V>>>,
+    /// Read-locked for hits, the common case, so that executions on different threads do not
+    /// queue up behind each other.
+    entries: RwLock<HashMap<K, Slot<V>>>,
 }
 
 impl<K, V> Default for CycleProtectedCache<K, V> {
     fn default() -> Self {
         Self {
-            entries: Mutex::new(HashMap::new()),
+            entries: RwLock::new(HashMap::new()),
         }
     }
 }
@@ -51,16 +78,16 @@ impl<K, V> Default for CycleProtectedCache<K, V> {
 impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
     #[allow(dead_code)]
     pub fn get(&self, key: &K) -> Result<V> {
-        let entries = self.entries.lock();
+        let entries = self.entries.read();
         let value = entries
             .get(key)
             .context(ErrorLevel::Detailed, "expected entry not found in cache")?;
-        match value {
-            Slot::InProgress(_) => bail!(
+        match &value.done {
+            None => bail!(
                 ErrorLevel::Detailed,
                 "unexpected entry in progress in cache"
             ),
-            Slot::Done(value) => Ok(value.clone()),
+            Some(value) => Ok(value.clone()),
         }
     }
 
@@ -71,9 +98,14 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
     /// after registering one leaves an entry behind, and refusing the second registration
     /// would report that collision instead of whatever interrupted the first pass.
     pub fn insert_or_keep(&self, key: K, value: V) {
-        let mut entries = self.entries.lock();
-        if let hash_map::Entry::Vacant(entry) = entries.entry(key) {
-            entry.insert(Slot::Done(value));
+        let mut entries = self.entries.write();
+        match entries.entry(key) {
+            hash_map::Entry::Vacant(entry) => {
+                entry.insert(Slot::done(value));
+            }
+            hash_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().done.get_or_insert(value);
+            }
         }
     }
 
@@ -103,33 +135,51 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
         on_cycle: impl FnOnce() -> Error,
         compute: impl FnOnce(Partial<'_, K, V>) -> Result<V>,
     ) -> Result<V> {
+        if let Some(value) = self
+            .entries
+            .read()
+            .get(key)
+            .and_then(|slot| slot.done.as_ref())
         {
-            let mut entries = self.entries.lock();
-            match entries.get(key) {
-                Some(Slot::Done(value)) => return Ok(value.clone()),
-                Some(Slot::InProgress(Some(partial))) => {
+            return Ok(value.clone());
+        }
+        let current_thread = thread::current().id();
+        {
+            let mut entries = self.entries.write();
+            let slot = entries.entry(key.clone()).or_insert_with(|| Slot {
+                done: None,
+                partials_per_thread: Vec::new(),
+            });
+            if let Some(value) = &slot.done {
+                return Ok(value.clone());
+            }
+            match slot.partial(current_thread) {
+                Some(Some(partial)) => {
                     // An incomplete definition is about to escape into the caller. Anything
-                    // derived from it must not be memoized -- see [`Memo`].
+                    // derived from it must not be memoized -- see [`Cache`].
                     PARTIAL_EPOCH.set(PARTIAL_EPOCH.get() + 1);
                     return Ok(partial.clone());
                 }
-                Some(Slot::InProgress(None)) => bail!(on_cycle()),
-                None => {
-                    entries.insert(key.clone(), Slot::InProgress(None));
-                }
+                Some(None) => bail!(on_cycle()),
+                None => slot.partials_per_thread.push((current_thread, None)),
             }
         }
 
         let result = compute(Partial { cache: self, key });
 
-        let mut entries = self.entries.lock();
-        match &result {
-            Ok(value) => {
-                entries.insert(key.clone(), Slot::Done(value.clone()));
+        let mut entries = self.entries.write();
+        if let hash_map::Entry::Occupied(mut entry) = entries.entry(key.clone()) {
+            let slot = entry.get_mut();
+            slot.partials_per_thread
+                .retain(|(thread, _)| *thread != current_thread);
+            if let Ok(value) = &result {
+                // If another thread finished first, its value is as good as this one.
+                slot.done.get_or_insert_with(|| value.clone());
             }
-            Err(_) => {
-                // Leave no trace, so the next request retries and can produce a detailed error.
-                entries.remove(key);
+            // On failure leave no trace, so the next request retries and can produce a
+            // detailed error.
+            if slot.done.is_none() && slot.partials_per_thread.is_empty() {
+                entry.remove();
             }
         }
         result
@@ -152,11 +202,11 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
 
     /// Drop every entry.
     pub fn clear(&self) {
-        self.entries.lock().clear();
+        self.entries.write().clear();
     }
 
     pub fn len(&self) -> usize {
-        self.entries.lock().len()
+        self.entries.read().len()
     }
 
     /// [`Self::modify`] for a cache whose parse publishes a partial value.
@@ -168,11 +218,11 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
         f: impl FnOnce(&mut V) -> Result<R>,
     ) -> Result<R> {
         self.get_or_compute_partial(key, on_cycle, compute)?;
-        let mut entries = self.entries.lock();
-        match entries.get_mut(key) {
-            Some(Slot::Done(value)) => f(value),
+        let mut entries = self.entries.write();
+        match entries.get_mut(key).and_then(|slot| slot.done.as_mut()) {
+            Some(value) => f(value),
             // Just resolved above, and the cache is only mutated under this lock.
-            _ => bail!(ErrorLevel::Detailed, "definition vanished from the cache"),
+            None => bail!(ErrorLevel::Detailed, "definition vanished from the cache"),
         }
     }
 }
@@ -187,11 +237,17 @@ pub struct Partial<'a, K, V> {
 
 impl<K: Eq + Hash + Clone, V> Partial<'_, K, V> {
     /// Make `value` visible to lookups that re-enter this entry before the parse finishes.
+    ///
+    /// Only the current thread's lookups see it.
     pub fn publish(&self, value: V) {
-        self.cache
-            .entries
-            .lock()
-            .insert(self.key.clone(), Slot::InProgress(Some(value)));
+        let current_thread = thread::current().id();
+        let mut entries = self.cache.entries.write();
+        if let Some(partial) = entries
+            .get_mut(self.key)
+            .and_then(|slot| slot.partial(current_thread))
+        {
+            *partial = Some(value);
+        }
     }
 
     /// Amend the published value -- typically to append an item that has just been parsed.
@@ -200,9 +256,13 @@ impl<K: Eq + Hash + Clone, V> Partial<'_, K, V> {
         error_level: ErrorLevel,
         f: impl FnOnce(&mut V) -> Result<()>,
     ) -> Result<()> {
-        let mut entries = self.cache.entries.lock();
-        match entries.get_mut(self.key) {
-            Some(Slot::InProgress(Some(value))) => f(value),
+        let current_thread = thread::current().id();
+        let mut entries = self.cache.entries.write();
+        match entries
+            .get_mut(self.key)
+            .and_then(|slot| slot.partial(current_thread))
+        {
+            Some(Some(value)) => f(value),
             _ => bail!(error_level, "no partial definition published yet"),
         }
     }
@@ -216,8 +276,8 @@ thread_local! {
     /// the parse overwrites it with the complete one before returning. Anything *derived* from
     /// it must therefore not be memoized, or the truncated form becomes permanent.
     ///
-    /// A `Cell` suffices: the context handle is
-    /// not `Sync`, so a re-entrant observer is always the same thread.
+    /// A `thread_local` suffices: a partial value is only ever handed to the thread that
+    /// published it (see [`Slot::partial`]).
     static PARTIAL_EPOCH: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -235,7 +295,8 @@ thread_local! {
 /// replayed `Error` carries the backtrace captured at its *first* occurrence.
 #[derive(Debug)]
 pub struct Cache<K, V> {
-    entries: Mutex<HashMap<TupleKey<K, ErrorLevel>, Result<V>>>,
+    /// Read-locked for hits.
+    entries: RwLock<HashMap<TupleKey<K, ErrorLevel>, Result<V>>>,
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -256,7 +317,7 @@ where
 impl<K, V> Default for Cache<K, V> {
     fn default() -> Self {
         Self {
-            entries: Mutex::new(HashMap::new()),
+            entries: RwLock::new(HashMap::new()),
         }
     }
 }
@@ -276,7 +337,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         for<'a> (&'a Q, &'a ErrorLevel): Hash + Equivalent<TupleKey<K, ErrorLevel>>,
         Q: ToOwned<Owned = K> + ?Sized,
     {
-        if let Some(result) = self.entries.lock().get(&(key, &error_level)) {
+        if let Some(result) = self.entries.read().get(&(key, &error_level)) {
             return result.clone();
         }
 
@@ -288,7 +349,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         // the truncated form outlive the parse that published it.
         if PARTIAL_EPOCH.get() == epoch {
             self.entries
-                .lock()
+                .write()
                 .insert(TupleKey(key.to_owned(), error_level), result.clone());
         }
         result
@@ -296,10 +357,18 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
 
     /// Drop every entry.
     pub fn clear(&self) {
-        self.entries.lock().clear();
+        self.entries.write().clear();
     }
 
     pub fn len(&self) -> usize {
-        self.entries.lock().len()
+        self.entries.read().len()
+    }
+
+    /// Move every entry of `self` into `target`, keeping `target`'s entry for a key both have.
+    pub fn move_into(self, target: &Self) {
+        let mut target = target.entries.write();
+        for (key, value) in self.entries.into_inner() {
+            target.entry(key).or_insert(value);
+        }
     }
 }

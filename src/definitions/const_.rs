@@ -8,7 +8,7 @@ use {
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
-        instantiations::ConstBodyInstantiation,
+        global_caches::ConstBodyInstantiation,
         packages::{Definitions, TraitRequest},
         path_resolver::PathContext,
         scoped,
@@ -332,7 +332,7 @@ impl ConstDefinition {
         };
         context
             .definitions
-            .instantiations
+            .global_caches
             .consts
             .get_or_compute(&key, context.error_level, || {
                 self.substitute_params_inner(context, impl_or_trait_params)
@@ -438,7 +438,7 @@ impl ConstDefinition {
             impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
         };
         context
-            .instantiations
+            .global_caches
             .const_bodies
             .get_or_compute(&key, error_level, || {
                 let body = self.generic_lowered_body(context, error_level)?;

@@ -1,6 +1,6 @@
 use {
     crate::{
-        context::InterpreterContext,
+        context::LoadContext,
         definitions::{InherentImpl, Knowns, TraitImpl},
         error::{ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
@@ -16,14 +16,14 @@ use {
 /// Walks the blocks [scope initialization](crate::init_scopes) collected, wherever they were
 /// declared: an `impl` inside a function body is registered exactly like a top-level one, so
 /// what it implements is available throughout the program.
-pub fn register_impls(context: &mut InterpreterContext, impl_blocks: &[ImplBlock]) -> Result<()> {
+pub fn register_impls(context: &mut LoadContext, impl_blocks: &[ImplBlock]) -> Result<()> {
     for impl_block in impl_blocks {
         register_impl(context, impl_block)?;
     }
     Ok(())
 }
 
-fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Result<()> {
+fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()> {
     let impl_scope_path = &impl_block.scope;
     let item_impl = &impl_block.syn;
     let package_id = impl_scope_path.package_id().clone();
@@ -46,16 +46,16 @@ fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Re
                 err.message()
             );
             context
-                .scopes
+                .packages
                 .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
             return Ok(());
         }
     };
-    context.scopes.scope_mut(impl_scope_path)?.self_type = Some(self_type.clone());
+    context.packages.scope_mut(impl_scope_path)?.self_type = Some(self_type.clone());
 
     if let Some((trait_path, _for)) = &item_impl.trait_ {
         if let Some(negative) = &item_impl.modifiers.polarity {
-            context.scopes.add_failed_impl(
+            context.packages.add_failed_impl(
                 &package_id,
                 Arc::clone(item_impl),
                 unsupported(negative, "negative impl", ErrorLevel::Minimal),
@@ -76,7 +76,7 @@ fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Re
                     trait_impl.trait_instance(),
                     trait_impl.self_type()
                 );
-                context.scopes.add_trait_impl(&package_id, trait_impl)?;
+                context.packages.add_trait_impl(&package_id, trait_impl)?;
             }
             Err(err) => {
                 tracing::trace!(
@@ -86,7 +86,7 @@ fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Re
                     err.message()
                 );
                 context
-                    .scopes
+                    .packages
                     .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
             }
         }
@@ -100,7 +100,7 @@ fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Re
             ErrorLevel::Minimal,
         ) {
             Ok(impl_) => {
-                context.scopes.add_impl(&package_id, impl_)?;
+                context.packages.add_impl(&package_id, impl_)?;
             }
             Err(err) => {
                 tracing::trace!(
@@ -109,7 +109,7 @@ fn register_impl(context: &mut InterpreterContext, impl_block: &ImplBlock) -> Re
                     err.message()
                 );
                 context
-                    .scopes
+                    .packages
                     .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
             }
         }

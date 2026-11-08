@@ -262,7 +262,7 @@ pub fn dyn_traits(
     error_level: ErrorLevel,
 ) -> Result<Arc<Vec<TraitInstance>>> {
     context
-        .instantiations
+        .global_caches
         .dyn_traits
         .get_or_compute(trait_, error_level, || {
             compute_dyn_traits(trait_, context, knowns, error_level).map(Arc::new)
@@ -307,7 +307,7 @@ fn ensure_dyn_compatible(
     error_level: ErrorLevel,
 ) -> Result<()> {
     context
-        .instantiations
+        .global_caches
         .dyn_compatibility
         .get_or_compute(dyn_, error_level, || {
             check_dyn_compatible(dyn_, context, knowns, error_level)

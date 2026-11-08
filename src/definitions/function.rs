@@ -16,7 +16,7 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         execution,
-        instantiations::FunctionBodyInstantiation,
+        global_caches::FunctionBodyInstantiation,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
         path_resolver::PathContext,
@@ -685,7 +685,7 @@ impl FunctionDefinition {
                 .map(|params| params.values().to_vec())
                 .unwrap_or_default(),
         };
-        context.definitions.instantiations.functions.get_or_compute(
+        context.definitions.global_caches.functions.get_or_compute(
             &key,
             context.error_level,
             || self.substitute_params_inner(context, params, new_impl_or_trait_params),
@@ -947,7 +947,7 @@ impl FunctionDefinition {
             impl_params: impl_params.map(|p| p.values().to_vec()).unwrap_or_default(),
         };
         context
-            .instantiations
+            .global_caches
             .function_bodies
             .get_or_compute(&key, error_level, || {
                 let body = self.generic_lowered_body(context, input, error_level)?;

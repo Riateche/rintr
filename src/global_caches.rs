@@ -5,8 +5,13 @@
 //! declared, so dropping a package drops every entry that could name it. An *instantiation*
 //! key names types from several packages at once -- `Option<default::Foo>` belongs to neither
 //! `core` nor the default package -- and there is no principled home for it in either. Keys
-//! are therefore global, and the whole store is dropped whenever the set of loaded packages
-//! changes.
+//! are therefore global.
+//!
+//! Adding a package leaves the store alone: a lookup only consults the packages that own the
+//! types and traits it names, so a new package cannot change the answer to a question that
+//! does not name it. A load itself works with a private store (see
+//! [`InterpreterContext::instantiations`](crate::context::InterpreterContext::instantiations)).
+//! The whole store is dropped when a package is removed or an existing one changes.
 
 use {
     crate::{
@@ -106,12 +111,13 @@ pub struct SourceLocation {
     pub column: u32,
 }
 
-/// Every memoized instantiation, for all packages together.
+/// Instantiation, resolved items, static memory fragments, and other caches
+/// shared across all packages.
 ///
 /// Lives on [`InterpreterContext`](crate::context::InterpreterContext) and is reached through
 /// the [`Definitions`](crate::packages::Definitions) handle.
 #[derive(Debug, Default)]
-pub struct Instantiations {
+pub struct GlobalCaches {
     pub structs: Cache<StructType, StructDefinition>,
     pub enums: Cache<EnumType, EnumDefinition>,
     pub unions: Cache<UnionType, UnionDefinition>,
@@ -168,13 +174,13 @@ pub struct Instantiations {
     pub caller_locations: Cache<SourceLocation, Arc<OwnedMemoryBuffer>>,
 }
 
-impl Instantiations {
-    /// Drop every memoized instantiation.
+impl GlobalCaches {
+    /// Clear the global cache.
     ///
-    /// Keys are global (see the module docs), so an entry can outlive the package it names.
+    /// Keys are global, so an entry can outlive the package it names.
     /// Nothing tracks which entries those are, and refilling is cheap.
     ///
-    /// Call this whenever the set of loaded packages or the definitions in it change.
+    /// Call this whenever a package is removed or the definitions of a published package change.
     /// **Add new memos to this method**, or they will
     /// silently survive an invalidation.
     pub fn clear(&self) {
@@ -222,7 +228,24 @@ impl Instantiations {
     }
 }
 
-impl fmt::Display for Instantiations {
+impl GlobalCaches {
+    /// Move the memos that [`Self::clear`] keeps alive into `target`, dropping the rest.
+    ///
+    /// For the private store a package load works with: anything interpreted memory may point
+    /// into has to outlive it.
+    pub fn move_retained_into(self, target: &GlobalCaches) {
+        self.clear();
+        let Self {
+            byte_literals,
+            caller_locations,
+            ..
+        } = self;
+        byte_literals.move_into(&target.byte_literals);
+        caller_locations.move_into(&target.caller_locations);
+    }
+}
+
+impl fmt::Display for GlobalCaches {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,

@@ -10,7 +10,7 @@ pub use self::const_args::{
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::LoadContext,
         definitions::{
             ConstItem, ConstParameter, EnumItem, EnumVariantItem, EnumVariantValueItem,
             FunctionItem, FunctionItemKind, Parameter, StaticItem, StructItem, StructValueItem,
@@ -42,7 +42,7 @@ use {
 /// rather than cloned into it, and an `impl` block is moved into the [`scoped::ImplBlock`]
 /// that impl registration later reads its scope from.
 pub fn init_scopes_for_items(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     items: Vec<syn::Item>,
 ) -> Result<()> {
@@ -58,16 +58,16 @@ pub fn init_scopes_for_items(
 /// match arm as it is a module. An `impl` found here is collected for impl registration no
 /// matter which of those it sits in, which is what makes a body-local `impl` take effect.
 pub fn init_scopes_for_item(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     item: syn::Item,
 ) -> Result<()> {
     match item {
         syn::Item::Impl(item) => {
             let scope = context
-                .scopes
+                .packages
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::Impl)?;
-            register_params(context.scopes.scope_mut(&scope)?, &item.generics)?;
+            register_params(context.packages.scope_mut(&scope)?, &item.generics)?;
             // Under the impl's own scope: that is where impl registration resolves these.
             prepare_const_args_in_generics(context, &scope, &item.generics)?;
             prepare_const_args_in_type(context, &scope, &item.self_ty)?;
@@ -78,7 +78,7 @@ pub fn init_scopes_for_item(
             for impl_item in &item.items {
                 init_scopes_for_impl_item(context, &scope, impl_item, &mut items)?;
             }
-            context.scopes.add_pending_impl_block(
+            context.packages.add_pending_impl_block(
                 scope_path.package_id(),
                 scoped::ImplBlock {
                     syn: Arc::new(item),
@@ -89,15 +89,15 @@ pub fn init_scopes_for_item(
         }
         syn::Item::Mod(item) => {
             let mod_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Module(item.ident.clone()))?;
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+            context.packages.scope_mut(scope_path)?.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
@@ -189,21 +189,21 @@ pub fn parse_visibility(
 }
 
 fn init_scopes_for_fn(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     parent_scope_path: &ScopePath,
     visibility: &syn::Visibility,
     item: impl Into<FunctionItemKind>,
 ) -> Result<ScopePath> {
     let item = item.into();
-    let fn_scope_path = context.scopes.add_scope(
+    let fn_scope_path = context.packages.add_scope(
         parent_scope_path,
         ScopePathComponent::Function(item.sig().ident.clone()),
     )?;
-    let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
+    let fn_scope = context.packages.scope_mut(&fn_scope_path)?;
     let params = register_fn_params(fn_scope, item.sig())?;
     prepare_const_args_in_signature(context, &fn_scope_path, item.sig())?;
     let visibility = parse_visibility(
-        ItemGraph::new(&context.scopes),
+        ItemGraph::new(&context.packages),
         parent_scope_path,
         visibility,
         ErrorLevel::Detailed,
@@ -215,7 +215,7 @@ fn init_scopes_for_fn(
         None => None,
     };
     context
-        .scopes
+        .packages
         .scope_mut(parent_scope_path)?
         .value_namespace
         .add(
@@ -235,7 +235,7 @@ fn init_scopes_for_fn(
 
 /// Initialize the scopes of an item that impl registration never visits.
 fn init_scopes_for_non_impl_item(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     item: &syn::Item,
 ) -> Result<()> {
@@ -249,29 +249,33 @@ fn init_scopes_for_non_impl_item(
             let body = build_expr(context, scope_path, &item.expr)?;
             if item.ident != "_" {
                 let visibility = parse_visibility(
-                    ItemGraph::new(&context.scopes),
+                    ItemGraph::new(&context.packages),
                     scope_path,
                     &item.vis,
                     ErrorLevel::Detailed,
                 )?;
-                context.scopes.scope_mut(scope_path)?.value_namespace.add(
-                    &item.ident,
-                    ValueNamespaceItem {
-                        visibility,
-                        kind: ValueNamespaceItemKind::Const(ConstItem::new(
-                            scope_path.clone(),
-                            Arc::new(item.clone()),
-                            body,
-                        )),
-                    },
-                )?;
+                context
+                    .packages
+                    .scope_mut(scope_path)?
+                    .value_namespace
+                    .add(
+                        &item.ident,
+                        ValueNamespaceItem {
+                            visibility,
+                            kind: ValueNamespaceItemKind::Const(ConstItem::new(
+                                scope_path.clone(),
+                                Arc::new(item.clone()),
+                                body,
+                            )),
+                        },
+                    )?;
             }
         }
         syn::Item::Enum(item) => {
             let enum_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
-            let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
+            let enum_scope = context.packages.scope_mut(&enum_scope_path)?;
             let params = register_params(enum_scope, &item.generics)?;
             prepare_const_args_in_generics(context, &enum_scope_path, &item.generics)?;
             for variant in &item.variants {
@@ -289,7 +293,7 @@ fn init_scopes_for_non_impl_item(
             }
             let namespace_item = TypeNamespaceItem {
                 visibility: parse_visibility(
-                    ItemGraph::new(&context.scopes),
+                    ItemGraph::new(&context.packages),
                     scope_path,
                     &item.vis,
                     ErrorLevel::Detailed,
@@ -302,12 +306,12 @@ fn init_scopes_for_non_impl_item(
                 )),
             };
             context
-                .scopes
+                .packages
                 .scope_mut(scope_path)?
                 .type_namespace
                 .add(&item.ident, namespace_item)?;
             tracing::trace!("registered enum {} in {}", item.ident, scope_path);
-            let enum_scope = context.scopes.scope_mut(&enum_scope_path)?;
+            let enum_scope = context.packages.scope_mut(&enum_scope_path)?;
             for variant in &item.variants {
                 let arc_variant = Arc::new(variant.clone());
                 let item = EnumVariantItem::new(
@@ -362,7 +366,7 @@ fn init_scopes_for_non_impl_item(
             let target = if item.ident == "self" {
                 package_id.clone()
             } else if let Some(target) = context
-                .scopes
+                .packages
                 .dependencies(&package_id)?
                 .get(&item.ident.to_string())
             {
@@ -381,12 +385,12 @@ fn init_scopes_for_non_impl_item(
             };
 
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+            context.packages.scope_mut(scope_path)?.type_namespace.add(
                 &ident,
                 TypeNamespaceItem {
                     visibility,
@@ -396,7 +400,7 @@ fn init_scopes_for_non_impl_item(
 
             if scope_path.is_package_root() {
                 context
-                    .scopes
+                    .packages
                     .add_extern_prelude_item(&package_id, ident, target)?;
             }
         }
@@ -427,7 +431,7 @@ fn init_scopes_for_non_impl_item(
                     ident: ident.clone(),
                 };
                 context
-                    .scopes
+                    .packages
                     .scope_mut(scope_path)?
                     .macro_namespace
                     .add(ident, namespace_item.clone())?;
@@ -439,7 +443,7 @@ fn init_scopes_for_non_impl_item(
                 {
                     let package_root_path = scope_path.package_root();
                     context
-                        .scopes
+                        .packages
                         .scope_mut(&package_root_path)?
                         .macro_namespace
                         .add(
@@ -461,42 +465,46 @@ fn init_scopes_for_non_impl_item(
         }
         syn::Item::Static(item) => {
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
             prepare_const_args_in_type(context, scope_path, &item.ty)?;
             let body = build_expr(context, scope_path, &item.expr)?;
-            context.scopes.scope_mut(scope_path)?.value_namespace.add(
-                &item.ident,
-                ValueNamespaceItem {
-                    visibility,
-                    kind: ValueNamespaceItemKind::Static(StaticItem::new(
-                        scope_path.clone(),
-                        item.clone(),
-                        body,
-                    )),
-                },
-            )?;
+            context
+                .packages
+                .scope_mut(scope_path)?
+                .value_namespace
+                .add(
+                    &item.ident,
+                    ValueNamespaceItem {
+                        visibility,
+                        kind: ValueNamespaceItemKind::Static(StaticItem::new(
+                            scope_path.clone(),
+                            item.clone(),
+                            body,
+                        )),
+                    },
+                )?;
         }
         syn::Item::Struct(item) => {
             let struct_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let generics = register_params(
-                context.scopes.scope_mut(&struct_scope_path)?,
+                context.packages.scope_mut(&struct_scope_path)?,
                 &item.generics,
             )?;
             prepare_const_args_in_generics(context, &struct_scope_path, &item.generics)?;
             prepare_const_args_in_fields(context, &struct_scope_path, &item.fields)?;
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let scope = context.scopes.scope_mut(scope_path)?;
+            let scope = context.packages.scope_mut(scope_path)?;
             let arc_item = Arc::new(item.clone());
             scope.type_namespace.add(
                 &item.ident,
@@ -528,16 +536,18 @@ fn init_scopes_for_non_impl_item(
         }
         syn::Item::Trait(item) => {
             let trait_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Trait(item.ident.clone()))?;
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let generics =
-                register_params(context.scopes.scope_mut(&trait_scope_path)?, &item.generics)?;
+            let generics = register_params(
+                context.packages.scope_mut(&trait_scope_path)?,
+                &item.generics,
+            )?;
             prepare_const_args_in_generics(context, &trait_scope_path, &item.generics)?;
             prepare_const_args_in_bounds(context, &trait_scope_path, &item.supertraits)?;
             let trait_path = TraitPath {
@@ -556,11 +566,11 @@ fn init_scopes_for_non_impl_item(
                         }
                     }
                     syn::TraitItem::Fn(item) => {
-                        let fn_scope_path = context.scopes.add_scope(
+                        let fn_scope_path = context.packages.add_scope(
                             &trait_scope_path,
                             ScopePathComponent::Function(item.sig.ident.clone()),
                         )?;
-                        let fn_scope = context.scopes.scope_mut(&fn_scope_path)?;
+                        let fn_scope = context.packages.scope_mut(&fn_scope_path)?;
                         register_fn_params(fn_scope, &item.sig)?;
                         prepare_const_args_in_signature(context, &fn_scope_path, &item.sig)?;
                         let body = match &item.default {
@@ -570,11 +580,11 @@ fn init_scopes_for_non_impl_item(
                         scoped_items.add_fn(item.sig.ident.clone(), fn_scope_path, body);
                     }
                     syn::TraitItem::Type(item) => {
-                        let type_scope_path = context.scopes.add_scope(
+                        let type_scope_path = context.packages.add_scope(
                             &trait_scope_path,
                             ScopePathComponent::Type(item.ident.clone()),
                         )?;
-                        let type_scope = context.scopes.scope_mut(&type_scope_path)?;
+                        let type_scope = context.packages.scope_mut(&type_scope_path)?;
                         register_params(type_scope, &item.generics)?;
                         prepare_const_args_in_generics(context, &type_scope_path, &item.generics)?;
                         prepare_const_args_in_bounds(context, &type_scope_path, &item.bounds)?;
@@ -585,7 +595,7 @@ fn init_scopes_for_non_impl_item(
                     syn::TraitItem::Macro(_) | syn::TraitItem::Verbatim(_) | _ => {}
                 }
             }
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+            context.packages.scope_mut(scope_path)?.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
@@ -606,21 +616,21 @@ fn init_scopes_for_non_impl_item(
             // `Self` and may declare generic parameters, and the bounds it names are
             // resolved there.
             let trait_alias_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Trait(item.ident.clone()))?;
             let params = register_params(
-                context.scopes.scope_mut(&trait_alias_scope_path)?,
+                context.packages.scope_mut(&trait_alias_scope_path)?,
                 &item.generics,
             )?;
             prepare_const_args_in_generics(context, &trait_alias_scope_path, &item.generics)?;
             prepare_const_args_in_bounds(context, &trait_alias_scope_path, &item.bounds)?;
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+            context.packages.scope_mut(scope_path)?.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
                     visibility,
@@ -635,16 +645,16 @@ fn init_scopes_for_non_impl_item(
         }
         syn::Item::Type(item) => {
             let type_alias_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
             let type_params = register_params(
-                context.scopes.scope_mut(&type_alias_scope_path)?,
+                context.packages.scope_mut(&type_alias_scope_path)?,
                 &item.generics,
             )?;
             prepare_const_args_in_generics(context, &type_alias_scope_path, &item.generics)?;
@@ -654,7 +664,7 @@ fn init_scopes_for_non_impl_item(
                 type_params,
                 Arc::new(item.clone()),
             );
-            context.scopes.scope_mut(scope_path)?.type_namespace.add(
+            context.packages.scope_mut(scope_path)?.type_namespace.add(
                 &item.ident().clone(),
                 TypeNamespaceItem {
                     visibility,
@@ -664,19 +674,21 @@ fn init_scopes_for_non_impl_item(
         }
         syn::Item::Union(item) => {
             let union_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
-            let params =
-                register_params(context.scopes.scope_mut(&union_scope_path)?, &item.generics)?;
+            let params = register_params(
+                context.packages.scope_mut(&union_scope_path)?,
+                &item.generics,
+            )?;
             prepare_const_args_in_generics(context, &union_scope_path, &item.generics)?;
             prepare_const_args_in_fields(context, &union_scope_path, &item.fields.named)?;
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let scope = context.scopes.scope_mut(scope_path)?;
+            let scope = context.packages.scope_mut(scope_path)?;
             scope.type_namespace.add(
                 &item.ident,
                 TypeNamespaceItem {
@@ -697,14 +709,14 @@ fn init_scopes_for_non_impl_item(
                 glob: None,
             };
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
             let parsed_imports = flatten_imports(&item.tree, false, &visibility, &prefix)?;
 
-            let scope = context.scopes.scope_mut(scope_path)?;
+            let scope = context.packages.scope_mut(scope_path)?;
             let import_count_before = scope.imports.imports.len();
             for import in parsed_imports {
                 let ident = import.import_as().cloned();
@@ -729,28 +741,32 @@ fn init_scopes_for_non_impl_item(
             let gained_imports = scope.imports.imports.len() > import_count_before;
             if gained_imports {
                 context
-                    .scopes
+                    .packages
                     .package_mut(scope_path.package_id())?
                     .add_pending_import_scope(scope_path.clone());
             }
         }
         syn::Item::Macro2(item) => {
             let visibility = parse_visibility(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 scope_path,
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
             tracing::trace!("registering macro {} in {}", item.ident, scope_path);
-            context.scopes.scope_mut(scope_path)?.macro_namespace.add(
-                &item.ident,
-                MacroNamespaceItem {
-                    visibility,
-                    is_macro_rules_item: false,
-                    parent_scope: scope_path.clone(),
-                    ident: item.ident.clone(),
-                },
-            )?;
+            context
+                .packages
+                .scope_mut(scope_path)?
+                .macro_namespace
+                .add(
+                    &item.ident,
+                    MacroNamespaceItem {
+                        visibility,
+                        is_macro_rules_item: false,
+                        parent_scope: scope_path.clone(),
+                        ident: item.ident.clone(),
+                    },
+                )?;
         }
         other => warn!(?other, "unknown item"),
     }
@@ -758,7 +774,7 @@ fn init_scopes_for_non_impl_item(
 }
 
 fn init_scopes_for_impl_item(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     item: &syn::ImplItem,
     items: &mut scoped::AssociatedItems,
@@ -781,20 +797,20 @@ fn init_scopes_for_impl_item(
             items.add_const(item.ident.clone(), body);
         }
         syn::ImplItem::Fn(item) => {
-            let fn_scope_path = context.scopes.add_scope(
+            let fn_scope_path = context.packages.add_scope(
                 scope_path,
                 ScopePathComponent::Function(item.sig.ident.clone()),
             )?;
-            register_fn_params(context.scopes.scope_mut(&fn_scope_path)?, &item.sig)?;
+            register_fn_params(context.packages.scope_mut(&fn_scope_path)?, &item.sig)?;
             prepare_const_args_in_signature(context, &fn_scope_path, &item.sig)?;
             let body = build_block(context, &fn_scope_path, &item.block)?;
             items.add_fn(item.sig.ident.clone(), fn_scope_path, Some(body));
         }
         syn::ImplItem::Type(item) => {
             let type_scope_path = context
-                .scopes
+                .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
-            let type_scope = context.scopes.scope_mut(&type_scope_path)?;
+            let type_scope = context.packages.scope_mut(&type_scope_path)?;
             register_params(type_scope, &item.generics)?;
             prepare_const_args_in_generics(context, &type_scope_path, &item.generics)?;
             prepare_const_args_in_type(context, &type_scope_path, &item.ty)?;

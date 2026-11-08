@@ -33,9 +33,9 @@ mod context;
 mod definitions;
 mod error;
 mod execution;
+mod global_caches;
 mod import;
 mod init_scopes;
-mod instantiations;
 mod layout;
 mod macros;
 mod namespace;
@@ -81,24 +81,70 @@ pub use crate::{
 
 use {
     crate::{
-        builtins::override_builtins, error::unsupported, execution::call_main_function,
-        namespace::ValueNamespaceItemKind, package::Package, type_::Type,
+        context::{InterpreterInner, StdoutSink},
+        error::unsupported,
+        execution::{StackConfig, call_main_function},
+        namespace::ValueNamespaceItemKind,
+        package::Package,
+        packages::Definitions,
+        type_::Type,
     },
     proc_macro2::Span,
-    std::sync::mpsc,
+    std::{
+        io::Write,
+        path::Path,
+        sync::{Arc, mpsc},
+    },
     syn::Ident,
 };
 
-use {
-    crate::context::InterpreterContext,
-    std::{
-        io::{Write, stdout},
-        path::Path,
-    },
-};
+/// A handle to an interpreter.
+///
+/// Cheap to clone: every clone shares the same loaded packages and memoized results. All
+/// methods take `&self`, and any number of threads can load packages and execute entry
+/// points at the same time.
+#[derive(Clone)]
+pub struct Interpreter(Arc<InterpreterInner>);
 
-pub struct Interpreter {
-    context: InterpreterContext,
+const fn assert_send_sync<T: Send + Sync>() {}
+const _: () = assert_send_sync::<Interpreter>();
+
+/// Parameters of an execution request.
+#[derive(Debug, Clone)]
+pub struct ExecutionOptions {
+    /// Send the program's output to the specified sender if present.
+    /// Otherwise, write it to the process's stdout.
+    pub stdout_sender: Option<mpsc::SyncSender<Vec<u8>>>,
+    /// Bytes of stack interpreted code runs on. See [`DEFAULT_STACK_SIZE`].
+    pub stack_size: usize,
+    /// How deep interpreted calls may nest. See [`DEFAULT_MAX_CALL_DEPTH`].
+    pub max_call_depth: usize,
+}
+
+impl Default for ExecutionOptions {
+    fn default() -> Self {
+        Self {
+            stdout_sender: None,
+            stack_size: DEFAULT_STACK_SIZE,
+            max_call_depth: DEFAULT_MAX_CALL_DEPTH,
+        }
+    }
+}
+
+impl ExecutionOptions {
+    fn stdout(&self) -> StdoutSink {
+        StdoutSink {
+            capture: self.stdout_sender.is_some(),
+            sender: self.stdout_sender.clone(),
+        }
+    }
+
+    fn stack_config(&self) -> StackConfig {
+        StackConfig {
+            size: self.stack_size,
+            max_call_depth: self.max_call_depth,
+        }
+    }
 }
 
 impl Interpreter {
@@ -110,92 +156,84 @@ impl Interpreter {
         Self::builder().build().expect("initialization failed")
     }
 
-    pub fn set_capture_stdout(&mut self, value: bool) {
-        self.context.stdout.capture = value;
-    }
-
-    pub fn set_stdout_sender(&mut self, sender: Option<mpsc::SyncSender<Vec<u8>>>) {
-        self.context.stdout.sender = sender;
-    }
-
     pub fn has_package(&self, id: &PackageId) -> bool {
-        self.context.scopes.has_package(id)
+        self.0.has_package(id)
     }
 
-    pub fn remove_package(&mut self, id: &PackageId) -> Result<()> {
-        self.context.remove_package(id)
+    /// Remove a package that no other package depends on.
+    ///
+    /// Clears global caches.
+    pub fn remove_package(&self, id: &PackageId) -> Result<()> {
+        self.0.remove_package(id)
     }
 
     pub fn load_package(
-        &mut self,
+        &self,
         config: PackageConfig,
         file_name: &str,
         content: &str,
         use_cache: bool,
     ) -> Result<()> {
-        self.context
-            .load_crate(config, file_name, content, use_cache)
+        self.0.load_crate(config, file_name, content, use_cache)
     }
 
     pub fn package_as_dependency_config(
         &self,
         package_id: &PackageId,
     ) -> Result<PackageDependencyConfig> {
-        self.context.scopes.package_as_dependency_config(package_id)
+        self.0.package_as_dependency_config(package_id)
     }
 
-    pub fn load_source_file(
-        &mut self,
-        scope: &ScopePath,
-        file_path: impl AsRef<Path>,
-    ) -> Result<()> {
+    /// Load more code into the specified `scope` of an existing package.
+    ///
+    /// Fails while anything else uses that package, such as a running execution.
+    /// Clears global caches.
+    pub fn load_source_file(&self, scope: &ScopePath, file_path: impl AsRef<Path>) -> Result<()> {
         let name = file_path.as_ref().display().to_string();
         let content = fs_err::read_to_string(file_path.as_ref())
             .context(ErrorLevel::Detailed, "failed to read source file")?;
-        self.context.load_str_from_source(scope, &name, &content)
+        self.0.load_str_from_source(scope, &name, &content)
     }
 
-    pub fn load_source(
-        &mut self,
-        scope: &ScopePath,
-        name: Option<&str>,
-        content: &str,
-    ) -> Result<()> {
+    /// See [`Self::load_source_file`].
+    pub fn load_source(&self, scope: &ScopePath, name: Option<&str>, content: &str) -> Result<()> {
         let name = name.unwrap_or("<unnamed>");
-        self.context.load_str_from_source(scope, name, content)
+        self.0.load_str_from_source(scope, name, content)
     }
 
-    pub fn add_empty_crate(&mut self, package_id: PackageId) -> Result<()> {
-        self.context.add_package(Package::new(
+    pub fn add_empty_crate(&self, package_id: PackageId) -> Result<()> {
+        self.0.add_package(Arc::new(Package::new(
             PackageConfig {
                 package_id: package_id.clone(),
                 crate_name: Ident::new(package_id.display(), Span::call_site()),
-                overflow_checks: self.context.overflow_checks,
+                overflow_checks: self.0.overflow_checks(),
                 test: false,
                 dependencies: Default::default(),
             },
             None,
-        )?)
+        )?))
     }
 
+    /// Fails while anything else uses the dependant package, such as a running execution.
+    /// Clears global caches.
     pub fn add_dependency(
-        &mut self,
+        &self,
         dependant: &PackageId,
         dependency: &PackageId,
         dependency_crate_name: &str,
     ) -> Result<()> {
-        self.context
+        self.0
             .add_dependency(dependant, dependency, dependency_crate_name)
     }
 
-    /// Lower a function of the default package and render it as Rust-like source.
+    /// Lower a function of `package_id`'s root module and render it as Rust-like source.
     ///
     /// For inspecting and snapshot-testing the lowering. Not part of the interpreter's job.
-    pub fn lowered_body(&self, name: &str) -> Result<String> {
-        let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
-        let item = self
-            .context
-            .scopes
+    pub fn lowered_body(&self, package_id: &PackageId, name: &str) -> Result<String> {
+        let view = self.0.view(package_id)?;
+        let definitions = self.0.definitions(&view, StackConfig::default());
+        let scope_path = package_id.root_scope_path();
+        let item = view
             .scope(&scope_path)?
             .value_namespace
             .get(&Ident::new(name, Span::call_site()))
@@ -203,72 +241,128 @@ impl Interpreter {
         let ValueNamespaceItemKind::Function(item) = &item.kind else {
             bail!(ErrorLevel::Detailed, "`{name}` is not a function");
         };
-        let definition = item.definition(self.context.definitions(), ErrorLevel::Detailed)?;
-        let body = definition.lowered_body(self.context.definitions(), ErrorLevel::Detailed)?;
+        let definition = item.definition(definitions, ErrorLevel::Detailed)?;
+        let body = definition.lowered_body(definitions, ErrorLevel::Detailed)?;
         Ok(body.display().to_string())
     }
 
-    pub fn execute_entry_point(&mut self) -> Result<()> {
-        if self
-            .context
-            .scopes
-            .package(&DEFAULT_PACKAGE_ID)?
-            .config()
-            .test
-        {
-            self.run_tests()
+    /// Run `package_id`'s `main`, or its tests if it was loaded as a test package.
+    pub fn execute_entry_point(
+        &self,
+        package_id: &PackageId,
+        options: &ExecutionOptions,
+    ) -> Result<()> {
+        let view = self.0.view(package_id)?;
+        let definitions = self.0.definitions(&view, options.stack_config());
+        let stdout = options.stdout();
+        if view.package(package_id)?.config().test {
+            run_tests(definitions, &stdout, package_id)
         } else {
-            self.run_main()
+            run_main(definitions, &stdout, package_id)
         }
     }
+}
 
-    fn run_main(&mut self) -> Result<()> {
-        let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
-        let scope = self.context.scopes.scope(&scope_path)?;
-        let main = scope
-            .value_namespace
-            .get(&Ident::new("main", Span::call_site()))
-            .context(ErrorLevel::Detailed, "no main function")?;
-        let main_function = match &main.kind {
-            ValueNamespaceItemKind::Function(item) => {
-                item.definition(self.context.definitions(), ErrorLevel::Detailed)?
-            }
-            _ => {
-                bail!(Error::new(
-                    ErrorId::InvalidMain,
-                    main.kind.ident(),
-                    format!(
-                        "expected `main` function, provided {}",
-                        main.kind.description_for_error()
-                    ),
-                    "not a function",
-                    ErrorLevel::Detailed,
-                ));
-            }
-        };
-        if !main_function.fn_type().arguments().is_empty() {
+fn run_main(
+    definitions: Definitions<'_>,
+    stdout: &StdoutSink,
+    package_id: &PackageId,
+) -> Result<()> {
+    let scope_path = package_id.root_scope_path();
+    let scope = definitions.item_graph.scope(&scope_path)?;
+    let main = scope
+        .value_namespace
+        .get(&Ident::new("main", Span::call_site()))
+        .context(ErrorLevel::Detailed, "no main function")?;
+    let main_function = match &main.kind {
+        ValueNamespaceItemKind::Function(item) => {
+            item.definition(definitions, ErrorLevel::Detailed)?
+        }
+        _ => {
             bail!(Error::new(
                 ErrorId::InvalidMain,
-                &main_function.implementation().arguments_span(),
-                "`main` function cannot have arguments",
+                main.kind.ident(),
+                format!(
+                    "expected `main` function, provided {}",
+                    main.kind.description_for_error()
+                ),
+                "not a function",
+                ErrorLevel::Detailed,
+            ));
+        }
+    };
+    if !main_function.fn_type().arguments().is_empty() {
+        bail!(Error::new(
+            ErrorId::InvalidMain,
+            &main_function.implementation().arguments_span(),
+            "`main` function cannot have arguments",
+            "not allowed",
+            ErrorLevel::Detailed,
+        ));
+    }
+    // Nothing calls `main`, so there is no caller for `Location::caller()` to report and
+    // the attribute would only ever report `main`'s own declaration. `rustc` rejects it
+    // for the same reason.
+    if main_function.is_track_caller() {
+        bail!(Error::new(
+            ErrorId::InvalidMain,
+            main_function.ident(),
+            "`main` function is not allowed to be `#[track_caller]`",
+            "not allowed",
+            ErrorLevel::Detailed,
+        ));
+    }
+    if main_function.fn_type().return_type() != &Type::UNIT {
+        let span = main_function.implementation().return_type_span();
+        // TODO: allow and handle types that implement `std::process::Termination`.
+        bail!(unsupported(
+            &span,
+            "non-unit return type",
+            ErrorLevel::Detailed
+        ));
+    }
+    call_main_function(definitions, stdout, &main_function)?;
+    Ok(())
+}
+
+fn run_tests(
+    definitions: Definitions<'_>,
+    stdout: &StdoutSink,
+    package_id: &PackageId,
+) -> Result<()> {
+    let scope_path = package_id.root_scope_path();
+    let scope = definitions.item_graph.scope(&scope_path)?;
+
+    // TODO: find in all namespaces
+    let test_fns = scope
+        .value_namespace
+        .all()
+        .filter_map(|v| v.kind.as_function())
+        .map(|v| v.definition(definitions, ErrorLevel::Detailed))
+        .filter(|v| v.as_ref().is_ok_and(|v| v.is_test()))
+        .collect::<Result<Vec<_>>>()?;
+
+    let count = test_fns.len();
+    stdout.print(format!(
+        "running {count} test{}\n",
+        if count == 1 { "" } else { "s" }
+    ))?;
+
+    let mut passed = 0usize;
+    let mut failures: Vec<(String, Error)> = Vec::new();
+
+    for test_fn in &test_fns {
+        if !test_fn.fn_type().arguments().is_empty() {
+            bail!(Error::new(
+                ErrorId::InvalidMain,
+                &test_fn.implementation().arguments_span(),
+                "test function cannot have arguments",
                 "not allowed",
                 ErrorLevel::Detailed,
             ));
         }
-        // Nothing calls `main`, so there is no caller for `Location::caller()` to report and
-        // the attribute would only ever report `main`'s own declaration. `rustc` rejects it
-        // for the same reason.
-        if main_function.is_track_caller() {
-            bail!(Error::new(
-                ErrorId::InvalidMain,
-                main_function.ident(),
-                "`main` function is not allowed to be `#[track_caller]`",
-                "not allowed",
-                ErrorLevel::Detailed,
-            ));
-        }
-        if main_function.fn_type().return_type() != &Type::UNIT {
-            let span = main_function.implementation().return_type_span();
+        if test_fn.fn_type().return_type() != &Type::UNIT {
+            let span = test_fn.ident();
             // TODO: allow and handle types that implement `std::process::Termination`.
             bail!(unsupported(
                 &span,
@@ -276,142 +370,50 @@ impl Interpreter {
                 ErrorLevel::Detailed
             ));
         }
-        call_main_function(&self.context, &main_function)?;
-        Ok(())
-    }
+        let name = test_fn.ident().to_string();
+        stdout.print(format!("test {name} ... "))?;
+        std::io::stdout()
+            .flush()
+            .context(ErrorLevel::Detailed, "failed to flush stdout")?;
 
-    fn run_tests(&mut self) -> Result<()> {
-        let scope_path = DEFAULT_PACKAGE_ID.root_scope_path();
-        let scope = self.context.scopes.scope(&scope_path)?;
-
-        // TODO: find in all namespaces
-        let test_fns = scope
-            .value_namespace
-            .all()
-            .filter_map(|v| v.kind.as_function())
-            .map(|v| v.definition(self.context.definitions(), ErrorLevel::Detailed))
-            .filter(|v| v.as_ref().is_ok_and(|v| v.is_test()))
-            .collect::<Result<Vec<_>>>()?;
-
-        let count = test_fns.len();
-        self.context.print_to_stdout(format!(
-            "running {count} test{}\n",
-            if count == 1 { "" } else { "s" }
-        ))?;
-
-        let mut passed = 0usize;
-        let mut failures: Vec<(String, Error)> = Vec::new();
-
-        for test_fn in &test_fns {
-            if !test_fn.fn_type().arguments().is_empty() {
-                bail!(Error::new(
-                    ErrorId::InvalidMain,
-                    &test_fn.implementation().arguments_span(),
-                    "test function cannot have arguments",
-                    "not allowed",
-                    ErrorLevel::Detailed,
-                ));
+        match call_main_function(definitions, stdout, test_fn) {
+            Ok(_return_value) => {
+                stdout.print("ok\n")?;
+                passed += 1;
             }
-            if test_fn.fn_type().return_type() != &Type::UNIT {
-                let span = test_fn.ident();
-                // TODO: allow and handle types that implement `std::process::Termination`.
-                bail!(unsupported(
-                    &span,
-                    "non-unit return type",
-                    ErrorLevel::Detailed
-                ));
-            }
-            let name = test_fn.ident().to_string();
-            self.context.print_to_stdout(format!("test {name} ... "))?;
-            stdout()
-                .flush()
-                .context(ErrorLevel::Detailed, "failed to flush stdout")?;
-
-            match call_main_function(&self.context, test_fn) {
-                Ok(_return_value) => {
-                    self.context.print_to_stdout("ok\n")?;
-                    passed += 1;
-                }
-                Err(e) => {
-                    self.context.print_to_stdout("FAILED\n")?;
-                    failures.push((name, e));
-                }
+            Err(e) => {
+                stdout.print("FAILED\n")?;
+                failures.push((name, e));
             }
         }
+    }
 
-        let failed = failures.len();
-        self.context.print_to_stdout("\n")?;
+    let failed = failures.len();
+    stdout.print("\n")?;
 
-        if !failures.is_empty() {
-            self.context.print_to_stdout("failures:\n\n")?;
-            for (name, err) in &failures {
-                self.context
-                    .print_to_stdout(format!("---- {name} ----\n"))?;
-                self.context.print_to_stdout(format!("{err:?}\n\n"))?;
-            }
-            self.context.print_to_stdout("failures:")?;
-            for (name, _) in &failures {
-                self.context.print_to_stdout(format!("    {name}\n"))?;
-            }
-            self.context.print_to_stdout("\n")?;
+    if !failures.is_empty() {
+        stdout.print("failures:\n\n")?;
+        for (name, err) in &failures {
+            stdout.print(format!("---- {name} ----\n"))?;
+            stdout.print(format!("{err:?}\n\n"))?;
         }
-
-        let result = if failed == 0 { "ok" } else { "FAILED" };
-        self.context.print_to_stdout(format!(
-            "test result: {result}. {passed} passed; {failed} failed;\n"
-        ))?;
-
-        if failed > 0 {
-            bail!(ErrorLevel::Detailed, "{failed} test(s) failed");
+        stdout.print("failures:")?;
+        for (name, _) in &failures {
+            stdout.print(format!("    {name}\n"))?;
         }
-
-        Ok(())
+        stdout.print("\n")?;
     }
 
-    pub fn remove_crate(&mut self, package_id: &PackageId) -> Result<()> {
-        self.context.remove_package(package_id)
+    let result = if failed == 0 { "ok" } else { "FAILED" };
+    stdout.print(format!(
+        "test result: {result}. {passed} passed; {failed} failed;\n"
+    ))?;
+
+    if failed > 0 {
+        bail!(ErrorLevel::Detailed, "{failed} test(s) failed");
     }
 
-    pub fn set_overflow_checks_enabled(&mut self, value: bool) {
-        if self.context.overflow_checks != value {
-            self.context.overflow_checks = value;
-            self.reapply_builtin_overrides();
-        }
-    }
-
-    /// Run `core`'s UB precondition checks, as a debug build of the same code would.
-    ///
-    /// Defaults to rintr's own `cfg!(debug_assertions)`. Turning them off is worth a lot of
-    /// speed -- they are a large share of the calls any `core` function makes -- at the cost
-    /// of the diagnostics they would have produced.
-    pub fn set_ub_checks_enabled(&mut self, value: bool) {
-        if self.context.ub_checks != value {
-            self.context.ub_checks = value;
-            self.reapply_builtin_overrides();
-        }
-    }
-
-    fn reapply_builtin_overrides(&mut self) {
-        let (overflow_checks, ub_checks) = (self.context.overflow_checks, self.context.ub_checks);
-        override_builtins(&mut self.context, overflow_checks, ub_checks)
-            .expect("failed to override builtins");
-        // The override patches `builtin` on already-memoized definitions.
-        self.context.instantiations.clear();
-    }
-
-    /// Run interpreted code with a stack of `value` bytes instead of [`DEFAULT_STACK_SIZE`].
-    ///
-    /// This doesn't apply to a program that's already running in the interpreter.
-    pub fn set_stack_size(&mut self, value: usize) {
-        self.context.stack_config.size = value;
-    }
-
-    /// Limit how deep interpreted calls may nest. See [`DEFAULT_MAX_CALL_DEPTH`].
-    ///
-    /// This doesn't apply to a program that's already running in the interpreter.
-    pub fn set_max_call_depth(&mut self, value: usize) {
-        self.context.stack_config.max_call_depth = value;
-    }
+    Ok(())
 }
 
 impl Default for Interpreter {

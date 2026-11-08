@@ -14,7 +14,7 @@ use crate::{
         },
         override_fn,
     },
-    context::InterpreterContext,
+    context::LoadContext,
     execution::MemoryRef,
 };
 
@@ -40,7 +40,7 @@ macro_rules! override_float_fast {
     };
 }
 
-pub fn override_float_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_float_intrinsics(context: &mut LoadContext) -> Result<()> {
     override_float_pair!(context, "sqrt", |x| x.sqrt());
     override_float_pair!(context, "sin", |x| x.sin());
     override_float_pair!(context, "cos", |x| x.cos());

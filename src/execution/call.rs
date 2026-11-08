@@ -4,13 +4,14 @@ use {
     crate::{
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
-        context::InterpreterContext,
+        context::StdoutSink,
         definitions::{FunctionDefinition, FunctionImplementation},
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, CallerLocation, ExecutionContext, InitFlags, MemoryRef, Stack,
             execute_drop_code, with_execution_stack,
         },
+        packages::Definitions,
         type_::Type,
     },
     indexmap::IndexMap,
@@ -20,18 +21,19 @@ use {
 
 /// Run an interpreted program's entry point -- `main`, or one `#[test]` function.
 pub fn call_main_function(
-    context: &InterpreterContext,
+    definitions: Definitions<'_>,
+    stdout: &StdoutSink,
     function: &FunctionDefinition,
 ) -> Result<()> {
     // Set up a thread with a stack deep enough to recurse on.
-    with_execution_stack(|| call_main_function_inner(context, function))?
+    with_execution_stack(|| call_main_function_inner(definitions, stdout, function))?
 }
 
 fn call_main_function_inner(
-    context: &InterpreterContext,
+    interpreter: Definitions<'_>,
+    stdout: &StdoutSink,
     function: &FunctionDefinition,
 ) -> Result<()> {
-    let interpreter = context.definitions();
     let locals_stack_memory = IndexMap::new();
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
@@ -48,7 +50,7 @@ fn call_main_function_inner(
     );
     let mut execution_context = ExecutionContext {
         definitions: interpreter,
-        stdout: Some(&context.stdout),
+        stdout: Some(stdout),
         frame: &mut frame,
         stack: &mut stack,
         error_level: ErrorLevel::Detailed,

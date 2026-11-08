@@ -2,54 +2,80 @@ use {
     crate::error::with_thread_local_config_for_test,
     itertools::Itertools,
     panic_message::get_panic_message,
-    parking_lot::{MappedMutexGuard, Mutex, MutexGuard},
     proc_macro2::Span,
     regex::Regex,
     rintr::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, Error, ErrorId, ErrorLevel,
-        Interpreter, PackageConfig, Result,
+        ExecutionOptions, Interpreter, PackageConfig, PackageId, Result,
     },
     std::{
         panic::catch_unwind,
         path::Path,
-        sync::{OnceLock, mpsc},
+        sync::{
+            Once, OnceLock,
+            atomic::{AtomicU64, Ordering},
+            mpsc,
+        },
         thread,
     },
     syn::Ident,
 };
 
-static GLOBAL: OnceLock<Mutex<Result<Interpreter>>> = OnceLock::new();
+/// One interpreter per configuration, indexed by `overflow_checks`.
+///
+/// Kept for the whole run and shared by every test, which run concurrently: each test loads
+/// a package of its own and nothing is ever removed, so what one test memoizes about `core`
+/// and `alloc` is reused by all the others.
+static INTERPRETERS: [OnceLock<Result<Interpreter>>; 2] = [OnceLock::new(), OnceLock::new()];
 
-pub fn init() -> MappedMutexGuard<'static, Interpreter> {
+/// The shared interpreter for `overflow_checks`, built on first use.
+pub fn init(overflow_checks: bool) -> Interpreter {
     rintr::tracing::init_for_test();
-    let interpreter = GLOBAL
+    // Building one takes seconds and runs on a single thread. Build the other configuration
+    // meanwhile, rather than when its first test asks for it.
+    static PREBUILD_OTHER: Once = Once::new();
+    PREBUILD_OTHER.call_once(|| {
+        thread::Builder::new()
+            .stack_size(HOST_STACK_SIZE)
+            .spawn(move || interpreter(!overflow_checks))
+            .expect("failed to spawn interpreter thread");
+    });
+    interpreter(overflow_checks)
+}
+
+fn interpreter(overflow_checks: bool) -> Interpreter {
+    INTERPRETERS[usize::from(overflow_checks)]
         .get_or_init(|| {
-            Mutex::new(
-                catch_unwind(|| {
-                    Interpreter::builder()
-                        .capture_stdout(true)
-                        .set_cache_enabled(false)
-                        .build()
-                })
-                .map_err(|panic| {
-                    Error::new_spanless(
-                        ErrorId::Internal,
-                        get_panic_message(&panic).unwrap_or("panic"),
-                        ErrorLevel::Detailed,
-                    )
-                })
-                .flatten(),
-            )
+            catch_unwind(|| {
+                Interpreter::builder()
+                    .overflow_checks(overflow_checks)
+                    .set_cache_enabled(false)
+                    .build()
+            })
+            .map_err(|panic| {
+                Error::new_spanless(
+                    ErrorId::Internal,
+                    get_panic_message(&panic).unwrap_or("panic"),
+                    ErrorLevel::Detailed,
+                )
+            })
+            .flatten()
         })
-        .lock();
+        .as_ref()
+        .expect("initialization failed")
+        .clone()
+}
 
-    let mut interpreter =
-        MutexGuard::map(interpreter, |r| r.as_mut().expect("initialization failed"));
+/// A package id that no other test uses, for a crate named `crate_name`.
+pub fn unique_package_id(crate_name: &str) -> PackageId {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    PackageId::new(format!("rintr://test/{n}/{crate_name}"), crate_name.into())
+}
 
-    if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
-        interpreter.remove_package(&DEFAULT_PACKAGE_ID).unwrap();
-    }
-    interpreter
+/// A unique id for a test's main crate. Displayed as `crate`, like [`DEFAULT_PACKAGE_ID`].
+pub fn unique_main_package_id() -> PackageId {
+    unique_package_id(DEFAULT_PACKAGE_ID.display())
 }
 
 /// Execute the code and return stdout.
@@ -132,10 +158,7 @@ pub fn try_execute(code: &str) -> anyhow::Result<String> {
     try_execute_common("main.rs", code, false, false, true)
 }
 
-/// Interpreter limits a test wants to run under.
-///
-/// One `Interpreter` is shared by every test, so these are applied on every run, not only
-/// when a test asks for them -- otherwise one test's tiny stack would leak into the next.
+/// Interpreter limits a test wants to run under. They apply to that one execution only.
 #[derive(Debug, Clone, Copy)]
 pub struct ExecutionLimits {
     pub stack_size: usize,
@@ -216,7 +239,8 @@ pub fn lowered_body(code: &str, fn_name: &str) -> String {
 
 fn lowered_body_inner(code: &str, fn_name: &str) -> String {
     let code = strip_code_block(code);
-    let mut interpreter = init();
+    let interpreter = init(false);
+    let package_id = unique_main_package_id();
     let core = interpreter
         .package_as_dependency_config(&CORE_PACKAGE_ID)
         .expect("missing core");
@@ -226,8 +250,8 @@ fn lowered_body_inner(code: &str, fn_name: &str) -> String {
     interpreter
         .load_package(
             PackageConfig {
-                package_id: DEFAULT_PACKAGE_ID.clone(),
-                crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+                package_id: package_id.clone(),
+                crate_name: Ident::new(package_id.display(), Span::call_site()),
                 overflow_checks: false,
                 test: false,
                 dependencies: [("core".to_owned(), core), ("alloc".to_owned(), alloc)]
@@ -239,7 +263,7 @@ fn lowered_body_inner(code: &str, fn_name: &str) -> String {
             false,
         )
         .expect("failed to load code");
-    match interpreter.lowered_body(fn_name) {
+    match interpreter.lowered_body(&package_id, fn_name) {
         Ok(body) => body,
         Err(error) => with_thread_local_config_for_test(|| error.to_string()),
     }
@@ -322,7 +346,7 @@ pub fn try_execute_common_with(
 /// Run `f` on a thread with [`HOST_STACK_SIZE`] of stack.
 ///
 /// Every use of the interpreter goes through this: whichever test touches it first loads
-/// `core` and `alloc`, which does not fit in the default test thread stack.
+/// `core` and `alloc`, and loading code does not fit in the default test thread stack.
 pub fn with_large_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     thread::scope(|scope| {
         thread::Builder::new()
@@ -343,25 +367,27 @@ fn try_execute_common_with_inner(
     limits: ExecutionLimits,
 ) -> anyhow::Result<String> {
     let code = strip_code_block(code);
-    let mut interpreter = init();
-    interpreter.set_capture_stdout(capture_stdout);
+    let interpreter = init(overflow_checks);
+    let package_id = unique_main_package_id();
 
+    let mut options = ExecutionOptions {
+        stack_size: limits.stack_size,
+        max_call_depth: limits.max_call_depth,
+        ..ExecutionOptions::default()
+    };
     let mut stdout_receiver = None;
     if capture_stdout {
         let (sender, receiver) = mpsc::sync_channel(1000);
-        interpreter.set_stdout_sender(Some(sender));
+        options.stdout_sender = Some(sender);
         stdout_receiver = Some(receiver);
     }
 
-    interpreter.set_overflow_checks_enabled(overflow_checks);
-    interpreter.set_stack_size(limits.stack_size);
-    interpreter.set_max_call_depth(limits.max_call_depth);
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
     let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
     interpreter.load_package(
         PackageConfig {
-            package_id: DEFAULT_PACKAGE_ID.clone(),
-            crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+            package_id: package_id.clone(),
+            crate_name: Ident::new(package_id.display(), Span::call_site()),
             overflow_checks,
             test,
             dependencies: [
@@ -375,7 +401,7 @@ fn try_execute_common_with_inner(
         &code,
         false,
     )?;
-    interpreter.execute_entry_point()?;
+    interpreter.execute_entry_point(&package_id, &options)?;
     if let Some(stdout_receiver) = stdout_receiver {
         Ok(stdout(stdout_receiver))
     } else {

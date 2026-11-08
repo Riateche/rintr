@@ -1,22 +1,19 @@
 use {
-    crate::{Interpreter, Result, context::InterpreterContext},
-    std::{path::PathBuf, sync::mpsc},
+    crate::{Interpreter, Result, context::InterpreterInner},
+    std::{path::PathBuf, sync::Arc},
 };
 
 #[derive(Debug)]
 pub(crate) struct InterpreterConfig {
-    pub(crate) capture_stdout: bool,
     pub(crate) overflow_checks: bool,
     pub(crate) ub_checks: bool,
     pub(crate) cache_dir: Option<PathBuf>,
     pub(crate) enable_cache: bool,
-    pub(crate) stdout_sender: Option<mpsc::SyncSender<Vec<u8>>>,
 }
 
 impl Default for InterpreterConfig {
     fn default() -> Self {
         Self {
-            capture_stdout: false,
             // Currently, `overflow_checks` and `ub_checks` are cheap enough
             // to always enable them. If they become too costly, we may set
             // the default value to `cfg!(debug_assertions)`.
@@ -24,7 +21,6 @@ impl Default for InterpreterConfig {
             ub_checks: true,
             cache_dir: None,
             enable_cache: true,
-            stdout_sender: None,
         }
     }
 }
@@ -37,10 +33,6 @@ pub struct InterpreterBuilder {
 impl InterpreterBuilder {
     pub fn new() -> Self {
         Self::default()
-    }
-    pub fn capture_stdout(mut self, value: bool) -> Self {
-        self.config.capture_stdout = value;
-        self
     }
     pub fn overflow_checks(mut self, value: bool) -> Self {
         self.config.overflow_checks = value;
@@ -60,8 +52,6 @@ impl InterpreterBuilder {
         self
     }
     pub fn build(self) -> Result<Interpreter> {
-        Ok(Interpreter {
-            context: InterpreterContext::new(self.config)?,
-        })
+        Ok(Interpreter(Arc::new(InterpreterInner::new(self.config)?)))
     }
 }

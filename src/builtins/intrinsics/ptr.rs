@@ -11,7 +11,7 @@ use {
             intrinsics::dispatch::{OrUb, ensure_or_ub, type_param},
             override_fn,
         },
-        context::InterpreterContext,
+        context::LoadContext,
         error::undefined_behavior_spanless,
         execution::MemoryRef,
         type_::Type,
@@ -19,7 +19,7 @@ use {
     itertools::Itertools,
 };
 
-pub fn override_ptr_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_ptr_intrinsics(context: &mut LoadContext) -> Result<()> {
     override_fn(context, "core::intrinsics::offset", offset)?;
     override_fn(
         context,

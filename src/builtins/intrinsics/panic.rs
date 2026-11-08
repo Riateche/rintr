@@ -12,7 +12,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, bail,
         builtins::{BuiltinFunctionInput, function_item, override_fn_in_scope},
-        context::InterpreterContext,
+        context::LoadContext,
         definitions::{FunctionDefinition, Knowns},
         error::Context,
         execution::{ExecutionContext, MemoryRef, call_function},
@@ -26,7 +26,7 @@ use {
     syn::Ident,
 };
 
-pub fn override_panic_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_panic_intrinsics(context: &mut LoadContext) -> Result<()> {
     // `panic_impl` is declared in an `extern` block inside the body of `panic_fmt`.
     let panic_fmt = ScopePath::parse_std_module_path("core::panicking")?
         .join(ScopePathComponent::Function(ident("panic_fmt")));

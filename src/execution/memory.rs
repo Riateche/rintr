@@ -5,7 +5,7 @@ use {
         Context, Error, ErrorId, ErrorLevel, Result, bail, definitions::FunctionDefinition, ensure,
         vtable::Vtable,
     },
-    parking_lot::{ArcMutexGuard, Mutex, RawMutex},
+    parking_lot::{ArcMutexGuard, Mutex, RawMutex, RwLock},
     std::{
         cmp::Ordering,
         collections::{BTreeMap, btree_map},
@@ -678,12 +678,16 @@ struct MemoryInner {
     vtables: BTreeMap<usize, Arc<Vtable>>,
 }
 
+/// All interpreted memory of one interpreter, shared by every execution on it.
+///
+/// Read-locked for lookups, which is most uses: executions on different threads run
+/// side by side and only contend when allocating or freeing.
 #[derive(Debug, Clone)]
-pub struct Memory(Arc<Mutex<MemoryInner>>);
+pub struct Memory(Arc<RwLock<MemoryInner>>);
 
 impl Memory {
     pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(MemoryInner {
+        Self(Arc::new(RwLock::new(MemoryInner {
             buffers: BTreeMap::new(),
             function_pointers: BTreeMap::new(),
             vtables: BTreeMap::new(),
@@ -691,10 +695,10 @@ impl Memory {
     }
 
     pub fn allocate_buffer(&self, size: usize, alignment: usize) -> Result<OwnedMemoryBuffer> {
-        let mut inner = self.0.lock();
         let data = AlignedBuffer::new(size, alignment)?;
         let ptr = data.as_ptr().addr();
         let buffer = MemoryBuffer::new(data);
+        let mut inner = self.0.write();
         match inner.buffers.entry(ptr) {
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(buffer.clone());
@@ -713,11 +717,11 @@ impl Memory {
     /// Delete a buffer, freeing associated host memory.
     /// Every [`MemoryRef`] into it dangles afterwards.
     pub fn deallocate_buffer(&self, buffer: &MemoryBuffer) {
-        self.0.lock().buffers.remove(&buffer.range.start);
+        self.0.write().buffers.remove(&buffer.range.start);
     }
 
     pub fn deallocate_buffer_by_addr(&self, addr: usize) -> Result<()> {
-        let mut inner = self.0.lock();
+        let mut inner = self.0.write();
         let (range_start, _) = inner.buffers.range(..=addr).next_back().context(
             ErrorLevel::Detailed,
             "Memory::deallocate_buffer_by_addr: pointer doesn't correspond to any live buffer",
@@ -729,7 +733,7 @@ impl Memory {
 
     pub fn load_ref(&self, addr: usize, size: usize) -> Result<MemoryRef> {
         let range = addr..addr + size;
-        let inner = self.0.lock();
+        let inner = self.0.read();
         if range.start == range.end {
             return Ok(MemoryRef::empty());
         }
@@ -741,21 +745,32 @@ impl Memory {
     }
 
     pub fn register_function(&self, function: &FunctionDefinition) {
-        let mut inner = self.0.lock();
+        if self
+            .0
+            .read()
+            .function_pointers
+            .contains_key(&function.addr())
+        {
+            return;
+        }
+        let mut inner = self.0.write();
         if let btree_map::Entry::Vacant(entry) = inner.function_pointers.entry(function.addr()) {
             entry.insert(function.clone());
         }
     }
 
     pub fn register_vtable(&self, vtable: &Arc<Vtable>) {
-        let mut inner = self.0.lock();
+        if self.0.read().vtables.contains_key(&vtable.addr()) {
+            return;
+        }
+        let mut inner = self.0.write();
         if let btree_map::Entry::Vacant(entry) = inner.vtables.entry(vtable.addr()) {
             entry.insert(vtable.clone());
         }
     }
 
     pub fn vtable(&self, addr: usize) -> Result<Arc<Vtable>> {
-        let inner = self.0.lock();
+        let inner = self.0.read();
         Ok(inner
             .vtables
             .get(&addr)
@@ -764,7 +779,7 @@ impl Memory {
     }
 
     pub fn function(&self, addr: usize) -> Result<FunctionDefinition> {
-        let inner = self.0.lock();
+        let inner = self.0.read();
         Ok(inner
             .function_pointers
             .get(&addr)
