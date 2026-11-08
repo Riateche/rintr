@@ -64,13 +64,13 @@ fn enum_pattern_matching() {
 
             // Picking the right branch?
             match operator {
-                Operator::Subtract => println_old!("{}", two),
-                Operator::Add => println_old!("{}", one),
+                Operator::Subtract => println!("{}", two),
+                Operator::Add => println!("{}", one),
             }
 
             match operator {
-                _ => println_old!("{}", two),
-                Operator::Subtract => println_old!("{}", one),
+                _ => println!("{}", two),
+                Operator::Subtract => println!("{}", one),
             }
         }
         "#,
@@ -256,9 +256,9 @@ fn enum_repr_changes_size() {
         }
 
         fn main() {
-            println_old!("{}", core::mem::size_of::<Untagged>());
-            println_old!("{}", core::mem::size_of::<Narrow>());
-            println_old!("{}", core::mem::size_of::<Wide>());
+            println!("{}", core::mem::size_of::<Untagged>());
+            println!("{}", core::mem::size_of::<Narrow>());
+            println!("{}", core::mem::size_of::<Wide>());
         }
         "#,
         "
@@ -287,9 +287,9 @@ fn single_variant_enum_has_no_discriminant() {
         }
 
         fn main() {
-            println_old!("{}", core::mem::size_of::<Bare>());
-            println_old!("{}", core::mem::size_of::<Tagged>());
-            println_old!("{}", core::mem::size_of::<Empty>());
+            println!("{}", core::mem::size_of::<Bare>());
+            println!("{}", core::mem::size_of::<Tagged>());
+            println!("{}", core::mem::size_of::<Empty>());
         }
         "#,
         "
@@ -350,12 +350,12 @@ fn enum_repr_u64_widens_the_discriminant() {
             let a = E::A(1);
             let b = E::B(2);
             match a {
-                E::A(v) => println_old!("{}", v),
-                E::B(v) => println_old!("{}", v),
+                E::A(v) => println!("{}", v),
+                E::B(v) => println!("{}", v),
             }
             match b {
-                E::A(v) => println_old!("{}", v),
-                E::B(v) => println_old!("{}", v),
+                E::A(v) => println!("{}", v),
+                E::B(v) => println!("{}", v),
             }
         }
         "#,
@@ -479,7 +479,7 @@ fn generic_enum_trait_impl_uses_impl_bound() {
         struct S;
         impl Tr for S {
             fn f(self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -575,9 +575,9 @@ fn discriminant_containing_block() {
         }
 
         fn main() {
-            println_old!("{}", E::A as u32);
-            println_old!("{}", E::B as u32);
-            println_old!("{}", E::C as u32);
+            println!("{}", E::A as u32);
+            println!("{}", E::B as u32);
+            println!("{}", E::C as u32);
         }
         "#,
         "
@@ -645,7 +645,7 @@ fn largest_variant_initializes_the_whole_enum() {
 
         fn main() {
             let r = Raw { e: E::Big(0) };
-            println_old!("{}", unsafe { r.bits });
+            println!("{}", unsafe { r.bits });
         }
         "#,
         "1",

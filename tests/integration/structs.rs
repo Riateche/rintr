@@ -55,7 +55,7 @@ fn struct_initializer_unknown_field() {
         }
         fn main() {
             let car = Car { speed: 1, price: 2_u64, wheels: 5 };
-            println_old!("{}", car);
+            println!("{}", car);
         }
         "#,
         @"
@@ -80,7 +80,7 @@ fn struct_initializer_missing_field() {
         }
         fn main() {
             let car = Car { speed: 1 };
-            println_old!("{}", car);
+            println!("{}", car);
         }
         "#,
         @"
@@ -105,7 +105,7 @@ fn struct_initializer_unexpected_number_field() {
         }
         fn main() {
             let car = Car { speed: 1, 1: 2_u64 };
-            println_old!("{}", car);
+            println!("{}", car);
         }
         "#,
         @"
@@ -130,7 +130,7 @@ fn struct_initializer_type_mismatch() {
         }
         fn main() {
             let car = Car { speed: 1, price: true };
-            println_old!("{}", car);
+            println!("{}", car);
         }
         "#,
         @"
@@ -226,8 +226,8 @@ fn struct_field_access() {
         }
         fn main() {
             let car = Car { speed: 1, price: 2_u64 };
-            println_old!("{}", car.speed);
-            println_old!("{}", car.price);
+            println!("{}", car.speed);
+            println!("{}", car.price);
         }
         "#,
         "
@@ -247,8 +247,8 @@ fn struct_field_access_by_ref() {
         }
         impl Car {
             fn f(&self) {
-                println_old!("{}", self.speed);
-                println_old!("{}", self.price);
+                println!("{}", self.speed);
+                println!("{}", self.price);
             }
         }
         fn main() {
@@ -427,8 +427,8 @@ fn tuple_struct_initialized_by_index() {
         struct S(u32, u64);
         fn main() {
             let s = S { 0: 1, 1: 2 };
-            println_old!("{}", s.0);
-            println_old!("{}", s.1);
+            println!("{}", s.0);
+            println!("{}", s.1);
         }
         "#,
         "
@@ -471,7 +471,7 @@ fn self_value_requires_unit_or_tuple_struct() {
         }
         fn main() {
             let s = S::f();
-            println_old!("{}", s.a);
+            println!("{}", s.a);
         }
         "#,
         @"
@@ -500,13 +500,13 @@ fn struct_with_overaligned_field() {
         }
         fn main() {
             let s = S { a: 1, b: 2, c: 3 };
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
-            println_old!("{}", s.c);
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 1));
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", s.a);
+            println!("{}", s.b);
+            println!("{}", s.c);
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
         }
         "#,
         "
@@ -539,9 +539,9 @@ fn struct_literal_initializes_every_byte() {
         }
 
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::size_of::<S>());
             let r = Raw { s: S { a: 1, b: 2 } };
-            println_old!("{}", unsafe { r.bits });
+            println!("{}", unsafe { r.bits });
         }
         "#,
         "

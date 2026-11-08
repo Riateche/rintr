@@ -141,7 +141,7 @@ fn trait_impl_in_scope_from_glob_import() {
             pub struct S;
             impl A for S {
                 fn a(self) {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
             }
         }
@@ -171,7 +171,7 @@ fn trait_impl_in_scope_from_glob_import_of_underscore_import() {
             pub struct S;
             impl A for S {
                 fn a(self) {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
             }
         }
@@ -205,7 +205,7 @@ fn trait_glob_import_prevented_by_other_item_in_scope() {
             pub struct S;
             impl A for S {
                 fn a(self) {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
             }
         }
@@ -331,8 +331,8 @@ fn missing_trait_impl() {
 
         impl Print for X {
             fn print(self, x: u32) {
-                println_old!("{}", self);
-                println_old!("{}", x);
+                println!("{}", self);
+                println!("{}", x);
             }
         }
 
@@ -367,7 +367,7 @@ fn trait_method_wrong_argument() {
 
         impl Print for X {
             fn print(self) {
-                println_old!("{}", self);
+                println!("{}", self);
             }
         }
 
@@ -419,7 +419,7 @@ fn missing_add_impl_other_type() {
         impl Add for S {
             type Output = S;
             fn add(self, other: S) -> S {
-                println_old!("{}", 10);
+                println!("{}", 10);
                 S(self.0 + other.0)
             }
         }
@@ -464,8 +464,8 @@ fn trait_associated_const() {
         }
 
         fn main() {
-            println_old!("{}", X::C);
-            println_old!("{}", <X as A>::C);
+            println!("{}", X::C);
+            println!("{}", <X as A>::C);
         }
         "#,
         "
@@ -631,7 +631,7 @@ fn qself_non_generic_trait() {
         r#"
         fn main() {
             let v = <u32 as Clone>::clone(&1);
-            println_old!("{}", v);
+            println!("{}", v);
         }
         "#,
         "1",
@@ -644,7 +644,7 @@ fn qself_generic_trait() {
         r#"
         fn main() {
             let v = <u32 as core::ops::Add<u32>>::add(1, 2);
-            println_old!("{}", v);
+            println!("{}", v);
         }
         "#,
         "3",
@@ -745,12 +745,12 @@ fn trait_default_argument_self() {
         struct S;
         impl mod1::Tr for S {
             fn x(value: S) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         impl mod1::Tr<()> for S {
             fn x(value: ()) {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
         }
 
@@ -780,12 +780,12 @@ fn trait_default_argument_in_trait_scope() {
         struct S;
         impl mod1::Tr for S {
             fn x(value: S) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         impl mod1::Tr<()> for S {
             fn x(value: ()) {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
         }
 
@@ -809,7 +809,7 @@ fn call_default_trait_fn() {
 
         trait Tr {
             fn f(self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -832,7 +832,7 @@ fn call_default_trait_associated_fn() {
 
         trait Tr {
             fn f() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -866,14 +866,14 @@ fn trait_const() {
             const C: u32 = 3;
         }
         fn main() {
-            println_old!("{}", S1::C);
-            println_old!("{}", S2::C);
-            println_old!("{}", <S1>::C);
-            println_old!("{}", <S2>::C);
-            println_old!("{}", <()>::C);
-            println_old!("{}", <S1 as Tr>::C);
-            println_old!("{}", <S2 as Tr>::C);
-            println_old!("{}", <() as Tr>::C);
+            println!("{}", S1::C);
+            println!("{}", S2::C);
+            println!("{}", <S1>::C);
+            println!("{}", <S2>::C);
+            println!("{}", <()>::C);
+            println!("{}", <S1 as Tr>::C);
+            println!("{}", <S2 as Tr>::C);
+            println!("{}", <() as Tr>::C);
         }
         "#,
         "
@@ -906,14 +906,14 @@ fn trait_const_default() {
             const C: u32 = 3;
         }
         fn main() {
-            println_old!("{}", S1::C);
-            println_old!("{}", S2::C);
-            println_old!("{}", <S1>::C);
-            println_old!("{}", <S2>::C);
-            println_old!("{}", <()>::C);
-            println_old!("{}", <S1 as Tr>::C);
-            println_old!("{}", <S2 as Tr>::C);
-            println_old!("{}", <() as Tr>::C);
+            println!("{}", S1::C);
+            println!("{}", S2::C);
+            println!("{}", <S1>::C);
+            println!("{}", <S2>::C);
+            println!("{}", <()>::C);
+            println!("{}", <S1 as Tr>::C);
+            println!("{}", <S2 as Tr>::C);
+            println!("{}", <() as Tr>::C);
         }
         "#,
         "
@@ -959,14 +959,14 @@ fn trait_const_default_with_self_type() {
             const C: u32 = 3;
         }
         fn main() {
-            println_old!("{}", S1::C);
-            println_old!("{}", S2::C);
-            println_old!("{}", <S1>::C);
-            println_old!("{}", <S2>::C);
-            println_old!("{}", <()>::C);
-            println_old!("{}", <S1 as Tr>::C);
-            println_old!("{}", <S2 as Tr>::C);
-            println_old!("{}", <() as Tr>::C);
+            println!("{}", S1::C);
+            println!("{}", S2::C);
+            println!("{}", <S1>::C);
+            println!("{}", <S2>::C);
+            println!("{}", <()>::C);
+            println!("{}", <S1 as Tr>::C);
+            println!("{}", <S2 as Tr>::C);
+            println!("{}", <() as Tr>::C);
         }
         "#,
         "
@@ -1001,8 +1001,8 @@ fn trait_const_read_through_default_method() {
             const N: u32 = 2;
         }
         fn main() {
-            println_old!("{}", A.get());
-            println_old!("{}", B.get());
+            println!("{}", A.get());
+            println!("{}", B.get());
         }
         "#,
         "
@@ -1018,7 +1018,7 @@ fn trait_default_param_chain() {
         r#"
         trait Tr<A = Self, B = A> {
             fn a() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -1063,10 +1063,10 @@ fn call_through_trait_path() {
         }
 
         fn main() {
-            println_old!("{}", Greet::greet(&A));
-            println_old!("{}", Greet::greet(&B));
-            println_old!("{}", Greet::twice(&A));
-            println_old!("{}", core::clone::Clone::clone(&5u32));
+            println!("{}", Greet::greet(&A));
+            println!("{}", Greet::greet(&B));
+            println!("{}", Greet::twice(&A));
+            println!("{}", core::clone::Clone::clone(&5u32));
         }
         "#,
         "
@@ -1102,8 +1102,8 @@ fn trait_blanket_impl() {
         }
 
         fn main() {
-            println_old!("{}", S(3).f1());
-            println_old!("{}", S(3).f2());
+            println!("{}", S(3).f1());
+            println!("{}", S(3).f2());
         }
         "#,
         "
@@ -1205,7 +1205,7 @@ fn self_type_in_trait_const_default() {
         impl Tr for S {
         }
         fn main() {
-            println_old!("{}", S::C);
+            println!("{}", S::C);
         }
         "#,
         "1",
@@ -1224,7 +1224,7 @@ fn associated_type() {
             type T = u32;
         }
         fn f(x: <S as Tr>::T) {
-            println_old!("{}", x);
+            println!("{}", x);
         }
         fn main() {
             f(1);
@@ -1263,7 +1263,7 @@ fn path_primitive_associated_type() {
         r#"
         fn main() {
             let x = u32::clone(&1);
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -1280,7 +1280,7 @@ fn path_primitive_reexport_associated_type() {
 
         fn main() {
             let x = U::clone(&1);
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -1299,7 +1299,7 @@ fn blanket_impl_const() {
         impl<T> Tr for T {}
 
         fn main() {
-            println_old!("{}", <i32 as Tr>::C);
+            println!("{}", <i32 as Tr>::C);
         }
         "#,
         "
@@ -1324,7 +1324,7 @@ fn trait_with_two_associated_types() {
             fn f(&self) -> u64 { 7 }
         }
         fn main() {
-            println_old!("{}", S.f());
+            println!("{}", S.f());
         }
         "#,
         "7",
@@ -1345,8 +1345,8 @@ fn trait_with_two_generic_functions() {
             fn b<U>(x: U) -> U { x }
         }
         fn main() {
-            println_old!("{}", S::a(1));
-            println_old!("{}", S::b(2_u64));
+            println!("{}", S::a(1));
+            println!("{}", S::b(2_u64));
         }
         "#,
         "
@@ -1448,8 +1448,8 @@ fn generic_trait_impl_selected_by_argument() {
 
         fn main() {
             let s = S(1);
-            println_old!("{}", <S as Convert<u32>>::convert(&s));
-            println_old!("{}", <S as Convert<bool>>::convert(&s));
+            println!("{}", <S as Convert<u32>>::convert(&s));
+            println!("{}", <S as Convert<bool>>::convert(&s));
         }
         "#,
         "
@@ -1494,7 +1494,7 @@ fn supertrait_associated_type_through_self() {
 
         fn main() {
             let s = S(21u32);
-            println_old!("{}", s.twice());
+            println!("{}", s.twice());
         }
         "#,
         "21",
@@ -1531,7 +1531,7 @@ fn associated_type_projected_through_parameterized_self_type() {
         }
 
         fn main() {
-            println_old!("{}", first(&W(1u32)));
+            println!("{}", first(&W(1u32)));
         }
         "#,
         "7",
@@ -1560,7 +1560,7 @@ fn associated_type_projected_through_generic_impl() {
 
         fn main() {
             let s = S(5);
-            println_old!("{}", <S as Holder<u32>>::get(&s));
+            println!("{}", <S as Holder<u32>>::get(&s));
         }
         "#,
         "5",
@@ -1583,7 +1583,7 @@ fn trait_default_method_with_own_type_param() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get(5u32));
+            println!("{}", s.get(5u32));
         }
         "#,
         "5",
@@ -1610,7 +1610,7 @@ fn trait_default_method_with_own_type_param_overridden() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get(7u32));
+            println!("{}", s.get(7u32));
         }
         "#,
         "7",
@@ -1643,7 +1643,7 @@ fn trait_default_method_own_type_param_from_turbofish() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<u32>());
+            println!("{}", s.get::<u32>());
         }
         "#,
         "7",
@@ -1723,7 +1723,7 @@ fn trait_alias_bound() {
         }
 
         fn main() {
-            println_old!("{}", show(&Cell));
+            println!("{}", show(&Cell));
         }
         "#,
         "7",
@@ -1761,10 +1761,10 @@ fn trait_method_on_parameter_ignores_blanket_impls() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", core::cmp::max(2, 7));
-            println_old!("{}", core::cmp::min(2, 7));
+            println!("{}", core::cmp::max(2, 7));
+            println!("{}", core::cmp::min(2, 7));
             let a: usize = 3;
-            println_old!("{}", core::cmp::max(a, 1));
+            println!("{}", core::cmp::max(a, 1));
         }
         "#,
         "
@@ -1812,10 +1812,10 @@ fn qualified_trait_path_on_parameter_prefers_bound_over_blanket_impl() {
             <T as Tr>::f(x)
         }
         fn main() {
-            println_old!("{}", by_bound(&X));
-            println_old!("{}", by_bound(&Y));
-            println_old!("{}", by_pointer(&X));
-            println_old!("{}", by_blanket_impl(&Y));
+            println!("{}", by_bound(&X));
+            println!("{}", by_bound(&Y));
+            println!("{}", by_pointer(&X));
+            println!("{}", by_blanket_impl(&Y));
         }
         "#,
         "
@@ -1910,9 +1910,9 @@ fn trait_impl_infers_the_argument_type() {
 
         fn main() {
             let w: W<u8> = W::from(fresh());
-            println_old!("{}", w.0);
+            println!("{}", w.0);
             let v: W<bool> = W::from(fresh());
-            println_old!("{}", v.0);
+            println!("{}", v.0);
         }
         "#,
         "
@@ -1936,18 +1936,18 @@ fn associated_function_with_no_matching_trait_impl() {
         }
 
         fn main() {
-            println_old!("{}", S::from(true).0);
+            println!("{}", S::from(true).0);
         }
         "#,
         @r#"
     Error: trait `core::convert::From<bool>` is not implemented for struct `crate::S`
-            ╭─[ main.rs:10:24 ]
+            ╭─[ main.rs:10:20 ]
             │
-         10 │     println_old!("{}", S::from(true).0);
-            │                        ───┬───
-            │                           ╰───── trait not implemented
+         10 │     println!("{}", S::from(true).0);
+            │                    ───┬───
+            │                       ╰───── trait not implemented
             │
-            ├─[ main.rs:10:24 ]
+            ├─[ main.rs:10:20 ]
             │
           3 │ impl From<u32> for S {
             │ ──┬─
@@ -1999,20 +1999,20 @@ fn associated_function_from_two_traits_is_ambiguous() {
         }
 
         fn main() {
-            println_old!("{}", S::pick(1).0);
+            println!("{}", S::pick(1).0);
         }
         "#,
         @r#"
     Error: cannot find `pick` in `crate::S`
-        ╭─[ main.rs:24:27 ]
+        ╭─[ main.rs:24:23 ]
         │
-     24 │     println_old!("{}", S::pick(1).0);
-        │                           ──┬─
-        │                             ╰─── not found
-        │                             │
-        │                             ╰─── multiple items with the same name are available
+     24 │     println!("{}", S::pick(1).0);
+        │                       ──┬─
+        │                         ╰─── not found
+        │                         │
+        │                         ╰─── multiple items with the same name are available
         │
-        ├─[ main.rs:24:27 ]
+        ├─[ main.rs:24:23 ]
         │
      12 │     fn pick(x: u32) -> S {
         │        ──┬─
@@ -2046,7 +2046,7 @@ fn trait_default_method_on_generic_impl() {
         }
 
         fn main() {
-            println_old!("{}", S(1).get_twice());
+            println!("{}", S(1).get_twice());
         }
         "#,
         "10",
@@ -2077,7 +2077,7 @@ fn trait_default_method_on_generic_impl_through_type_param() {
         }
 
         fn main() {
-            println_old!("{}", call(&S(1)));
+            println!("{}", call(&S(1)));
         }
         "#,
         "10",
@@ -2107,7 +2107,7 @@ fn trait_default_method_on_generic_impl_overridden() {
         }
 
         fn main() {
-            println_old!("{}", S(1).get_twice());
+            println!("{}", S(1).get_twice());
         }
         "#,
         "99",
@@ -2134,7 +2134,7 @@ fn trait_default_method_on_const_generic_impl() {
         }
 
         fn main() {
-            println_old!("{}", Arr::<3>.twice());
+            println!("{}", Arr::<3>.twice());
         }
         "#,
         "6",
@@ -2181,8 +2181,8 @@ fn trait_default_methods_with_mutual_bounds_on_generic_impls() {
 
         fn main() {
             let s = S(0);
-            println_old!("{}", s.via_b());
-            println_old!("{}", s.via_a());
+            println!("{}", s.via_b());
+            println!("{}", s.via_a());
         }
         "#,
         "
@@ -2235,7 +2235,7 @@ fn trait_param_inferred_from_impl() {
         fn main() {
             let mut v = V(1_u32);
             let x = 1_u32;
-            println_old!("{}", v.extend_from(&x));
+            println!("{}", v.extend_from(&x));
         }
         "#,
         "
@@ -2279,7 +2279,7 @@ fn overlapping_impls_choose_most_specific() {
         }
 
         fn main() {
-            println_old!("{}", V(1_u32).call());
+            println!("{}", V(1_u32).call());
         }
         "#,
         "
@@ -2300,7 +2300,7 @@ fn fn_param_inferred_from_associated_type_bound() {
 
         fn main() {
             let a = [1_u32, 2, 3];
-            println_old!("{}", first(a.iter()));
+            println!("{}", first(a.iter()));
         }
         "#,
         "
@@ -2326,7 +2326,7 @@ fn impl_param_inferred_from_associated_type_bound() {
 
         fn main() {
             let a = [1_u32, 2, 3];
-            println_old!("{}", count(a.iter()));
+            println!("{}", count(a.iter()));
         }
         "#,
         "
@@ -2364,7 +2364,7 @@ fn trait_impl_calls_method_of_other_instance() {
         }
 
         fn main() {
-            println_old!("{}", V(1).spec(1_u8));
+            println!("{}", V(1).spec(1_u8));
         }
         "#,
         "
@@ -2402,7 +2402,7 @@ fn overlapping_impls_without_default_conflict() {
         }
 
         fn main() {
-            println_old!("{}", call(&V(1_u32)));
+            println!("{}", call(&V(1_u32)));
         }
         "#,
         @"
@@ -2449,7 +2449,7 @@ fn overlapping_impls_without_most_specific_conflict() {
         }
 
         fn main() {
-            println_old!("{}", call(&V(1_u32)));
+            println!("{}", call(&V(1_u32)));
         }
         "#,
         @"
@@ -2494,7 +2494,7 @@ fn sized_impl_specializes_unsized_one() {
         }
 
         fn main() {
-            println_old!("{}", (&1_u32).spec());
+            println!("{}", (&1_u32).spec());
         }
         "#,
         "

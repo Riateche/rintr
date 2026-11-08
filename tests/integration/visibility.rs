@@ -258,7 +258,7 @@ fn visibility_private() {
             &r#"
                 mod a {
                     $visfn func() {
-                        println_old!("{}", 1);
+                        println!("{}", 1);
                     }
                     pub fn test1() {
                         func();
@@ -309,7 +309,7 @@ fn private_not_available_outside_two_modules() {
         mod a {
             pub mod b {
                 $visfn func() {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
             }
         }
@@ -384,7 +384,7 @@ fn private_not_available_outside_module() {
         }
         pub mod b {
             fn func() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
 
         }
@@ -452,7 +452,7 @@ fn private_not_importable_outside_module() {
         use b::func;
         pub mod b {
             fn func() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
 
         }
@@ -506,7 +506,7 @@ fn private_not_importable_outside_two_modules() {
     mod a {
         pub mod b {
             fn func() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
 
         }
@@ -562,7 +562,7 @@ fn private_not_available_in_another_crate() {
     let dep = r#"
         pub mod m {
             fn item() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         "#;
@@ -601,7 +601,7 @@ fn pub_crate_visible_within_crate() {
         r#"
         mod m {
             pub(crate) fn item() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
             pub fn from_same() {
                 item();
@@ -638,7 +638,7 @@ fn pub_crate_not_available_in_another_crate() {
     let dep = r#"
         pub mod m {
             pub(crate) fn item() {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         "#;
@@ -682,7 +682,7 @@ fn pub_super_visible_in_super_and_descendants() {
         mod a {
             pub mod b {
                 pub(super) fn item() {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
                 pub fn from_same() {
                     item();
@@ -729,7 +729,7 @@ fn pub_super_on_impl_item_visible_in_super() {
                 pub struct S;
                 impl S {
                     pub(super) fn item(&self) {
-                        println_old!("{}", 1);
+                        println!("{}", 1);
                     }
                 }
             }
@@ -754,7 +754,7 @@ fn pub_super_on_impl_item_not_visible_above_super() {
                 pub struct S;
                 impl S {
                     pub(super) fn item(&self) {
-                        println_old!("{}", 1);
+                        println!("{}", 1);
                     }
                 }
             }
@@ -794,7 +794,7 @@ fn pub_super_not_visible_above_super() {
         mod a {
             pub mod b {
                 pub(super) fn item() {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
             }
         }
@@ -826,7 +826,7 @@ fn pub_super_not_available_in_another_crate() {
         pub mod a {
             pub mod b {
                 pub(super) fn item() {
-                    println_old!("{}", 1);
+                    println!("{}", 1);
                 }
             }
         }
@@ -874,7 +874,7 @@ fn pub_in_module_visible_in_module_and_descendants() {
             pub mod b {
                 pub mod c {
                     pub(in crate::a) fn item() {
-                        println_old!("{}", 1);
+                        println!("{}", 1);
                     }
                     pub fn from_same() {
                         item();
@@ -919,7 +919,7 @@ fn pub_in_module_not_visible_above_module() {
             pub mod b {
                 pub mod c {
                     pub(in crate::a) fn item() {
-                        println_old!("{}", 1);
+                        println!("{}", 1);
                     }
                 }
             }
@@ -953,7 +953,7 @@ fn pub_in_module_not_available_in_another_crate() {
             pub mod b {
                 pub mod c {
                     pub(in crate::a) fn item() {
-                        println_old!("{}", 1);
+                        println!("{}", 1);
                     }
                 }
             }
@@ -1028,7 +1028,7 @@ fn private_field_accessible_inside_module() {
 
         fn main() {
             let s = m::make();
-            println_old!("{}", m::read(&s));
+            println!("{}", m::read(&s));
         }
         "#,
         "

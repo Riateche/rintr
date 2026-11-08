@@ -11,7 +11,7 @@ fn inherent_impl_in_fn_body() {
                     self.0
                 }
             }
-            println_old!("{}", Local(5).get());
+            println!("{}", Local(5).get());
         }
         "#,
         "5",
@@ -33,7 +33,7 @@ fn trait_impl_in_fn_body() {
                     self.0 * 2
                 }
             }
-            println_old!("{}", Local(5).speak());
+            println!("{}", Local(5).speak());
         }
         "#,
         "10",
@@ -65,8 +65,8 @@ fn impl_in_uncalled_fn_is_registered() {
         }
 
         fn main() {
-            println_old!("{}", Dog.speak());
-            println_old!("{}", Dog.bark());
+            println!("{}", Dog.speak());
+            println!("{}", Dog.bark());
         }
         "#,
         "
@@ -88,7 +88,7 @@ fn self_type_in_fn_local_impl() {
                     Self(self.0 * 2)
                 }
             }
-            println_old!("{}", Outer(6).doubled().0);
+            println!("{}", Outer(6).doubled().0);
         }
         "#,
         "12",
@@ -113,8 +113,8 @@ fn generic_impl_in_fn_body_applies_everywhere() {
         }
 
         fn main() {
-            println_old!("{}", declare().inner());
-            println_old!("{}", Wrap("hi").inner());
+            println!("{}", declare().inner());
+            println!("{}", Wrap("hi").inner());
         }
         "#,
         "
@@ -137,7 +137,7 @@ fn impl_in_mod_in_fn_body() {
                     }
                 }
             }
-            println_old!("{}", inner::T(4).v());
+            println!("{}", inner::T(4).v());
         }
         "#,
         "5",
@@ -184,10 +184,10 @@ fn impl_in_block_loop_match_and_closure() {
                 }
             };
             f();
-            println_old!("{}", S.a());
-            println_old!("{}", S.b());
-            println_old!("{}", S.c());
-            println_old!("{}", S.d());
+            println!("{}", S.a());
+            println!("{}", S.b());
+            println!("{}", S.c());
+            println!("{}", S.d());
         }
         "#,
         "
@@ -232,8 +232,8 @@ fn impl_in_method_and_trait_default_bodies() {
         impl Tr for S {}
 
         fn main() {
-            println_old!("{}", S.outer());
-            println_old!("{}", S.def());
+            println!("{}", S.outer());
+            println!("{}", S.def());
         }
         "#,
         "
@@ -278,10 +278,10 @@ fn impl_in_const_and_static_initializers() {
         };
 
         fn main() {
-            println_old!("{}", S.from_anon_const());
-            println_old!("{}", S.from_const_init());
-            println_old!("{}", S.from_static_init());
-            println_old!("{}", C);
+            println!("{}", S.from_anon_const());
+            println!("{}", S.from_const_init());
+            println!("{}", S.from_static_init());
+            println!("{}", C);
         }
         "#,
         "
@@ -312,7 +312,7 @@ fn fn_local_type_satisfies_trait_bound() {
                     21
                 }
             }
-            println_old!("{}", show(Hidden));
+            println!("{}", show(Hidden));
         }
         "#,
         "21",
@@ -344,8 +344,8 @@ fn fn_local_type_shadows_module_level_one() {
                     2
                 }
             }
-            println_old!("{}", S.which());
-            println_old!("{}", outside());
+            println!("{}", S.which());
+            println!("{}", outside());
         }
         "#,
         "
@@ -378,7 +378,7 @@ fn fn_local_impl_is_private_to_its_module() {
         }
 
         fn main() {
-            println_old!("{}", m::use_it());
+            println!("{}", m::use_it());
         }
         "#,
         "31",
@@ -398,7 +398,7 @@ fn fn_local_item_shadows_outer_generic_param() {
                     self.0
                 }
             }
-            println_old!("{}", T(41).v());
+            println!("{}", T(41).v());
         }
 
         fn main() {
@@ -563,7 +563,7 @@ fn self_from_outer_impl() {
         }
 
         fn main() {
-            println_old!("{}", S::m());
+            println!("{}", S::m());
         }
         "#,
         @"

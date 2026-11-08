@@ -19,16 +19,16 @@ fn integer_bit_counting_and_reordering() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 255u8.count_ones());
-            println_old!("{}", 0x0f0fu16.count_zeros());
-            println_old!("{}", 1u32.leading_zeros());
-            println_old!("{}", 0u32.leading_zeros());
-            println_old!("{}", (-1i16).leading_zeros());
-            println_old!("{}", 8u32.trailing_zeros());
-            println_old!("{}", 1u128.leading_zeros());
-            println_old!("{}", 0x1234u16.swap_bytes());
-            println_old!("{}", 1u8.reverse_bits());
-            println_old!("{}", 0x12345678u32.swap_bytes());
+            println!("{}", 255u8.count_ones());
+            println!("{}", 0x0f0fu16.count_zeros());
+            println!("{}", 1u32.leading_zeros());
+            println!("{}", 0u32.leading_zeros());
+            println!("{}", (-1i16).leading_zeros());
+            println!("{}", 8u32.trailing_zeros());
+            println!("{}", 1u128.leading_zeros());
+            println!("{}", 0x1234u16.swap_bytes());
+            println!("{}", 1u8.reverse_bits());
+            println!("{}", 0x12345678u32.swap_bytes());
         }
         "#,
         "
@@ -53,16 +53,16 @@ fn ctlz_nonzero_with_zero() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
+            println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
         }
         "#,
         @r#"
     Error: undefined behavior: `ctlz_nonzero` called with zero
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
-       │                                 ──────────────────┬─────────────────
-       │                                                   ╰─────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
+       │                             ──────────────────┬─────────────────
+       │                                               ╰─────────────────── undefined behavior
     ───╯
     "#
     );
@@ -73,16 +73,16 @@ fn cttz_nonzero_with_zero() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
+            println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
         }
         "#,
         @r#"
     Error: undefined behavior: `cttz_nonzero` called with zero
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
-       │                                 ─────────────────┬─────────────────
-       │                                                  ╰─────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
+       │                             ─────────────────┬─────────────────
+       │                                              ╰─────────────────── undefined behavior
     ───╯
     "#
     );
@@ -124,14 +124,14 @@ fn overflow_reporting_arithmetic() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 200u8.overflowing_add(100).0);
-            println_old!("{}", 200u8.overflowing_add(100).1);
-            println_old!("{}", 100u8.overflowing_sub(200).0);
-            println_old!("{}", 100u8.overflowing_sub(200).1);
-            println_old!("{}", 16u8.overflowing_mul(16).0);
-            println_old!("{}", 0u8.checked_sub(1).is_none());
-            println_old!("{}", 1u8.checked_sub(1).is_some());
-            println_old!("{}", i64::MIN.overflowing_sub(1).1);
+            println!("{}", 200u8.overflowing_add(100).0);
+            println!("{}", 200u8.overflowing_add(100).1);
+            println!("{}", 100u8.overflowing_sub(200).0);
+            println!("{}", 100u8.overflowing_sub(200).1);
+            println!("{}", 16u8.overflowing_mul(16).0);
+            println!("{}", 0u8.checked_sub(1).is_none());
+            println!("{}", 1u8.checked_sub(1).is_some());
+            println!("{}", i64::MIN.overflowing_sub(1).1);
         }
         "#,
         "
@@ -154,13 +154,13 @@ fn shifts_and_rotates() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 1u8.rotate_left(1));
-            println_old!("{}", 0x80u8.rotate_right(1));
-            println_old!("{}", 0x12345678u32.rotate_left(8));
-            println_old!("{}", 1u32.unbounded_shl(3));
-            println_old!("{}", 1u32.unbounded_shl(32));
-            println_old!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 3u32) });
-            println_old!("{}", unsafe { core::intrinsics::unchecked_shr(16u8, 2u8) });
+            println!("{}", 1u8.rotate_left(1));
+            println!("{}", 0x80u8.rotate_right(1));
+            println!("{}", 0x12345678u32.rotate_left(8));
+            println!("{}", 1u32.unbounded_shl(3));
+            println!("{}", 1u32.unbounded_shl(32));
+            println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 3u32) });
+            println!("{}", unsafe { core::intrinsics::unchecked_shr(16u8, 2u8) });
         }
         "#,
         "
@@ -215,13 +215,13 @@ fn integer_three_way_compare() {
             }
         }
         fn main() {
-            println_old!("{}", describe(1.cmp(&2)));
-            println_old!("{}", describe(2.cmp(&2)));
-            println_old!("{}", describe(3.cmp(&2)));
-            println_old!("{}", describe((-1i8).cmp(&1)));
-            println_old!("{}", describe(u64::MAX.cmp(&0)));
-            println_old!("{}", 3.max(7));
-            println_old!("{}", 3u8.min(7));
+            println!("{}", describe(1.cmp(&2)));
+            println!("{}", describe(2.cmp(&2)));
+            println!("{}", describe(3.cmp(&2)));
+            println!("{}", describe((-1i8).cmp(&1)));
+            println!("{}", describe(u64::MAX.cmp(&0)));
+            println!("{}", 3.max(7));
+            println!("{}", 3u8.min(7));
         }
         "#,
         "
@@ -275,16 +275,16 @@ fn unchecked_add_overflow() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
+            println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
         }
         "#,
         @r#"
     Error: undefined behavior: overflow in `unchecked_add`
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
-       │                                 ────────────────────┬────────────────────
-       │                                                     ╰────────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
+       │                             ────────────────────┬────────────────────
+       │                                                 ╰────────────────────── undefined behavior
     ───╯
     "#
     );
@@ -295,16 +295,16 @@ fn unchecked_div_by_zero() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
+            println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
         }
         "#,
         @r#"
     Error: undefined behavior: division by zero or overflow in `unchecked_div`
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
-       │                                 ────────────────────┬───────────────────
-       │                                                     ╰───────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
+       │                             ────────────────────┬───────────────────
+       │                                                 ╰───────────────────── undefined behavior
     ───╯
     "#
     );
@@ -315,16 +315,16 @@ fn unchecked_shl_out_of_range() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
+            println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
         }
         "#,
         @r#"
     Error: undefined behavior: shift amount out of range in `unchecked_shl`
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
-       │                                 ──────────────────────┬─────────────────────
-       │                                                       ╰─────────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
+       │                             ──────────────────────┬─────────────────────
+       │                                                   ╰─────────────────────── undefined behavior
     ───╯
     "#
     );
@@ -337,16 +337,16 @@ fn exact_div_with_a_remainder() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
+            println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
         }
         "#,
         @r#"
     Error: undefined behavior: inexact division in `exact_div`: 7 is not a multiple of 2
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
-       │                                 ──────────────────┬─────────────────
-       │                                                   ╰─────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
+       │                             ──────────────────┬─────────────────
+       │                                               ╰─────────────────── undefined behavior
     ───╯
     "#
     );
@@ -363,11 +363,11 @@ fn pointer_offset_scales_by_the_pointee_size() {
             let values = [10u32, 20, 30];
             let first = &values[0] as *const u32;
             unsafe {
-                println_old!("{}", *first.add(1));
-                println_old!("{}", *first.add(2));
-                println_old!("{}", *first.offset(2));
-                println_old!("{}", *first.add(2).sub(1));
-                println_old!("{}", first.add(1) as usize - first as usize);
+                println!("{}", *first.add(1));
+                println!("{}", *first.add(2));
+                println!("{}", *first.offset(2));
+                println!("{}", *first.add(2).sub(1));
+                println!("{}", first.add(1) as usize - first as usize);
             }
         }
         "#,
@@ -394,8 +394,8 @@ fn pointer_offset_uses_the_layout_stride() {
             let values = [Pair { a: 1, b: 2 }, Pair { a: 3, b: 4 }];
             let first = &values[0] as *const Pair;
             unsafe {
-                println_old!("{}", first.add(1) as usize - first as usize);
-                println_old!("{}", (*first.add(1)).a);
+                println!("{}", first.add(1) as usize - first as usize);
+                println!("{}", (*first.add(1)).a);
             }
         }
         "#,
@@ -416,7 +416,7 @@ fn pointer_offset_with_a_zero_sized_pointee() {
             let value = Nothing;
             let pointer = &value as *const Nothing;
             unsafe {
-                println_old!("{}", pointer.add(7) as usize == pointer as usize);
+                println!("{}", pointer.add(7) as usize == pointer as usize);
             }
         }
         "#,
@@ -457,12 +457,12 @@ fn size_and_align_of_val() {
         fn main() {
             let values = [1u32, 2, 3];
             let slice: &[u32] = &values;
-            println_old!("{}", core::mem::size_of_val(&5i32));
-            println_old!("{}", core::mem::size_of_val("abcd"));
-            println_old!("{}", core::mem::size_of_val(slice));
-            println_old!("{}", core::mem::size_of_val(&values));
-            println_old!("{}", core::mem::align_of_val(&5i32));
-            println_old!("{}", core::mem::align_of_val(slice));
+            println!("{}", core::mem::size_of_val(&5i32));
+            println!("{}", core::mem::size_of_val("abcd"));
+            println!("{}", core::mem::size_of_val(slice));
+            println!("{}", core::mem::size_of_val(&values));
+            println!("{}", core::mem::align_of_val(&5i32));
+            println!("{}", core::mem::align_of_val(slice));
         }
         "#,
         "
@@ -491,11 +491,11 @@ fn needs_drop_follows_the_drop_glue() {
             inner: Droppy,
         }
         fn main() {
-            println_old!("{}", core::mem::needs_drop::<u32>());
-            println_old!("{}", core::mem::needs_drop::<Plain>());
-            println_old!("{}", core::mem::needs_drop::<Droppy>());
-            println_old!("{}", core::mem::needs_drop::<Holder>());
-            println_old!("{}", core::mem::needs_drop::<[Droppy; 2]>());
+            println!("{}", core::mem::needs_drop::<u32>());
+            println!("{}", core::mem::needs_drop::<Plain>());
+            println!("{}", core::mem::needs_drop::<Droppy>());
+            println!("{}", core::mem::needs_drop::<Holder>());
+            println!("{}", core::mem::needs_drop::<[Droppy; 2]>());
         }
         "#,
         "
@@ -515,9 +515,9 @@ fn enum_variant_count() {
         enum Three { A, B, C }
         enum Empty {}
         fn main() {
-            println_old!("{}", core::mem::variant_count::<Three>());
-            println_old!("{}", core::mem::variant_count::<Empty>());
-            println_old!("{}", core::mem::variant_count::<core::cmp::Ordering>());
+            println!("{}", core::mem::variant_count::<Three>());
+            println!("{}", core::mem::variant_count::<Empty>());
+            println!("{}", core::mem::variant_count::<core::cmp::Ordering>());
         }
         "#,
         "
@@ -533,7 +533,7 @@ fn variant_count_of_a_non_enum() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", core::mem::variant_count::<u32>());
+            println!("{}", core::mem::variant_count::<u32>());
         }
         "#,
         @"
@@ -559,12 +559,12 @@ fn field_offsets() {
         struct S { a: u8, b: u32, c: u8 }
         enum E { A(u8), B(u32, u32) }
         fn main() {
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 0));
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 1));
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 2));
-            println_old!("{}", core::mem::size_of::<E>());
-            println_old!("{}", core::intrinsics::offset_of::<E>(1, 0));
-            println_old!("{}", core::intrinsics::offset_of::<E>(1, 1));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 0));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", core::mem::size_of::<E>());
+            println!("{}", core::intrinsics::offset_of::<E>(1, 0));
+            println!("{}", core::intrinsics::offset_of::<E>(1, 1));
         }
         "#,
         "
@@ -585,12 +585,12 @@ fn type_names() {
         r#"
         struct Wrapper<T>(T);
         fn main() {
-            println_old!("{}", core::any::type_name::<u32>());
-            println_old!("{}", core::any::type_name::<&[u8]>());
-            println_old!("{}", core::any::type_name::<(u8, bool)>());
-            println_old!("{}", core::any::type_name::<str>());
-            println_old!("{}", core::any::type_name::<Wrapper<u8>>());
-            println_old!("{}", core::any::type_name::<u32>().len());
+            println!("{}", core::any::type_name::<u32>());
+            println!("{}", core::any::type_name::<&[u8]>());
+            println!("{}", core::any::type_name::<(u8, bool)>());
+            println!("{}", core::any::type_name::<str>());
+            println!("{}", core::any::type_name::<Wrapper<u8>>());
+            println!("{}", core::any::type_name::<u32>().len());
         }
         "#,
         "
@@ -609,8 +609,8 @@ fn black_box_is_the_identity() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", core::hint::black_box(5));
-            println_old!("{}", core::hint::black_box((1u8, 2u8)).1);
+            println!("{}", core::hint::black_box(5));
+            println!("{}", core::hint::black_box((1u8, 2u8)).1);
         }
         "#,
         "
@@ -630,14 +630,14 @@ fn forget_does_not_drop() {
         struct Loud(u8);
         impl Drop for Loud {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
         fn eaten<T>(_value: T) {}
         fn main() {
             core::intrinsics::forget(Loud(1));
             eaten(Loud(2));
-            println_old!("{}", 3);
+            println!("{}", 3);
         }
         "#,
         "
@@ -706,20 +706,20 @@ fn bulk_copy_and_fill() {
                     3,
                 );
             }
-            println_old!("{}", destination[0]);
-            println_old!("{}", destination[2]);
-            println_old!("{}", destination[3]);
+            println!("{}", destination[0]);
+            println!("{}", destination[2]);
+            println!("{}", destination[3]);
 
             let mut values = [1u32, 2, 3];
             unsafe {
                 core::ptr::write_bytes(&mut values[0] as *mut u32, 0, 2);
             }
-            println_old!("{}", values[0]);
-            println_old!("{}", values[2]);
+            println!("{}", values[0]);
+            println!("{}", values[2]);
 
             let mut copied = [0u8; 4];
             copied.copy_from_slice(&source);
-            println_old!("{}", copied[3]);
+            println!("{}", copied[3]);
         }
         "#,
         "
@@ -745,10 +745,10 @@ fn overlapping_copy_shifts_correctly() {
             unsafe {
                 core::ptr::copy(first, first.add(1), 4);
             }
-            println_old!("{}", values[0]);
-            println_old!("{}", values[1]);
-            println_old!("{}", values[2]);
-            println_old!("{}", values[4]);
+            println!("{}", values[0]);
+            println!("{}", values[1]);
+            println!("{}", values[2]);
+            println!("{}", values[4]);
         }
         "#,
         "
@@ -768,11 +768,11 @@ fn read_and_write_through_a_pointer() {
             let mut value = 7u32;
             let pointer = &mut value as *mut u32;
             unsafe {
-                println_old!("{}", core::ptr::read(pointer));
+                println!("{}", core::ptr::read(pointer));
                 core::ptr::write(pointer, 9);
-                println_old!("{}", core::ptr::read(pointer));
+                println!("{}", core::ptr::read(pointer));
             }
-            println_old!("{}", value);
+            println!("{}", value);
         }
         "#,
         "
@@ -852,13 +852,13 @@ fn volatile_access_is_plain_access() {
                     &source[0] as *const u8,
                     3,
                 );
-                println_old!("{}", destination[2]);
+                println!("{}", destination[2]);
 
                 let mut value = 0u32;
                 core::intrinsics::volatile_store(&mut value as *mut u32, 5);
-                println_old!("{}", core::intrinsics::volatile_load(&value as *const u32));
+                println!("{}", core::intrinsics::volatile_load(&value as *const u32));
                 core::intrinsics::volatile_set_memory(&mut value as *mut u32, 0, 1);
-                println_old!("{}", value);
+                println!("{}", value);
             }
         }
         "#,
@@ -914,9 +914,9 @@ fn raw_eq_compares_whole_values() {
             let same = Pair { a: 1, b: 2 };
             let different = Pair { a: 1, b: 3 };
             unsafe {
-                println_old!("{}", core::intrinsics::raw_eq(&x, &same));
-                println_old!("{}", core::intrinsics::raw_eq(&x, &different));
-                println_old!("{}", core::intrinsics::raw_eq(&x, &x));
+                println!("{}", core::intrinsics::raw_eq(&x, &same));
+                println!("{}", core::intrinsics::raw_eq(&x, &different));
+                println!("{}", core::intrinsics::raw_eq(&x, &x));
             }
         }
         "#,
@@ -993,11 +993,11 @@ fn wrapping_pointer_arithmetic() {
             let values = [1u32, 2, 3];
             let base = &values[0] as *const u32;
             let moved = base.wrapping_add(2);
-            println_old!("{}", moved as usize - base as usize);
-            println_old!("{}", unsafe { *moved });
-            println_old!("{}", moved.wrapping_sub(2) as usize == base as usize);
-            println_old!("{}", base.wrapping_offset(1) as usize - base as usize);
-            println_old!("{}", base.wrapping_add(1).wrapping_offset(-1) as usize == base as usize);
+            println!("{}", moved as usize - base as usize);
+            println!("{}", unsafe { *moved });
+            println!("{}", moved.wrapping_sub(2) as usize == base as usize);
+            println!("{}", base.wrapping_offset(1) as usize - base as usize);
+            println!("{}", base.wrapping_add(1).wrapping_offset(-1) as usize == base as usize);
         }
         "#,
         "
@@ -1128,8 +1128,8 @@ fn pointer_masking() {
         fn main() {
             let value = 0u32;
             let pointer = &value as *const u32;
-            println_old!("{}", core::intrinsics::ptr_mask(pointer, usize::MAX) as usize == pointer as usize);
-            println_old!("{}", core::intrinsics::ptr_mask(pointer, 0) as usize);
+            println!("{}", core::intrinsics::ptr_mask(pointer, usize::MAX) as usize == pointer as usize);
+            println!("{}", core::intrinsics::ptr_mask(pointer, 0) as usize);
         }
         "#,
         "
@@ -1156,10 +1156,10 @@ fn slice_element_pointer() {
             let values = [10u32, 20, 30];
             let slice: &[u32] = &values;
             unsafe {
-                println_old!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 0));
-                println_old!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 2));
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 0));
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 2));
                 let second: &u32 = slice_get_unchecked::<&u32, &[u32], u32>(slice, 1);
-                println_old!("{}", *second);
+                println!("{}", *second);
             }
         }
         "#,
@@ -1182,17 +1182,17 @@ fn slice_element_pointer_out_of_range() {
             let values = [10u32, 20, 30];
             let slice: &[u32] = &values;
             unsafe {
-                println_old!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
             }
         }
         "#,
         @r#"
     Error: undefined behavior: `slice_get_unchecked` was given index 7 for a slice of length 3
-       ╭─[ main.rs:6:29 ]
+       ╭─[ main.rs:6:25 ]
        │
-     6 │         println_old!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
-       │                             ───────────────────────────────┬──────────────────────────────
-       │                                                            ╰──────────────────────────────── undefined behavior
+     6 │         println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
+       │                         ───────────────────────────────┬──────────────────────────────
+       │                                                        ╰──────────────────────────────── undefined behavior
     ───╯
     "#
     );
@@ -1207,7 +1207,7 @@ fn slice_element_pointer_out_of_range() {
 fn overflow_checks_reports_the_configuration() {
     let code = r#"
         fn main() {
-            println_old!("{}", core::intrinsics::overflow_checks());
+            println!("{}", core::intrinsics::overflow_checks());
         }
         "#;
     for enabled in [true, false] {
@@ -1225,16 +1225,16 @@ fn mem_replace_swap_take() {
         r#"
         fn main() {
             let mut x = 5u32;
-            println_old!("{}", core::mem::replace(&mut x, 6));
-            println_old!("{}", x);
+            println!("{}", core::mem::replace(&mut x, 6));
+            println!("{}", x);
             let mut p = 1u8;
             let mut q = 2u8;
             core::mem::swap(&mut p, &mut q);
-            println_old!("{}", p);
-            println_old!("{}", q);
+            println!("{}", p);
+            println!("{}", q);
             let mut t = 3u16;
-            println_old!("{}", core::mem::take(&mut t));
-            println_old!("{}", t);
+            println!("{}", core::mem::take(&mut t));
+            println!("{}", t);
         }
         "#,
         "

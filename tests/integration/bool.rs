@@ -10,7 +10,7 @@ fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {
             let a = {arg1};
             let b = {arg2};
             let c = a {op} b;
-            println_old!("{{}}", c);
+            println!("{{}}", c);
         }}
         "#
     )
@@ -70,7 +70,7 @@ fn boolean_eq_method() {
             let a = true;
             let b = true;
             assert_eq!(a.eq(&b), true);
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "1",
@@ -129,7 +129,7 @@ fn bool_negate() {
         r#"
         fn main() {
             let a = false;
-            println_old!("{}", !a);
+            println!("{}", !a);
         }
         "#,
         "true",
@@ -143,7 +143,7 @@ fn compound_assign_program(arg1: &str, op: &str, arg2: &str) -> String {
             let mut a = {arg1};
             let b = {arg2};
             a {op} b;
-            println_old!("{{}}", a);
+            println!("{{}}", a);
         }}
         "#
     )

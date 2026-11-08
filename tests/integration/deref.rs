@@ -26,7 +26,7 @@ fn explicit_deref_method_call() {
 
         fn main() {
             let b = MyBox { value: 5 };
-            println_old!("{}", *b.deref());
+            println!("{}", *b.deref());
         }
         "#,
         "5",
@@ -54,7 +54,7 @@ fn explicit_deref_method_call_with_associated_return_type() {
             // The annotation is needed because a generic struct literal does not yet
             // infer its parameter from the field value.
             let b: MyBox<i64> = MyBox { value: 5 };
-            println_old!("{}", *b.deref());
+            println!("{}", *b.deref());
         }
         "#,
         "5",
@@ -81,10 +81,10 @@ fn deref_operator_reads_through_custom_impl() {
         fn main() {
             let b = MyBox { value: 5 };
             let x = *b;
-            println_old!("{}", x);
-            println_old!("{}", *b);
+            println!("{}", x);
+            println!("{}", *b);
             let ref1 = &b;
-            println_old!("{}", **ref1);
+            println!("{}", **ref1);
         }
         "#,
         "
@@ -115,8 +115,8 @@ fn deref_operator_on_generic_box() {
         fn main() {
             let a: MyBox<i32> = MyBox { value: 5 };
             let b: MyBox<u64> = MyBox { value: 700 };
-            println_old!("{}", *a);
-            println_old!("{}", *b);
+            println!("{}", *a);
+            println!("{}", *b);
         }
         "#,
         "
@@ -146,7 +146,7 @@ fn deref_assign_with_type_annotation() {
         fn main() {
             let b = MyBox { value: 5 };
             let x: i64 = *b;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "5",
@@ -231,7 +231,7 @@ fn double_deref_operator() {
 
         fn main() {
             let outer = Outer { value: Inner { value: 5 } };
-            println_old!("{}", **outer);
+            println!("{}", **outer);
         }
         "#,
         "5",
@@ -284,8 +284,8 @@ fn deref_mut_assignment() {
         fn main() {
             let mut b = MyBox { value: 5 };
             *b = 7;
-            println_old!("{}", *b);
-            println_old!("{}", b.value);
+            println!("{}", *b);
+            println!("{}", b.value);
         }
         "#,
         "
@@ -323,7 +323,7 @@ fn deref_mut_through_mutable_reference() {
                 let r = &mut *b;
                 *r = 9;
             }
-            println_old!("{}", b.value);
+            println!("{}", b.value);
         }
         "#,
         "9",
@@ -401,8 +401,8 @@ fn deref_mut_survives_generic_substitution() {
             let mut b: MyBox<u64> = MyBox { value: 2 };
             replace(&mut a, 10);
             replace(&mut b, 20);
-            println_old!("{}", a.value);
-            println_old!("{}", b.value);
+            println!("{}", a.value);
+            println!("{}", b.value);
         }
         "#,
         "
@@ -450,10 +450,10 @@ fn method_call_through_deref() {
 
         fn main() {
             let mut b = MyBox { inner: Inner { value: 5 } };
-            println_old!("{}", b.get());
+            println!("{}", b.get());
             b.set(9);
-            println_old!("{}", b.get());
-            println_old!("{}", b.inner.value);
+            println!("{}", b.get());
+            println!("{}", b.inner.value);
         }
         "#,
         "
@@ -508,7 +508,7 @@ fn method_call_through_two_deref_steps() {
                     inner: Inner { value: 7 },
                 },
             };
-            println_old!("{}", outer.get());
+            println!("{}", outer.get());
         }
         "#,
         "7",
@@ -659,10 +659,10 @@ fn field_access_through_deref() {
 
         fn main() {
             let mut b = MyBox { inner: Inner { value: 5 } };
-            println_old!("{}", b.value);
+            println!("{}", b.value);
             b.value = 8;
-            println_old!("{}", b.value);
-            println_old!("{}", b.inner.value);
+            println!("{}", b.value);
+            println!("{}", b.inner.value);
         }
         "#,
         "
@@ -701,8 +701,8 @@ fn field_on_smart_pointer_shadows_field_on_target() {
                 inner: Inner { value: 2 },
             };
             // `MyBox` has its own `value`, so no deref step is taken.
-            println_old!("{}", b.value);
-            println_old!("{}", b.inner.value);
+            println!("{}", b.value);
+            println!("{}", b.inner.value);
         }
         "#,
         "
@@ -750,7 +750,7 @@ fn field_access_through_two_deref_steps() {
                     inner: Inner { value: 7 },
                 },
             };
-            println_old!("{}", outer.value);
+            println!("{}", outer.value);
         }
         "#,
         "7",
@@ -841,8 +841,8 @@ fn mutable_field_access_through_deref_survives_generic_substitution() {
             };
             bump(&mut a);
             bump(&mut b);
-            println_old!("{}", a.inner.value);
-            println_old!("{}", b.inner.value);
+            println!("{}", a.inner.value);
+            println!("{}", b.inner.value);
         }
         "#,
         "
@@ -870,7 +870,7 @@ fn deref_coercion_in_function_argument() {
         }
 
         fn show(value: &i32) {
-            println_old!("{}", *value);
+            println!("{}", *value);
         }
 
         fn main() {
@@ -909,10 +909,10 @@ fn deref_coercion_in_let_ascription() {
         fn main() {
             let mut b = MyBox { value: 5 };
             let r: &i32 = &b;
-            println_old!("{}", *r);
+            println!("{}", *r);
             let m: &mut i32 = &mut b;
             *m = 9;
-            println_old!("{}", b.value);
+            println!("{}", b.value);
         }
         "#,
         "
@@ -952,7 +952,7 @@ fn mutable_deref_coercion_in_function_argument() {
         fn main() {
             let mut b = MyBox { value: 5 };
             bump(&mut b);
-            println_old!("{}", b.value);
+            println!("{}", b.value);
         }
         "#,
         "6",
@@ -988,7 +988,7 @@ fn deref_coercion_through_two_steps() {
         }
 
         fn show(value: &i32) {
-            println_old!("{}", *value);
+            println!("{}", *value);
         }
 
         fn main() {
@@ -1011,7 +1011,7 @@ fn no_deref_coercion_without_impl() {
         }
 
         fn show(value: &i32) {
-            println_old!("{}", *value);
+            println!("{}", *value);
         }
 
         fn main() {
@@ -1080,7 +1080,7 @@ fn deref_coercion_for_plain_ref() {
     assert_output(
         r#"
         fn show(value: &i32) {
-            println_old!("{}", *value);
+            println!("{}", *value);
         }
 
         fn main() {

@@ -20,12 +20,12 @@ fn wide_pointers_carry_a_length() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", core::mem::size_of::<&[u32]>());
-            println_old!("{}", core::mem::size_of::<&mut [u32]>());
-            println_old!("{}", core::mem::size_of::<*const [u32]>());
-            println_old!("{}", core::mem::size_of::<*mut [u32]>());
-            println_old!("{}", core::mem::size_of::<&[u32; 3]>());
-            println_old!("{}", core::mem::size_of::<&u32>());
+            println!("{}", core::mem::size_of::<&[u32]>());
+            println!("{}", core::mem::size_of::<&mut [u32]>());
+            println!("{}", core::mem::size_of::<*const [u32]>());
+            println!("{}", core::mem::size_of::<*mut [u32]>());
+            println!("{}", core::mem::size_of::<&[u32; 3]>());
+            println!("{}", core::mem::size_of::<&u32>());
         }
         "#,
         "
@@ -221,9 +221,9 @@ fn index_array() {
             let a = [10u32, 20, 30];
             let i = 1;
             let j: usize = 2;
-            println_old!("{}", a[0]);
-            println_old!("{}", a[i]);
-            println_old!("{}", a[j]);
+            println!("{}", a[0]);
+            println!("{}", a[i]);
+            println!("{}", a[j]);
         }
         "#,
         "
@@ -250,7 +250,7 @@ fn index_slice() {
 
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", sum(&a));
+            println!("{}", sum(&a));
         }
         "#,
         "60",
@@ -282,14 +282,14 @@ fn indexed_element_is_a_place() {
     assert_output(
         r#"
         fn show(x: &u32) {
-            println_old!("{}", *x);
+            println!("{}", *x);
         }
 
         fn main() {
             let a = [10u32, 20, 30];
             show(&a[1]);
             let n = [[1u32, 2], [3, 4]];
-            println_old!("{}", n[1][0]);
+            println!("{}", n[1][0]);
         }
         "#,
         "
@@ -306,7 +306,7 @@ fn index_out_of_bounds() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", a[5]);
+            println!("{}", a[5]);
         }
         "#,
         @"
@@ -327,7 +327,7 @@ fn slice_index_out_of_bounds() {
     assert_error!(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s[5]);
+            println!("{}", s[5]);
         }
 
         fn main() {
@@ -337,11 +337,11 @@ fn slice_index_out_of_bounds() {
         "#,
         @r#"
     Error: index out of bounds: the len is 3 but the index is 5
-       ╭─[ main.rs:2:24 ]
+       ╭─[ main.rs:2:20 ]
        │
-     2 │     println_old!("{}", s[5]);
-       │                        ──┬─
-       │                          ╰─── out of bounds
+     2 │     println!("{}", s[5]);
+       │                    ──┬─
+       │                      ╰─── out of bounds
     ───╯
     "#
     );
@@ -391,16 +391,16 @@ fn slice_has_no_size() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", core::mem::size_of::<[u32]>());
+            println!("{}", core::mem::size_of::<[u32]>());
         }
         "#,
         @r#"
     Error: the size for values of type `[u32]` cannot be known at compilation time
-            ╭─[ main.rs:2:42 ]
+            ╭─[ main.rs:2:38 ]
             │
-          2 │     println_old!("{}", core::mem::size_of::<[u32]>());
-            │                                          ────┬────
-            │                                              ╰────── doesn't have a size known at compile-time
+          2 │     println!("{}", core::mem::size_of::<[u32]>());
+            │                                      ────┬────
+            │                                          ╰────── doesn't have a size known at compile-time
             │
             ├─[ core.rs:999:9 ]
             │
@@ -588,7 +588,7 @@ fn unsizing_to_a_pointer_does_not_grant_mutability() {
         fn main() {
             let a = [1u8, 2, 3];
             let w: *mut [u8] = &a;
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -613,7 +613,7 @@ fn const_slice_pointer_does_not_regain_mutability() {
             let mut a = [1u8, 2, 3];
             let c: *const [u8; 3] = &mut a;
             let w: *mut [u8] = c;
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -638,7 +638,7 @@ fn unsizing_to_a_pointer_keeps_the_element_type() {
         fn main() {
             let a = [1u8, 2, 3];
             let w: *const [u16] = &a;
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -664,7 +664,7 @@ fn explicit_deref_of_array_is_rejected() {
         fn main() {
             let a = [1u32, 2, 3];
             let x = *a;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -872,7 +872,7 @@ fn generic_trait_impl_for_slice_is_found_by_method_call() {
         fn main() {
             let a = [1u8, 2u8];
             let s: &[u8] = &a;
-            println_old!("{}", s.count());
+            println!("{}", s.count());
         }
         "#,
         "2",
@@ -886,9 +886,9 @@ fn index_by_ranges() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s.len());
+            println!("{}", s.len());
             if s.len() > 0 {
-                println_old!("{}", s[0]);
+                println!("{}", s[0]);
             }
         }
 
@@ -940,10 +940,10 @@ fn mutable_subslice() {
             fill(&mut a[3..], 7);
             fill(&mut a[1..=1], 2);
             a[..][0] = 1;
-            println_old!("{}", a[0]);
-            println_old!("{}", a[1]);
-            println_old!("{}", a[2]);
-            println_old!("{}", a[4]);
+            println!("{}", a[0]);
+            println!("{}", a[1]);
+            println!("{}", a[2]);
+            println!("{}", a[4]);
         }
         "#,
         "
@@ -961,7 +961,7 @@ fn subslice_of_zero_sized_elements() {
         r#"
         fn main() {
             let a = [(), (), ()];
-            println_old!("{}", a[1..].len());
+            println!("{}", a[1..].len());
         }
         "#,
         "
@@ -985,9 +985,9 @@ fn index_by_remaining_ranges() {
         r#"
         fn main() {
             let a = [10u32, 20, 30, 40];
-            println_old!("{}", a[1..3].len());
-            println_old!("{}", a[..2].len());
-            println_old!("{}", a[..=2].len());
+            println!("{}", a[1..3].len());
+            println!("{}", a[..2].len());
+            println!("{}", a[..=2].len());
         }
         "#,
         "

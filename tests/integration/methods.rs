@@ -12,7 +12,7 @@ fn normal_method_call() {
         }
 
         fn main() {
-            println_old!("{}", S.foo(2));
+            println!("{}", S.foo(2));
         }
         "#,
         "5",
@@ -31,7 +31,7 @@ fn fully_qualified_method_with_self() {
         }
 
         fn main() {
-            println_old!("{}", S::foo(S(1), 2));
+            println!("{}", S::foo(S(1), 2));
         }
         "#,
         "3",
@@ -83,16 +83,16 @@ fn not_enough_arguments() {
         }
 
         fn main() {
-            println_old!("{}", A::B.foo());
+            println!("{}", A::B.foo());
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 1, provided 0
-       ╭─[ main.rs:9:24 ]
+       ╭─[ main.rs:9:20 ]
        │
-     9 │     println_old!("{}", A::B.foo());
-       │                        ─────┬────
-       │                             ╰────── invalid number of arguments
+     9 │     println!("{}", A::B.foo());
+       │                    ─────┬────
+       │                         ╰────── invalid number of arguments
     ───╯
     "#
     );
@@ -215,7 +215,7 @@ fn method_called_on_wrong_self_type() {
         struct T;
         impl S {
             fn f(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         fn main() {
@@ -242,7 +242,7 @@ fn method_called_via_qself_on_wrong_self_type() {
         struct T;
         impl S {
             fn f(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         fn main() {
@@ -283,7 +283,7 @@ fn mutable_method_receiver_is_taken_by_reference() {
             let mut counter = Counter { value: 0 };
             counter.bump();
             counter.bump();
-            println_old!("{}", counter.get());
+            println!("{}", counter.get());
         }
         "#,
         "2",
@@ -311,7 +311,7 @@ fn mutable_method_receiver_from_trait() {
         fn main() {
             let mut counter = Counter { value: 5 };
             counter.bump();
-            println_old!("{}", counter.value);
+            println!("{}", counter.value);
         }
         "#,
         "6",
@@ -463,18 +463,18 @@ fn associated_const_from_failed_impl() {
         }
 
         fn main() {
-            println_old!("{}", S::LIMIT);
+            println!("{}", S::LIMIT);
         }
         "#,
         @r#"
     Error: cannot find `LIMIT` in `crate::S`
-       ╭─[ main.rs:8:27 ]
+       ╭─[ main.rs:8:23 ]
        │
-     8 │     println_old!("{}", S::LIMIT);
-       │                           ──┬──
-       │                             ╰──── not found
+     8 │     println!("{}", S::LIMIT);
+       │                       ──┬──
+       │                         ╰──── not found
        │
-       ├─[ main.rs:8:27 ]
+       ├─[ main.rs:8:23 ]
        │
      3 │ impl MissingA {
        │ ──┬─ ────┬───
@@ -498,7 +498,7 @@ fn associated_type_from_failed_impl() {
 
         fn main() {
             let x: S::Item = 1;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -548,19 +548,19 @@ fn method_on_pointer_to_primitive() {
         fn main() {
             let x = 5;
             let p: *const i32 = &x;
-            println_old!("{}", p.is_null());
+            println!("{}", p.is_null());
 
             let mut y = 7;
             let q: *mut i32 = &mut y;
-            println_old!("{}", q.is_null());
+            println!("{}", q.is_null());
 
             let s = S(1);
             let ps: *const S = &s;
-            println_old!("{}", ps.is_null());
+            println!("{}", ps.is_null());
 
             let c = core::cell::Cell::new(3);
             let pc: *const core::cell::Cell<i32> = &c;
-            println_old!("{}", pc.is_null());
+            println!("{}", pc.is_null());
         }
         "#,
         "
@@ -584,7 +584,7 @@ fn method_on_mutable_slice_skips_a_candidate_whose_bound_cannot_hold() {
         fn main() {
             let mut a = [10u32, 20, 30];
             let s: &mut [u32] = &mut a;
-            println_old!("{}", count(s));
+            println!("{}", count(s));
         }
         "#,
         "3",
@@ -630,9 +630,9 @@ fn method_taking_self_by_value_called_through_a_reference() {
         fn main() {
             let point = Point { x: 2, y: 3 };
             let reference = &point;
-            println_old!("{}", reference.sum());
-            println_old!("{}", (&&point).sum());
-            println_old!("{}", (&21u32).doubled());
+            println!("{}", reference.sum());
+            println!("{}", (&&point).sum());
+            println!("{}", (&21u32).doubled());
         }
         "#,
         "

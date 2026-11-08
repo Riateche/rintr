@@ -29,8 +29,8 @@ fn escaped_braces_are_unescaped() {
         r#"
         fn main() {
             let string = alloc::fmt::format(format_args!("a{{b}}c"));
-            println_old!("{}", string.len());
-            println_old!("{}", string.as_str());
+            println!("{}", string.len());
+            println!("{}", string.as_str());
         }
         "#,
         "
@@ -116,7 +116,7 @@ fn a_placeholder_template_can_be_walked() {
         r#"
         fn main() {
             let x: u32 = 1;
-            println_old!("{}", format_args!("abc{}def", x).estimated_capacity());
+            println!("{}", format_args!("abc{}def", x).estimated_capacity());
         }
         "#,
         "12",
@@ -485,11 +485,11 @@ fn literal_only_arguments_are_a_string() {
     assert_output(
         r#"
         fn is_literal(args: core::fmt::Arguments) {
-            println_old!("{}", args.as_str().is_some());
+            println!("{}", args.as_str().is_some());
         }
 
         fn text(args: core::fmt::Arguments) {
-            println_old!("{}", args.as_str().unwrap());
+            println!("{}", args.as_str().unwrap());
         }
 
         fn main() {
@@ -546,7 +546,7 @@ fn manual_debug_impl() {
         fn main() {
             let x = X { a: 2, b: true };
             let s = alloc::fmt::format(format_args!("{:?}", x));
-            println_old!("{}", s.as_str());
+            println!("{}", s.as_str());
 
         }
         "#,

@@ -14,7 +14,7 @@ fn if_expression() {
             } else {
                 2
             };
-            println_old!("{}", r);
+            println!("{}", r);
         }
         "#,
         "1",
@@ -32,7 +32,7 @@ fn if_expression2() {
             } else {
                 2
             };
-            println_old!("{}", r);
+            println!("{}", r);
         }
         "#,
         "2",
@@ -50,7 +50,7 @@ fn if_expression_condition_type_mismatch() {
             } else {
                 2
             };
-            println_old!("{}", r);
+            println!("{}", r);
         }
         "#,
         @"
@@ -73,7 +73,7 @@ fn if_expression_disallows_non_unit_value_without_else() {
             let r = if a {
                 1
             };
-            println_old!("{}", r);
+            println!("{}", r);
         }
         "#,
         @"
@@ -101,7 +101,7 @@ fn if_else_if_else() {
             } else {
                 3
             };
-            println_old!("{}", r);
+            println!("{}", r);
         }
         "#,
         "3",
@@ -113,7 +113,7 @@ const OVERFLOW_ADD: &str = r#"
         let a = 0xFFFFFFFF_u32;
         let b = 1_u32;
         let c = a + b;
-        println_old!("{}", c);
+        println!("{}", c);
     }
     "#;
 
@@ -122,7 +122,7 @@ const OVERFLOW_SUB: &str = r#"
         let a = 0_u32;
         let b = 1_u32;
         let c = a - b;
-        println_old!("{}", c);
+        println!("{}", c);
     }
     "#;
 
@@ -131,7 +131,7 @@ const OVERFLOW_ADD_ASSIGN: &str = r#"
         let mut a = 0xFFFFFFFF_u32;
         let b = 1_u32;
         a += b;
-        println_old!("{}", a);
+        println!("{}", a);
     }
     "#;
 
@@ -140,7 +140,7 @@ const OVERFLOW_SUB_ASSIGN: &str = r#"
         let mut a = 0_u32;
         let b = 1_u32;
         a -= b;
-        println_old!("{}", a);
+        println!("{}", a);
     }
     "#;
 
@@ -150,7 +150,7 @@ const OVERFLOW_SHL: &str = r#"
     fn main() {
         let a = 1_u32;
         let b = 32_u8;
-        println_old!("{}", a << b);
+        println!("{}", a << b);
     }
     "#;
 
@@ -200,7 +200,7 @@ fn const_in_module() {
         r#"
         const A: u32 = 1;
         fn main() {
-            println_old!("{}", A);
+            println!("{}", A);
         }
         "#,
         "1",
@@ -216,7 +216,7 @@ fn const_assertions() {
         const _: () = assert!(2 == 2);
 
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "1",
@@ -277,7 +277,7 @@ fn const_assertions_not_evaluated_in_impl() {
         }
 
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "1",
@@ -337,7 +337,7 @@ fn mutable_reference_where_shared_expected() {
         }
         fn main() {
             let mut a = 1_u32;
-            println_old!("{}", f(&mut a));
+            println!("{}", f(&mut a));
         }
         "#,
         "1",
@@ -359,8 +359,8 @@ fn diverging_if_branch_unifies_with_the_other() {
             x
         }
         fn main() {
-            println_old!("{}", f(true));
-            println_old!("{}", f(false));
+            println!("{}", f(true));
+            println!("{}", f(false));
         }
         "#,
         "
@@ -385,8 +385,8 @@ fn diverging_loop_body_unifies_with_break_value() {
             x
         }
         fn main() {
-            println_old!("{}", f(true));
-            println_old!("{}", f(false));
+            println!("{}", f(true));
+            println!("{}", f(false));
         }
         "#,
         "

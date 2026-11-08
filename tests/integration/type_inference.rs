@@ -6,7 +6,7 @@ fn default_int_type() {
         r#"
         fn main() {
             let x = 42;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "42",
@@ -18,7 +18,7 @@ fn infer_int_arg_type() {
     assert_output(
         r#"
         fn x(arg: u64) {
-            println_old!("{}", arg);
+            println!("{}", arg);
         }
         fn main() {
             x(1_000_000_000_000);
@@ -36,7 +36,7 @@ fn infer_int_return_type() {
             1
         }
         fn main() {
-            println_old!("{}", x());
+            println!("{}", x());
         }
         "#,
         "1",
@@ -49,7 +49,7 @@ fn inferred_type_placeholder() {
         r#"
         fn main() {
             let x: _ = 1;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "1",
@@ -63,7 +63,7 @@ fn inferred_generic_argument_placeholder() {
         struct S<T>(T);
         fn main() {
             let x: S<_> = S(1_u32);
-            println_old!("{}", x.0);
+            println!("{}", x.0);
         }
         "#,
         "1",
@@ -116,7 +116,7 @@ fn infer_method_param_behind_projection_in_return_type() {
         }
         fn main() {
             let w = W([1, 2, 3]);
-            println_old!("{}", w.get(1usize));
+            println!("{}", w.get(1usize));
         }
         "#,
         "2",
@@ -148,7 +148,7 @@ fn infer_trait_param_behind_projection_in_return_type() {
             }
         }
         fn main() {
-            println_old!("{}", S.m(1u16));
+            println!("{}", S.m(1u16));
         }
         "#,
         "2",

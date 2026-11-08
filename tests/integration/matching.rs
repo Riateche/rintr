@@ -17,14 +17,14 @@ fn matching_on_enum() {
         }
         fn f(value: E) {
             match value {
-                E::A => println_old!("{}", 1),
+                E::A => println!("{}", 1),
                 E::B(v) => {
-                    println_old!("{}", 2);
-                    println_old!("{}", v);
+                    println!("{}", 2);
+                    println!("{}", v);
                 },
                 E::C { f } => {
-                    println_old!("{}", 3);
-                    println_old!("{}", f);
+                    println!("{}", 3);
+                    println!("{}", f);
                 }
             }
 
@@ -57,17 +57,17 @@ fn let_else_on_enum() {
         }
         fn f(value: E) {
             let E::B(v) = value else {
-                println_old!("{}", 10);
+                println!("{}", 10);
                 return;
             };
-            println_old!("{}", v);
+            println!("{}", v);
         }
         fn g(value: E) {
             let E::C { f } = value else {
-                println_old!("{}", 20);
+                println!("{}", 20);
                 return;
             };
-            println_old!("{}", f);
+            println!("{}", f);
         }
 
         fn main() {
@@ -92,9 +92,9 @@ fn literal_pattern() {
         r#"
         fn f(x: i32) {
             match x {
-                1 => println_old!("{}", 10),
-                2 => println_old!("{}", 20),
-                _ => println_old!("{}", 30),
+                1 => println!("{}", 10),
+                2 => println!("{}", 20),
+                _ => println!("{}", 30),
             }
         }
         fn main() {
@@ -117,8 +117,8 @@ fn bool_pattern() {
         r#"
         fn f(b: bool) {
             match b {
-                true => println_old!("{}", 1),
-                false => println_old!("{}", 2),
+                true => println!("{}", 1),
+                false => println!("{}", 2),
             }
         }
         fn main() {
@@ -139,9 +139,9 @@ fn char_pattern() {
         r#"
         fn f(c: char) {
             match c {
-                'a' => println_old!("{}", 1),
-                'b' => println_old!("{}", 2),
-                _ => println_old!("{}", 3),
+                'a' => println!("{}", 1),
+                'b' => println!("{}", 2),
+                _ => println!("{}", 3),
             }
         }
         fn main() {
@@ -166,9 +166,9 @@ fn const_pattern() {
         const B: i32 = 2;
         fn f(x: i32) {
             match x {
-                A => println_old!("{}", 10),
-                B => println_old!("{}", 20),
-                _ => println_old!("{}", 30),
+                A => println!("{}", 10),
+                B => println!("{}", 20),
+                _ => println!("{}", 30),
             }
         }
         fn main() {
@@ -191,8 +191,8 @@ fn or_pattern_literals() {
         r#"
         fn f(x: i32) {
             match x {
-                1 | 2 => println_old!("{}", 10),
-                _ => println_old!("{}", 20),
+                1 | 2 => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         fn main() {
@@ -216,8 +216,8 @@ fn or_pattern_variants() {
         enum E { A, B, C }
         fn f(e: E) {
             match e {
-                E::A | E::B => println_old!("{}", 1),
-                E::C => println_old!("{}", 2),
+                E::A | E::B => println!("{}", 1),
+                E::C => println!("{}", 2),
             }
         }
         fn main() {
@@ -240,8 +240,8 @@ fn binding_with_subpattern() {
         r#"
         fn f(x: i32) {
             match x {
-                n @ 2 => println_old!("{}", n),
-                _ => println_old!("{}", 0),
+                n @ 2 => println!("{}", n),
+                _ => println!("{}", 0),
             }
         }
         fn main() {
@@ -262,10 +262,10 @@ fn parenthesized_pattern() {
         r#"
         fn main() {
             let (x) = 1;
-            println_old!("{}", x);
+            println!("{}", x);
             match x {
-                (1) => println_old!("{}", 10),
-                _ => println_old!("{}", 20),
+                (1) => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         "#,
@@ -283,7 +283,7 @@ fn wildcard_pattern() {
         fn main() {
             let x = 3;
             match x {
-                _ => println_old!("{}", x),
+                _ => println!("{}", x),
             }
         }
         "#,
@@ -297,8 +297,8 @@ fn match_guard() {
         r#"
         fn f(x: i32) {
             match x {
-                n if n > 3 => println_old!("{}", 1),
-                _ => println_old!("{}", 2),
+                n if n > 3 => println!("{}", 1),
+                _ => println!("{}", 2),
             }
         }
         fn main() {
@@ -319,9 +319,9 @@ fn match_guard_falls_through_to_later_arm() {
         r#"
         fn f(x: i32) {
             match x {
-                n if n > 3 => println_old!("{}", 1),
-                n if n > 0 => println_old!("{}", 2),
-                _ => println_old!("{}", 3),
+                n if n > 3 => println!("{}", 1),
+                n if n > 0 => println!("{}", 2),
+                _ => println!("{}", 3),
             }
         }
         fn main() {
@@ -345,9 +345,9 @@ fn match_guard_reads_binding_from_pattern() {
         enum E { A(i32), B }
         fn f(e: E) {
             match e {
-                E::A(v) if v > 10 => println_old!("{}", v),
-                E::A(v) => println_old!("{}", 0),
-                E::B => println_old!("{}", 1),
+                E::A(v) if v > 10 => println!("{}", v),
+                E::A(v) => println!("{}", 0),
+                E::B => println!("{}", 1),
             }
         }
         fn main() {
@@ -374,9 +374,9 @@ fn struct_pattern_binds_field_at_nonzero_offset() {
         fn main() {
             let p = P { x: 1_u8, y: 2_u32, z: 3_u64 };
             let P { x, y, z } = p;
-            println_old!("{}", x);
-            println_old!("{}", y);
-            println_old!("{}", z);
+            println!("{}", x);
+            println!("{}", y);
+            println!("{}", z);
         }
         "#,
         "
@@ -395,7 +395,7 @@ fn struct_pattern_with_rest() {
         fn main() {
             let p = P { x: 1_u8, y: 2_u32, z: 3_u64 };
             let P { z, .. } = p;
-            println_old!("{}", z);
+            println!("{}", z);
         }
         "#,
         "3",
@@ -410,9 +410,9 @@ fn tuple_struct_pattern_binds_field_at_nonzero_offset() {
         fn main() {
             let s = S(1_u8, 2_u32, 3_u64);
             let S(a, b, c) = s;
-            println_old!("{}", a);
-            println_old!("{}", b);
-            println_old!("{}", c);
+            println!("{}", a);
+            println!("{}", b);
+            println!("{}", c);
         }
         "#,
         "
@@ -431,11 +431,11 @@ fn tuple_variant_pattern_binds_field_at_nonzero_offset() {
         fn f(e: E) {
             match e {
                 E::V(a, b, c) => {
-                    println_old!("{}", a);
-                    println_old!("{}", b);
-                    println_old!("{}", c);
+                    println!("{}", a);
+                    println!("{}", b);
+                    println!("{}", c);
                 }
-                E::W => println_old!("{}", 0),
+                E::W => println!("{}", 0),
             }
         }
         fn main() {
@@ -460,10 +460,10 @@ fn struct_variant_pattern_binds_field_at_nonzero_offset() {
         fn f(e: E) {
             match e {
                 E::V { a, b } => {
-                    println_old!("{}", a);
-                    println_old!("{}", b);
+                    println!("{}", a);
+                    println!("{}", b);
                 }
-                E::W => println_old!("{}", 0),
+                E::W => println!("{}", 0),
             }
         }
         fn main() {
@@ -492,17 +492,17 @@ fn single_variant_enum_pattern() {
             let t = Tuple::V(1_u8, 2_u32);
             match t {
                 Tuple::V(a, b) => {
-                    println_old!("{}", a);
-                    println_old!("{}", b);
+                    println!("{}", a);
+                    println!("{}", b);
                 }
             }
             let s = Struct::V { a: 3_u8, b: 4_u32 };
             let Struct::V { a, b } = s;
-            println_old!("{}", a);
-            println_old!("{}", b);
+            println!("{}", a);
+            println!("{}", b);
             let u = Unit::V;
             match u {
-                Unit::V => println_old!("{}", 5),
+                Unit::V => println!("{}", 5),
             }
         }
         "#,
@@ -522,9 +522,9 @@ fn tuple_pattern_binds_field_at_nonzero_offset() {
         r#"
         fn main() {
             let (a, b, c) = (1_u8, 2_u32, 3_u64);
-            println_old!("{}", a);
-            println_old!("{}", b);
-            println_old!("{}", c);
+            println!("{}", a);
+            println!("{}", b);
+            println!("{}", c);
         }
         "#,
         "
@@ -544,10 +544,10 @@ fn refutable_tuple_pattern_compares_every_field() {
         fn f(t: u32) {
             let pair = (1_u8, t);
             match pair {
-                (1_u8, 3_u32) => println_old!("{}", 10),
-                (1_u8, 2_u32) => println_old!("{}", 20),
-                (2_u8, 2_u32) => println_old!("{}", 30),
-                _ => println_old!("{}", 40),
+                (1_u8, 3_u32) => println!("{}", 10),
+                (1_u8, 2_u32) => println!("{}", 20),
+                (2_u8, 2_u32) => println!("{}", 30),
+                _ => println!("{}", 40),
             }
         }
         fn main() {
@@ -573,10 +573,10 @@ fn nested_pattern() {
         fn f(s: S) {
             match s {
                 S { e: E::A(v), n } => {
-                    println_old!("{}", v);
-                    println_old!("{}", n);
+                    println!("{}", v);
+                    println!("{}", n);
                 }
-                S { e: E::B, n } => println_old!("{}", n),
+                S { e: E::B, n } => println!("{}", n),
             }
         }
         fn main() {
@@ -600,7 +600,7 @@ fn field_bound_twice_in_pattern() {
         fn main() {
             let s = S { a: 1, b: 2 };
             let S { a, a } = s;
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         @"
@@ -623,7 +623,7 @@ fn tuple_variant_used_as_unit_pattern() {
         fn main() {
             let e = E::A(1);
             match e {
-                E::A => println_old!("{}", 1),
+                E::A => println!("{}", 1),
             }
         }
         "#,
@@ -631,7 +631,7 @@ fn tuple_variant_used_as_unit_pattern() {
     Error: expected unit struct, unit variant or constant, found enum variant `A`
        ╭─[ main.rs:5:9 ]
        │
-     5 │         E::A => println_old!("{}", 1),
+     5 │         E::A => println!("{}", 1),
        │         ──┬─
        │           ╰─── not a valid pattern
     ───╯
@@ -646,8 +646,8 @@ fn or_pattern_alternatives_must_have_one_type() {
         fn main() {
             let x = 1;
             match x {
-                1 | true => println_old!("{}", 10),
-                _ => println_old!("{}", 20),
+                1 | true => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         "#,
@@ -671,8 +671,8 @@ fn const_pattern_type_mismatch() {
         fn main() {
             let x = 1_u64;
             match x {
-                A => println_old!("{}", 10),
-                _ => println_old!("{}", 20),
+                A => println!("{}", 10),
+                _ => println!("{}", 20),
             }
         }
         "#,
@@ -706,16 +706,16 @@ fn if_let() {
         }
 
         fn main() {
-            println_old!("{}", show(E::A(7)));
-            println_old!("{}", show(E::B));
+            println!("{}", show(E::A(7)));
+            println!("{}", show(E::B));
             if let E::A(inner) = E::A(3) {
-                println_old!("{}", inner);
+                println!("{}", inner);
             }
             // No `else`: the expression is `()` whether or not the pattern matched.
             if let E::A(inner) = E::B {
-                println_old!("{}", inner);
+                println!("{}", inner);
             }
-            println_old!("{}", 0);
+            println!("{}", 0);
         }
         "#,
         "
@@ -745,9 +745,9 @@ fn nested_if_let() {
         }
 
         fn main() {
-            println_old!("{}", show(Some(1), Some(2)));
-            println_old!("{}", show(Some(1), None));
-            println_old!("{}", show(None, Some(2)));
+            println!("{}", show(Some(1), Some(2)));
+            println!("{}", show(Some(1), None));
+            println!("{}", show(None, Some(2)));
         }
         "#,
         "
@@ -770,14 +770,14 @@ fn match_guard_containing_block() {
                 n if { let doubled = n * 2; doubled > 8 } => n,
                 _ => 0,
             };
-            println_old!("{}", r);
+            println!("{}", r);
 
             let y = 1;
             let s = match y {
                 n if { let doubled = n * 2; doubled > 8 } => n,
                 _ => 0,
             };
-            println_old!("{}", s);
+            println!("{}", s);
         }
         "#,
         "

@@ -15,18 +15,18 @@ fn primitive_alignments() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", core::mem::align_of::<u8>());
-            println_old!("{}", core::mem::align_of::<u16>());
-            println_old!("{}", core::mem::align_of::<u32>());
-            println_old!("{}", core::mem::align_of::<u64>());
-            println_old!("{}", core::mem::align_of::<u128>());
-            println_old!("{}", core::mem::align_of::<usize>());
-            println_old!("{}", core::mem::align_of::<i8>());
-            println_old!("{}", core::mem::align_of::<i128>());
-            println_old!("{}", core::mem::align_of::<bool>());
-            println_old!("{}", core::mem::align_of::<char>());
-            println_old!("{}", core::mem::align_of::<f32>());
-            println_old!("{}", core::mem::align_of::<f64>());
+            println!("{}", core::mem::align_of::<u8>());
+            println!("{}", core::mem::align_of::<u16>());
+            println!("{}", core::mem::align_of::<u32>());
+            println!("{}", core::mem::align_of::<u64>());
+            println!("{}", core::mem::align_of::<u128>());
+            println!("{}", core::mem::align_of::<usize>());
+            println!("{}", core::mem::align_of::<i8>());
+            println!("{}", core::mem::align_of::<i128>());
+            println!("{}", core::mem::align_of::<bool>());
+            println!("{}", core::mem::align_of::<char>());
+            println!("{}", core::mem::align_of::<f32>());
+            println!("{}", core::mem::align_of::<f64>());
         }
         "#,
         "
@@ -53,11 +53,11 @@ fn pointer_alignments() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", core::mem::align_of::<&u8>());
-            println_old!("{}", core::mem::align_of::<*const u8>());
-            println_old!("{}", core::mem::align_of::<fn()>());
-            println_old!("{}", core::mem::align_of::<&[u8]>());
-            println_old!("{}", core::mem::size_of::<&[u8]>());
+            println!("{}", core::mem::align_of::<&u8>());
+            println!("{}", core::mem::align_of::<*const u8>());
+            println!("{}", core::mem::align_of::<fn()>());
+            println!("{}", core::mem::align_of::<&[u8]>());
+            println!("{}", core::mem::size_of::<&[u8]>());
         }
         "#,
         "
@@ -76,11 +76,11 @@ fn struct_fields_sit_on_their_own_alignment() {
         r#"
         struct S { a: u8, b: u32, c: u8 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 0));
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 1));
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
+            println!("{}", core::intrinsics::offset_of::<S>(0, 0));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
         }
         "#,
         "
@@ -102,11 +102,11 @@ fn struct_alignment_is_its_widest_field() {
         struct Inner { a: u8, b: u32 }
         struct Outer { a: u8, b: Inner }
         fn main() {
-            println_old!("{}", core::mem::size_of::<Inner>());
-            println_old!("{}", core::mem::align_of::<Inner>());
-            println_old!("{}", core::mem::size_of::<Outer>());
-            println_old!("{}", core::mem::align_of::<Outer>());
-            println_old!("{}", core::intrinsics::offset_of::<Outer>(0, 1));
+            println!("{}", core::mem::size_of::<Inner>());
+            println!("{}", core::mem::align_of::<Inner>());
+            println!("{}", core::mem::size_of::<Outer>());
+            println!("{}", core::mem::align_of::<Outer>());
+            println!("{}", core::intrinsics::offset_of::<Outer>(0, 1));
         }
         "#,
         "
@@ -127,11 +127,11 @@ fn zero_sized_types() {
         struct Unit;
         struct Empty {}
         fn main() {
-            println_old!("{}", core::mem::size_of::<Unit>());
-            println_old!("{}", core::mem::align_of::<Unit>());
-            println_old!("{}", core::mem::size_of::<Empty>());
-            println_old!("{}", core::mem::size_of::<()>());
-            println_old!("{}", core::mem::align_of::<()>());
+            println!("{}", core::mem::size_of::<Unit>());
+            println!("{}", core::mem::align_of::<Unit>());
+            println!("{}", core::mem::size_of::<Empty>());
+            println!("{}", core::mem::size_of::<()>());
+            println!("{}", core::mem::align_of::<()>());
         }
         "#,
         "
@@ -149,11 +149,11 @@ fn tuple_layout() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", core::mem::size_of::<(u8, u32)>());
-            println_old!("{}", core::mem::align_of::<(u8, u32)>());
-            println_old!("{}", core::mem::size_of::<(u8, u128)>());
-            println_old!("{}", core::mem::align_of::<(u8, u128)>());
-            println_old!("{}", core::mem::size_of::<(u8, u8, u8)>());
+            println!("{}", core::mem::size_of::<(u8, u32)>());
+            println!("{}", core::mem::align_of::<(u8, u32)>());
+            println!("{}", core::mem::size_of::<(u8, u128)>());
+            println!("{}", core::mem::align_of::<(u8, u128)>());
+            println!("{}", core::mem::size_of::<(u8, u8, u8)>());
         }
         "#,
         "
@@ -174,11 +174,11 @@ fn array_alignment_matches_its_item() {
         r#"
         struct S { a: u8, b: u32, c: u8 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<[u32; 3]>());
-            println_old!("{}", core::mem::align_of::<[u32; 3]>());
-            println_old!("{}", core::mem::size_of::<[S; 2]>());
-            println_old!("{}", core::mem::align_of::<[S; 2]>());
-            println_old!("{}", core::mem::size_of::<[u8; 0]>());
+            println!("{}", core::mem::size_of::<[u32; 3]>());
+            println!("{}", core::mem::align_of::<[u32; 3]>());
+            println!("{}", core::mem::size_of::<[S; 2]>());
+            println!("{}", core::mem::align_of::<[S; 2]>());
+            println!("{}", core::mem::size_of::<[u8; 0]>());
         }
         "#,
         "
@@ -198,10 +198,10 @@ fn union_size_rounds_up_to_its_alignment() {
         r#"
         union U { a: [u8; 5], b: u32 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<U>());
-            println_old!("{}", core::mem::align_of::<U>());
-            println_old!("{}", core::intrinsics::offset_of::<U>(0, 0));
-            println_old!("{}", core::intrinsics::offset_of::<U>(0, 1));
+            println!("{}", core::mem::size_of::<U>());
+            println!("{}", core::mem::align_of::<U>());
+            println!("{}", core::intrinsics::offset_of::<U>(0, 0));
+            println!("{}", core::intrinsics::offset_of::<U>(0, 1));
         }
         "#,
         "
@@ -223,10 +223,10 @@ fn enum_payload_follows_the_padded_tag() {
         #[repr(u8)]
         enum E { A(u32), B(u64) }
         fn main() {
-            println_old!("{}", core::mem::size_of::<E>());
-            println_old!("{}", core::mem::align_of::<E>());
-            println_old!("{}", core::intrinsics::offset_of::<E>(0, 0));
-            println_old!("{}", core::intrinsics::offset_of::<E>(1, 0));
+            println!("{}", core::mem::size_of::<E>());
+            println!("{}", core::mem::align_of::<E>());
+            println!("{}", core::intrinsics::offset_of::<E>(0, 0));
+            println!("{}", core::intrinsics::offset_of::<E>(1, 0));
         }
         "#,
         "
@@ -282,9 +282,9 @@ fn untagged_enum_is_its_payload() {
         r#"
         enum E { A(u64) }
         fn main() {
-            println_old!("{}", core::mem::size_of::<E>());
-            println_old!("{}", core::mem::align_of::<E>());
-            println_old!("{}", core::intrinsics::offset_of::<E>(0, 0));
+            println!("{}", core::mem::size_of::<E>());
+            println!("{}", core::mem::align_of::<E>());
+            println!("{}", core::intrinsics::offset_of::<E>(0, 0));
         }
         "#,
         "
@@ -306,12 +306,12 @@ fn repr_align_raises_alignment() {
         #[repr(align(4))]
         union U { a: u8 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
-            println_old!("{}", core::mem::size_of::<E>());
-            println_old!("{}", core::mem::align_of::<E>());
-            println_old!("{}", core::mem::size_of::<U>());
-            println_old!("{}", core::mem::align_of::<U>());
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
+            println!("{}", core::mem::size_of::<E>());
+            println!("{}", core::mem::align_of::<E>());
+            println!("{}", core::mem::size_of::<U>());
+            println!("{}", core::mem::align_of::<U>());
         }
         "#,
         "
@@ -334,8 +334,8 @@ fn repr_align_below_the_natural_alignment_is_ignored() {
         #[repr(align(1))]
         struct S(u32);
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
         }
         "#,
         "
@@ -352,12 +352,12 @@ fn repr_packed_removes_padding() {
         #[repr(packed)]
         struct S { a: u8, b: u32 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
             let s = S { a: 1, b: 2 };
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
+            println!("{}", s.a);
+            println!("{}", s.b);
         }
         "#,
         "
@@ -379,9 +379,9 @@ fn repr_packed_caps_field_alignment() {
         #[repr(packed(2))]
         struct S { a: u8, b: u32 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
-            println_old!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
+            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
         }
         "#,
         "
@@ -402,9 +402,9 @@ fn repr_c_matches_the_default() {
         #[repr(C)]
         struct Explicit { a: u8, b: u32, c: u8 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<Default>() == core::mem::size_of::<Explicit>());
-            println_old!("{}", core::mem::align_of::<Default>() == core::mem::align_of::<Explicit>());
-            println_old!("{}", core::intrinsics::offset_of::<Explicit>(0, 1));
+            println!("{}", core::mem::size_of::<Default>() == core::mem::size_of::<Explicit>());
+            println!("{}", core::mem::align_of::<Default>() == core::mem::align_of::<Explicit>());
+            println!("{}", core::intrinsics::offset_of::<Explicit>(0, 1));
         }
         "#,
         "
@@ -425,8 +425,8 @@ fn repr_transparent_is_laid_out_like_its_field() {
         #[repr(transparent)]
         struct S(u64);
         fn main() {
-            println_old!("{}", core::mem::size_of::<S>());
-            println_old!("{}", core::mem::align_of::<S>());
+            println!("{}", core::mem::size_of::<S>());
+            println!("{}", core::mem::align_of::<S>());
         }
         "#,
         "
@@ -476,8 +476,8 @@ fn copying_a_padded_struct_carries_its_padding() {
         fn main() {
             let x = S { a: 1, b: 2 };
             let y = x;
-            println_old!("{}", y.a);
-            println_old!("{}", y.b);
+            println!("{}", y.a);
+            println!("{}", y.b);
         }
         "#,
         "
@@ -504,12 +504,12 @@ fn local_addresses_are_aligned() {
             let b = 0u128;
             let c = Over(0);
             let d = Padded { a: 1, b: 2, c: 3 };
-            println_old!("{}", (&a as *const u64 as usize) % 8 == 0);
-            println_old!("{}", (&b as *const u128 as usize) % 16 == 0);
-            println_old!("{}", (&c as *const Over as usize) % 32 == 0);
-            println_old!("{}", (&d as *const Padded as usize) % 8 == 0);
-            println_old!("{}", (&d.b as *const u32 as usize) % 4 == 0);
-            println_old!("{}", (&d.c as *const u64 as usize) % 8 == 0);
+            println!("{}", (&a as *const u64 as usize) % 8 == 0);
+            println!("{}", (&b as *const u128 as usize) % 16 == 0);
+            println!("{}", (&c as *const Over as usize) % 32 == 0);
+            println!("{}", (&d as *const Padded as usize) % 8 == 0);
+            println!("{}", (&d.b as *const u32 as usize) % 4 == 0);
+            println!("{}", (&d.c as *const u64 as usize) % 8 == 0);
         }
         "#,
         "
@@ -529,7 +529,7 @@ fn const_addresses_are_aligned() {
         r#"
         const K: u128 = 7;
         fn main() {
-            println_old!("{}", (&K as *const u128 as usize) % 16 == 0);
+            println!("{}", (&K as *const u128 as usize) % 16 == 0);
         }
         "#,
         "true",
@@ -546,8 +546,8 @@ fn heap_allocations_are_aligned() {
         fn main() {
             let mut v = Vec::new();
             v.push(1u64);
-            println_old!("{}", (&v[0] as *const u64 as usize) % 8 == 0);
-            println_old!("{}", v[0]);
+            println!("{}", (&v[0] as *const u64 as usize) % 8 == 0);
+            println!("{}", v[0]);
         }
         "#,
         "

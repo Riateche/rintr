@@ -1,6 +1,6 @@
 //! `char`, byte, byte string and float literals: typing, storage, printing and pattern matching.
 //!
-//! `println_old!` renders values `Debug`-style, so a `char` prints with its quotes.
+//! `println!` renders values `Debug`-style, so a `char` prints with its quotes.
 //!
 //! Only the literals themselves are covered here. Arithmetic and comparison on the values
 //! live in [`crate::floats`] and [`crate::operators`].
@@ -85,13 +85,13 @@ fn byte_literal_is_u8() {
     assert_output(
         r#"
         fn f(b: u8) {
-            println_old!("{}", b);
+            println!("{}", b);
         }
         fn main() {
             let b = b'a';
-            println_old!("{}", b);
+            println!("{}", b);
             f(b);
-            println_old!("{}", b + 1_u8);
+            println!("{}", b + 1_u8);
         }
         "#,
         "
@@ -118,11 +118,11 @@ fn byte_string_literal() {
 
         fn main() {
             let b: &[u8; 3] = b"abc";
-            println_old!("{}", b.len());
-            println_old!("{}", b[1]);
-            println_old!("{}", sum(b));
+            println!("{}", b.len());
+            println!("{}", b[1]);
+            println!("{}", sum(b));
             let empty = b"";
-            println_old!("{}", empty.len());
+            println!("{}", empty.len());
         }
         "#,
         "
@@ -141,14 +141,14 @@ fn byte_string_escapes_and_continuation() {
         fn main() {
             let b = b"\x00\n\\\"\
                       z";
-            println_old!("{}", b.len());
-            println_old!("{}", b[0]);
-            println_old!("{}", b[1]);
-            println_old!("{}", b[2]);
-            println_old!("{}", b[3]);
-            println_old!("{}", b[4]);
+            println!("{}", b.len());
+            println!("{}", b[0]);
+            println!("{}", b[1]);
+            println!("{}", b[2]);
+            println!("{}", b[3]);
+            println!("{}", b[4]);
             let raw = br"\n";
-            println_old!("{}", raw.len());
+            println!("{}", raw.len());
         }
         "#,
         "
@@ -174,8 +174,8 @@ fn byte_string_in_static() {
         }
 
         fn main() {
-            println_old!("{}", digit(2));
-            println_old!("{}", TABLE as *const [u8; 4] == b"0123" as *const [u8; 4]);
+            println!("{}", digit(2));
+            println!("{}", TABLE as *const [u8; 4] == b"0123" as *const [u8; 4]);
         }
         "#,
         "
@@ -252,8 +252,8 @@ fn bool_literals() {
         fn main() {
             let t = true;
             let f: bool = false;
-            println_old!("{}", t);
-            println_old!("{}", f);
+            println!("{}", t);
+            println!("{}", f);
         }
         "#,
         "
