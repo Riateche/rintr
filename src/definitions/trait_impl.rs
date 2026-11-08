@@ -2,12 +2,12 @@ use {
     crate::{
         bail,
         cache::Partial,
-        definitions::impl_::{scoped_const_body, scoped_fn},
         definitions::{
             Bound, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, ImplOrTraitInfo,
             Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
             SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
             bounds::{Requirement, implied_bounds},
+            impl_::{scoped_const_body, scoped_fn},
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -19,7 +19,7 @@ use {
         path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
         scoped,
-        type_::{Type, syn_type_to_type},
+        type_::{Type, UnresolvedAssociatedType, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -553,6 +553,19 @@ impl AssociatedTypeDefinition {
 
     pub fn type_(&self) -> Option<&Type> {
         self.0.type_.as_ref()
+    }
+
+    pub fn type_or_unresolved(&self) -> Type {
+        if let Some(type_) = self.type_() {
+            type_.clone()
+        } else {
+            UnresolvedAssociatedType::new(
+                self.self_type().clone(),
+                self.trait_().clone(),
+                self.ident().clone(),
+            )
+            .into()
+        }
     }
 
     pub fn self_type(&self) -> &Type {

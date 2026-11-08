@@ -248,10 +248,18 @@ impl ResolvedPath {
                     &format!("enum variant `{}`", &variant.path())
                 ));
             }
+            ResolvedPath::ImplItem(item) => match item {
+                ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_) => bail!(
+                    ErrorLevel::Detailed,
+                    "expected ResolvedPath::TypeNamespaceItem for all segments except the last one",
+                ),
+                ImplItemDefinition::Type(definition) => {
+                    ResolutionPos::Type(definition.type_or_unresolved())
+                }
+            },
             ResolvedPath::ValueNamespaceItem(_)
             | ResolvedPath::MacroNamespaceItem(_)
             | ResolvedPath::Function(_)
-            | ResolvedPath::ImplItem(_)
             | ResolvedPath::ConstParameter(_) => bail!(
                 ErrorLevel::Detailed,
                 "expected ResolvedPath::TypeNamespaceItem for all segments except the last one"

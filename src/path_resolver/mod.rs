@@ -43,7 +43,7 @@ use {
             },
         },
         scope_path::ScopePath,
-        type_::{Type, UnresolvedAssociatedType, syn_type_to_type},
+        type_::{Type, syn_type_to_type},
     },
     std::collections::HashSet,
     syn::spanned::Spanned,
@@ -168,18 +168,7 @@ fn resolve_path_as_type_single_stage(
             item @ (ImplItemDefinition::Method(_) | ImplItemDefinition::Const(_)) => {
                 bail!(error_level, "requested resolve path as type, got {item:?}")
             }
-            ImplItemDefinition::Type(item) => {
-                if let Some(type_) = item.type_() {
-                    Ok(type_.clone())
-                } else {
-                    Ok(UnresolvedAssociatedType::new(
-                        item.self_type().clone(),
-                        item.trait_().clone(),
-                        item.ident().clone(),
-                    )
-                    .into())
-                }
-            }
+            ImplItemDefinition::Type(item) => Ok(item.type_or_unresolved()),
         },
         ResolvedPath::Type(type_) => Ok(type_),
         ResolvedPath::ValueNamespaceItem(_)
@@ -700,7 +689,7 @@ fn resolve_path_single_stage(
         if ctx.is_last_segment {
             return Ok(resolved);
         } else {
-            pos = resolved.pos(ctx)?;
+            pos = resolved.pos(ctx).or_err_span(&ctx.segment.span())?;
         }
     }
     unreachable!()
