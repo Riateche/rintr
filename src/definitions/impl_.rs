@@ -354,7 +354,11 @@ impl ResolvedInherentImpl {
         // Impls don't inherit knowns from outer items.
         let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
         let params = Parameters::new(type_params, bounds);
-        let knowns = params.bounds().to_knowns();
+        let knowns = params
+            .bounds()
+            .clone()
+            .with_item_bounds(context, &Knowns::EMPTY, error_level)
+            .into_knowns();
 
         let mut inner = ResolvedInherentImplInner {
             self_type: self_type.clone(),

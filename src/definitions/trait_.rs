@@ -16,7 +16,7 @@ use {
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
         scoped,
-        type_::Type,
+        type_::{Type, UnresolvedAssociatedType},
     },
     derive_more::PartialEq,
     foldhash::HashSet,
@@ -381,6 +381,68 @@ impl TraitItem {
         Ok(bounds.with_bounds(self_bounds))
     }
 
+    /// Bounds declared on this trait's associated types, stated on the projections from
+    /// `Self`: `type Int: Int;` gives `<Self as Trait>::Int: Int`.
+    ///
+    /// Kept apart from [`Self::bounds`], which elaborates a bound with the trait's own
+    /// `bounds` only. Elaborating these in turn would not terminate for a trait reachable
+    /// from its own associated type, such as `trait A: S {}` with `trait S { type X: A; }`.
+    pub fn item_bounds(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Bounds> {
+        let trait_scope_path: ScopePath = self.trait_path().clone().into();
+        let self_type = Type::Parameter(self.self_param().clone());
+        let trait_instance = TraitInstance::new(
+            self.clone(),
+            self.explicit_params()
+                .iter()
+                .map(|p| p.to_value())
+                .collect(),
+        );
+        // A bound can name the trait's own items, e.g. `type IntoIter: Iterator<Item =
+        // Self::Item>`.
+        let mut knowns = self.bounds(context, error_level)?.into_knowns();
+        knowns.add(Bound::Type {
+            type_: self_type.clone(),
+            requirements: vec![Requirement::Trait(trait_instance.clone())],
+            span: self.ident().span().clone(),
+        });
+        let mut output = Vec::new();
+        for item in &self.0.syn_item.items {
+            let syn::TraitItem::Type(item) = item else {
+                continue;
+            };
+            // Bounds on generic associated types cannot be expressed here yet.
+            if item.bounds.is_empty()
+                || item.generics.type_params().next().is_some()
+                || item.generics.const_params().next().is_some()
+            {
+                continue;
+            }
+            let projection = UnresolvedAssociatedType::new(
+                self_type.clone(),
+                trait_instance.clone(),
+                item.ident.clone(),
+            )
+            .into();
+            output.extend(
+                parse_requirements(
+                    context,
+                    &trait_scope_path,
+                    &knowns,
+                    &projection,
+                    &item.bounds,
+                    error_level,
+                )?
+                .into_iter()
+                // Only what the projection implements. An equality such as the one in
+                // `type IntoIter: Iterator<Item = Self::Item>` sends resolving
+                // `<I as IntoIterator>::Item` in `impl<I: Iterator> IntoIterator for I`
+                // back into that impl.
+                .filter(|bound| bound.is_type()),
+            );
+        }
+        Ok(Bounds::empty().with_bounds(output))
+    }
+
     pub fn definition(
         &self,
         context: Definitions<'_>,
@@ -587,6 +649,18 @@ impl TraitDefinition {
                 })?;
             }
         }
+        // `Self: Trait` and the supertraits bring the bounds on their associated types, which
+        // is how `Self::Int::ZERO` finds `ZERO` with `type Int: Int;`. Added once the types
+        // are in place, since such a bound can name one of them.
+        knowns = knowns
+            .as_bounds()
+            .clone()
+            .with_item_bounds(context, &knowns, error_level)
+            .into_knowns();
+        partial.update(error_level, |definition| {
+            Arc::make_mut(&mut definition.0).knowns = knowns.clone();
+            Ok(())
+        })?;
         // Second pass: methods and consts.
         let trait_info = ImplOrTraitInfo {
             self_type: &self_type,

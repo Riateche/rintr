@@ -2335,6 +2335,65 @@ fn impl_param_inferred_from_associated_type_bound() {
     );
 }
 
+/// Associated items can be found through a bound declared on an associated type in the trait declaration.
+/// Tested in a supertrait's default method, in a generic function, through a qualified path
+/// and in an inherent impl.  `get` is reached through `Wide`'s supertrait.
+#[test]
+fn item_lookup_through_associated_type_bounds() {
+    assert_output(
+        r#"
+        trait Bits: Copy {
+            fn zero() -> Self;
+            fn get(self) -> u32;
+        }
+        impl Bits for u32 {
+            fn zero() -> Self { 0 }
+            fn get(self) -> u32 { self + 7 }
+        }
+        trait Wide: Bits {}
+        impl Wide for u32 {}
+
+        trait Float {
+            type Int: Wide;
+            fn bits(self) -> Self::Int;
+        }
+        impl Float for f32 {
+            type Int = u32;
+            fn bits(self) -> u32 { 1 }
+        }
+
+        trait FloatExt: Float {
+            fn zero_bits() -> u32 { Self::Int::zero().get() }
+            fn own_bits(self) -> u32 where Self: Sized { self.bits().get() }
+        }
+        impl FloatExt for f32 {}
+
+        fn generic<F: Float>(f: F) -> u32 { F::Int::zero().get() + f.bits().get() }
+        fn qualified<F: Float>() -> u32 { <F::Int as Bits>::zero().get() }
+
+        struct W<F>(F);
+        impl<F: Float> W<F> {
+            fn bits(self) -> u32 { self.0.bits().get() }
+        }
+
+        fn main() {
+            println!("{}", f32::zero_bits());
+            println!("{}", 2.0f32.own_bits());
+            println!("{}", generic(2.0f32));
+            println!("{}", qualified::<f32>());
+            println!("{}", W(2.0f32).bits());
+        }
+        "#,
+        "
+        7
+        8
+        15
+        7
+        8
+        ",
+    );
+}
+
 /// Inside a trait impl, a call of the trait's method is not tied to the impl's own trait
 /// arguments: `self.spec(W(iter))` is a call of `Spec<W<I>>`, which the other impl provides.
 #[test]

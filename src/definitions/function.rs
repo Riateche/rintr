@@ -304,7 +304,10 @@ impl FunctionDefinition {
             .map(|i| i.knowns.clone())
             .unwrap_or_default();
         let mut bounds = context.scope_bounds(fn_scope_path, &impl_or_trait_knowns, error_level)?;
-        let declared_knowns = bounds.to_knowns_with(&impl_or_trait_knowns);
+        let declared_knowns = bounds
+            .clone()
+            .with_item_bounds(context, &impl_or_trait_knowns, error_level)
+            .to_knowns_with(&impl_or_trait_knowns);
         // Each `impl Trait` argument is replaced by the parameter that stands for it as the
         // signature is read, so nothing below ever sees one. Scope initialization declared
         // those parameters, so the rewritten type resolves to them by name.
@@ -361,7 +364,12 @@ impl FunctionDefinition {
                 error_level,
             )?);
         }
-        let knowns = bounds.to_knowns_with(&impl_or_trait_knowns);
+        // Item bounds are what the body may assume, not requirements on the caller, so they
+        // stay out of `params`.
+        let knowns = bounds
+            .clone()
+            .with_item_bounds(context, &impl_or_trait_knowns, error_level)
+            .to_knowns_with(&impl_or_trait_knowns);
 
         let params = Parameters::new(params, bounds);
         let fn_type = FnType::new(arguments, return_type);
