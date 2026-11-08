@@ -365,8 +365,11 @@ impl Pattern {
                 if let Some(subpattern) = pattern.subpattern() {
                     subpattern.for_each_consumed_place(base, f);
                 }
-                // A pattern's type is the type of the value it matches.
-                f(base, &self.type_);
+                // A `ref` binding borrows the value rather than moving it.
+                if !pattern.is_by_ref() {
+                    // A pattern's type is the type of the value it matches.
+                    f(base, &self.type_);
+                }
             }
             PatternKind::StructOrVariant(pattern) => {
                 for field in pattern.fields.fields() {

@@ -88,7 +88,10 @@ fn collect_closure_locals(closure: &ClosureExpression) -> Result<IndexMap<LocalI
         if let Node::Pattern(pattern) = node
             && let PatternKind::NewBinding(binding) = pattern.kind()
         {
-            closure_locals.insert(binding.local_id().clone(), pattern.type_.clone());
+            closure_locals.insert(
+                binding.local_id().clone(),
+                binding.local_type(&pattern.type_),
+            );
         }
         Ok(())
     };

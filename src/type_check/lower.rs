@@ -414,6 +414,7 @@ impl<'a> LoweringContext<'a> {
         // than a temporary plus a destructuring bind.
         if else_block.is_none()
             && let PatternKind::NewBinding(binding) = local.pattern.kind()
+            && !binding.is_by_ref()
         {
             let place = Place::local(binding.local_id().clone());
             return init.lower_into(self, Some(&place), out);
@@ -471,7 +472,9 @@ impl FunctionBody {
                 break;
             }
             argument_count += 1;
-            if let PatternKind::NewBinding(binding) = local.pattern.kind() {
+            if let PatternKind::NewBinding(binding) = local.pattern.kind()
+                && !binding.is_by_ref()
+            {
                 arguments.push(binding.local_id().clone());
                 declared.push(binding.local_id().clone());
                 continue;

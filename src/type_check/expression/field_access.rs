@@ -138,6 +138,11 @@ impl FieldAccessExpression {
                     current = step.target.clone();
                     steps.push(step);
                 }
+                // Autoderef reached a type that is still being inferred, as through the
+                // `&_` of a `ref` binding: the field may well be there, so wait for it.
+                Some(TypeDerefInfo::Unknown) if !context.ensure_full_resolution => {
+                    return results.into();
+                }
                 _ => break None,
             }
         };
