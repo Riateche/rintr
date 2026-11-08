@@ -27,9 +27,9 @@ fn unit_value() {
         r#"
         fn main() {
             let u = ();
-            println_old!("{}", u);
+            println!("{:?}", u);
             let annotated: () = ();
-            println_old!("{}", annotated);
+            println!("{:?}", annotated);
         }
         "#,
         "
@@ -45,8 +45,8 @@ fn single_element_tuple() {
         r#"
         fn main() {
             let t = (1,);
-            println_old!("{}", t.0);
-            println_old!("{}", t);
+            println!("{:?}", t.0);
+            println!("{:?}", t);
         }
         "#,
         "
@@ -64,7 +64,7 @@ fn print_whole_tuple() {
         r#"
         fn main() {
             let t = (1_u8, 2_u32, 3_u64);
-            println_old!("{}", t);
+            println!("{:?}", t);
         }
         "#,
         "(1, 2, 3)",
@@ -96,10 +96,10 @@ fn nested_tuple() {
         r#"
         fn main() {
             let t = (1_u32, (2_u32, 3_u64));
-            println_old!("{}", t.0);
-            println_old!("{}", t.1.0);
-            println_old!("{}", t.1.1);
-            println_old!("{}", t);
+            println!("{:?}", t.0);
+            println!("{:?}", t.1.0);
+            println!("{:?}", t.1.1);
+            println!("{:?}", t);
         }
         "#,
         "
@@ -156,9 +156,9 @@ fn tuple_field_assignment() {
         fn main() {
             let mut t = (1_u8, 2_u32);
             t.1 = 9_u32;
-            println_old!("{}", t.0);
-            println_old!("{}", t.1);
-            println_old!("{}", t);
+            println!("{:?}", t.0);
+            println!("{:?}", t.1);
+            println!("{:?}", t);
         }
         "#,
         "
@@ -237,9 +237,9 @@ fn tuple_type_annotation() {
         r#"
         fn main() {
             let t: (u8, u64) = (1, 2);
-            println_old!("{}", t.0);
-            println_old!("{}", t.1);
-            println_old!("{}", t);
+            println!("{:?}", t.0);
+            println!("{:?}", t.1);
+            println!("{:?}", t);
         }
         "#,
         "
@@ -258,7 +258,7 @@ fn tuple_type_in_function_signature() {
             (t.1, t.0)
         }
         fn main() {
-            println_old!("{}", swap((1, 2)));
+            println!("{:?}", swap((1, 2)));
         }
         "#,
         "(2, 1)",
@@ -272,9 +272,9 @@ fn single_element_tuple_type_versus_parenthesized_type() {
         r#"
         fn main() {
             let single: (u32,) = (7,);
-            println_old!("{}", single);
+            println!("{:?}", single);
             let parenthesized: (u32) = 7;
-            println_old!("{}", parenthesized);
+            println!("{:?}", parenthesized);
         }
         "#,
         "
@@ -290,8 +290,8 @@ fn nested_tuple_type() {
         r#"
         fn main() {
             let t: ((u8, u8), u32) = ((1, 2), 3);
-            println_old!("{}", t.0.1);
-            println_old!("{}", t);
+            println!("{:?}", t.0.1);
+            println!("{:?}", t);
         }
         "#,
         "
@@ -307,7 +307,7 @@ fn unit_inside_tuple_type() {
         r#"
         fn main() {
             let t: ((), u8) = ((), 4);
-            println_old!("{}", t);
+            println!("{:?}", t);
         }
         "#,
         "((), 4)",
@@ -323,8 +323,8 @@ fn tuple_type_as_struct_field() {
         }
         fn main() {
             let w = Wrapper { pair: (9, 10) };
-            println_old!("{}", w.pair);
-            println_old!("{}", w.pair.1);
+            println!("{:?}", w.pair);
+            println!("{:?}", w.pair.1);
         }
         "#,
         "
@@ -341,8 +341,8 @@ fn reference_to_tuple_type() {
         fn main() {
             let t = (6_u8, 7_u32);
             let r: &(u8, u32) = &t;
-            println_old!("{}", *r);
-            println_old!("{}", r.1);
+            println!("{:?}", *r);
+            println!("{:?}", r.1);
         }
         "#,
         "
@@ -359,8 +359,8 @@ fn tuple_type_as_generic_argument() {
         fn main() {
             let o: Option<(u8, u32)> = Some((1, 2));
             match o {
-                Some(p) => println_old!("{}", p),
-                None => println_old!("{}", 0),
+                Some(p) => println!("{:?}", p),
+                None => println!("{:?}", 0),
             }
         }
         "#,
@@ -381,8 +381,8 @@ fn generic_parameter_inferred_through_tuple_type() {
             (a, b)
         }
         fn main() {
-            println_old!("{}", first(((9_u64, 1), 2)));
-            println_old!("{}", pair(1_u8, 2_u8));
+            println!("{:?}", first(((9_u64, 1), 2)));
+            println!("{:?}", pair(1_u8, 2_u8));
         }
         "#,
         "

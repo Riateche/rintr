@@ -344,9 +344,9 @@ fn generic_fn_associated_fn() {
         }
 
         fn main() {
-            println_old!("{}", oddness(3_u32));
-            println_old!("{}", oddness(2_u32));
-            println_old!("{}", oddness(()));
+            println!("{:?}", oddness(3_u32));
+            println!("{:?}", oddness(2_u32));
+            println!("{:?}", oddness(()));
         }
         "#,
         "
@@ -1402,10 +1402,10 @@ fn copy_bound_satisfied_by_unit() {
         r#"
         fn f<T: Copy>(x: T) -> T { x }
         fn main() {
-            println_old!("{}", f(()));
+            println!("{:?}", f(()));
             // A bare literal cannot satisfy the bound: it is checked before the integer
             // type falls back to `i32`.
-            println_old!("{}", f(1_u32));
+            println!("{:?}", f(1_u32));
         }
         "#,
         "
