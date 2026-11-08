@@ -11,7 +11,7 @@ use {
         },
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
-        instantiations::TraitImplInstantiation,
+        global_caches::TraitImplInstantiation,
         namespace::NamespaceKind,
         packages::{
             Definitions, InferenceParamPoint, InferencePoint, InferenceTypePoint, infer_params,

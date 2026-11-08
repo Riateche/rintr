@@ -60,7 +60,7 @@ impl UnionType {
         // knowns nothing before the cache can fail for a reason the key leaves out.
         if knowns.is_empty() {
             return context
-                .instantiations
+                .global_caches
                 .unions
                 .get_or_compute(self, error_level, || {
                     self.resolve_definition(context, knowns, error_level)
@@ -91,7 +91,7 @@ impl UnionType {
         // `knowns` is deliberately not in the key, for the reason spelled out in
         // `StructType::resolve_definition`.
         context
-            .instantiations
+            .global_caches
             .unions
             .get_or_compute(self, error_level, || {
                 definition.substitute_params(substitution_context)

@@ -71,7 +71,7 @@ pub fn evaluate_const_in_execution_context(
     let error_level = context.error_level;
     let value =
         definitions
-            .instantiations
+            .global_caches
             .const_values
             .get_or_compute(definition, error_level, || {
                 const_value(definitions, definition, span, context.stack, error_level).map(Arc::new)
@@ -92,7 +92,7 @@ pub fn evaluate_const_with_tmp_stack(
     error_level: ErrorLevel,
 ) -> Result<Arc<OwnedMemoryBuffer>> {
     definitions
-        .instantiations
+        .global_caches
         .const_values
         .get_or_compute(definition, error_level, || {
             let mut stack = Stack::new(definitions.memory, definitions.stack_config)?;

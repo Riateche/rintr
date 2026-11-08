@@ -6,10 +6,10 @@
 use crate::{
     Result,
     builtins::intrinsics::dispatch::{ensure_or_ub, override_int_unary},
-    context::InterpreterContext,
+    context::LoadContext,
 };
 
-pub fn override_int_bits_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_int_bits_intrinsics(context: &mut LoadContext) -> Result<()> {
     override_int_unary!(context, ctpop, |x: T| Ok(x.count_ones()));
     override_int_unary!(context, ctlz, |x: T| Ok(x.leading_zeros()));
     override_int_unary!(context, cttz, |x: T| Ok(x.trailing_zeros()));

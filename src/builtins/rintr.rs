@@ -7,7 +7,7 @@ use {
     super::override_fn,
     crate::{
         CORE_PACKAGE_ID, Result,
-        context::InterpreterContext,
+        context::LoadContext,
         error::{Context, ErrorLevel},
         execution::MemoryRef,
         type_::{Type, load_pointee},
@@ -22,11 +22,11 @@ pub mod __rintr {
 ";
 
 /// Declare `core::__rintr`. See [`register_compiler_generated_impls`](super::register_compiler_generated_impls).
-pub fn register_rintr_module(context: &mut InterpreterContext) -> Result<()> {
+pub fn register_rintr_module(context: &mut LoadContext) -> Result<()> {
     context.load_str_from_source(&CORE_PACKAGE_ID.root_scope_path(), "rintr.rs", RINTR_MODULE)
 }
 
-pub fn override_rintr_builtins(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_rintr_builtins(context: &mut LoadContext) -> Result<()> {
     // `println(text)`: print the text and a newline, as `println_old!` does.
     override_fn(context, "core::__rintr::println", |input| {
         input.ensure_arg_count(0, 1)?;

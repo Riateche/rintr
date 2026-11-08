@@ -557,7 +557,7 @@ impl Type {
     /// The layout of this type, or `None` if the type is not concrete.
     pub fn try_memory_layout(&self, context: Definitions<'_>) -> Result<Option<Arc<MemoryLayout>>> {
         context
-            .instantiations
+            .global_caches
             .memory_layouts
             .get_or_compute(self, ErrorLevel::Detailed, || {
                 Ok(MemoryLayout::compute(self, context)?.map(Arc::new))

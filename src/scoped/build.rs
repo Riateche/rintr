@@ -23,7 +23,7 @@
 use {
     super::ClosureSpans,
     crate::{
-        context::InterpreterContext,
+        context::LoadContext,
         error::Result,
         init_scopes::{
             init_scopes_for_item, prepare_const_arg, prepare_const_args_in_generic_arguments,
@@ -101,7 +101,7 @@ fn head_span(label: Option<&syn::Label>, keyword: &Span) -> Span {
 /// This is the form a function body takes: `syn` represents it as a block, but its contents
 /// belong directly to the function scope.
 pub fn build_block(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     block: &syn::Block,
 ) -> Result<Block> {
@@ -118,12 +118,12 @@ pub fn build_block(
 
 /// Open a `Block` scope for `block` and build its statements there.
 fn build_block_scope(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     block: &syn::Block,
 ) -> Result<(ScopePath, Block)> {
     let block_scope_path = context
-        .scopes
+        .packages
         .add_unnamed_scope(scope_path, UnnamedScopeKind::Block)?;
     let built = build_block(context, &block_scope_path, block)?;
     Ok((block_scope_path, built))
@@ -131,7 +131,7 @@ fn build_block_scope(
 
 /// Build one statement, or nothing for a statement that is only a declaration.
 fn build_stmt(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     statement: &syn::Stmt,
 ) -> Result<Option<Stmt>> {
@@ -180,7 +180,7 @@ fn build_stmt(
 
 /// Build `expr` as part of `scope_path`, opening scopes for the constructs inside it.
 pub fn build_expr(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     expr: &syn::Expr,
 ) -> Result<Expr> {
@@ -310,7 +310,7 @@ pub fn build_expr(
         }
         syn::Expr::Closure(expr) => {
             let scope = context
-                .scopes
+                .packages
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::Closure)?;
             prepare_const_args_in_patterns(context, &scope, &expr.inputs)?;
             prepare_const_args_in_return_type(context, &scope, &expr.output)?;
@@ -374,7 +374,7 @@ pub fn build_expr(
             // enclosing scope -- built before the loop scope is entered, as Rust evaluates it.
             let iterator = build_box_expr(context, scope_path, &expr.expr)?;
             let scope = context
-                .scopes
+                .packages
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::ForLoop)?;
             prepare_const_args_in_pattern(context, &scope, &expr.pat)?;
             let body = build_block(context, &scope, &expr.body)?;
@@ -403,7 +403,7 @@ pub fn build_expr(
         ),
         syn::Expr::If(expr) => {
             let scope = context
-                .scopes
+                .packages
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::IfThen)?;
             // The `else` branch is outside this scope: the condition's bindings are not in
             // scope there. A block `else` opens a scope of its own.
@@ -496,7 +496,7 @@ pub fn build_expr(
             let mut arms = Vec::with_capacity(expr.arms.len());
             for arm in &expr.arms {
                 let scope = context
-                    .scopes
+                    .packages
                     .add_unnamed_scope(scope_path, UnnamedScopeKind::MatchArm)?;
                 // `syn` parses an arm's `if` guard as part of its pattern.
                 let (pat, guard) = match &arm.pat {
@@ -680,7 +680,7 @@ pub fn build_expr(
         }
         syn::Expr::While(expr) => {
             let scope = context
-                .scopes
+                .packages
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::WhileLoop)?;
             let condition = build_box_expr(context, &scope, &expr.cond)?;
             let body = build_block(context, &scope, &expr.body)?;
@@ -725,7 +725,7 @@ pub fn build_expr(
 /// A body that does not parse as a comma-separated expression list leaves `arguments` unset;
 /// analysis reports that, where the diagnostic is wanted.
 fn build_macro(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     mac: &syn::Macro,
 ) -> Result<ExprKind> {
@@ -745,7 +745,7 @@ fn build_macro(
 }
 
 fn build_exprs(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     exprs: &Punctuated<syn::Expr, syn::Token![,]>,
 ) -> Result<Vec<Expr>> {
@@ -757,7 +757,7 @@ fn build_exprs(
 }
 
 fn build_box_expr(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     expr: &syn::Expr,
 ) -> Result<Box<Expr>> {
@@ -765,7 +765,7 @@ fn build_box_expr(
 }
 
 fn build_option_box_expr(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     expr: Option<&syn::Expr>,
 ) -> Result<Option<Box<Expr>>> {

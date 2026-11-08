@@ -4,11 +4,11 @@ use {
     crate::{
         ErrorLevel, Result,
         builtins::{BuiltinFunctionInput, override_fn},
-        context::InterpreterContext,
+        context::LoadContext,
         ensure,
         error::Context,
         execution::{MemoryRef, OwnedMemoryBuffer},
-        instantiations::SourceLocation,
+        global_caches::SourceLocation,
         layout::FieldMemoryLayout,
         packages::Definitions,
         type_::{StructType, Type},
@@ -17,7 +17,7 @@ use {
     std::{ops::Range, sync::Arc},
 };
 
-pub fn override_location_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_location_intrinsics(context: &mut LoadContext) -> Result<()> {
     let layout = LocationLayout::new(context)?;
     override_fn(context, "core::intrinsics::caller_location", move |input| {
         caller_location(input, &layout)
@@ -35,7 +35,7 @@ struct LocationLayout {
 }
 
 impl LocationLayout {
-    fn new(context: &InterpreterContext) -> Result<Self> {
+    fn new(context: &LoadContext) -> Result<Self> {
         let definitions = context.definitions();
         let type_ = Type::Struct(StructType::new(
             WELL_KNOWN.types.location.clone(),
@@ -80,7 +80,7 @@ fn caller_location(
         column: u32::try_from(start.column.saturating_add(1)).unwrap_or(u32::MAX),
     };
     let definitions = input.context.definitions;
-    let location_buffer = definitions.instantiations.caller_locations.get_or_compute(
+    let location_buffer = definitions.global_caches.caller_locations.get_or_compute(
         &key,
         input.context.error_level,
         || build_location(&key, layout, definitions).map(Arc::new),
@@ -104,7 +104,7 @@ fn build_location(
     let file = key.file.as_bytes();
     let filename_buffer =
         context
-            .instantiations
+            .global_caches
             .byte_literals
             .get_or_compute(file, ErrorLevel::Detailed, || {
                 let buffer = context.memory.allocate_buffer(file.len(), 1)?;

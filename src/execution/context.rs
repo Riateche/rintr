@@ -99,7 +99,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     /// [`execute_drop_code`](crate::execution::execute_drop_code) reads the slot before it
     /// does anything else, leaving a nested call free to overwrite it.
     pub fn call_drop_code(&mut self, memory: &MemoryRef, type_: &Type, span: &Span) -> Result<()> {
-        let drop_fn = self.definitions.instantiations.drop_code.get_or_compute(
+        let drop_fn = self.definitions.global_caches.drop_code.get_or_compute(
             type_,
             ErrorLevel::Detailed,
             || Ok(FunctionDefinition::new_drop_code(type_.clone(), span)),

@@ -16,10 +16,10 @@ mod panic;
 mod ptr;
 mod type_info;
 
-use crate::{Result, context::InterpreterContext};
+use crate::{Result, context::LoadContext};
 
 pub fn override_intrinsics(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     overflow_checks: bool,
     ub_checks: bool,
 ) -> Result<()> {

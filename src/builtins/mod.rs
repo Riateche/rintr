@@ -15,7 +15,7 @@ use {
             operators::override_operators,
             rintr::{override_rintr_builtins, register_rintr_module},
         },
-        context::InterpreterContext,
+        context::LoadContext,
         definitions::{FunctionItem, ParameterValue},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -97,7 +97,7 @@ pub type BuiltinFn =
 /// somewhere else (e.g. an `extern` block inside a function body) -- is reached through
 /// [`override_fn_in_scope`] instead.
 fn override_fn(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     path: &str,
     f: impl Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
 ) -> Result<()> {
@@ -138,7 +138,7 @@ fn override_fn(
 /// deep in `core` reports the user's call site rather than nothing. A detail that already
 /// named a location keeps it -- see [`Error::or_span`].
 fn override_fn_in_scope(
-    context: &InterpreterContext,
+    context: &LoadContext,
     scope: &ScopePath,
     ident: &Ident,
     f: impl Fn(BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> + Send + Sync + 'static,
@@ -162,13 +162,9 @@ fn override_fn_in_scope(
 }
 
 /// The item declaring the function named `ident` in `scope`.
-fn function_item(
-    context: &InterpreterContext,
-    scope: &ScopePath,
-    ident: &Ident,
-) -> Result<FunctionItem> {
+fn function_item(context: &LoadContext, scope: &ScopePath, ident: &Ident) -> Result<FunctionItem> {
     context
-        .scopes
+        .packages
         .scope(scope)?
         .value_namespace
         .get(ident)
@@ -214,7 +210,7 @@ const FMT_INTERNALS_REEXPORT: &str = "pub use crate::fmt::rt as rintr_rt;\n";
 ///
 /// Called alongside [`override_builtins`], and for the same reason: a package restored from
 /// the cache has not been through impl registration.
-pub fn register_compiler_generated_impls(context: &mut InterpreterContext) -> Result<()> {
+pub fn register_compiler_generated_impls(context: &mut LoadContext) -> Result<()> {
     context.load_str_from_source(
         &CORE_PACKAGE_ID.root_scope_path(),
         "rintr_generated.rs",
@@ -239,7 +235,7 @@ pub fn register_compiler_generated_impls(context: &mut InterpreterContext) -> Re
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
 pub fn override_builtins(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     overflow_checks: bool,
     ub_checks: bool,
 ) -> Result<()> {
@@ -253,7 +249,7 @@ pub fn override_builtins(
 /// Create a package and scopes for [language prelude](https://doc.rust-lang.org/reference/names/preludes.html#language-prelude).
 ///
 /// See also: [`LANGUAGE_PRELUDE_PACKAGE_ID`] docs.
-pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()> {
+pub fn register_language_prelude(context: &mut LoadContext) -> Result<()> {
     let package = Package::new(
         PackageConfig {
             package_id: LANGUAGE_PRELUDE_PACKAGE_ID.clone(),
@@ -264,7 +260,7 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()>
         },
         None,
     )?;
-    context.scopes.add_package(package)?;
+    context.packages.add_package(Arc::new(package))?;
     let scope_path = ScopePath::new_package_root(LANGUAGE_PRELUDE_PACKAGE_ID.clone());
     let span = Span::call_site();
     for (name, type_) in [
@@ -288,14 +284,18 @@ pub fn register_language_prelude(context: &mut InterpreterContext) -> Result<()>
         ("f16", Type::F16),
         ("str", Type::Str),
     ] {
-        context.scopes.scope_mut(&scope_path)?.type_namespace.add(
-            &Ident::new(name, Span::call_site()),
-            TypeNamespaceItem {
-                kind: TypeNamespaceItemKind::PrimitiveType(type_),
-                visibility: Visibility::Public,
-            },
-        )?;
-        context.scopes.add_scope(
+        context
+            .packages
+            .scope_mut(&scope_path)?
+            .type_namespace
+            .add(
+                &Ident::new(name, Span::call_site()),
+                TypeNamespaceItem {
+                    kind: TypeNamespaceItemKind::PrimitiveType(type_),
+                    visibility: Visibility::Public,
+                },
+            )?;
+        context.packages.add_scope(
             &scope_path,
             ScopePathComponent::Type(Ident::new(name, span.clone())),
         )?;

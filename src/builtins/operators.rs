@@ -4,7 +4,7 @@ use {
         builtins::{
             BuiltinFn, BuiltinFunctionInput, type_to_const_rintr_type::TypeToConstRintrType,
         },
-        context::InterpreterContext,
+        context::LoadContext,
         definitions::{FunctionDefinition, ParameterValue, TraitPath},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -679,7 +679,7 @@ impl TraitImplOverride {
 ///
 /// As built-ins are not serializable, this function should also be called after
 /// deserializing packages.
-pub fn override_operators(context: &mut InterpreterContext, overflow_checks: bool) -> Result<()> {
+pub fn override_operators(context: &mut LoadContext, overflow_checks: bool) -> Result<()> {
     WELL_KNOWN.validate(context)?;
 
     /// The four shift impls `core` writes for one left-hand side against every

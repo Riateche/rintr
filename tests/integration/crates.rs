@@ -1,11 +1,14 @@
 use {
     crate::{
         error::with_thread_local_config_for_test,
-        runner::{init, stdout, strip_code_block, with_large_stack},
+        runner::{
+            init, stdout, strip_code_block, unique_main_package_id, unique_package_id,
+            with_large_stack,
+        },
     },
     insta::assert_snapshot,
     proc_macro2::Span,
-    rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, DEFAULT_PACKAGE_ID, PackageConfig, PackageId},
+    rintr::{ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, ExecutionOptions, PackageConfig},
     std::sync::mpsc,
     syn::Ident,
 };
@@ -16,17 +19,11 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
 }
 
 fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow::Result<String> {
-    let mut interpreter = init();
+    let interpreter = init(false);
     let (stdout_sender, stdout_receiver) = mpsc::sync_channel(1000);
-    interpreter.set_stdout_sender(Some(stdout_sender));
 
-    let dep1 = PackageId::new_ephemeral("dep1");
-    if interpreter.has_package(&DEFAULT_PACKAGE_ID) {
-        interpreter.remove_package(&DEFAULT_PACKAGE_ID).unwrap();
-    }
-    if interpreter.has_package(&dep1) {
-        interpreter.remove_package(&dep1).unwrap();
-    }
+    let dep1 = unique_package_id("dep1");
+    let package_id = unique_main_package_id();
 
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
     let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
@@ -52,8 +49,8 @@ fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow:
 
     interpreter.load_package(
         PackageConfig {
-            package_id: DEFAULT_PACKAGE_ID.clone(),
-            crate_name: Ident::new(DEFAULT_PACKAGE_ID.display(), Span::call_site()),
+            package_id: package_id.clone(),
+            crate_name: Ident::new(package_id.display(), Span::call_site()),
             overflow_checks: false,
             test: false,
             dependencies: [
@@ -69,7 +66,13 @@ fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow:
         false,
     )?;
 
-    interpreter.execute_entry_point()?;
+    interpreter.execute_entry_point(
+        &package_id,
+        &ExecutionOptions {
+            stdout_sender: Some(stdout_sender),
+            ..ExecutionOptions::default()
+        },
+    )?;
     Ok(stdout(stdout_receiver))
 }
 

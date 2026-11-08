@@ -4,7 +4,7 @@ use {
     crate::{
         Context, Error, ErrorId, ErrorLevel, Result, bail,
         builtins::{BuiltinFunctionInput, intrinsics::dispatch::type_param, override_fn},
-        context::InterpreterContext,
+        context::LoadContext,
         ensure,
         error::undefined_behavior_spanless,
         execution::{MemoryRef, call_function},
@@ -14,7 +14,7 @@ use {
 };
 
 pub fn override_control_intrinsics(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     overflow_checks: bool,
     ub_checks: bool,
 ) -> Result<()> {

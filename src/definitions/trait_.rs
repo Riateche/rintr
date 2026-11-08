@@ -230,7 +230,7 @@ impl TraitInstance {
             )?
             .substitute_params(substitution_context)?;
         context
-            .instantiations
+            .global_caches
             .traits
             .get_or_compute(self, error_level, || {
                 self.trait_

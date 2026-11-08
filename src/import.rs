@@ -1,7 +1,7 @@
 use {
     crate::{
         bail,
-        context::InterpreterContext,
+        context::LoadContext,
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
@@ -287,12 +287,12 @@ pub struct ResolvedGlobImport {
 }
 
 fn resolve_imports_once_in_scope(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     return_resolve_errors: bool,
     errors: &mut Vec<Error>,
 ) -> Result<Vec<(ScopePath, Vec<ImportResolveResult>)>> {
-    let scope = context.scopes.scope(scope_path)?;
+    let scope = context.packages.scope(scope_path)?;
     let mut resolved_in_scope = Vec::new();
     for (import_index, import) in scope.imports.imports.iter().enumerate() {
         let mut any_resolved = false;
@@ -300,7 +300,7 @@ fn resolve_imports_once_in_scope(
             match state {
                 ResolveState::Unknown => {
                     let new_state = resolve_import(
-                        ItemGraph::new(&context.scopes),
+                        ItemGraph::new(&context.packages),
                         &scope.path,
                         &import.target,
                         *namespace,
@@ -324,7 +324,7 @@ fn resolve_imports_once_in_scope(
         }
         if return_resolve_errors && !any_resolved {
             match resolve_import(
-                ItemGraph::new(&context.scopes),
+                ItemGraph::new(&context.packages),
                 &scope.path,
                 &import.target,
                 NamespaceKind::Type,
@@ -376,13 +376,13 @@ fn combine_import_errors(mut errors: Vec<Error>) -> Error {
     combined
 }
 
-pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId) -> Result<()> {
+pub fn resolve_imports(context: &mut LoadContext, package_id: &PackageId) -> Result<()> {
     let mut errors = Vec::new();
     // Every scope of this package that still has an unresolved import. Scopes with no imports
     // at all can never make progress, so they are not here -- that is the whole point of
     // `Package::pending_import_scopes`.
     let mut candidates: Vec<ScopePath> = context
-        .scopes
+        .packages
         .package(package_id)?
         .pending_import_scopes()
         .iter()
@@ -402,7 +402,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
             break;
         }
         for (scope_path, resolved_imports) in resolved {
-            let scope = context.scopes.scope_mut(&scope_path)?;
+            let scope = context.packages.scope_mut(&scope_path)?;
             for resolved_import in resolved_imports {
                 let import = &mut scope.imports.imports[resolved_import.import_index];
                 if let Some(glob) = import.target.glob.clone() {
@@ -547,7 +547,7 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
         }
         candidates.retain(|scope_path| {
             context
-                .scopes
+                .packages
                 .scope(scope_path)
                 .is_ok_and(has_unresolved_imports)
         });
@@ -561,13 +561,13 @@ pub fn resolve_imports(context: &mut InterpreterContext, package_id: &PackageId)
         .into_iter()
         .filter(|scope_path| {
             context
-                .scopes
+                .packages
                 .scope(scope_path)
                 .is_ok_and(has_unresolved_imports)
         })
         .collect();
     context
-        .scopes
+        .packages
         .package_mut(package_id)?
         .set_pending_import_scopes(still_pending);
     if !errors.is_empty() {

@@ -4,7 +4,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, bail,
         builtins::{BuiltinFunctionInput, intrinsics::dispatch::type_param, override_fn},
-        context::InterpreterContext,
+        context::LoadContext,
         execution::MemoryRef,
         layout::{FieldMemoryLayout, MemoryLayoutKind},
         packages::Definitions,
@@ -13,7 +13,7 @@ use {
     std::sync::Arc,
 };
 
-pub fn override_type_info_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_type_info_intrinsics(context: &mut LoadContext) -> Result<()> {
     override_fn(context, "core::intrinsics::size_of", |input| {
         input.ensure_arg_count(1, 0)?;
         let output = type_param(&input, 0)?.byte_size(input.context.definitions)?;
@@ -173,7 +173,7 @@ fn type_name(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     let buffer = input
         .context
         .definitions
-        .instantiations
+        .global_caches
         .byte_literals
         .get_or_compute(name.as_bytes(), input.context.error_level, || {
             let buffer = input.context.memory().allocate_buffer(name.len(), 1)?;

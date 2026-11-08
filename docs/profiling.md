@@ -213,8 +213,8 @@ After every step:
 ```sh
 cargo fmt
 cargo clippy --all-targets -- --deny warnings
-cargo test -- --test-threads 1
-cargo test --release -- --test-threads 1   # different workload; see above
+cargo test
+cargo test --release   # different workload; see above
 ```
 
 Snapshot churn is a signal, not a formality. A pure performance change should produce none —

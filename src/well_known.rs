@@ -1,7 +1,7 @@
 use {
     crate::{
         ErrorLevel, Result,
-        context::InterpreterContext,
+        context::LoadContext,
         definitions::TraitPath,
         ensure,
         parser::parse_tokens,
@@ -58,10 +58,10 @@ impl WellKnown {
     /// That is how the `*Assign` and `Index` paths stayed wrong while looking fine.
     ///
     /// [`TraitRequest::Path`]: crate::packages::TraitRequest::Path
-    pub fn validate(&self, context: &InterpreterContext) -> Result<()> {
+    pub fn validate(&self, context: &LoadContext) -> Result<()> {
         let mut wrong = Vec::new();
         for (name, path) in self.traits.all() {
-            match context.scopes.trait_item(path) {
+            match context.packages.trait_item(path) {
                 Ok(item) if item.trait_path() == path => {}
                 Ok(item) => wrong.push(format!(
                     "`{name}`: declared as `{path}`, but the trait is defined at `{}`",
@@ -78,7 +78,7 @@ impl WellKnown {
         );
 
         for (name, path) in self.types.all_enums() {
-            match context.scopes.enum_item(path) {
+            match context.packages.enum_item(path) {
                 Ok(item) if item.enum_scope_path() == path => {}
                 Ok(item) => wrong.push(format!(
                     "`{name}`: declared as `{path}`, but the type is defined at `{}`",
@@ -88,7 +88,7 @@ impl WellKnown {
             }
         }
         for (name, path) in self.types.all_structs() {
-            match context.scopes.struct_item(path) {
+            match context.packages.struct_item(path) {
                 Ok(item) if item.struct_scope_path() == path => {}
                 Ok(item) => wrong.push(format!(
                     "`{name}`: declared as `{path}`, but the type is defined at `{}`",

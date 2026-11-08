@@ -1,11 +1,11 @@
 use crate::{
     Result,
     builtins::{BuiltinFunctionInput, override_fn},
-    context::InterpreterContext,
+    context::LoadContext,
     execution::MemoryRef,
 };
 
-pub fn override_allocator_intrinsics(context: &mut InterpreterContext) -> Result<()> {
+pub fn override_allocator_intrinsics(context: &mut LoadContext) -> Result<()> {
     // This is a no-op shim that only exists to prevent making the allocator shims
     // instantly stable.
     override_fn(

@@ -198,7 +198,7 @@ fn byte_literal_buffer(
 ) -> Result<Arc<OwnedMemoryBuffer>> {
     context
         .definitions
-        .instantiations
+        .global_caches
         .byte_literals
         .get_or_compute(bytes, context.error_level, || {
             let buffer = context.memory().allocate_buffer(bytes.len(), 1)?;

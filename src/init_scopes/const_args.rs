@@ -13,7 +13,7 @@
 
 use {
     crate::{
-        context::InterpreterContext, definitions::unwrap_const_arg_expr, error::Result,
+        context::LoadContext, definitions::unwrap_const_arg_expr, error::Result,
         scope_path::ScopePath, scoped::build_expr,
     },
     std::sync::Arc,
@@ -21,7 +21,7 @@ use {
 
 /// Build the body of every anonymous const inside `type_`, as part of `scope_path`.
 pub fn prepare_const_args_in_type(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     type_: &syn::Type,
 ) -> Result<()> {
@@ -76,7 +76,7 @@ pub fn prepare_const_args_in_type(
 
 /// The same, for the bounds of a pattern type's pattern: `1..`, `..-1 | 0..`.
 fn prepare_const_args_in_type_pattern(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     pattern: &syn::TyPat,
 ) -> Result<()> {
@@ -98,7 +98,7 @@ fn prepare_const_args_in_type_pattern(
 
 /// The same, for a `-> T` that may be absent.
 pub fn prepare_const_args_in_return_type(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     return_type: &syn::ReturnType,
 ) -> Result<()> {
@@ -112,7 +112,7 @@ pub fn prepare_const_args_in_return_type(
 
 /// The same, for the generic arguments of a path -- in a type, or as a turbofish.
 pub fn prepare_const_args_in_path(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     path: &syn::Path,
 ) -> Result<()> {
@@ -135,7 +135,7 @@ pub fn prepare_const_args_in_path(
 
 /// The same, for one angle-bracketed argument list, as a turbofish is.
 pub fn prepare_const_args_in_generic_arguments(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     arguments: &syn::AngleBracketedGenericArguments,
 ) -> Result<()> {
@@ -165,7 +165,7 @@ pub fn prepare_const_args_in_generic_arguments(
 
 /// The same, for a list of trait or lifetime bounds.
 pub fn prepare_const_args_in_bounds(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>,
 ) -> Result<()> {
@@ -182,7 +182,7 @@ pub fn prepare_const_args_in_bounds(
 /// A const parameter's own type is in here too (`<const N: usize>`), which is a type a later
 /// stage resolves like any other.
 pub fn prepare_const_args_in_generics(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     generics: &syn::Generics,
 ) -> Result<()> {
@@ -216,7 +216,7 @@ pub fn prepare_const_args_in_generics(
 
 /// The same, for a function's signature: its generics, its inputs and its return type.
 pub fn prepare_const_args_in_signature(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     fn_scope_path: &ScopePath,
     signature: &syn::Signature,
 ) -> Result<()> {
@@ -239,7 +239,7 @@ pub fn prepare_const_args_in_signature(
 
 /// The same, for the types of a struct's, union's or enum variant's fields.
 pub fn prepare_const_args_in_fields<'a>(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     fields: impl IntoIterator<Item = &'a syn::Field>,
 ) -> Result<()> {
@@ -251,7 +251,7 @@ pub fn prepare_const_args_in_fields<'a>(
 
 /// The same, for the types and paths a pattern names.
 pub fn prepare_const_args_in_pattern(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     pattern: &syn::Pat,
 ) -> Result<()> {
@@ -330,7 +330,7 @@ pub fn prepare_const_args_in_pattern(
 
 /// The same, for the patterns a closure declares and the return type it names.
 pub fn prepare_const_args_in_patterns(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     patterns: &syn::punctuated::Punctuated<syn::Pat, syn::Token![,]>,
 ) -> Result<()> {
@@ -346,7 +346,7 @@ pub fn prepare_const_args_in_patterns(
 /// [`unwrap_const_arg_expr`] leaves: the evaluator peels the same wrappers off before it
 /// looks a body up, so both sides have to peel them the same way.
 pub fn prepare_const_arg(
-    context: &mut InterpreterContext,
+    context: &mut LoadContext,
     scope_path: &ScopePath,
     expr: &syn::Expr,
 ) -> Result<()> {
@@ -362,6 +362,6 @@ pub fn prepare_const_arg(
     }
     let body = Arc::new(build_expr(context, scope_path, expr)?);
     context
-        .scopes
+        .packages
         .add_const_arg_body(scope_path.clone(), Arc::new(expr.clone()), body)
 }

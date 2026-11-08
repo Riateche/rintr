@@ -18,7 +18,7 @@ use {
         },
         error::{Context, ErrorLevel, Result},
         execution::OwnedMemoryBuffer,
-        instantiations::VtableKey,
+        global_caches::VtableKey,
         packages::{Definitions, TraitRequest},
         type_::{DynType, Type},
     },
@@ -93,7 +93,7 @@ pub fn vtable(
         dyn_: dyn_.clone(),
     };
     context
-        .instantiations
+        .global_caches
         .vtables
         .get_or_compute(&key, error_level, || {
             build_vtable(type_, dyn_, context, knowns, span, error_level).map(Arc::new)
@@ -126,7 +126,7 @@ fn build_vtable(
 
     // `drop_in_place` for the erased type, the same definition an ordinary drop calls.
     let drop_fn = context
-        .instantiations
+        .global_caches
         .drop_code
         .get_or_compute(type_, error_level, || {
             Ok(FunctionDefinition::new_drop_code(type_.clone(), span))
@@ -192,7 +192,7 @@ pub fn vtable_layout(
     error_level: ErrorLevel,
 ) -> Result<Arc<VtableLayout>> {
     context
-        .instantiations
+        .global_caches
         .vtable_layouts
         .get_or_compute(dyn_, error_level, || {
             compute_vtable_layout(dyn_, context, knowns, error_level).map(Arc::new)
