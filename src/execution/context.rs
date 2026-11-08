@@ -3,7 +3,7 @@ use {
         bail,
         context::StdoutSink,
         definitions::FunctionDefinition,
-        error::{Context, ErrorLevel, Result, WithErrSpan},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, Memory, MemoryRef, Stack, box_pointee, call_drop_impl, call_function,
             place::{Operand, Place, Projection},
@@ -43,6 +43,22 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
     /// what that handle grants.
     pub fn memory(&self) -> &'a Memory {
         self.definitions.memory
+    }
+
+    /// Write `text` and a newline to the program's stdout.
+    /// Note: during const evaluation, stdout is not available.
+    pub fn print_line(&self, mut text: String, span: &Span) -> Result<()> {
+        text.push('\n');
+        let stdout = self.stdout.ok_or_else(|| {
+            Error::new(
+                ErrorId::ConstStdoutAccess,
+                span,
+                "cannot print during const evaluation",
+                "not allowed in a const context",
+                self.error_level,
+            )
+        })?;
+        stdout.print(text)
     }
 
     /// Mark the place as uninitialized unless it's `Copy`, without dropping the value.

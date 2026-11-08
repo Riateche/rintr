@@ -2,6 +2,7 @@
 
 mod intrinsics;
 mod operators;
+mod rintr;
 mod type_to_const_rintr_type;
 
 pub use self::operators::override_function_substitution;
@@ -9,7 +10,11 @@ pub use self::operators::override_function_substitution;
 use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, PackageId, STD_PACKAGE_ID, bail,
-        builtins::{intrinsics::override_intrinsics, operators::override_operators},
+        builtins::{
+            intrinsics::override_intrinsics,
+            operators::override_operators,
+            rintr::{override_rintr_builtins, register_rintr_module},
+        },
         context::InterpreterContext,
         definitions::{FunctionItem, ParameterValue},
         ensure,
@@ -204,7 +209,8 @@ impl<T: crate::marker::Sized> crate::ptr::Pointee for T {
 // TODO: refactor to avoid exposing the module to everything
 const FMT_INTERNALS_REEXPORT: &str = "pub use crate::fmt::rt as rintr_rt;\n";
 
-/// Register the impls `rustc` generates, into `core` where they belong.
+/// Register the impls `rustc` generates, into `core` where they belong, along with the
+/// re-export and `core::__rintr` items that macro expansions refer to.
 ///
 /// Called alongside [`override_builtins`], and for the same reason: a package restored from
 /// the cache has not been through impl registration.
@@ -218,7 +224,8 @@ pub fn register_compiler_generated_impls(context: &mut InterpreterContext) -> Re
         &ScopePath::parse_std_module_path("core::fmt")?,
         "rintr_fmt.rs",
         FMT_INTERNALS_REEXPORT,
-    )
+    )?;
+    register_rintr_module(context)
 }
 
 /// Insert overrides into existing function items in the context.
@@ -239,6 +246,7 @@ pub fn override_builtins(
     WELL_KNOWN.validate(context)?;
     override_operators(context, overflow_checks)?;
     override_intrinsics(context, overflow_checks, ub_checks)?;
+    override_rintr_builtins(context)?;
     Ok(())
 }
 
