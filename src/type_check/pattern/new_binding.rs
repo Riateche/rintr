@@ -1,9 +1,9 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::Result,
+        error::{ErrorLevel, Result, WithErrSpan, unsupported_spanless},
         execution::{ExecutionContext, MemoryRef, Place},
-        type_::Type,
+        type_::{RefType, Type},
         type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
     },
     derive_more::From,
@@ -43,6 +43,22 @@ impl SynPatIdent {
             SynPatIdent::Generated(expr) => expr.span(),
         }
     }
+
+    /// `Some(is_mutable)` for a `ref` or `ref mut` binding, `None` for one that takes the
+    /// value itself.
+    pub fn by_ref_mutability(&self) -> Option<bool> {
+        match self {
+            SynPatIdent::PatIdent(pat) => pat.by_ref.as_ref().map(|_| pat.mutability.is_some()),
+            SynPatIdent::Temporary(_) | SynPatIdent::Generated(_) => None,
+        }
+    }
+
+    pub fn is_by_ref(&self) -> bool {
+        match self {
+            SynPatIdent::PatIdent(pat) => pat.by_ref.is_some(),
+            SynPatIdent::Temporary(_) | SynPatIdent::Generated(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +93,25 @@ impl NewBindingPattern {
     pub fn subpattern_mut(&mut self) -> Option<&mut Pattern> {
         self.subpattern.as_deref_mut()
     }
+
+    /// See [`SynPatIdent::by_ref_mutability`].
+    pub fn by_ref_mutability(&self) -> Option<bool> {
+        self.syn_repr.by_ref_mutability()
+    }
+
+    pub fn is_by_ref(&self) -> bool {
+        self.syn_repr.is_by_ref()
+    }
+
+    /// The type of the local this binding introduces, given the type of the value it
+    /// matches: a reference to that value for `ref` and `ref mut`, the value itself
+    /// otherwise.
+    pub fn local_type(&self, matched_type: &Type) -> Type {
+        match self.by_ref_mutability() {
+            Some(is_mutable) => RefType::new(matched_type.clone(), is_mutable).into(),
+            None => matched_type.clone(),
+        }
+    }
 }
 
 impl NewBindingPattern {
@@ -84,7 +119,8 @@ impl NewBindingPattern {
         let frame = context.binding_frames.last_mut()?;
         frame.add_binding(Binding::new(self.local_id.clone()));
         let type_ = context.local_type(&self.local_id)?;
-        context.equalize_types(&type_, &self.syn_repr.span(), self_type, None)?;
+        let expected_type = self.local_type(self_type);
+        context.equalize_types(&type_, &self.syn_repr.span(), &expected_type, None)?;
         // `n @ subpattern` matches the same value the binding takes, so the subpattern has
         // the same type. Without this, a literal in the subpattern never gets one and an
         // unsuffixed `n @ 2` fails lowering with an unresolved inference variable.
@@ -113,12 +149,29 @@ impl NewBindingPattern {
                 return Ok(false);
             }
         }
-        // TODO: handle `ref`/`mut` and move semantics.
         let memory = context.frame.local_memory(&self.local_id)?;
-        memory.set_from(source_memory)?;
-        context.frame.set_initialized(self.local_id.clone())?;
-        if !self_type_is_copy {
-            context.consume_place(place, source_memory, self_type)?;
+        if self.is_by_ref() {
+            // Borrows the matched value in place, like `Rvalue::Ref`, so nothing is moved.
+            if self_type.is_unsized() {
+                return Err(unsupported_spanless(
+                    "`ref` binding to an unsized value",
+                    ErrorLevel::Detailed,
+                ))
+                .with_err_span(&self.syn_repr.span());
+            }
+            // Never null, like any reference: see `Rvalue::Ref`.
+            let address = match source_memory.addr() {
+                0 => self_type.memory_layout(context.definitions)?.alignment,
+                address => address,
+            };
+            memory.store_value(&address)?;
+            context.frame.set_initialized(self.local_id.clone())?;
+        } else {
+            memory.set_from(source_memory)?;
+            context.frame.set_initialized(self.local_id.clone())?;
+            if !self_type_is_copy {
+                context.consume_place(place, source_memory, self_type)?;
+            }
         }
         Ok(true)
     }

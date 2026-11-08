@@ -786,3 +786,125 @@ fn match_guard_containing_block() {
         ",
     );
 }
+
+/// A `ref` binding borrows the matched value in place: it has reference type, and the value
+/// is neither moved nor copied out.
+#[test]
+fn ref_binding() {
+    assert_output(
+        r#"
+        struct D { x: u32 }
+        enum E { A, B(D) }
+        fn take(d: &D) -> u32 { d.x }
+        fn main() {
+            let e = E::B(D { x: 7 });
+            let r = match e {
+                E::A => 0,
+                E::B(ref d) => take(d),
+            };
+            println!("{}", r);
+            // `e` was borrowed rather than moved, so it is still whole.
+            if let E::B(ref d) = e {
+                println!("{}", d.x);
+            }
+            let ref y = e;
+            if let E::B(ref d) = *y {
+                println!("{}", take(d));
+            }
+        }
+        "#,
+        "
+        7
+        7
+        7
+        ",
+    );
+}
+
+/// A `ref mut` binding writes through to the matched value.
+#[test]
+fn ref_mut_binding() {
+    assert_output(
+        r#"
+        struct D { x: u32 }
+        fn main() {
+            let mut o = Some(D { x: 1 });
+            if let Some(ref mut d) = o {
+                d.x += 10;
+            }
+            match o {
+                Some(D { ref mut x }) => *x *= 2,
+                None => {}
+            }
+            let Some(d) = o else { return };
+            println!("{}", d.x);
+        }
+        "#,
+        "
+        22
+        ",
+    );
+}
+
+/// `ref` in an argument pattern, a closure argument and in front of an `@` subpattern.
+#[test]
+fn ref_binding_in_arguments_and_subpatterns() {
+    assert_output(
+        r#"
+        struct D { x: u32 }
+        fn get(ref d: D) -> u32 {
+            let r: &D = d;
+            r.x
+        }
+        fn main() {
+            println!("{}", get(D { x: 1 }));
+            let f = |ref d: D| -> u32 { let r: &D = d; r.x };
+            println!("{}", f(D { x: 2 }));
+            let o = Some(D { x: 3 });
+            if let ref whole @ Some(_) = o {
+                if let Some(ref d) = *whole {
+                    println!("{}", d.x);
+                }
+            }
+            let zst = ((), 4u32);
+            let (ref unit, n) = zst;
+            let _: &() = unit;
+            println!("{}", n);
+        }
+        "#,
+        "
+        1
+        2
+        3
+        4
+        ",
+    );
+}
+
+/// The value a `ref` binding borrows is dropped once, by its owner, after the borrow.
+#[test]
+fn ref_binding_does_not_move_out() {
+    assert_output(
+        r#"
+        struct S(u32);
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+        fn main() {
+            let o = Some(S(1));
+            match o {
+                Some(ref s) => println!("{}", s.0 + 10),
+                None => {}
+            }
+            println!("{}", 2);
+        }
+        "#,
+        "
+        11
+        2
+        1
+        ",
+    );
+}
