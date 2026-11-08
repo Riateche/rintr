@@ -165,17 +165,18 @@ impl<K: Eq + Hash + Clone, V: Clone> CycleProtectedCache<K, V> {
             }
         }
 
-        let result = compute(Partial { cache: self, key });
+        let mut result = compute(Partial { cache: self, key });
 
         let mut entries = self.entries.write();
         if let hash_map::Entry::Occupied(mut entry) = entries.entry(key.clone()) {
             let slot = entry.get_mut();
             slot.partials_per_thread
                 .retain(|(thread, _)| *thread != current_thread);
-            if let Ok(value) = &result {
-                // If another thread finished first, its value is as good as this one.
-                slot.done.get_or_insert_with(|| value.clone());
-            }
+            // If another thread finished first, hand back its value rather than ours. A value
+            // can have an identity -- a static *is* its buffer, and its address escapes into
+            // running code -- so every caller must get the one copy that the cache keeps
+            // alive. Ours would be freed as soon as the caller dropped it.
+            result = result.map(|value| slot.done.get_or_insert(value).clone());
             // On failure leave no trace, so the next request retries and can produce a
             // detailed error.
             if slot.done.is_none() && slot.partials_per_thread.is_empty() {
@@ -348,9 +349,15 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         // Hand it back -- it is what the caller would have computed anyway -- but do not let
         // the truncated form outlive the parse that published it.
         if PARTIAL_EPOCH.get() == epoch {
-            self.entries
+            // A concurrent miss computes the same key twice. Keep and return whichever
+            // landed first, so that every caller shares one value -- see
+            // [`CycleProtectedCache::get_or_compute_partial`].
+            return self
+                .entries
                 .write()
-                .insert(TupleKey(key.to_owned(), error_level), result.clone());
+                .entry(TupleKey(key.to_owned(), error_level))
+                .or_insert(result)
+                .clone();
         }
         result
     }
@@ -370,5 +377,55 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
         for (key, value) in self.entries.into_inner() {
             target.entry(key).or_insert(value);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        crate::error::ErrorId,
+        std::sync::{Arc, Barrier},
+    };
+
+    /// Run `lookup` on two threads that are both inside `compute` at once, so both miss, and
+    /// return what each got back.
+    fn race(lookup: impl Fn(&dyn Fn() -> Arc<()>) -> Arc<()> + Sync) -> (Arc<()>, Arc<()>) {
+        let barrier = Barrier::new(2);
+        let compute = || {
+            barrier.wait();
+            Arc::new(())
+        };
+        thread::scope(|scope| {
+            let first = scope.spawn(|| lookup(&compute));
+            let second = scope.spawn(|| lookup(&compute));
+            (first.join().unwrap(), second.join().unwrap())
+        })
+    }
+
+    #[test]
+    fn test_cycle_protected_cache_concurrent_miss_shares_value() {
+        let cache = CycleProtectedCache::<u32, Arc<()>>::default();
+        let (first, second) = race(|compute| {
+            cache
+                .get_or_compute(
+                    &0,
+                    || Error::new_spanless(ErrorId::Internal, "cycle", ErrorLevel::Minimal),
+                    || Ok(compute()),
+                )
+                .unwrap()
+        });
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[test]
+    fn test_cache_concurrent_miss_shares_value() {
+        let cache = Cache::<u32, Arc<()>>::default();
+        let (first, second) = race(|compute| {
+            cache
+                .get_or_compute(&0, ErrorLevel::Minimal, || Ok(compute()))
+                .unwrap()
+        });
+        assert!(Arc::ptr_eq(&first, &second));
     }
 }
