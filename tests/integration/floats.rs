@@ -1,7 +1,7 @@
 //! Float operators, and the intrinsics reached through the `core` API that delegates to them.
 //!
 //! `core` writes each float operator in terms of itself (`fn neg(self) -> f64 { -self }`),
-//! so every one of them needs a built-in override to terminate. `println_old!` renders values
+//! so every one of them needs a built-in override to terminate. `println!` renders values
 //! `Debug`-style, which is why a whole float keeps its `.0`.
 //!
 //! The transcendental functions have no public wrapper in `core` -- `f64::exp` and friends
@@ -192,14 +192,14 @@ fn float_comparison() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 1.5f64 == 1.5);
-            println_old!("{}", 1.5f64 == 2.0);
-            println_old!("{}", 1.5f64 != 2.0);
-            println_old!("{}", 1.5f64 < 2.0);
-            println_old!("{}", 1.5f64 <= 1.5);
-            println_old!("{}", 1.5f64 > 2.0);
-            println_old!("{}", 1.5f64 >= 1.5);
-            println_old!("{}", 1.5f32 < 2.0);
+            println!("{}", 1.5f64 == 1.5);
+            println!("{}", 1.5f64 == 2.0);
+            println!("{}", 1.5f64 != 2.0);
+            println!("{}", 1.5f64 < 2.0);
+            println!("{}", 1.5f64 <= 1.5);
+            println!("{}", 1.5f64 > 2.0);
+            println!("{}", 1.5f64 >= 1.5);
+            println!("{}", 1.5f32 < 2.0);
         }
         "#,
         "
@@ -224,12 +224,12 @@ fn float_comparison_with_nan() {
         r#"
         fn main() {
             let nan = f64::from_bits(0x7FF8000000000000);
-            println_old!("{}", nan == nan);
-            println_old!("{}", nan != nan);
-            println_old!("{}", nan < 1.0);
-            println_old!("{}", nan > 1.0);
-            println_old!("{}", nan >= nan);
-            println_old!("{}", nan.is_nan());
+            println!("{}", nan == nan);
+            println!("{}", nan != nan);
+            println!("{}", nan < 1.0);
+            println!("{}", nan > 1.0);
+            println!("{}", nan >= nan);
+            println!("{}", nan.is_nan());
         }
         "#,
         "
@@ -352,16 +352,16 @@ fn fdiv_fast_with_a_non_finite_result() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::fdiv_fast(1.0f64, 0.0) });
+            println!("{}", unsafe { core::intrinsics::fdiv_fast(1.0f64, 0.0) });
         }
         "#,
         @r#"
     Error: undefined behavior: non-finite result in `fdiv_fast`
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::fdiv_fast(1.0f64, 0.0) });
-       │                                 ────────────────────┬───────────────────
-       │                                                     ╰───────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::fdiv_fast(1.0f64, 0.0) });
+       │                             ────────────────────┬───────────────────
+       │                                                 ╰───────────────────── undefined behavior
     ───╯
     "#
     );
@@ -373,16 +373,16 @@ fn float_to_int_unchecked_with_nan() {
         r#"
         fn main() {
             let nan = f64::from_bits(0x7FF8000000000000);
-            println_old!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i32>(nan) });
+            println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i32>(nan) });
         }
         "#,
         @r#"
     Error: undefined behavior: `float_to_int_unchecked` called with NaN
-       ╭─[ main.rs:3:33 ]
+       ╭─[ main.rs:3:29 ]
        │
-     3 │     println_old!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i32>(nan) });
-       │                                 ────────────────────────────┬────────────────────────────
-       │                                                             ╰────────────────────────────── undefined behavior
+     3 │     println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i32>(nan) });
+       │                             ────────────────────────────┬────────────────────────────
+       │                                                         ╰────────────────────────────── undefined behavior
     ───╯
     "#
     );
@@ -393,16 +393,16 @@ fn float_to_int_unchecked_out_of_range() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0) });
+            println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0) });
         }
         "#,
         @r#"
     Error: undefined behavior: `float_to_int_unchecked` called with 300, which does not fit
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0) });
-       │                                 ─────────────────────────────┬────────────────────────────
-       │                                                              ╰────────────────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0) });
+       │                             ─────────────────────────────┬────────────────────────────
+       │                                                          ╰────────────────────────────── undefined behavior
     ───╯
     "#
     );
@@ -415,16 +415,16 @@ fn float_to_int_unchecked_at_the_boundary() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0) });
+            println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0) });
         }
         "#,
         @r#"
     Error: undefined behavior: `float_to_int_unchecked` called with 128, which does not fit
-       ╭─[ main.rs:2:33 ]
+       ╭─[ main.rs:2:29 ]
        │
-     2 │     println_old!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0) });
-       │                                 ─────────────────────────────┬────────────────────────────
-       │                                                              ╰────────────────────────────── undefined behavior
+     2 │     println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0) });
+       │                             ─────────────────────────────┬────────────────────────────
+       │                                                          ╰────────────────────────────── undefined behavior
     ───╯
     "#
     );

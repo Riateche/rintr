@@ -17,8 +17,8 @@ fn struct_const_generics() {
 
         impl<const C: usize> S<C> {
             fn report(&self) {
-                println_old!("{}", C);
-                println_old!("{}", self.0);
+                println!("{}", C);
+                println!("{}", self.0);
             }
         }
 
@@ -39,23 +39,23 @@ fn const_param_integer_types() {
     assert_output(
         r#"
         fn show_u8<const N: u8>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn show_i32<const N: i32>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn show_u64<const N: u64>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn show_isize<const N: isize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn show_usize<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -99,7 +99,7 @@ fn bool_const_param() {
     assert_output(
         r#"
         fn show<const B: bool>() {
-            println_old!("{}", B);
+            println!("{}", B);
         }
 
         fn main() {
@@ -135,7 +135,7 @@ fn byte_literal_const_arg() {
     assert_output(
         r#"
         fn show<const N: u8>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -151,7 +151,7 @@ fn const_arg_with_matching_suffix() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -167,7 +167,7 @@ fn const_arg_hex_literal() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -183,7 +183,7 @@ fn const_arg_in_braces() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -212,8 +212,8 @@ fn const_param_arithmetic() {
 
         fn main() {
             let s = S::<3>(0);
-            println_old!("{}", s.doubled());
-            println_old!("{}", s.big());
+            println!("{}", s.doubled());
+            println!("{}", s.big());
         }
         "#,
         "
@@ -228,7 +228,7 @@ fn const_param_forwarded_to_callee() {
     assert_output(
         r#"
         fn inner<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn outer<const N: usize>() {
@@ -259,7 +259,7 @@ fn const_param_in_struct_field_type() {
 
         fn main() {
             let o = Outer(Inner::<3>(1));
-            println_old!("{}", o.0.n());
+            println!("{}", o.0.n());
         }
         "#,
         "3",
@@ -280,8 +280,8 @@ fn mixed_type_and_const_params() {
 
         fn main() {
             let s = S::<u32, 3>(1);
-            println_old!("{}", s.n());
-            println_old!("{}", s.0);
+            println!("{}", s.n());
+            println!("{}", s.0);
         }
         "#,
         "
@@ -306,8 +306,8 @@ fn const_param_declared_before_type_param() {
 
         fn main() {
             let s = S::<3, u32>(1);
-            println_old!("{}", s.n());
-            println_old!("{}", s.0);
+            println!("{}", s.n());
+            println!("{}", s.0);
         }
         "#,
         "
@@ -335,8 +335,8 @@ fn enum_const_generics() {
         fn main() {
             let e = E::<5>::A;
             let f = E::B::<5>;
-            println_old!("{}", e.n());
-            println_old!("{}", f.n());
+            println!("{}", e.n());
+            println!("{}", f.n());
         }
         "#,
         "
@@ -358,7 +358,7 @@ fn trait_impl_for_const_generic_struct() {
 
         impl<const N: usize> Tr for S<N> {
             fn describe(&self) {
-                println_old!("{}", N);
+                println!("{}", N);
             }
         }
 
@@ -387,7 +387,7 @@ fn trait_with_const_param() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.n());
+            println!("{}", s.n());
         }
         "#,
         "3",
@@ -407,8 +407,8 @@ fn distinct_const_args_are_distinct_types() {
         }
 
         fn main() {
-            println_old!("{}", S::<1>(0).n());
-            println_old!("{}", S::<2>(0).n());
+            println!("{}", S::<1>(0).n());
+            println!("{}", S::<2>(0).n());
         }
         "#,
         "
@@ -431,8 +431,8 @@ fn const_arg_in_qself_path() {
         }
 
         fn main() {
-            println_old!("{}", <S<2>>::n());
-            println_old!("{}", S::<4>::n());
+            println!("{}", <S<2>>::n());
+            println!("{}", S::<4>::n());
         }
         "#,
         "
@@ -456,7 +456,7 @@ fn const_param_inferred_from_annotation() {
 
         fn main() {
             let s: S<7> = S(1);
-            println_old!("{}", s.n());
+            println!("{}", s.n());
         }
         "#,
         "7",
@@ -474,7 +474,7 @@ fn const_param_inferred_from_argument() {
         }
 
         fn main() {
-            println_old!("{}", take(S::<5>(1)));
+            println!("{}", take(S::<5>(1)));
         }
         "#,
         "5",
@@ -499,7 +499,7 @@ fn const_param_inferred_from_return_type() {
 
         fn main() {
             let s: S<4> = make();
-            println_old!("{}", s.n());
+            println!("{}", s.n());
         }
         "#,
         "4",
@@ -525,7 +525,7 @@ fn const_param_default() {
         }
 
         fn main() {
-            println_old!("{}", take(S::<4>(1)));
+            println!("{}", take(S::<4>(1)));
         }
         "#,
         "4",
@@ -546,7 +546,7 @@ fn const_param_default_overridden() {
 
         fn main() {
             let s = S::<7>(1);
-            println_old!("{}", s.n());
+            println!("{}", s.n());
         }
         "#,
         "7",
@@ -558,7 +558,7 @@ fn const_arg_bool_mismatch() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -582,7 +582,7 @@ fn const_arg_char_mismatch() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -606,7 +606,7 @@ fn const_arg_integer_for_bool_param() {
     assert_error!(
         r#"
         fn show<const B: bool>() {
-            println_old!("{}", B);
+            println!("{}", B);
         }
 
         fn main() {
@@ -630,7 +630,7 @@ fn const_arg_suffix_mismatch() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -654,7 +654,7 @@ fn const_arg_out_of_range() {
     assert_error!(
         r#"
         fn show<const N: u8>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -678,7 +678,7 @@ fn const_arg_negative_for_unsigned_param() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -774,7 +774,7 @@ fn const_arg_missing_generics() {
         }
 
         fn main() {
-            println_old!("{}", take(S::<1>(0)));
+            println!("{}", take(S::<1>(0)));
         }
         "#,
         @"
@@ -838,7 +838,7 @@ fn const_arg_block_with_semicolon() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -864,7 +864,7 @@ fn const_arg_multi_statement_block() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -958,7 +958,7 @@ fn generics_not_allowed_on_const_param() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N::<3>);
+            println!("{}", N::<3>);
         }
 
         fn main() {
@@ -967,11 +967,11 @@ fn generics_not_allowed_on_const_param() {
         "#,
         @r#"
     Error: const arguments are not allowed on const parameter `N`
-       ╭─[ main.rs:2:25 ]
+       ╭─[ main.rs:2:21 ]
        │
-     2 │     println_old!("{}", N::<3>);
-       │                         ──┬──
-       │                           ╰──── not allowed
+     2 │     println!("{}", N::<3>);
+       │                     ──┬──
+       │                       ╰──── not allowed
     ───╯
     "#
     );
@@ -982,7 +982,7 @@ fn disallows_descending_into_const_param() {
     assert_error!(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N::MAX);
+            println!("{}", N::MAX);
         }
 
         fn main() {
@@ -991,11 +991,11 @@ fn disallows_descending_into_const_param() {
         "#,
         @r#"
     Error: cannot find `N` in current scope
-       ╭─[ main.rs:2:24 ]
+       ╭─[ main.rs:2:20 ]
        │
-     2 │     println_old!("{}", N::MAX);
-       │                        ┬
-       │                        ╰── not found
+     2 │     println!("{}", N::MAX);
+       │                    ┬
+       │                    ╰── not found
     ───╯
     "#
     );
@@ -1007,8 +1007,8 @@ fn disallows_const_param_in_ident_pattern() {
         r#"
         fn show<const N: usize>(x: usize) {
             match x {
-                N => println_old!("{}", 1),
-                _ => println_old!("{}", 2),
+                N => println!("{}", 1),
+                _ => println!("{}", 2),
             }
         }
 
@@ -1020,7 +1020,7 @@ fn disallows_const_param_in_ident_pattern() {
     Error: const parameters cannot be referenced in patterns
        ╭─[ main.rs:3:9 ]
        │
-     3 │         N => println_old!("{}", 1),
+     3 │         N => println!("{}", 1),
        │         ┬
        │         ╰── can't be used in patterns
     ───╯
@@ -1034,8 +1034,8 @@ fn disallows_const_param_in_tuple_struct_pattern() {
         r#"
         fn show<const N: usize>(x: usize) {
             match x {
-                N(a) => println_old!("{}", a),
-                _ => println_old!("{}", 2),
+                N(a) => println!("{}", a),
+                _ => println!("{}", 2),
             }
         }
 
@@ -1047,7 +1047,7 @@ fn disallows_const_param_in_tuple_struct_pattern() {
     Error: expected tuple struct or tuple variant, found const parameter `N`
        ╭─[ main.rs:3:9 ]
        │
-     3 │         N(a) => println_old!("{}", a),
+     3 │         N(a) => println!("{}", a),
        │         ──┬─
        │           ╰─── not a valid pattern
     ───╯
@@ -1069,7 +1069,7 @@ fn method_turbofish_with_const_arg() {
 
         fn main() {
             let s = S(0);
-            println_old!("{}", s.get::<3>());
+            println!("{}", s.get::<3>());
         }
         "#,
         "3",
@@ -1148,7 +1148,7 @@ fn const_arg_inferred_placeholder() {
 
         fn main() {
             let s: S<_> = S::<3>(1);
-            println_old!("{}", s.n());
+            println!("{}", s.n());
         }
         "#,
         "3",
@@ -1171,7 +1171,7 @@ fn trait_default_method_with_own_const_param() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<4>());
+            println!("{}", s.get::<4>());
         }
         "#,
         "4",
@@ -1194,7 +1194,7 @@ fn named_struct_literal_const_param_from_annotation() {
 
         fn main() {
             let s: S<3> = S { x: 1 };
-            println_old!("{}", s.n());
+            println!("{}", s.n());
         }
         "#,
         "3",
@@ -1215,7 +1215,7 @@ fn named_struct_literal_const_param_from_use() {
 
         fn main() {
             let s = S { x: 1 };
-            println_old!("{}", take(s));
+            println!("{}", take(s));
         }
         "#,
         "1",
@@ -1235,7 +1235,7 @@ fn named_struct_literal_cannot_infer_const_param() {
 
         fn main() {
             let s = S { x: 1 };
-            println_old!("{}", s.x);
+            println!("{}", s.x);
         }
         "#,
         @"
@@ -1258,7 +1258,7 @@ fn tuple_struct_cannot_infer_const_param() {
 
         fn main() {
             let s = S(1);
-            println_old!("{}", s.0);
+            println!("{}", s.0);
         }
         "#,
         @"
@@ -1283,7 +1283,7 @@ fn const_arg_arithmetic() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -1305,7 +1305,7 @@ fn const_arg_names_a_const_item() {
         const K: usize = 3;
 
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -1331,7 +1331,7 @@ fn const_arg_names_an_associated_const() {
         }
 
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -1347,7 +1347,7 @@ fn const_arg_calls_size_of() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -1363,7 +1363,7 @@ fn const_arg_with_an_impl_block() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -1379,7 +1379,7 @@ fn const_arg_with_an_if() {
     assert_output(
         r#"
         fn show<const N: usize>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -1395,7 +1395,7 @@ fn const_arg_bool_expression() {
     assert_output(
         r#"
         fn show<const B: bool>() {
-            println_old!("{}", B);
+            println!("{}", B);
         }
 
         fn main() {
@@ -1431,8 +1431,8 @@ fn const_args_with_the_same_tokens_and_different_types() {
     assert_output(
         r#"
         fn show<const N: usize, const M: u8>() {
-            println_old!("{}", N);
-            println_old!("{}", M);
+            println!("{}", N);
+            println!("{}", M);
         }
 
         fn main() {
@@ -1455,7 +1455,7 @@ fn array_length_arithmetic() {
         }
 
         fn main() {
-            println_old!("{}", f([0, 0]));
+            println!("{}", f([0, 0]));
         }
         "#,
         "2",
@@ -1473,7 +1473,7 @@ fn array_length_names_a_const_item() {
         }
 
         fn main() {
-            println_old!("{}", f([0, 0, 0]));
+            println!("{}", f([0, 0, 0]));
         }
         "#,
         "3",
@@ -1489,7 +1489,7 @@ fn array_length_calls_size_of() {
         }
 
         fn main() {
-            println_old!("{}", f([0; 8]));
+            println!("{}", f([0; 8]));
         }
         "#,
         "8",
@@ -1511,7 +1511,7 @@ fn array_length_calls_size_of_self() {
         }
 
         fn main() {
-            println_old!("{}", V::f([0; 4]));
+            println!("{}", V::f([0; 4]));
         }
         "#,
         "4",
@@ -1528,7 +1528,7 @@ fn array_length_in_a_struct_field() {
 
         fn main() {
             let s = S { data: [0; 4] };
-            println_old!("{}", s.data.len());
+            println!("{}", s.data.len());
         }
         "#,
         "4",
@@ -1543,8 +1543,8 @@ fn repeat_length_names_a_const_item() {
 
         fn main() {
             let a = [7u8; K];
-            println_old!("{}", a.len());
-            println_old!("{}", a[2]);
+            println!("{}", a.len());
+            println!("{}", a[2]);
         }
         "#,
         "
@@ -1559,7 +1559,7 @@ fn array_length_cannot_use_const_param() {
     assert_error!(
         r#"
         fn f<const N: usize>(a: [u8; N + 1]) {
-            println_old!("{}", a.len());
+            println!("{}", a.len());
         }
 
         fn main() {
@@ -1585,7 +1585,7 @@ fn array_length_cannot_use_type_param() {
     assert_error!(
         r#"
         fn f<T>(a: [u8; core::mem::size_of::<T>()]) {
-            println_old!("{}", a.len());
+            println!("{}", a.len());
         }
 
         fn main() {
@@ -1617,7 +1617,7 @@ fn array_length_names_a_const_item_of_the_wrong_type() {
         const K: u8 = 3;
 
         fn f(a: [u8; K]) {
-            println_old!("{}", a.len());
+            println!("{}", a.len());
         }
 
         fn main() {
@@ -1646,7 +1646,7 @@ fn array_length_cannot_depend_on_its_own_type() {
 
         fn main() {
             let s = S([0; 8]);
-            println_old!("{}", s.0.len());
+            println!("{}", s.0.len());
         }
         "#,
         @r"

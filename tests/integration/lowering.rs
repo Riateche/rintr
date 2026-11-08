@@ -1110,7 +1110,7 @@ fn repeat_keeps_a_const_generic_count() {
         }
 
         fn main() {
-            println_old!("{}", build::<3>());
+            println!("{}", build::<3>());
         }
         "#,
         "build",
@@ -1179,7 +1179,7 @@ fn unsizing_an_array_is_a_reborrow() {
     assert_body!(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{}", s);
         }
 
         fn main() {

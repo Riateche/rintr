@@ -23,23 +23,23 @@ fn option_take_and_replace() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let mut a = Some(1u32);
             let taken = a.take();
-            println_old!("{}", a.is_none());
-            println_old!("{}", taken.unwrap());
+            println!("{}", a.is_none());
+            println!("{}", taken.unwrap());
             let old = a.replace(2);
-            println_old!("{}", old.is_none());
-            println_old!("{}", a.unwrap());
+            println!("{}", old.is_none());
+            println!("{}", a.unwrap());
             let mut b = Some(S(3));
             let c = b.take();
-            println_old!("{}", b.is_none());
+            println!("{}", b.is_none());
             drop(c);
-            println_old!("{}", 0);
+            println!("{}", 0);
         }
         "#,
         "

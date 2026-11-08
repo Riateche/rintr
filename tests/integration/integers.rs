@@ -15,12 +15,12 @@ fn integer_literals() {
                 let d = 4_u64;
                 let e = 5_u128;
                 let f = 6_usize;
-                println_old!("{}", a);
-                println_old!("{}", b);
-                println_old!("{}", c);
-                println_old!("{}", d);
-                println_old!("{}", e);
-                println_old!("{}", f);
+                println!("{}", a);
+                println!("{}", b);
+                println!("{}", c);
+                println!("{}", d);
+                println!("{}", e);
+                println!("{}", f);
             }
             "#,
         ),
@@ -46,12 +46,12 @@ fn integer_literals() {
                 let d = 4_i64;
                 let e = 5_i128;
                 let f = 6_isize;
-                println_old!("{}", a);
-                println_old!("{}", b);
-                println_old!("{}", c);
-                println_old!("{}", d);
-                println_old!("{}", e);
-                println_old!("{}", f);
+                println!("{}", a);
+                println!("{}", b);
+                println!("{}", c);
+                println!("{}", d);
+                println!("{}", e);
+                println!("{}", f);
             }
             "#,
         ),
@@ -116,7 +116,7 @@ fn integer_return() {
             5_i32
         }
         fn main() {
-            println_old!("{}", func());
+            println!("{}", func());
         }
         "#,
         "5",
@@ -161,7 +161,7 @@ fn check_binary(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
         fn main() {{
             let a = {a}_{type_};
             let b = {b}_{type_};
-            println_old!("{{}}", a {op} b);
+            println!("{{}}", a {op} b);
         }}
         "#
     );
@@ -196,7 +196,7 @@ fn check_compound_assign(type_: &str, a: &str, op: &str, b: &str, expected: &str
             let mut a = {a}_{type_};
             let b = {b}_{type_};
             a {op} b;
-            println_old!("{{}}", a);
+            println!("{{}}", a);
         }}
         "#
     );
@@ -237,7 +237,7 @@ fn integer_bitwise_not() {
             r#"
             fn main() {{
                 let a = 5_{type_};
-                println_old!("{{}}", !!a == a);
+                println!("{{}}", !!a == a);
             }}
             "#
         );
@@ -287,7 +287,7 @@ fn unsigned_integer_neg_unsupported() {
             r#"
             fn main() {{
                 let a = 5_{type_};
-                println_old!("{{}}", -a);
+                println!("{{}}", -a);
             }}
             "#
         );
@@ -310,7 +310,7 @@ fn integer_clone() {
         fn main() {
             let a = 1;
             let b = a.clone();
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         "1",
@@ -323,9 +323,9 @@ fn integer_const() {
         r#"
         const VALUE: u32 = 1;
         fn main() {
-            println_old!("{}", VALUE);
+            println!("{}", VALUE);
             let a = VALUE;
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         "
@@ -342,9 +342,9 @@ fn integer_const_shadow() {
         const VALUE: u32 = 1;
         fn main() {
             const VALUE: u32 = 2;
-            println_old!("{}", VALUE);
+            println!("{}", VALUE);
             let a = VALUE;
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         "
@@ -360,7 +360,7 @@ fn const_wrong_type() {
         r#"
         const VALUE: u32 = true;
         fn main() {
-            println_old!("{}", VALUE);
+            println!("{}", VALUE);
         }
         "#,
         @"
@@ -381,7 +381,7 @@ fn const_return() {
         r#"
         const VALUE: u32 = { return 1; };
         fn main() {
-            println_old!("{}", VALUE);
+            println!("{}", VALUE);
         }
         "#,
         @"
@@ -408,8 +408,8 @@ fn int_associated_const() {
         }
 
         fn main() {
-            println_old!("{}", u32::MAX);
-            println_old!("{}", M);
+            println!("{}", u32::MAX);
+            println!("{}", M);
         }
         "#,
         "
@@ -424,16 +424,16 @@ fn unresolved_associated_const() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", u32::MOX);
+            println!("{}", u32::MOX);
         }
         "#,
         @r#"
     Error: cannot find `MOX` in primitive type `u32`
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:2:25 ]
        │
-     2 │     println_old!("{}", u32::MOX);
-       │                             ─┬─
-       │                              ╰─── not found
+     2 │     println!("{}", u32::MOX);
+       │                         ─┬─
+       │                          ╰─── not found
     ───╯
     "#
     );
@@ -485,14 +485,14 @@ fn integer_shift_amount_types() {
             .map(|amount| {
                 format!(
                     r#"
-                    println_old!("{{}}", 1_{type_} << {amount});
-                    println_old!("{{}}", 16_{type_} >> {amount});
+                    println!("{{}}", 1_{type_} << {amount});
+                    println!("{{}}", 16_{type_} >> {amount});
                     let mut left = 1_{type_};
                     left <<= {amount};
-                    println_old!("{{}}", left);
+                    println!("{{}}", left);
                     let mut right = 16_{type_};
                     right >>= {amount};
-                    println_old!("{{}}", right);
+                    println!("{{}}", right);
                     "#
                 )
             })
@@ -514,7 +514,7 @@ fn sum_and_shift() {
         fn main() {
             let a = 1;
             let b = a << (1 + 1);
-            println_old!("{}", b);
+            println!("{}", b);
         }
         "#,
         "4",
@@ -528,7 +528,7 @@ fn bitor_and_shift() {
         fn main() {
             let a: usize = 1;
             let b = a << (1 | 1);
-            println_old!("{}", b);
+            println!("{}", b);
         }
         "#,
         "2",

@@ -6,12 +6,12 @@ fn scopes() {
         r#"
         fn main() {
             let a = 1;
-            println_old!("{}", a);
+            println!("{}", a);
             {
                 let a = 2;
-                println_old!("{}", a);
+                println!("{}", a);
             }
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         "
@@ -28,22 +28,22 @@ fn scope_inaccessible_after_block() {
         r#"
         fn main() {
             let a = 1;
-            println_old!("{}", a);
+            println!("{}", a);
             {
                 let b = 2;
-                println_old!("{}", a);
+                println!("{}", a);
             }
-            println_old!("{}", b);
-            println_old!("{}", a);
+            println!("{}", b);
+            println!("{}", a);
         }
         "#,
         @r#"
     Error: cannot find `b` in current scope
-       ╭─[ main.rs:8:24 ]
+       ╭─[ main.rs:8:20 ]
        │
-     8 │     println_old!("{}", b);
-       │                        ┬
-       │                        ╰── not found
+     8 │     println!("{}", b);
+       │                    ┬
+       │                    ╰── not found
     ───╯
     "#
     );
@@ -60,16 +60,16 @@ fn value_inaccessible_after_scope() {
                 let c = 3;
                 b = &c;
             }
-            println_old!("{}", 2.ne(b));
+            println!("{}", 2.ne(b));
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-       ╭─[ main.rs:8:29 ]
+       ╭─[ main.rs:8:25 ]
        │
-     8 │     println_old!("{}", 2.ne(b));
-       │                             ┬
-       │                             ╰── uninitialized
+     8 │     println!("{}", 2.ne(b));
+       │                         ┬
+       │                         ╰── uninitialized
     ───╯
     "#
     );
@@ -177,7 +177,7 @@ fn scope_inaccessible_in_const() {
         const X: u32 = a + 1u32;
         fn main() {
             let a = 1;
-            println_old!("{}", X);
+            println!("{}", X);
         }
         "#,
         @"
@@ -202,16 +202,16 @@ fn shadowing_let_initializer_reads_previous_binding() {
             let a = 1;
             let a = a + 1;
             let a: u64 = a as u64 + 1;
-            println_old!("{}", a);
+            println!("{}", a);
 
             let (b, c) = (1, 2);
             let (b, c) = (c, b);
-            println_old!("{}", b);
-            println_old!("{}", c);
+            println!("{}", b);
+            println!("{}", c);
 
             let d = 5;
             let d = { d * 2 };
-            println_old!("{}", d);
+            println!("{}", d);
         }
         "#,
         "
@@ -231,10 +231,10 @@ fn shadowing_let_else_scrutinee_reads_previous_binding() {
         fn main() {
             let v = Some(7);
             let Some(v) = v else {
-                println_old!("{}", 0);
+                println!("{}", 0);
                 return;
             };
-            println_old!("{}", v);
+            println!("{}", v);
         }
         "#,
         "7",
@@ -248,11 +248,11 @@ fn scopes_inside_macro_arguments() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", if true { 1 } else { 2 });
-            println_old!("{}", { let a = 3; a });
+            println!("{}", if true { 1 } else { 2 });
+            println!("{}", { let a = 3; a });
             assert!(match 4 { 4 => true, _ => false });
             assert_eq!({ let b = 5; b }, 5);
-            println_old!("{}", 6);
+            println!("{}", 6);
         }
         "#,
         "
@@ -277,7 +277,7 @@ fn const_initializers_share_the_enclosing_scope() {
             let first = { 10 };
             const C: u32 = { 3 };
             let second = { 20 };
-            println_old!("{}", A + B + C + first + second);
+            println!("{}", A + B + C + first + second);
         }
         "#,
         "36",

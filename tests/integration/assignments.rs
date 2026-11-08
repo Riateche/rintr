@@ -13,11 +13,11 @@ fn simple_assignment() {
         r#"
         fn main() {
             let mut x = 1;
-            println_old!("{}", x);
+            println!("{}", x);
             x = 2;
-            println_old!("{}", x);
+            println!("{}", x);
             x = 3;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -37,9 +37,9 @@ fn assign_struct_field() {
             let mut s = S { a: 1_u8, b: 2_u32, c: 3_u64 };
             s.b = 20_u32;
             s.c = 30_u64;
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
-            println_old!("{}", s.c);
+            println!("{}", s.a);
+            println!("{}", s.b);
+            println!("{}", s.c);
         }
         "#,
         "
@@ -59,9 +59,9 @@ fn assign_nested_struct_field() {
         fn main() {
             let mut o = Outer { x: 1_u8, inner: Inner { n: 2_u32, m: 3_u64 } };
             o.inner.m = 30_u64;
-            println_old!("{}", o.x);
-            println_old!("{}", o.inner.n);
-            println_old!("{}", o.inner.m);
+            println!("{}", o.x);
+            println!("{}", o.inner.n);
+            println!("{}", o.inner.m);
         }
         "#,
         "
@@ -80,8 +80,8 @@ fn assign_tuple_struct_field() {
         fn main() {
             let mut s = S(1_u8, 2_u32);
             s.1 = 9_u32;
-            println_old!("{}", s.0);
-            println_old!("{}", s.1);
+            println!("{}", s.0);
+            println!("{}", s.1);
         }
         "#,
         "
@@ -99,8 +99,8 @@ fn assign_whole_struct() {
         fn main() {
             let mut s = S { a: 1_u32, b: 2_u64 };
             s = S { a: 3_u32, b: 4_u64 };
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
+            println!("{}", s.a);
+            println!("{}", s.b);
         }
         "#,
         "
@@ -121,8 +121,8 @@ fn assign_field_through_mutable_reference() {
                 let r = &mut s;
                 r.b = 20_u64;
             }
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
+            println!("{}", s.a);
+            println!("{}", s.b);
         }
         "#,
         "
@@ -158,15 +158,15 @@ fn compound_assignment_to_local() {
         fn main() {
             let mut x = 1;
             x += 2;
-            println_old!("{}", x);
+            println!("{}", x);
             x -= 1;
-            println_old!("{}", x);
+            println!("{}", x);
             x *= 10;
-            println_old!("{}", x);
+            println!("{}", x);
             x /= 4;
-            println_old!("{}", x);
+            println!("{}", x);
             x %= 4;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -188,9 +188,9 @@ fn compound_assign_struct_field() {
             let mut s = S { a: 1_u8, b: 2_u32, c: 3_u64 };
             s.b += 20_u32;
             s.c *= 10_u64;
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
-            println_old!("{}", s.c);
+            println!("{}", s.a);
+            println!("{}", s.b);
+            println!("{}", s.c);
         }
         "#,
         "
@@ -210,9 +210,9 @@ fn compound_assign_nested_struct_field() {
         fn main() {
             let mut o = Outer { x: 1_u8, inner: Inner { n: 2_u32, m: 3_u64 } };
             o.inner.m += 30_u64;
-            println_old!("{}", o.x);
-            println_old!("{}", o.inner.n);
-            println_old!("{}", o.inner.m);
+            println!("{}", o.x);
+            println!("{}", o.inner.n);
+            println!("{}", o.inner.m);
         }
         "#,
         "
@@ -231,8 +231,8 @@ fn compound_assign_tuple_struct_field() {
         fn main() {
             let mut s = S(1_u8, 2_u32);
             s.1 += 20_u32;
-            println_old!("{}", s.0);
-            println_old!("{}", s.1);
+            println!("{}", s.0);
+            println!("{}", s.1);
         }
         "#,
         "
@@ -252,7 +252,7 @@ fn compound_assign_through_mutable_reference() {
                 let r = &mut x;
                 *r += 5_u32;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "15",
@@ -270,8 +270,8 @@ fn compound_assign_field_through_mutable_reference() {
                 let r = &mut s;
                 r.b += 20_u64;
             }
-            println_old!("{}", s.a);
-            println_old!("{}", s.b);
+            println!("{}", s.a);
+            println!("{}", s.b);
         }
         "#,
         "
@@ -298,7 +298,7 @@ fn compound_assign_through_deref_mut() {
 
         impl DerefMut for Holder {
             fn deref_mut(&mut self) -> &mut u32 {
-                println_old!("{}", 100);
+                println!("{}", 100);
                 &mut self.value
             }
         }
@@ -306,7 +306,7 @@ fn compound_assign_through_deref_mut() {
         fn main() {
             let mut h = Holder { value: 1_u32 };
             *h += 41_u32;
-            println_old!("{}", h.value);
+            println!("{}", h.value);
         }
         "#,
         "
@@ -325,7 +325,7 @@ fn compound_assign_to_uninitialized_local_is_rejected() {
         fn main() {
             let mut x: u32;
             x += 1_u32;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"

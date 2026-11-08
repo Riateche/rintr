@@ -14,7 +14,7 @@ fn struct_drop_at_the_end() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -36,7 +36,7 @@ fn struct_drop_after_move() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -89,7 +89,7 @@ fn drop_order_is_reverse_of_declaration() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -97,7 +97,7 @@ fn drop_order_is_reverse_of_declaration() {
             let a = S(1);
             let b = S(2);
             let c = S(3);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -117,7 +117,7 @@ fn drop_at_end_of_nested_block() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -125,9 +125,9 @@ fn drop_at_end_of_nested_block() {
             let a = S(1);
             {
                 let b = S(2);
-                println_old!("{}", 50);
+                println!("{}", 50);
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -147,14 +147,14 @@ fn shadowed_binding_is_dropped_separately() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let s = S(1);
             let s = S(2);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -232,13 +232,13 @@ fn value_of_expression_statement_is_dropped() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             S(1);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -256,14 +256,14 @@ fn let_underscore_drops_immediately() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let _ = S(1);
             let b = S(2);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -282,19 +282,19 @@ fn temporary_in_block_is_dropped_before_block_value_is_used() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn size(s: &S) -> u32 {
-            println_old!("{}", 50);
+            println!("{}", 50);
             s.0 * 2
         }
 
         fn main() {
             let x = { let s = S(1); size(&s) };
-            println_old!("{}", x);
-            println_old!("{}", 100);
+            println!("{}", x);
+            println!("{}", 100);
         }
         "#,
         "
@@ -314,7 +314,7 @@ fn struct_fields_are_dropped_in_declaration_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -325,7 +325,7 @@ fn struct_fields_are_dropped_in_declaration_order() {
 
         fn main() {
             let p = P { a: S(1), b: S(2) };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -344,7 +344,7 @@ fn drop_impl_runs_before_fields_are_dropped() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -355,13 +355,13 @@ fn drop_impl_runs_before_fields_are_dropped() {
 
         impl Drop for P {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
         fn main() {
             let p = P { a: S(1), b: S(2) };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -381,7 +381,7 @@ fn nested_structs_are_dropped_outermost_first() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -395,7 +395,7 @@ fn nested_structs_are_dropped_outermost_first() {
 
         impl Drop for Middle {
             fn drop(&mut self) {
-                println_old!("{}", 8);
+                println!("{}", 8);
             }
         }
 
@@ -405,7 +405,7 @@ fn nested_structs_are_dropped_outermost_first() {
 
         fn main() {
             let o = Outer { middle: Middle { inner: Inner { s: S(1) } } };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -424,13 +424,13 @@ fn tuple_fields_are_dropped() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let t = (S(1), S(2));
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -452,14 +452,14 @@ fn drop_impl_can_read_fields() {
 
         impl Drop for P {
             fn drop(&mut self) {
-                println_old!("{}", self.a);
-                println_old!("{}", self.b);
+                println!("{}", self.a);
+                println!("{}", self.b);
             }
         }
 
         fn main() {
             let p = P { a: 1, b: 2 };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -479,7 +479,7 @@ fn drop_impl_can_mutate_self() {
         impl Drop for S {
             fn drop(&mut self) {
                 self.0 = self.0 + 1;
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -501,7 +501,7 @@ fn drop_impl_can_create_and_drop_values() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -510,13 +510,13 @@ fn drop_impl_can_create_and_drop_values() {
         impl Drop for P {
             fn drop(&mut self) {
                 let s = S(1);
-                println_old!("{}", 50);
+                println!("{}", 50);
             }
         }
 
         fn main() {
             let p = P(0);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -535,7 +535,7 @@ fn enum_drops_only_fields_of_the_active_variant() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -546,7 +546,7 @@ fn enum_drops_only_fields_of_the_active_variant() {
 
         fn main() {
             let e = E::B(S(2));
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -564,7 +564,7 @@ fn enum_unit_variant_has_nothing_to_drop() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -575,7 +575,7 @@ fn enum_unit_variant_has_nothing_to_drop() {
 
         fn main() {
             let e = E::B;
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -592,7 +592,7 @@ fn enum_drop_impl_runs_before_variant_fields() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -603,13 +603,13 @@ fn enum_drop_impl_runs_before_variant_fields() {
 
         impl Drop for E {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
         fn main() {
             let e = E::A(S(1));
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -628,13 +628,13 @@ fn option_drops_payload_of_some() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let o: Option<S> = Some(S(1));
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -652,13 +652,13 @@ fn option_none_has_nothing_to_drop() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let o: Option<S> = None;
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -675,7 +675,7 @@ fn generic_struct_drops_its_payload() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -685,7 +685,7 @@ fn generic_struct_drops_its_payload() {
 
         fn main() {
             let g: G<S> = G { v: S(1) };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -703,7 +703,7 @@ fn generic_struct_drop_impl_runs_before_payload() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -713,13 +713,13 @@ fn generic_struct_drop_impl_runs_before_payload() {
 
         impl<T> Drop for G<T> {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
         fn main() {
             let g: G<S> = G { v: S(1) };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -738,17 +738,17 @@ fn function_arguments_are_dropped_in_reverse_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(a: S, b: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             f(S(1), S(2));
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -768,18 +768,18 @@ fn argument_is_dropped_before_call_result_is_used() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(s: S) -> u32 {
-            println_old!("{}", 50);
+            println!("{}", 50);
             7
         }
 
         fn main() {
-            println_old!("{}", f(S(1)));
-            println_old!("{}", 100);
+            println!("{}", f(S(1)));
+            println!("{}", 100);
         }
         "#,
         "
@@ -799,17 +799,17 @@ fn generic_function_drops_its_argument() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn consume<T>(t: T) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             consume(S(1));
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -828,20 +828,20 @@ fn method_taking_self_by_value_drops_the_receiver() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         impl S {
             fn consume(self) {
-                println_old!("{}", 50);
+                println!("{}", 50);
             }
         }
 
         fn main() {
             let s = S(1);
             s.consume();
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -860,20 +860,20 @@ fn method_taking_self_by_reference_does_not_drop_the_receiver() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         impl S {
             fn peek(&self) {
-                println_old!("{}", 50);
+                println!("{}", 50);
             }
         }
 
         fn main() {
             let s = S(1);
             s.peek();
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -892,19 +892,19 @@ fn reference_argument_does_not_move() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(s: &S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let s = S(1);
             f(&s);
             f(&s);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -927,8 +927,8 @@ fn copy_type_is_not_moved_by_a_call() {
         fn main() {
             let x = 5u32;
             let y = f(x);
-            println_old!("{}", x);
-            println_old!("{}", y);
+            println!("{}", x);
+            println!("{}", y);
         }
         "#,
         "
@@ -958,8 +958,8 @@ fn struct_implementing_copy_is_not_moved_by_a_call() {
 
         fn main() {
             let c = C(1);
-            println_old!("{}", f(c));
-            println_old!("{}", f(c));
+            println!("{}", f(c));
+            println!("{}", f(c));
         }
         "#,
         "
@@ -977,7 +977,7 @@ fn moving_into_a_struct_literal_transfers_the_drop() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -988,7 +988,7 @@ fn moving_into_a_struct_literal_transfers_the_drop() {
         fn main() {
             let s = S(1);
             let p = P { a: s };
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1006,12 +1006,12 @@ fn value_moved_in_a_taken_branch_is_dropped_by_the_callee() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
@@ -1019,7 +1019,7 @@ fn value_moved_in_a_taken_branch_is_dropped_by_the_callee() {
             if true {
                 f(s);
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1038,12 +1038,12 @@ fn value_kept_by_an_untaken_branch_is_dropped_at_the_end_of_scope() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
@@ -1051,7 +1051,7 @@ fn value_kept_by_an_untaken_branch_is_dropped_at_the_end_of_scope() {
             if false {
                 f(s);
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1069,7 +1069,7 @@ fn binding_that_was_never_initialized_is_not_dropped() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1078,7 +1078,7 @@ fn binding_that_was_never_initialized_is_not_dropped() {
             if false {
                 s = S(1);
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1095,7 +1095,7 @@ fn binding_initialized_in_a_nested_scope_is_dropped_by_its_own_scope() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1103,9 +1103,9 @@ fn binding_initialized_in_a_nested_scope_is_dropped_by_its_own_scope() {
             let s;
             {
                 s = S(1);
-                println_old!("{}", 50);
+                println!("{}", 50);
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1124,19 +1124,19 @@ fn binding_reinitialized_after_a_move_is_dropped_again() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let mut s = S(1);
             f(s);
             s = S(2);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1156,7 +1156,7 @@ fn loop_body_drops_its_locals_on_every_iteration() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1166,7 +1166,7 @@ fn loop_body_drops_its_locals_on_every_iteration() {
                 let s = S(i);
                 i = i + 1;
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1186,7 +1186,7 @@ fn continue_drops_the_locals_of_the_iteration() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1197,7 +1197,7 @@ fn continue_drops_the_locals_of_the_iteration() {
                 i = i + 1;
                 continue;
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1216,17 +1216,17 @@ fn break_drops_the_locals_of_the_loop_body() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             loop {
                 let s = S(1);
-                println_old!("{}", 50);
+                println!("{}", 50);
                 break;
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1245,7 +1245,7 @@ fn labeled_break_drops_locals_of_every_loop_it_leaves() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1257,7 +1257,7 @@ fn labeled_break_drops_locals_of_every_loop_it_leaves() {
                     break 'outer;
                 }
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1279,7 +1279,7 @@ fn for_loop_drops_the_item_each_iteration() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1299,15 +1299,15 @@ fn for_loop_drops_the_item_each_iteration() {
 
         impl Drop for Gen {
             fn drop(&mut self) {
-                println_old!("{}", 90);
+                println!("{}", 90);
             }
         }
 
         fn main() {
             for s in Gen(0) {
-                println_old!("{}", 50);
+                println!("{}", 50);
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1331,7 +1331,7 @@ fn break_out_of_for_loop_drops_the_item_and_the_iterator() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1348,16 +1348,16 @@ fn break_out_of_for_loop_drops_the_item_and_the_iterator() {
 
         impl Drop for Gen {
             fn drop(&mut self) {
-                println_old!("{}", 90);
+                println!("{}", 90);
             }
         }
 
         fn main() {
             for s in Gen(0) {
-                println_old!("{}", 50);
+                println!("{}", 50);
                 break;
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1377,7 +1377,7 @@ fn early_return_drops_only_initialized_locals() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1391,7 +1391,7 @@ fn early_return_drops_only_initialized_locals() {
 
         fn main() {
             f();
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1409,7 +1409,7 @@ fn matching_with_a_wildcard_does_not_move_the_scrutinee() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1421,10 +1421,10 @@ fn matching_with_a_wildcard_does_not_move_the_scrutinee() {
         fn main() {
             let e = E::A(S(1));
             match e {
-                E::A(_) => println_old!("{}", 50),
-                E::B => println_old!("{}", 60),
+                E::A(_) => println!("{}", 50),
+                E::B => println!("{}", 60),
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1443,7 +1443,7 @@ fn partially_moved_struct_drops_only_the_fields_it_still_owns() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1453,13 +1453,13 @@ fn partially_moved_struct_drops_only_the_fields_it_still_owns() {
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let p = P { a: S(1), b: S(2) };
             f(p.a);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1479,18 +1479,18 @@ fn partially_moved_tuple_drops_only_the_fields_it_still_owns() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let t = (S(1), S(2));
             f(t.0);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1510,7 +1510,7 @@ fn field_not_moved_out_is_still_readable() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1520,13 +1520,13 @@ fn field_not_moved_out_is_still_readable() {
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let p = P { a: S(1), b: 7 };
             f(p.a);
-            println_old!("{}", p.b);
+            println!("{}", p.b);
         }
         "#,
         "
@@ -1545,7 +1545,7 @@ fn field_reassigned_after_a_move_is_dropped_again() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1555,14 +1555,14 @@ fn field_reassigned_after_a_move_is_dropped_again() {
         }
 
         fn f(s: S) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let mut p = P { a: S(1), b: S(2) };
             f(p.a);
             p.a = S(3);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1615,7 +1615,7 @@ fn use_of_moved_binding() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1679,7 +1679,7 @@ fn use_of_moved_field() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1716,7 +1716,7 @@ fn use_of_partially_moved_struct_as_a_whole() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1758,7 +1758,7 @@ fn move_out_of_type_implementing_drop() {
 
         impl Drop for P {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
@@ -1803,7 +1803,7 @@ fn passing_on_a_mutable_reference_field_leaves_the_value_whole() {
 
         impl<'a> Drop for G<'a> {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
@@ -1814,8 +1814,8 @@ fn passing_on_a_mutable_reference_field_leaves_the_value_whole() {
         fn main() {
             let mut s = S { n: 1 };
             let g = G { r: &mut s };
-            println_old!("{}", take(g.r));
-            println_old!("{}", g.r.get());
+            println!("{}", take(g.r));
+            println!("{}", g.r.get());
         }
         "#,
         "
@@ -1842,7 +1842,7 @@ fn moving_a_mutable_reference_field_out_of_a_drop_type_is_rejected() {
 
         impl<'a> Drop for G<'a> {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
@@ -1850,7 +1850,7 @@ fn moving_a_mutable_reference_field_out_of_a_drop_type_is_rejected() {
             let mut s = S { n: 1 };
             let g = G { r: &mut s };
             let moved = g.r;
-            println_old!("{}", moved.n);
+            println!("{}", moved.n);
         }
         "#,
         @"
@@ -1875,7 +1875,7 @@ fn field_assignment_on_a_whole_value_implementing_drop() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1885,14 +1885,14 @@ fn field_assignment_on_a_whole_value_implementing_drop() {
 
         impl Drop for P {
             fn drop(&mut self) {
-                println_old!("{}", 9);
+                println!("{}", 9);
             }
         }
 
         fn main() {
             let mut p = P { a: S(1) };
             p.a = S(2);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1912,19 +1912,19 @@ fn generic_local_is_dropped_once_instantiated() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn hold<T>(value: T) {
             let kept = value;
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             hold(S(1));
             hold(7_u32);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -1946,7 +1946,7 @@ fn move_of_moved_binding_into_another_binding() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1977,14 +1977,14 @@ fn assignment_drops_the_previous_value() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let mut s = S(1);
             s = S(2);
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -2004,7 +2004,7 @@ fn match_arm_binding_is_dropped_at_the_end_of_the_arm() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -2015,9 +2015,9 @@ fn match_arm_binding_is_dropped_at_the_end_of_the_arm() {
         fn main() {
             let e = E::A(S(1));
             match e {
-                E::A(s) => println_old!("{}", 50),
+                E::A(s) => println!("{}", 50),
             }
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -2039,7 +2039,7 @@ fn match_arm_temporary_is_dropped_at_the_end_of_the_arm() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -2058,7 +2058,7 @@ fn match_arm_temporary_is_dropped_at_the_end_of_the_arm() {
                 E::A => size(&S(1)),
                 E::B => size(&S(2)),
             };
-            println_old!("{}", n);
+            println!("{}", n);
         }
         "#,
         "
@@ -2077,7 +2077,7 @@ fn returning_a_local_moves_it_to_the_caller() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -2088,7 +2088,7 @@ fn returning_a_local_moves_it_to_the_caller() {
 
         fn main() {
             let r = f();
-            println_old!("{}", 100);
+            println!("{}", 100);
         }
         "#,
         "
@@ -2138,7 +2138,7 @@ fn labeled_block_break_drops_locals() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -2152,16 +2152,16 @@ fn labeled_block_break_drops_locals() {
                     }
                     break 'b;
                 }
-                println_old!("{}", 99);
+                println!("{}", 99);
                 20
             };
-            println_old!("{}", x);
+            println!("{}", x);
 
             let y: u32 = 'c: {
                 let s = S(3);
                 break 'c s.0 + 100;
             };
-            println_old!("{}", y);
+            println!("{}", y);
         }
         "#,
         "
@@ -2185,7 +2185,7 @@ fn move_enum_of_tuple_with_drop() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -2195,7 +2195,7 @@ fn move_enum_of_tuple_with_drop() {
             let b: Result<(S,), ()> = Ok((S(2),));
             let c = b;
             let d = c;
-            println_old!("{}", 0);
+            println!("{}", 0);
         }
         "#,
         "
@@ -2233,7 +2233,7 @@ fn use_of_moved_enum_of_tuple() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -2265,13 +2265,13 @@ fn argument_patterns_drop_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn f((x, _): (S, S), (_, y): (S, S), z: S) {
             let _local = S(5);
-            println_old!("{}", x.0 * 100 + y.0 * 10 + z.0);
+            println!("{}", x.0 * 100 + y.0 * 10 + z.0);
         }
 
         fn moved_out((x, _): (S, S)) -> S {
@@ -2280,9 +2280,9 @@ fn argument_patterns_drop_order() {
 
         fn main() {
             f((S(0), S(1)), (S(2), S(3)), S(4));
-            println_old!("{}", 100);
+            println!("{}", 100);
             let _x = moved_out((S(6), S(7)));
-            println_old!("{}", 101);
+            println!("{}", 101);
         }
         "#,
         "

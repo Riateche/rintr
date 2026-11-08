@@ -13,7 +13,7 @@ fn stack_space_exhausted() {
         }
 
         fn main() {
-            println_old!("{}", count_down(1000));
+            println!("{}", count_down(1000));
         }
         "#,
         ExecutionLimits {
@@ -43,7 +43,7 @@ fn max_call_depth_exceeded() {
         }
 
         fn main() {
-            println_old!("{}", count_down(1000));
+            println!("{}", count_down(1000));
         }
         "#,
         ExecutionLimits {
@@ -84,7 +84,7 @@ fn frames_are_reused() {
                 total += big(call);
                 call += 1;
             }
-            println_old!("{}", total);
+            println!("{}", total);
         }
         "#,
         "

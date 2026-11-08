@@ -56,7 +56,7 @@ fn resolves_types_with_keywords() {
         }
 
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "1",
@@ -70,7 +70,7 @@ fn resolves_value_ignoring_type() {
         enum X { A, B }
         fn main() {
             let X = 1;
-            println_old!("{}", X);
+            println!("{}", X);
         }
         "#,
         "1",
@@ -91,9 +91,9 @@ fn resolves_function_ignoring_module() {
         }
 
         fn main() {
-            println_old!("{}", name1());
-            println_old!("{}", name1::name1());
-            println_old!("{}", crate::name1::name1());
+            println!("{}", name1());
+            println!("{}", name1::name1());
+            println!("{}", crate::name1::name1());
         }
         "#,
         "

@@ -7,7 +7,7 @@ fn basic_loop() {
         fn main() {
             let mut i = 0;
             while i < 5 {
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -32,7 +32,7 @@ fn loop_break_no_labels() {
                 if i == 3 {
                     break;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -55,7 +55,7 @@ fn loop_break_same_label() {
                 if i == 3 {
                     break 'a;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -78,7 +78,7 @@ fn loop_break_loop_label() {
                 if i == 3 {
                     break;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -96,11 +96,11 @@ fn loop_break_in_condition() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
             'a: while break 'a {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
-            println_old!("{}", 3);
+            println!("{}", 3);
         }
         "#,
         "
@@ -114,11 +114,11 @@ fn loop_break_in_condition_no_label() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
             while break {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
-            println_old!("{}", 3);
+            println!("{}", 3);
         }
         "#,
         @"
@@ -144,7 +144,7 @@ fn loop_continue_no_labels() {
                 if i == 3 {
                     continue;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
             }
         }
         "#,
@@ -168,7 +168,7 @@ fn loop_continue_same_label() {
                 if i == 3 {
                     continue 'a;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
             }
         }
         "#,
@@ -192,7 +192,7 @@ fn loop_continue_loop_label() {
                 if i == 3 {
                     continue;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
             }
         }
         "#,
@@ -210,11 +210,11 @@ fn loop_continue_in_condition_no_label() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
             while continue {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
-            println_old!("{}", 3);
+            println!("{}", 3);
         }
         "#,
         @"
@@ -240,7 +240,7 @@ fn loop_return() {
                 if i == 3 {
                     return;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
             }
         }
         "#,
@@ -301,7 +301,7 @@ fn loop_break_wrong_label_in_labeled_loop() {
                 if i == 3 {
                     break 'b;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -328,7 +328,7 @@ fn loop_break_wrong_label() {
                 if i == 3 {
                     break 'b;
                 }
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -354,8 +354,8 @@ fn double_loop() {
             while i < 2 {
                 let mut j = 0_u64;
                 while j < 3_u64 {
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -391,8 +391,8 @@ fn double_loop_break_one() {
                     if i == 0 && j == 1_u64 {
                         break;
                     }
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -424,8 +424,8 @@ fn double_loop_break_one_all_labelled() {
                     if i == 0 && j == 1_u64 {
                         break 'b;
                     }
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -457,8 +457,8 @@ fn double_loop_break_both_all_labelled() {
                     if i == 0 && j == 1_u64 {
                         break 'a;
                     }
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -484,8 +484,8 @@ fn double_loop_break_both_one_labelled() {
                     if i == 0 && j == 1_u64 {
                         break 'a;
                     }
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -511,8 +511,8 @@ fn double_loop_return() {
                     if i == 0 && j == 1_u64 {
                         return;
                     }
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -538,8 +538,8 @@ fn double_loop_break_wrong_label() {
                     if i == 0 && j == 1_u64 {
                         break 'c;
                     }
-                    println_old!("{}", i);
-                    println_old!("{}", j);
+                    println!("{}", i);
+                    println!("{}", j);
                     j = j + 1_u64;
                 }
                 i = i + 1;
@@ -565,7 +565,7 @@ fn while_loop() {
         fn main() {
             let mut i = 0;
             while i < 3 {
-                println_old!("{}", i);
+                println!("{}", i);
                 i = i + 1;
             }
         }
@@ -587,7 +587,7 @@ fn while_loop_condition_false_at_entry() {
             while false {
                 n = n + 1;
             }
-            println_old!("{}", n);
+            println!("{}", n);
         }
         "#,
         "0",
@@ -606,7 +606,7 @@ fn while_break() {
                 }
                 i = i + 1;
             }
-            println_old!("{}", i);
+            println!("{}", i);
         }
         "#,
         "3",
@@ -627,7 +627,7 @@ fn while_continue() {
                 }
                 n = n + i;
             }
-            println_old!("{}", n);
+            println!("{}", n);
         }
         "#,
         "12",
@@ -649,7 +649,7 @@ fn while_return() {
             99
         }
         fn main() {
-            println_old!("{}", f());
+            println!("{}", f());
         }
         "#,
         "4",
@@ -674,8 +674,8 @@ fn double_while_break_outer_label() {
                 }
                 i = i + 1;
             }
-            println_old!("{}", i);
-            println_old!("{}", n);
+            println!("{}", i);
+            println!("{}", n);
         }
         "#,
         "
@@ -703,8 +703,8 @@ fn double_while_break_inner() {
                 }
                 i = i + 1;
             }
-            println_old!("{}", i);
-            println_old!("{}", n);
+            println!("{}", i);
+            println!("{}", n);
         }
         "#,
         "
@@ -730,7 +730,7 @@ fn while_inside_loop_with_labels() {
                     j = j + 1;
                 }
             }
-            println_old!("{}", n);
+            println!("{}", n);
         }
         "#,
         "5",
@@ -817,19 +817,19 @@ fn loop_break_values_are_checked() {
             let x: u32 = loop {
                 break 5;
             };
-            println_old!("{}", x);
+            println!("{}", x);
 
             let y = loop {
                 break 7u64;
             };
-            println_old!("{}", y);
+            println!("{}", y);
 
             let z = 'outer: loop {
                 loop {
                     break 'outer 3;
                 }
             };
-            println_old!("{}", z);
+            println!("{}", z);
         }
         "#,
         "
@@ -848,7 +848,7 @@ fn loop_break_value_type_mismatch() {
             let x: u32 = loop {
                 break true;
             };
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -875,7 +875,7 @@ fn loop_break_values_must_agree() {
                 }
                 break 2u64;
             };
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -899,7 +899,7 @@ fn loop_break_without_value_is_unit() {
             let x: u32 = loop {
                 break;
             };
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -928,7 +928,7 @@ fn while_inside_loop_break_with_value_not_allowed() {
                 }
                 break i;
             };
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -953,10 +953,10 @@ fn labeled_block_break_with_value() {
             let a: u32 = 'a: {
                 break 'a 5;
             };
-            println_old!("{}", a);
+            println!("{}", a);
 
             let b: u32 = 'b: { 7 };
-            println_old!("{}", b);
+            println!("{}", b);
 
             // The tail is the fallback when the `break` is not taken.
             let c = 'c: {
@@ -965,15 +965,15 @@ fn labeled_block_break_with_value() {
                 }
                 2u32
             };
-            println_old!("{}", c);
+            println!("{}", c);
 
             // Statements after the `break` do not run.
             let d: u32 = 'd: {
                 break 'd 3;
-                println_old!("{}", 999);
+                println!("{}", 999);
                 4
             };
-            println_old!("{}", d);
+            println!("{}", d);
 
             // Out of a loop, into the labeled block around it.
             let e = 'e: {
@@ -981,14 +981,14 @@ fn labeled_block_break_with_value() {
                     break 'e 13u32;
                 }
             };
-            println_old!("{}", e);
+            println!("{}", e);
 
             // A labeled block as a statement, left early with no value.
             'f: {
-                println_old!("{}", 20);
+                println!("{}", 20);
                 break 'f;
             }
-            println_old!("{}", 21);
+            println!("{}", 21);
 
             // A `break` aimed past a labeled block at the loop outside it.
             let mut n = 0;
@@ -1001,7 +1001,7 @@ fn labeled_block_break_with_value() {
                     break 'h;
                 }
             }
-            println_old!("{}", n);
+            println!("{}", n);
         }
         "#,
         "
@@ -1025,7 +1025,7 @@ fn labeled_block_break_value_type_mismatch() {
             let x: u32 = 'a: {
                 break 'a true;
             };
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -1051,7 +1051,7 @@ fn labeled_block_break_values_must_agree() {
                 }
                 break 'a 2u64;
             };
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @"
@@ -1173,7 +1173,7 @@ fn for_loop() {
     assert_counter_output(
         r#"
         for x in counter() {
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -1188,11 +1188,11 @@ fn for_loop() {
 fn for_loop_empty_iterator() {
     assert_counter_output(
         r#"
-        println_old!("{}", 1);
+        println!("{}", 1);
         for x in (Counter { n: 3 }) {
-            println_old!("{}", x);
+            println!("{}", x);
         }
-        println_old!("{}", 2);
+        println!("{}", 2);
         "#,
         "
         1
@@ -1209,7 +1209,7 @@ fn for_loop_break() {
             if x == 3 {
                 break;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -1227,7 +1227,7 @@ fn for_loop_continue() {
             if x == 2 {
                 continue;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -1245,7 +1245,7 @@ fn for_loop_break_same_label() {
             if x == 3 {
                 break 'a;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "
@@ -1268,7 +1268,7 @@ fn for_loop_nested_labels() {
                 if x == 3 {
                     break 'a;
                 }
-                println_old!("{}", x * 10 + y);
+                println!("{}", x * 10 + y);
             }
         }
         "#,
@@ -1292,10 +1292,10 @@ fn for_loop_inside_while_breaks_outer_label() {
                 if y == 2 {
                     break 'a;
                 }
-                println_old!("{}", y);
+                println!("{}", y);
             }
         }
-        println_old!("{}", i);
+        println!("{}", i);
         "#,
         "
         1
@@ -1326,8 +1326,8 @@ fn for_loop_destructuring_pattern() {
 
         fn main() {
             for (a, b) in (Pairs { n: 0 }) {
-                println_old!("{}", a);
-                println_old!("{}", b);
+                println!("{}", a);
+                println!("{}", b);
             }
         }
         "#,
@@ -1348,7 +1348,7 @@ fn for_loop_over_generic_iterator() {
         r#"
         fn each<I: Iterator<Item = u32>>(i: I) {
             for x in i {
-                println_old!("{}", x);
+                println!("{}", x);
             }
         }
 
@@ -1371,8 +1371,8 @@ fn for_loop_over_generic_adapter() {
         r#"
         fn indexed<I: Iterator<Item = u32>>(it: I) {
             for (i, x) in it.enumerate() {
-                println_old!("{}", i);
-                println_old!("{}", x);
+                println!("{}", i);
+                println!("{}", x);
             }
         }
 
@@ -1396,7 +1396,7 @@ fn for_loop_shadows_the_iterable() {
         r#"
         let x = counter();
         for x in x {
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "

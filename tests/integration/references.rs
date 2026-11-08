@@ -8,8 +8,8 @@ fn double_immutable_reference() {
             let x = 1;
             let x_ref = &x;
             let x_ref2 = &x;
-            println_old!("{}", x_ref);
-            println_old!("{}", x_ref2);
+            println!("{}", x_ref);
+            println!("{}", x_ref2);
         }
         "#,
         "
@@ -26,7 +26,7 @@ fn reference_is_copy() {
     assert_output(
         r#"
         fn show(value: &i32) {
-            println_old!("{}", *value);
+            println!("{}", *value);
         }
 
         fn main() {
@@ -34,7 +34,7 @@ fn reference_is_copy() {
             let r = &x;
             show(r);
             show(r);
-            println_old!("{}", *r);
+            println!("{}", *r);
         }
         "#,
         "
@@ -53,7 +53,7 @@ fn reference_coerces_to_pointer() {
         r#"
         fn show(p: *const u32) {
             unsafe {
-                println_old!("{}", *p);
+                println!("{}", *p);
             }
         }
 
@@ -62,14 +62,14 @@ fn reference_coerces_to_pointer() {
             show(&x);
             let q: *const u32 = &x;
             unsafe {
-                println_old!("{}", *q);
+                println!("{}", *q);
             }
             let mut y = 7u32;
             let m: *mut u32 = &mut y;
             unsafe {
                 *m = 9;
             }
-            println_old!("{}", y);
+            println!("{}", y);
         }
         "#,
         "
@@ -119,7 +119,7 @@ fn shared_reference_does_not_coerce_to_mut_pointer() {
         fn main() {
             let x = 5u32;
             let p: *mut u32 = &x;
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -145,8 +145,8 @@ fn double_mutable_reference() {
             let x = 1;
             let x_ref = &mut x;
             let x_ref2 = &mut x;
-            println_old!("{}", x_ref);
-            println_old!("{}", x_ref2);
+            println!("{}", x_ref);
+            println!("{}", x_ref2);
         }
         "#,
         @"
@@ -170,8 +170,8 @@ fn immutable_and_mutable_reference() {
             let x = 1;
             let x_ref = &x;
             let x_ref2 = &mut x;
-            println_old!("{}", x_ref);
-            println_old!("{}", x_ref2);
+            println!("{}", x_ref);
+            println!("{}", x_ref2);
         }
         "#,
         @"
@@ -195,8 +195,8 @@ fn mutable_and_immutable_reference() {
             let x = 1;
             let x_ref = &mut x;
             let x_ref2 = &x;
-            println_old!("{}", x_ref);
-            println_old!("{}", x_ref2);
+            println!("{}", x_ref);
+            println!("{}", x_ref2);
         }
         "#,
         @"
@@ -219,11 +219,11 @@ fn double_mutable_reference_in_scopes() {
             let mut x = 1;
             {
                 let x_ref = &mut x;
-                println_old!("{}", x_ref);
+                println!("{}", x_ref);
             }
             {
                 let x_ref2 = &mut x;
-                println_old!("{}", x_ref2);
+                println!("{}", x_ref2);
             }
         }
         "#,
@@ -289,12 +289,12 @@ fn double_mutable_reference_in_scopes_with_assign() {
             let mut x = 1;
             {
                 let x_ref = &mut x;
-                println_old!("{}", &x_ref);
+                println!("{}", &x_ref);
                 *x_ref = 2;
             }
             {
                 let x_ref2 = &mut x;
-                println_old!("{}", x_ref2);
+                println!("{}", x_ref2);
             }
         }
         "#,
@@ -315,7 +315,7 @@ fn single_deref_assign() {
                 let mut x_ref = &mut x;
                 *x_ref = 2;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "2",
@@ -333,7 +333,7 @@ fn double_deref_assign() {
                 let x_ref_ref = &mut x_ref;
                 **x_ref_ref = 2;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "2",
@@ -352,7 +352,7 @@ fn triple_deref_assign() {
                 let mut x_ref_ref_ref = &mut x_ref_ref;
                 ***x_ref_ref_ref = 2;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         "2",
@@ -378,8 +378,8 @@ fn mutable_reference_is_reborrowed() {
 
         fn main() {
             let mut x = 1;
-            println_old!("{}", twice(&mut x));
-            println_old!("{}", x);
+            println!("{}", twice(&mut x));
+            println!("{}", x);
         }
         "#,
         "
@@ -416,7 +416,7 @@ fn mutable_receiver_is_reborrowed() {
 
         fn main() {
             let mut counter = Counter { value: 1 };
-            println_old!("{}", counter.bump_and_report());
+            println!("{}", counter.bump_and_report());
         }
         "#,
         "4",
@@ -442,16 +442,16 @@ fn mut_pointer_coerces_to_const_pointer() {
             let mut x = 42u32;
             let m: *mut u32 = &mut x;
             let c: *const u32 = m;
-            println_old!("{}", show(c));
-            println_old!("{}", c as usize == m as usize);
-            println_old!("{}", weaken(m) as usize == m as usize);
-            println_old!("{}", show(m));
+            println!("{}", show(c));
+            println!("{}", c as usize == m as usize);
+            println!("{}", weaken(m) as usize == m as usize);
+            println!("{}", show(m));
 
             let n = core::ptr::null::<u32>();
-            println_old!("{}", n.is_null());
-            println_old!("{}", n as usize);
-            println_old!("{}", core::ptr::null_mut::<u32>().is_null());
-            println_old!("{}", core::ptr::dangling::<u32>().is_null());
+            println!("{}", n.is_null());
+            println!("{}", n as usize);
+            println!("{}", core::ptr::null_mut::<u32>().is_null());
+            println!("{}", core::ptr::dangling::<u32>().is_null());
         }
         "#,
         "
@@ -495,10 +495,10 @@ fn block_tail_coerces_to_pointer() {
         fn main() {
             let mut x = 5u32;
             unsafe {
-                println_old!("{}", *from_ref(&x));
-                println_old!("{}", *from_mut_ref(&mut x));
-                println_old!("{}", *nested(&mut x));
-                println_old!("{}", *after_statement(&mut x));
+                println!("{}", *from_ref(&x));
+                println!("{}", *from_mut_ref(&mut x));
+                println!("{}", *nested(&mut x));
+                println!("{}", *after_statement(&mut x));
             }
         }
         "#,
@@ -527,17 +527,17 @@ fn assignment_coerces_to_pointer() {
             let mut p: *const u32 = &x;
             p = &mut x as *mut u32;
             unsafe {
-                println_old!("{}", *p);
+                println!("{}", *p);
             }
 
             let mut c = Cursor { end: core::ptr::null::<u32>() };
             c.end = &mut x as *mut u32;
             unsafe {
-                println_old!("{}", *c.end);
+                println!("{}", *c.end);
             }
             // The pointee of the `*mut _` this produces is only known from the place.
             c.end = core::ptr::without_provenance_mut(8);
-            println_old!("{}", c.end as usize);
+            println!("{}", c.end as usize);
         }
         "#,
         "
@@ -561,9 +561,9 @@ fn if_branches_coerce_to_pointer() {
         fn main() {
             let mut x = 5u32;
             let m: *mut u32 = &mut x;
-            println_old!("{}", pick(true, m).is_null());
+            println!("{}", pick(true, m).is_null());
             unsafe {
-                println_old!("{}", *pick(false, m));
+                println!("{}", *pick(false, m));
             }
         }
         "#,
@@ -585,7 +585,7 @@ fn const_pointer_does_not_coerce_to_mut_pointer() {
 
         fn main() {
             let x = 5u32;
-            println_old!("{}", strengthen(&x).is_null());
+            println!("{}", strengthen(&x).is_null());
         }
         "#,
         @"
@@ -630,10 +630,10 @@ fn return_coerces_to_pointer() {
         fn main() {
             let mut x = 7u32;
             unsafe {
-                println_old!("{}", *weaken(&mut x));
-                println_old!("{}", *from_ref(&x));
-                println_old!("{}", *early(&mut x, true));
-                println_old!("{}", *early(&mut x, false));
+                println!("{}", *weaken(&mut x));
+                println!("{}", *from_ref(&x));
+                println!("{}", *early(&mut x, true));
+                println!("{}", *early(&mut x, false));
             }
         }
         "#,
@@ -665,18 +665,18 @@ fn mutable_reference_coerces_to_shared() {
         fn main() {
             let mut x = 1u32;
             let r = &mut x;
-            println_old!("{}", read(r));
+            println!("{}", read(r));
             *r += 1;
-            println_old!("{}", read(r));
+            println!("{}", read(r));
             let s: &u32 = r;
-            println_old!("{}", *s);
-            println_old!("{}", *shared(r));
-            println_old!("{}", generic(r));
+            println!("{}", *s);
+            println!("{}", *shared(r));
+            println!("{}", generic(r));
             let mut y = 5u32;
             let mut a: &u32 = &0u32;
             a = &mut y;
-            println_old!("{}", *a);
-            println_old!("{}", read(&mut 7));
+            println!("{}", *a);
+            println!("{}", read(&mut 7));
         }
         "#,
         "
@@ -711,17 +711,17 @@ fn mutable_reference_coerces_to_shared_through_deref() {
             let mut v = Vec::new();
             v.push(1u8);
             let m = &mut v;
-            println_old!("{}", slice(m));
+            println!("{}", slice(m));
             m.push(2);
-            println_old!("{}", slice(m));
+            println!("{}", slice(m));
             let mut s = String::new();
-            println_old!("{}", text(&mut s));
+            println!("{}", text(&mut s));
             let mut array = [1u8, 2, 3];
-            println_old!("{}", slice(&mut array));
+            println!("{}", slice(&mut array));
             let mut x = 4u32;
             let mut y = &mut x;
             let nested = &mut y;
-            println_old!("{}", read(nested));
+            println!("{}", read(nested));
         }
         "#,
         "
@@ -745,7 +745,7 @@ fn raw_address_of_local() {
                 *p += 1;
             }
             let q = &raw const x;
-            println_old!("{}", unsafe { *q });
+            println!("{}", unsafe { *q });
         }
         "#,
         "
@@ -769,8 +769,8 @@ fn raw_address_of_field() {
             unsafe {
                 *p = 4;
             }
-            println_old!("{}", t.a);
-            println_old!("{}", t.b);
+            println!("{}", t.a);
+            println!("{}", t.b);
         }
         "#,
         "

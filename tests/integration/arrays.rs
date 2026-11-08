@@ -265,18 +265,18 @@ fn array_of_non_copy_elements_moves() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn take(a: [S; 2]) {
-            println_old!("{}", 50);
+            println!("{}", 50);
         }
 
         fn main() {
             let a = [S(1), S(2)];
             take(a);
-            println_old!("{}", 99);
+            println!("{}", 99);
         }
         "#,
         "
@@ -297,13 +297,13 @@ fn array_elements_are_dropped_in_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let a = [S(1), S(2), S(3)];
-            println_old!("{}", 0);
+            println!("{}", 0);
         }
         "#,
         "
@@ -322,7 +322,7 @@ fn assert_eq_on_arrays() {
         r#"
         fn main() {
             assert_eq!([1, 2], [1, 2]);
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "
@@ -337,7 +337,7 @@ fn length_mismatch() {
         r#"
         fn main() {
             let a: [u32; 4] = [1, 2, 3];
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         @"
@@ -358,7 +358,7 @@ fn mixed_element_types() {
         r#"
         fn main() {
             let a = [1u32, 2u64];
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         @"
@@ -380,7 +380,7 @@ fn empty_array_without_annotation() {
         r#"
         fn main() {
             let a = [];
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         @"
@@ -401,7 +401,7 @@ fn length_must_be_usize() {
         r#"
         fn main() {
             let a: [u32; 4u8] = [1, 1, 1, 1];
-            println_old!("{}", a);
+            println!("{}", a);
         }
         "#,
         @"
@@ -424,7 +424,7 @@ fn repeated_value_must_be_copy() {
 
         fn main() {
             let a = [S(1); 3];
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -468,8 +468,8 @@ fn array_indexing() {
         r#"
         fn main() {
             let a = [1, 2, 3];
-            println_old!("{}", a[0]);
-            println_old!("{}", a[2]);
+            println!("{}", a[0]);
+            println!("{}", a[2]);
         }
         "#,
         "
@@ -488,7 +488,7 @@ fn array_index_from_binding() {
         fn main() {
             let a = [10, 20, 30];
             let i = 1;
-            println_old!("{}", a[i]);
+            println!("{}", a[i]);
         }
         "#,
         "20",

@@ -70,7 +70,7 @@ fn main_with_arguments() {
     assert_error!(
         r#"
         fn main(x: u32) {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"
@@ -90,7 +90,7 @@ fn no_main() {
     assert_error!(
         r#"
         fn not_main(x: u32) {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"Error: no main function"
@@ -103,7 +103,7 @@ fn main_disallows_track_caller() {
         r#"
         #[track_caller]
         fn main() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         @"

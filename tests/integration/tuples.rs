@@ -10,8 +10,8 @@ fn tuples() {
         r#"
         fn main() {
             let a = (2, true);
-            println_old!("{}", a.0);
-            println_old!("{}", a.1);
+            println!("{}", a.0);
+            println!("{}", a.1);
         }
         "#,
         "
@@ -77,9 +77,9 @@ fn tuple_field_access_at_nonzero_offset() {
         r#"
         fn main() {
             let t = (1_u8, 2_u32, 3_u64);
-            println_old!("{}", t.0);
-            println_old!("{}", t.1);
-            println_old!("{}", t.2);
+            println!("{}", t.0);
+            println!("{}", t.1);
+            println!("{}", t.2);
         }
         "#,
         "
@@ -117,9 +117,9 @@ fn tuple_destructuring() {
         r#"
         fn main() {
             let (a, b, c) = (1_u8, 2_u32, 3_u64);
-            println_old!("{}", a);
-            println_old!("{}", b);
-            println_old!("{}", c);
+            println!("{}", a);
+            println!("{}", b);
+            println!("{}", c);
         }
         "#,
         "
@@ -136,9 +136,9 @@ fn nested_tuple_destructuring() {
         r#"
         fn main() {
             let ((a, b), c) = ((1_u32, 2_u64), 3_u8);
-            println_old!("{}", a);
-            println_old!("{}", b);
-            println_old!("{}", c);
+            println!("{}", a);
+            println!("{}", b);
+            println!("{}", c);
         }
         "#,
         "
@@ -176,8 +176,8 @@ fn tuple_inside_struct() {
         struct S { n: u8 }
         fn main() {
             let t = (S { n: 1_u8 }, 2_u32);
-            println_old!("{}", t.0.n);
-            println_old!("{}", t.1);
+            println!("{}", t.0.n);
+            println!("{}", t.1);
         }
         "#,
         "
@@ -406,7 +406,7 @@ fn trait_impl_for_tuple_type() {
         }
         fn main() {
             let t: (u32, u32) = (1, 2);
-            println_old!("{}", t.sum());
+            println!("{}", t.sum());
         }
         "#,
         "3",
@@ -429,7 +429,7 @@ fn qualified_trait_path_with_tuple_generic_argument() {
             }
         }
         fn main() {
-            println_old!("{}", <S as Extract<(u64, u8)>>::extract((7, 3)));
+            println!("{}", <S as Extract<(u64, u8)>>::extract((7, 3)));
         }
         "#,
         "3",
@@ -442,7 +442,7 @@ fn tuple_type_field_count_mismatch() {
         r#"
         fn main() {
             let t: (u32, u64) = (1, 2, 3);
-            println_old!("{}", t.0);
+            println!("{}", t.0);
         }
         "#,
         @"
@@ -463,7 +463,7 @@ fn tuple_type_field_type_mismatch() {
         r#"
         fn main() {
             let t: (u32, bool) = (1, 2);
-            println_old!("{}", t.0);
+            println!("{}", t.0);
         }
         "#,
         @"

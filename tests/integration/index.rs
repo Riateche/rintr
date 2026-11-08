@@ -33,8 +33,8 @@ fn index_reads_through_custom_impl() {
 
         fn main() {
             let p = Pair { a: 5, b: 7 };
-            println_old!("{}", p[0]);
-            println_old!("{}", p[1]);
+            println!("{}", p[0]);
+            println!("{}", p[1]);
         }
         "#,
         "
@@ -72,7 +72,7 @@ fn index_infers_unsuffixed_literal() {
         fn main() {
             let p = Pair { a: 5, b: 7 };
             let i = 1;
-            println_old!("{}", p[i]);
+            println!("{}", p[i]);
         }
         "#,
         "7",
@@ -107,8 +107,8 @@ fn index_assignment_writes_through_index_mut() {
             let mut p = Pair { a: 5, b: 7 };
             p[0] = 9;
             p[1] = 11;
-            println_old!("{}", p.a);
-            println_old!("{}", p.b);
+            println!("{}", p.a);
+            println!("{}", p.b);
         }
         "#,
         "
@@ -146,7 +146,7 @@ fn index_compound_assignment() {
         fn main() {
             let mut p = Pair { a: 5, b: 7 };
             p[0] += 37;
-            println_old!("{}", p.a);
+            println!("{}", p.a);
         }
         "#,
         "42",
@@ -181,10 +181,10 @@ fn index_references() {
         fn main() {
             let mut p = Pair { a: 5, b: 7 };
             let shared = &p[1];
-            println_old!("{}", *shared);
+            println!("{}", *shared);
             let exclusive = &mut p[0];
             *exclusive = 3;
-            println_old!("{}", p.a);
+            println!("{}", p.a);
         }
         "#,
         "
@@ -224,7 +224,7 @@ fn index_as_call_argument() {
 
         fn main() {
             let p = Pair { a: 5, b: 7 };
-            println_old!("{}", double(p[1]));
+            println!("{}", double(p[1]));
         }
         "#,
         "14",
@@ -276,11 +276,11 @@ fn index_through_deref() {
 
         fn main() {
             let mut h = Holder { pair: Pair { a: 5, b: 7 } };
-            println_old!("{}", h[0]);
+            println!("{}", h[0]);
             h[0] = 9;
-            println_old!("{}", h[0]);
+            println!("{}", h[0]);
             h[1] += 1;
-            println_old!("{}", h[1]);
+            println!("{}", h[1]);
         }
         "#,
         "
@@ -337,11 +337,11 @@ fn index_result_is_a_method_receiver() {
                 first: Counter { n: 1 },
                 second: Counter { n: 10 },
             };
-            println_old!("{}", h[0].get());
+            println!("{}", h[0].get());
             h[0].bump();
             h[0].bump();
-            println_old!("{}", h[0].get());
-            println_old!("{}", h[1].get());
+            println!("{}", h[0].get());
+            println!("{}", h[1].get());
         }
         "#,
         "
@@ -378,7 +378,7 @@ fn index_with_custom_key_type() {
 
         fn main() {
             let t = Table { a: 5, b: 7 };
-            println_old!("{}", t[Key { id: 1 }]);
+            println!("{}", t[Key { id: 1 }]);
         }
         "#,
         "7",
@@ -417,8 +417,8 @@ fn index_selects_impl_by_index_type() {
 
         fn main() {
             let t = Table { a: 5, b: 7 };
-            println_old!("{}", t[0]);
-            println_old!("{}", t[Key { id: 0 }]);
+            println!("{}", t[0]);
+            println!("{}", t[Key { id: 0 }]);
         }
         "#,
         "
@@ -460,9 +460,9 @@ fn index_on_generic_struct() {
 
         fn main() {
             let mut w: Wrapper<i64> = Wrapper { value: 5 };
-            println_old!("{}", w[0]);
+            println!("{}", w[0]);
             w[0] = 9;
-            println_old!("{}", w[0]);
+            println!("{}", w[0]);
         }
         "#,
         "
@@ -520,11 +520,11 @@ fn nested_index() {
                 first: Row { a: 1, b: 2 },
                 second: Row { a: 3, b: 4 },
             };
-            println_old!("{}", g[1][0]);
+            println!("{}", g[1][0]);
             g[1][0] = 9;
-            println_old!("{}", g[1][0]);
+            println!("{}", g[1][0]);
             g[0][1] += 10;
-            println_old!("{}", g[0][1]);
+            println!("{}", g[0][1]);
         }
         "#,
         "
@@ -571,9 +571,9 @@ fn index_through_trait_bound() {
 
         fn main() {
             let mut p = Pair { a: 5, b: 7 };
-            println_old!("{}", first(&p));
+            println!("{}", first(&p));
             set_first(&mut p, 9);
-            println_old!("{}", p.a);
+            println!("{}", p.a);
         }
         "#,
         "
@@ -698,16 +698,16 @@ fn index_with_wrong_index_type() {
 
         fn main() {
             let p = Pair { a: 5, b: 7 };
-            println_old!("{}", p[true]);
+            println!("{}", p[true]);
         }
         "#,
         @r#"
     Error: type mismatch: expected `usize`, provided `bool`
-        ╭─[ main.rs:17:26 ]
+        ╭─[ main.rs:17:22 ]
         │
-     17 │     println_old!("{}", p[true]);
-        │                          ──┬─
-        │                            ╰─── type mismatch
+     17 │     println!("{}", p[true]);
+        │                      ──┬─
+        │                        ╰─── type mismatch
     ────╯
     "#
     );
@@ -789,7 +789,7 @@ fn index_output_equality_bound() {
 
         fn main() {
             let p = Pair { a: 5, b: 7 };
-            println_old!("{}", first(&p));
+            println!("{}", first(&p));
         }
         "#,
         "6",

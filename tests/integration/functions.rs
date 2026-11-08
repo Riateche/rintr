@@ -13,8 +13,8 @@ fn function_call() {
         }
 
         fn main() {
-            println_old!("{}", alu(10, 5, true));
-            println_old!("{}", alu(10, 5, false));
+            println!("{}", alu(10, 5, true));
+            println!("{}", alu(10, 5, false));
         }
         "#,
         "
@@ -78,7 +78,7 @@ fn incorrect_return_type_from_a_function() {
         }
 
         fn main() {
-            println_old!("{}", foo(10, 20));
+            println!("{}", foo(10, 20));
         }
         "#,
         @"
@@ -98,14 +98,14 @@ fn function_return() {
     assert_output(
         r#"
         fn x() -> u32 {
-            println_old!("{}", 1);
+            println!("{}", 1);
             return 42;
-            println_old!("{}", 2);
+            println!("{}", 2);
             43
         }
 
         fn main() {
-            println_old!("{}", x());
+            println!("{}", x());
         }
         "#,
         "
@@ -120,9 +120,9 @@ fn function_empty_return() {
     assert_output(
         r#"
         fn x() {
-            println_old!("{}", 1);
+            println!("{}", 1);
             return;
-            println_old!("{}", 2);
+            println!("{}", 2);
         }
 
         fn main() {
@@ -145,7 +145,7 @@ fn incorrect_empty_early_return_from_a_function() {
         }
 
         fn main() {
-            println_old!("{}", foo(1, 1));
+            println!("{}", foo(1, 1));
         }
         "#,
         @"
@@ -172,7 +172,7 @@ fn incorrect_early_return_type_from_a_function() {
         }
 
         fn main() {
-            println_old!("{}", foo(1, 1));
+            println!("{}", foo(1, 1));
         }
         "#,
         @"
@@ -248,14 +248,14 @@ fn argument_patterns() {
         }
 
         fn main() {
-            println_old!("{}", tuple((1, 2)));
-            println_old!("{}", struct_(Point { x: 3, y: 4 }));
-            println_old!("{}", tuple_struct(Wrapper(6), 7));
-            println_old!("{}", nested(((1, 10), 100)));
-            println_old!("{}", generic(("generic", 1)));
+            println!("{}", tuple((1, 2)));
+            println!("{}", struct_(Point { x: 3, y: 4 }));
+            println!("{}", tuple_struct(Wrapper(6), 7));
+            println!("{}", nested(((1, 10), 100)));
+            println!("{}", generic(("generic", 1)));
             let p = Point { x: 1, y: 2 }.add((10, 20));
-            println_old!("{}", p.x);
-            println_old!("{}", p.y);
+            println!("{}", p.x);
+            println!("{}", p.y);
         }
         "#,
         "

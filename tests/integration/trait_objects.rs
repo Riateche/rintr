@@ -137,7 +137,7 @@ fn accepts_specified_associated_type() {
 
         fn main() {
             let _x: &dyn Tr<A = u8>;
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "1",
@@ -236,7 +236,7 @@ fn accepts_specified_associated_type_in_supertrait() {
 
         fn main() {
             let _x: &dyn Tr2<A = u8>;
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
         "#,
         "1",
@@ -314,7 +314,7 @@ fn satisfies_its_own_trait_bound() {
         }
 
         fn want<T: Tr + ?Sized>() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
 
         fn main() {
@@ -338,7 +338,7 @@ fn satisfies_supertrait_bound() {
         }
 
         fn want<T: Base + ?Sized>() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
 
         fn main() {
@@ -365,12 +365,12 @@ fn satisfies_bound_through_an_impl_written_for_the_trait_object() {
 
         impl Other for dyn Tr {
             fn g(&self) {
-                println_old!("{}", 7);
+                println!("{}", 7);
             }
         }
 
         fn want<T: Other + ?Sized>() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
 
         fn main() {
@@ -397,7 +397,7 @@ fn associated_type_resolves_to_its_binding() {
         }
 
         fn main() {
-            println_old!("{}", id::<dyn Tr<A = u32>>(5));
+            println!("{}", id::<dyn Tr<A = u32>>(5));
         }
         "#,
         "5",
@@ -413,7 +413,7 @@ fn refuses_trait_object_for_a_sized_parameter() {
         }
 
         fn want<T: Tr>() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
 
         fn main() {
@@ -451,7 +451,7 @@ fn refuses_trait_object_for_an_unrelated_trait_bound() {
         }
 
         fn want<T: Other + ?Sized>() {
-            println_old!("{}", 1);
+            println!("{}", 1);
         }
 
         fn main() {
@@ -734,13 +734,13 @@ fn dispatches_to_the_erased_type() {
 
         impl Print for A {
             fn print(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
         impl Print for B {
             fn print(&self) {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
         }
 
@@ -793,7 +793,7 @@ fn dispatches_a_mutating_method() {
         fn main() {
             let mut c = C { n: 5 };
             go(&mut c as &mut dyn Bump);
-            println_old!("{}", c.get());
+            println!("{}", c.get());
         }
         "#,
         "7",
@@ -808,7 +808,7 @@ fn dispatches_a_default_method_and_its_override() {
         r#"
         trait Tr {
             fn f(&self) {
-                println_old!("{}", 10);
+                println!("{}", 10);
             }
         }
 
@@ -819,7 +819,7 @@ fn dispatches_a_default_method_and_its_override() {
 
         impl Tr for B {
             fn f(&self) {
-                println_old!("{}", 20);
+                println!("{}", 20);
             }
         }
 
@@ -857,13 +857,13 @@ fn dispatches_a_supertrait_method() {
 
         impl Base for S {
             fn base(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
         impl Sub for S {
             fn sub(&self) {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
         }
 
@@ -904,7 +904,7 @@ fn dispatches_a_method_returning_an_associated_type() {
         }
 
         fn show(x: &dyn Tr<A = u32>) {
-            println_old!("{}", x.get());
+            println!("{}", x.get());
         }
 
         fn main() {
@@ -931,13 +931,13 @@ fn builds_the_vtable_per_instantiation() {
 
         impl Print for A {
             fn print(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
         impl Print for B {
             fn print(&self) {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
         }
 
@@ -974,7 +974,7 @@ fn reborrows_a_trait_object() {
 
         impl Print for S {
             fn print(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -999,8 +999,8 @@ fn a_trait_object_reference_is_wide() {
         }
 
         fn main() {
-            println_old!("{}", core::mem::size_of::<&dyn Tr>());
-            println_old!("{}", core::mem::size_of::<&u32>());
+            println!("{}", core::mem::size_of::<&dyn Tr>());
+            println!("{}", core::mem::size_of::<&u32>());
         }
         "#,
         "
@@ -1026,7 +1026,7 @@ fn raw_pointer_to_a_trait_object() {
 
         impl Print for S {
             fn print(&self) {
-                println_old!("{}", self.n);
+                println!("{}", self.n);
             }
         }
 
@@ -1035,7 +1035,7 @@ fn raw_pointer_to_a_trait_object() {
             let wide = &s as *const dyn Print;
             let thin = wide as *const S;
             unsafe {
-                println_old!("{}", (*thin).n);
+                println!("{}", (*thin).n);
             }
         }
         "#,
@@ -1057,7 +1057,7 @@ fn coerces_to_a_trait_object_implicitly() {
 
         impl Print for S {
             fn print(&self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -1115,7 +1115,7 @@ fn coerces_a_mutable_reference_to_a_trait_object() {
         fn main() {
             let mut c = C { n: 1 };
             go(&mut c);
-            println_old!("{}", c.get());
+            println!("{}", c.get());
         }
         "#,
         "2",
@@ -1137,7 +1137,7 @@ fn coerces_a_reference_to_a_trait_object_pointer() {
 
         impl Print for S {
             fn print(&self) {
-                println_old!("{}", self.n);
+                println!("{}", self.n);
             }
         }
 
@@ -1146,7 +1146,7 @@ fn coerces_a_reference_to_a_trait_object_pointer() {
             let p: *const dyn Print = &s;
             let thin = p as *const S;
             unsafe {
-                println_old!("{}", (*thin).n);
+                println!("{}", (*thin).n);
             }
         }
         "#,

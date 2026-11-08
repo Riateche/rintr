@@ -8,11 +8,11 @@ fn read_static() {
         static B: (u8, [u16; 2]) = (4, [5, 6]);
 
         fn main() {
-            println_old!("{}", A);
-            println_old!("{}", B.0);
-            println_old!("{}", B.1[1]);
+            println!("{}", A);
+            println!("{}", B.0);
+            println!("{}", B.1[1]);
             let copy = A;
-            println_old!("{}", copy + A);
+            println!("{}", copy + A);
         }
         "#,
         "
@@ -38,12 +38,12 @@ fn static_mut_is_shared_between_uses() {
         }
 
         fn main() {
-            println_old!("{}", bump());
-            println_old!("{}", bump());
+            println!("{}", bump());
+            println!("{}", bump());
             unsafe {
                 COUNTER = 100;
             }
-            println_old!("{}", bump());
+            println!("{}", bump());
         }
         "#,
         "
@@ -75,8 +75,8 @@ fn static_mut_fields_and_references() {
                 set(&mut POINT.y, 7);
                 let r = &mut POINT;
                 r.x += 10;
-                println_old!("{}", POINT.x);
-                println_old!("{}", POINT.y);
+                println!("{}", POINT.x);
+                println!("{}", POINT.y);
             }
         }
         "#,
@@ -103,9 +103,9 @@ fn every_use_of_a_static_has_the_same_address() {
         }
 
         fn main() {
-            println_old!("{}", static_address() == static_address());
-            println_old!("{}", static_address() == &A as *const u32 as usize);
-            println_old!("{}", static_address() == const_address());
+            println!("{}", static_address() == static_address());
+            println!("{}", static_address() == &A as *const u32 as usize);
+            println!("{}", static_address() == const_address());
         }
         "#,
         "
@@ -124,8 +124,8 @@ fn static_refers_to_another_static() {
         static B: &u32 = &A;
 
         fn main() {
-            println_old!("{}", *B);
-            println_old!("{}", &A as *const u32 == B as *const u32);
+            println!("{}", *B);
+            println!("{}", &A as *const u32 == B as *const u32);
         }
         "#,
         "
@@ -149,9 +149,9 @@ fn static_in_module_and_function() {
             static mut LOCAL: u32 = 1;
             unsafe {
                 LOCAL += X;
-                println_old!("{}", LOCAL);
+                println!("{}", LOCAL);
             }
-            println_old!("{}", m::X);
+            println!("{}", m::X);
         }
         "#,
         "
@@ -171,7 +171,7 @@ fn zero_sized_static() {
 
         fn main() {
             let _u = &U;
-            println_old!("{}", E.len());
+            println!("{}", E.len());
         }
         "#,
         "
@@ -187,7 +187,7 @@ fn static_reads_itself() {
         static A: u32 = A + 1;
 
         fn main() {
-            println_old!("{}", A);
+            println!("{}", A);
         }
         "#,
         @"

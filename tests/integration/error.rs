@@ -23,7 +23,7 @@ fn error_debug_display() {
             let r = if a {
                 1
             };
-            println_old!("{}", r);
+            println!("{}", r);
         }
         "#,
     )

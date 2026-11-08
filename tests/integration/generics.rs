@@ -29,9 +29,9 @@ fn generic_fn() {
         }
 
         fn main() {
-            println_old!("{}", oddness(1_u32));
-            println_old!("{}", oddness(2_u32));
-            println_old!("{}", oddness(()));
+            println!("{}", oddness(1_u32));
+            println!("{}", oddness(2_u32));
+            println!("{}", oddness(()));
         }
         "#,
         "
@@ -54,10 +54,10 @@ fn generic_fn_two_same_args() {
         }
 
         fn main() {
-            println_old!("{}", equalness(1_u32, 3_u32));
-            println_old!("{}", equalness(3_u32, 3_u32));
-            println_old!("{}", equalness(true, true));
-            println_old!("{}", equalness(true, false));
+            println!("{}", equalness(1_u32, 3_u32));
+            println!("{}", equalness(3_u32, 3_u32));
+            println!("{}", equalness(true, true));
+            println!("{}", equalness(true, false));
         }
         "#,
         "
@@ -81,16 +81,16 @@ fn generic_fn_two_same_args_type_mismatch() {
         }
 
         fn main() {
-            println_old!("{}", equalness(1, true));
+            println!("{}", equalness(1, true));
         }
         "#,
         @r#"
     Error: type mismatch: expected `bool`, provided `i32`
-        ╭─[ main.rs:10:34 ]
+        ╭─[ main.rs:10:30 ]
         │
-     10 │     println_old!("{}", equalness(1, true));
-        │                                  ┬
-        │                                  ╰── type mismatch
+     10 │     println!("{}", equalness(1, true));
+        │                              ┬
+        │                              ╰── type mismatch
     ────╯
     "#
     );
@@ -140,7 +140,7 @@ fn generic_fn_infer_from_return_type() {
         }
 
         fn main() {
-            println_old!("{}", four());
+            println!("{}", four());
         }
         "#,
         "4",
@@ -245,9 +245,9 @@ fn generic_method() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.oddness(1_u32));
-            println_old!("{}", s.oddness(2_u32));
-            println_old!("{}", s.oddness(()));
+            println!("{}", s.oddness(1_u32));
+            println!("{}", s.oddness(2_u32));
+            println!("{}", s.oddness(()));
         }
         "#,
         "
@@ -373,7 +373,7 @@ fn generic_method_uses_trait_bound() {
         struct S;
         impl Tr for S {
             fn f(self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         fn main() {
@@ -444,7 +444,7 @@ fn generic_method_uses_impl_bound() {
         struct S;
         impl Tr for S {
             fn f(self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         fn main() {
@@ -530,7 +530,7 @@ fn generic_trait_impl_uses_impl_bound() {
         struct S;
         impl Tr for S {
             fn f(self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
@@ -622,7 +622,7 @@ fn generic_method_uses_trait_bound_referencing_impl_param() {
         struct S;
         impl Tr for S {
             fn f(self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         fn main() {
@@ -706,7 +706,7 @@ fn generic_method_called_even_though_another_method_has_unsatisfied_bound() {
             }
 
             fn y(self) {
-                println_old!("{}", 2);
+                println!("{}", 2);
             }
         }
 
@@ -738,9 +738,9 @@ fn generic_fn_turbofish() {
         }
 
         fn main() {
-            println_old!("{}", f2(S(3)));
-            println_old!("{}", f2::<S>(S(3)));
-            //println_old!("{}", f2::<_>(S(3)));
+            println!("{}", f2(S(3)));
+            println!("{}", f2::<S>(S(3)));
+            //println!("{}", f2::<_>(S(3)));
         }
         "#,
         "
@@ -842,14 +842,14 @@ fn generic_method_turbofish() {
         }
 
         fn main() {
-            println_old!("{}", S(1).g(2u32));
-            println_old!("{}", S(1).g(()));
+            println!("{}", S(1).g(2u32));
+            println!("{}", S(1).g(()));
 
-            println_old!("{}", S(1).g::<u32>(2u32));
-            println_old!("{}", S(1).g::<()>(()));
+            println!("{}", S(1).g::<u32>(2u32));
+            println!("{}", S(1).g::<()>(()));
 
-            println_old!("{}", S::g::<u32>(S(1), 2u32));
-            println_old!("{}", S::g::<()>(S(1), ()));
+            println!("{}", S::g::<u32>(S(1), 2u32));
+            println!("{}", S::g::<()>(S(1), ()));
         }
         "#,
         "
@@ -1343,8 +1343,8 @@ fn associated_const_in_generic_inherent_impl() {
             const N: u32 = 5;
         }
         fn main() {
-            println_old!("{}", S::<u32>::N);
-            println_old!("{}", S::<bool>::N);
+            println!("{}", S::<u32>::N);
+            println!("{}", S::<bool>::N);
         }
         "#,
         "
@@ -1366,7 +1366,7 @@ fn associated_const_in_generic_trait_impl() {
             const N: u32 = 7;
         }
         fn main() {
-            println_old!("{}", <S<u32> as Tr>::N);
+            println!("{}", <S<u32> as Tr>::N);
         }
         "#,
         "7",
@@ -1385,8 +1385,8 @@ fn two_generic_functions_in_one_impl() {
             fn b<U>(x: U) -> U { x }
         }
         fn main() {
-            println_old!("{}", S::a(1));
-            println_old!("{}", S::b(2_u64));
+            println!("{}", S::a(1));
+            println!("{}", S::b(2_u64));
         }
         "#,
         "
@@ -1471,8 +1471,8 @@ fn struct_partially_defaulted_generic_params() {
 
         fn main() {
             let s = S::<u8>(1, 2);
-            println_old!("{}", s.0);
-            println_old!("{}", s.1);
+            println!("{}", s.0);
+            println!("{}", s.1);
         }
         "#,
         "
@@ -1493,7 +1493,7 @@ fn struct_partially_defaulted_too_few_generics() {
         }
 
         fn main() {
-            println_old!("{}", x().0);
+            println!("{}", x().0);
         }
         "#,
         @"
@@ -1557,7 +1557,7 @@ fn generic_method_turbofish_binds_type_param() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<u32>());
+            println!("{}", s.get::<u32>());
         }
         "#,
         "7",
@@ -1578,7 +1578,7 @@ fn generic_method_turbofish_infer_placeholder() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<_>(5u32));
+            println!("{}", s.get::<_>(5u32));
         }
         "#,
         "5",
@@ -1643,7 +1643,7 @@ fn generic_method_empty_turbofish() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<>(5u32));
+            println!("{}", s.get::<>(5u32));
         }
         "#,
         "5",
@@ -1662,7 +1662,7 @@ fn generic_call_with_satisfied_bound_on_param() {
 
         impl<T> Tr for S<T> {
             fn f2(self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1720,7 +1720,7 @@ fn generic_call_with_satisfied_fn_bound_on_param() {
 
         impl<T> Tr for S<T> {
             fn f2(self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1805,10 +1805,10 @@ fn impl_trait_argument() {
         }
 
         fn main() {
-            println_old!("{}", show(A));
-            println_old!("{}", show(B));
-            println_old!("{}", show_ref(&A));
-            println_old!("{}", show_both(A, B));
+            println!("{}", show(A));
+            println!("{}", show(B));
+            println!("{}", show_ref(&A));
+            println!("{}", show_both(A, B));
         }
         "#,
         "
@@ -1842,7 +1842,7 @@ fn associated_type_parameter() {
         }
 
         fn main() {
-            println_old!("{}", take::<Wrapper>(7));
+            println!("{}", take::<Wrapper>(7));
         }
         "#,
         "7",
@@ -1891,7 +1891,7 @@ fn bound_method_is_called_through_a_reference() {
         fn main() {
             let mut holder = Holder { inner: Cell { value: 7 } };
             holder.bump();
-            println_old!("{}", holder.show());
+            println!("{}", holder.show());
         }
         "#,
         "8",
@@ -1914,7 +1914,7 @@ fn type_parameter_is_implicitly_sized() {
             let a = [1u32, 2, 3];
             let s = id(&a as &[u32] as *const [u32]);
             unsafe {
-                println_old!("{}", &*s);
+                println!("{}", &*s);
             }
         }
         "#,
@@ -1970,7 +1970,7 @@ fn relaxed_bound_on_another_trait() {
 
         fn main() {
             let x = 5u32;
-            println_old!("{}", id(&x) as usize == 0);
+            println!("{}", id(&x) as usize == 0);
         }
         "#,
         @"
@@ -1999,7 +1999,7 @@ fn relaxed_bound_on_a_trait_named_sized() {
 
         fn main() {
             let x = 5u32;
-            println_old!("{}", id(&x) as usize == 0);
+            println!("{}", id(&x) as usize == 0);
         }
         "#,
         @"
@@ -2026,7 +2026,7 @@ fn relaxed_bound_on_a_struct_named_sized() {
 
         fn main() {
             let x = 5u32;
-            println_old!("{}", id(&x) as usize == 0);
+            println!("{}", id(&x) as usize == 0);
         }
         "#,
         @"
@@ -2067,7 +2067,7 @@ fn associated_type_equality_bound() {
         }
 
         fn main() {
-            println_old!("{}", show(&Cell));
+            println!("{}", show(&Cell));
         }
         "#,
         "8",
@@ -2102,7 +2102,7 @@ fn associated_type_equality_bound_in_where_clause() {
         }
 
         fn main() {
-            println_old!("{}", show(&Cell));
+            println!("{}", show(&Cell));
         }
         "#,
         "8",
@@ -2140,7 +2140,7 @@ fn associated_type_equality_bound_from_supertrait() {
         }
 
         fn main() {
-            println_old!("{}", show(&Cell));
+            println!("{}", show(&Cell));
         }
         "#,
         "8",
@@ -2172,18 +2172,18 @@ fn associated_type_equality_bound_mismatch() {
         }
 
         fn main() {
-            println_old!("{}", show(&Cell));
+            println!("{}", show(&Cell));
         }
         "#,
         @r#"
     Error: type mismatch resolving `<crate::Cell as crate::Carrier>::Item == u32`
-        ╭─[ main.rs:21:24 ]
+        ╭─[ main.rs:21:20 ]
         │
-     21 │     println_old!("{}", show(&Cell));
-        │                        ──┬─
-        │                          ╰─── expected `u32`, found `bool`
+     21 │     println!("{}", show(&Cell));
+        │                    ──┬─
+        │                      ╰─── expected `u32`, found `bool`
         │
-        ├─[ main.rs:21:24 ]
+        ├─[ main.rs:21:20 ]
         │
      16 │ fn show<C: Carrier<Item = u32>>(c: &C) -> u32 {
         │                    ──┬─

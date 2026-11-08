@@ -141,8 +141,8 @@ fn try_on_inferred_local_converting_error() {
         }
 
         fn main() {
-            println_old!("{}", outer(true).is_ok());
-            println_old!("{}", outer(false).is_ok());
+            println!("{}", outer(true).is_ok());
+            println!("{}", outer(false).is_ok());
         }
         "#,
         "
@@ -165,8 +165,8 @@ fn match_with_only_diverging_arms() {
         }
 
         fn main() {
-            println_old!("{}", pick(true));
-            println_old!("{}", pick(false));
+            println!("{}", pick(true));
+            println!("{}", pick(false));
         }
         "#,
         "

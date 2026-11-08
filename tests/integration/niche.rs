@@ -11,15 +11,15 @@ fn option_of_primitive_sizes() {
         r#"
         use core::mem::size_of;
         fn main() {
-            println_old!("{}", size_of::<Option<&u8>>());
-            println_old!("{}", size_of::<Option<&mut u8>>());
-            println_old!("{}", size_of::<Option<&[u8]>>());
-            println_old!("{}", size_of::<Option<&str>>());
-            println_old!("{}", size_of::<Option<&dyn core::fmt::Debug>>());
-            println_old!("{}", size_of::<Option<fn()>>());
-            println_old!("{}", size_of::<Option<bool>>());
-            println_old!("{}", size_of::<Option<Option<bool>>>());
-            println_old!("{}", size_of::<Option<char>>());
+            println!("{}", size_of::<Option<&u8>>());
+            println!("{}", size_of::<Option<&mut u8>>());
+            println!("{}", size_of::<Option<&[u8]>>());
+            println!("{}", size_of::<Option<&str>>());
+            println!("{}", size_of::<Option<&dyn core::fmt::Debug>>());
+            println!("{}", size_of::<Option<fn()>>());
+            println!("{}", size_of::<Option<bool>>());
+            println!("{}", size_of::<Option<Option<bool>>>());
+            println!("{}", size_of::<Option<char>>());
         }
         "#,
         "
@@ -43,11 +43,11 @@ fn option_without_niche_sizes() {
         r#"
         use core::mem::size_of;
         fn main() {
-            println_old!("{}", size_of::<Option<u8>>());
-            println_old!("{}", size_of::<Option<u32>>());
-            println_old!("{}", size_of::<Option<*const u8>>());
-            println_old!("{}", size_of::<Option<[&u8; 0]>>());
-            println_old!("{}", size_of::<Option<()>>());
+            println!("{}", size_of::<Option<u8>>());
+            println!("{}", size_of::<Option<u32>>());
+            println!("{}", size_of::<Option<*const u8>>());
+            println!("{}", size_of::<Option<[&u8; 0]>>());
+            println!("{}", size_of::<Option<()>>());
         }
         "#,
         "
@@ -70,16 +70,16 @@ fn option_of_core_type_sizes() {
         use core::mem::size_of;
         use core::num::{NonZeroI64, NonZeroU8, NonZeroU32, NonZeroUsize};
         fn main() {
-            println_old!("{}", size_of::<Option<core::ptr::NonNull<u8>>>());
-            println_old!("{}", size_of::<Option<core::ptr::NonNull<[u8]>>>());
-            println_old!("{}", size_of::<Option<NonZeroU8>>());
-            println_old!("{}", size_of::<Option<NonZeroU32>>());
-            println_old!("{}", size_of::<Option<NonZeroI64>>());
-            println_old!("{}", size_of::<Option<NonZeroUsize>>());
-            println_old!("{}", size_of::<Option<core::cmp::Ordering>>());
-            println_old!("{}", size_of::<Option<Option<core::cmp::Ordering>>>());
-            println_old!("{}", size_of::<Option<core::time::Duration>>());
-            println_old!("{}", size_of::<Option<core::alloc::Layout>>());
+            println!("{}", size_of::<Option<core::ptr::NonNull<u8>>>());
+            println!("{}", size_of::<Option<core::ptr::NonNull<[u8]>>>());
+            println!("{}", size_of::<Option<NonZeroU8>>());
+            println!("{}", size_of::<Option<NonZeroU32>>());
+            println!("{}", size_of::<Option<NonZeroI64>>());
+            println!("{}", size_of::<Option<NonZeroUsize>>());
+            println!("{}", size_of::<Option<core::cmp::Ordering>>());
+            println!("{}", size_of::<Option<Option<core::cmp::Ordering>>>());
+            println!("{}", size_of::<Option<core::time::Duration>>());
+            println!("{}", size_of::<Option<core::alloc::Layout>>());
         }
         "#,
         "
@@ -106,11 +106,11 @@ fn option_of_alloc_type_sizes() {
         use alloc::{boxed::Box, string::String, vec::Vec};
         use core::mem::size_of;
         fn main() {
-            println_old!("{}", size_of::<Option<Box<u8>>>());
-            println_old!("{}", size_of::<Option<Box<[u8]>>>());
-            println_old!("{}", size_of::<Option<Vec<u8>>>());
-            println_old!("{}", size_of::<Option<Option<Vec<u8>>>>());
-            println_old!("{}", size_of::<Option<String>>());
+            println!("{}", size_of::<Option<Box<u8>>>());
+            println!("{}", size_of::<Option<Box<[u8]>>>());
+            println!("{}", size_of::<Option<Vec<u8>>>());
+            println!("{}", size_of::<Option<Option<Vec<u8>>>>());
+            println!("{}", size_of::<Option<String>>());
         }
         "#,
         "
@@ -134,11 +134,11 @@ fn niche_in_composite_sizes() {
             _data: &'a u8,
         }
         fn main() {
-            println_old!("{}", size_of::<Option<(u8, bool)>>());
-            println_old!("{}", size_of::<Option<[&u8; 2]>>());
-            println_old!("{}", size_of::<Option<Wrapper<'static>>>());
-            println_old!("{}", size_of::<Result<&u8, ()>>());
-            println_old!("{}", size_of::<Result<(), &u8>>());
+            println!("{}", size_of::<Option<(u8, bool)>>());
+            println!("{}", size_of::<Option<[&u8; 2]>>());
+            println!("{}", size_of::<Option<Wrapper<'static>>>());
+            println!("{}", size_of::<Result<&u8, ()>>());
+            println!("{}", size_of::<Result<(), &u8>>());
         }
         "#,
         "
@@ -160,9 +160,9 @@ fn absent_variant_sizes() {
         use core::convert::Infallible;
         use core::mem::size_of;
         fn main() {
-            println_old!("{}", size_of::<Result<u8, Infallible>>());
-            println_old!("{}", size_of::<Result<u32, Infallible>>());
-            println_old!("{}", size_of::<Option<Infallible>>());
+            println!("{}", size_of::<Result<u8, Infallible>>());
+            println!("{}", size_of::<Result<u32, Infallible>>());
+            println!("{}", size_of::<Option<Infallible>>());
         }
         "#,
         "
@@ -204,11 +204,11 @@ fn user_enum_sizes() {
             B(u16),
         }
         fn main() {
-            println_old!("{}", size_of::<OneNull>());
-            println_old!("{}", size_of::<TwoNull>());
-            println_old!("{}", size_of::<ManyBools>());
-            println_old!("{}", size_of::<BeforeNiche>());
-            println_old!("{}", size_of::<AfterNiche>());
+            println!("{}", size_of::<OneNull>());
+            println!("{}", size_of::<TwoNull>());
+            println!("{}", size_of::<ManyBools>());
+            println!("{}", size_of::<BeforeNiche>());
+            println!("{}", size_of::<AfterNiche>());
         }
         "#,
         "
@@ -248,9 +248,9 @@ fn fixed_repr_sizes() {
             C,
         }
         fn main() {
-            println_old!("{}", size_of::<C>());
-            println_old!("{}", size_of::<U8>());
-            println_old!("{}", size_of::<Option<Fieldless>>());
+            println!("{}", size_of::<C>());
+            println!("{}", size_of::<U8>());
+            println!("{}", size_of::<Option<Fieldless>>());
         }
         "#,
         "
@@ -278,18 +278,18 @@ fn niche_values() {
         }
         fn main() {
             unsafe {
-                println_old!("{}", transmute::<Option<&u8>, usize>(None));
-                println_old!("{}", transmute::<Option<bool>, u8>(None));
-                println_old!("{}", transmute::<Option<bool>, u8>(Some(true)));
-                println_old!("{}", transmute::<Option<Option<bool>>, u8>(Some(None)));
-                println_old!("{}", transmute::<Option<Option<bool>>, u8>(None));
-                println_old!("{}", transmute::<Option<char>, u32>(None));
-                println_old!("{}", transmute::<Option<Ordering>, u8>(None));
-                println_old!("{}", transmute::<Option<Option<Ordering>>, u8>(None));
-                println_old!("{}", transmute::<Option<NonZeroU8>, u8>(None));
-                println_old!("{}", transmute::<ManyBools, u8>(ManyBools::B));
-                println_old!("{}", transmute::<ManyBools, u8>(ManyBools::C));
-                println_old!("{}", transmute::<ManyBools, u8>(ManyBools::A(false)));
+                println!("{}", transmute::<Option<&u8>, usize>(None));
+                println!("{}", transmute::<Option<bool>, u8>(None));
+                println!("{}", transmute::<Option<bool>, u8>(Some(true)));
+                println!("{}", transmute::<Option<Option<bool>>, u8>(Some(None)));
+                println!("{}", transmute::<Option<Option<bool>>, u8>(None));
+                println!("{}", transmute::<Option<char>, u32>(None));
+                println!("{}", transmute::<Option<Ordering>, u8>(None));
+                println!("{}", transmute::<Option<Option<Ordering>>, u8>(None));
+                println!("{}", transmute::<Option<NonZeroU8>, u8>(None));
+                println!("{}", transmute::<ManyBools, u8>(ManyBools::B));
+                println!("{}", transmute::<ManyBools, u8>(ManyBools::C));
+                println!("{}", transmute::<ManyBools, u8>(ManyBools::A(false)));
             }
         }
         "#,
@@ -387,19 +387,19 @@ fn option_of_alloc_type_values() {
             let mut items = Vec::new();
             items.push(7u32);
             let vector: Option<Vec<u32>> = Some(items);
-            println_old!("{}", vector.is_some());
+            println!("{}", vector.is_some());
             match vector {
-                Some(items) => println_old!("{}", items[0]),
-                None => println_old!("{}", "none"),
+                Some(items) => println!("{}", items[0]),
+                None => println!("{}", "none"),
             }
             let vector: Option<Vec<u32>> = None;
-            println_old!("{}", vector.is_none());
+            println!("{}", vector.is_none());
             let string: Option<String> = Some(String::new());
-            println_old!("{}", string.unwrap().len());
+            println!("{}", string.unwrap().len());
             let boxed: Option<Box<u32>> = Some(Box::new(3));
-            println_old!("{}", boxed.is_some());
+            println!("{}", boxed.is_some());
             let empty: Option<Box<u32>> = None;
-            println_old!("{}", empty.is_none());
+            println!("{}", empty.is_none());
         }
         "#,
         "
@@ -429,19 +429,19 @@ fn variants_around_niche_round_trip() {
         fn before(value: BeforeNiche) {
             match value {
                 BeforeNiche::A(number, flag) => {
-                    println_old!("{}", number);
-                    println_old!("{}", flag);
+                    println!("{}", number);
+                    println!("{}", flag);
                 }
-                BeforeNiche::B(number) => println_old!("{}", number),
+                BeforeNiche::B(number) => println!("{}", number),
             }
         }
         fn after(value: AfterNiche) {
             match value {
                 AfterNiche::A(flag, number) => {
-                    println_old!("{}", flag);
-                    println_old!("{}", number);
+                    println!("{}", flag);
+                    println!("{}", number);
                 }
-                AfterNiche::B(number) => println_old!("{}", number),
+                AfterNiche::B(number) => println!("{}", number),
             }
         }
         fn main() {
@@ -471,20 +471,20 @@ fn drop_through_niche() {
         struct Noisy(u8, bool);
         impl Drop for Noisy {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
         fn main() {
             {
                 let _some: Option<Noisy> = Some(Noisy(1, true));
                 let _none: Option<Noisy> = None;
-                println_old!("{}", core::mem::size_of::<Option<Noisy>>());
+                println!("{}", core::mem::size_of::<Option<Noisy>>());
             }
             let moved: Option<Noisy> = Some(Noisy(2, false));
             drop(moved);
             let mut replaced: Option<Noisy> = Some(Noisy(3, true));
             replaced = None;
-            println_old!("{}", replaced.is_none());
+            println!("{}", replaced.is_none());
         }
         "#,
         "
@@ -507,11 +507,11 @@ fn reference_to_zero_sized_value() {
         fn main() {
             let unit = ();
             let reference: Option<&()> = Some(&unit);
-            println_old!("{}", reference.is_some());
+            println!("{}", reference.is_some());
             let empty = Empty;
             let reference: Option<&Empty> = Some(&empty);
-            println_old!("{}", reference.is_some());
-            println_old!("{}", core::mem::size_of::<Option<&()>>());
+            println!("{}", reference.is_some());
+            println!("{}", core::mem::size_of::<Option<&()>>());
         }
         "#,
         "
@@ -532,8 +532,8 @@ fn uninhabited_struct_makes_variant_absent() {
         #[allow(dead_code)]
         struct Never(Infallible);
         fn main() {
-            println_old!("{}", size_of::<Result<u16, Never>>());
-            println_old!("{}", size_of::<Result<u16, (Infallible, ())>>());
+            println!("{}", size_of::<Result<u16, Never>>());
+            println!("{}", size_of::<Result<u16, (Infallible, ())>>());
         }
         "#,
         "
@@ -553,11 +553,11 @@ fn move_out_of_niche_variant() {
         fn main() {
             let vector: Option<Vec<u8>> = Some(Vec::new());
             match vector {
-                Some(items) => println_old!("{}", items.len()),
+                Some(items) => println!("{}", items.len()),
                 None => {}
             }
             let string: Option<String> = Some(String::new());
-            println_old!("{}", string.unwrap().len());
+            println!("{}", string.unwrap().len());
         }
         "#,
         "
