@@ -1741,8 +1741,8 @@ fn pointer_metadata_is_known_for_every_type() {
         fn main() {
             let thin: <u32 as core::ptr::Pointee>::Metadata = ();
             let wide: <[u32] as core::ptr::Pointee>::Metadata = 3;
-            println_old!("{}", thin);
-            println_old!("{}", wide);
+            println!("{:?}", thin);
+            println!("{:?}", wide);
         }
         "#,
         "
