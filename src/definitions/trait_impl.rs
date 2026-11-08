@@ -667,7 +667,11 @@ impl ResolvedTraitImpl {
 
         let trait_definition = resolved_trait.definition(context, error_level)?;
 
-        let mut knowns = params.bounds().clone().into_knowns();
+        let mut knowns = params
+            .bounds()
+            .clone()
+            .with_item_bounds(context, &Knowns::EMPTY, error_level)
+            .into_knowns();
         // The trait impl's items can assume that `self_type` implements the trait.
         knowns.add(Bound::Type {
             type_: self_type.clone(),

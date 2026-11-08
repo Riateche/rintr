@@ -566,8 +566,8 @@ impl Packages {
             return Ok(resolved_item);
         }
 
-        if let (Type::Parameter(_), Type::Parameter(_)) =
-            (query.self_type, &item_self_or_receiver_type)
+        if let Type::Parameter(_) = &item_self_or_receiver_type
+            && (query.self_type.is_parameter() || query.self_type.is_associated_type())
         {
             let mut mapping = ParamMapping::new();
             mapping

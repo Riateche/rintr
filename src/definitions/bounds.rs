@@ -50,6 +50,13 @@ pub enum Bound {
     // TODO: lifetime bound
 }
 
+impl Bound {
+    #[must_use]
+    pub fn is_type(&self) -> bool {
+        matches!(self, Self::Type { .. })
+    }
+}
+
 /// Hashed without the span, because `Span` is `Eq` but not `Hash`.
 ///
 /// Skipping a field is the safe direction: `span` still takes part in `PartialEq`, so equal
@@ -110,6 +117,50 @@ pub fn implied_bounds(
     knowns: &Knowns,
     error_level: ErrorLevel,
 ) -> Result<Bounds> {
+    trait_
+        .trait_()
+        .bounds(context, error_level)?
+        .substitute_params_internal(
+            SubstitutionContext::new(
+                context,
+                &trait_mapping(self_type, trait_),
+                knowns,
+                error_level,
+            ),
+            // No need to verify: we're constructing an input requirement, not something
+            // that's already known.
+            false,
+        )
+}
+
+/// What is known about the associated types of `trait_` once `self_type: trait_` is: the
+/// bounds their declarations carry, such as `<self_type as Float>::Int: Int` for
+/// `type Int: Int;`. See [`TraitItem::item_bounds`](crate::definitions::TraitItem::item_bounds).
+pub fn item_bounds(
+    context: Definitions<'_>,
+    self_type: &Type,
+    trait_: &TraitInstance,
+    knowns: &Knowns,
+    error_level: ErrorLevel,
+) -> Result<Bounds> {
+    trait_
+        .trait_()
+        .item_bounds(context, error_level)?
+        .substitute_params_internal(
+            SubstitutionContext::new(
+                context,
+                &trait_mapping(self_type, trait_),
+                knowns,
+                error_level,
+            ),
+            // No need to verify: we're constructing an input requirement, not something
+            // that's already known.
+            false,
+        )
+}
+
+/// Maps the trait's `Self` to `self_type`, and its parameters to the arguments of `trait_`.
+fn trait_mapping(self_type: &Type, trait_: &TraitInstance) -> ParamMapping {
     let mut mapping = ParamMapping::from_param_pairs(
         trait_
             .trait_()
@@ -122,15 +173,7 @@ pub fn implied_bounds(
         trait_.trait_().self_param().clone().into(),
         self_type.clone(),
     );
-    trait_
-        .trait_()
-        .bounds(context, error_level)?
-        .substitute_params_internal(
-            SubstitutionContext::new(context, &mapping, knowns, error_level),
-            // No need to verify: we're constructing an input requirement, not something
-            // that's already known.
-            false,
-        )
+    mapping
 }
 
 /// Whether `type_` is, or contains, a projection that is not resolved yet.
@@ -1027,6 +1070,47 @@ impl Bounds {
 
     pub fn with_bounds(mut self, other: Vec<Bound>) -> Bounds {
         self.items.extend(other);
+        self
+    }
+
+    /// Add the bounds declared on the associated types of every trait a parameter or a
+    /// projection is bounded by: with `T: Float`, `<T as Float>::Int: Int` holds too.
+    ///
+    /// A concrete type needs none of this, since its impl resolves the projection.
+    ///
+    /// The added bounds are not elaborated with item bounds of their own: see
+    /// [`TraitItem::item_bounds`](crate::definitions::TraitItem::item_bounds).
+    pub fn with_item_bounds(
+        mut self,
+        context: Definitions<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Bounds {
+        let mut added = Vec::new();
+        for bound in &self.items {
+            let Bound::Type {
+                type_,
+                requirements,
+                ..
+            } = bound
+            else {
+                continue;
+            };
+            if !type_.is_parameter() && !type_.is_associated_type() {
+                continue;
+            }
+            for Requirement::Trait(trait_) in requirements {
+                match item_bounds(context, type_, trait_, knowns, error_level) {
+                    Ok(bounds) => added.extend(bounds.items),
+                    // Like an unparsed supertrait in a trait impl, a bound that cannot be
+                    // worked out stays unknown rather than failing the scope.
+                    Err(error) => {
+                        tracing::trace!(?error, %type_, %trait_, "failed to add item bounds");
+                    }
+                }
+            }
+        }
+        self.items.extend(added);
         self
     }
 
