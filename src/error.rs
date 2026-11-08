@@ -1,6 +1,7 @@
 use {
-    ariadne::{Config, FnCache, Label, ReportKind},
+    ariadne::{Config, Label, ReportKind, Source},
     core::fmt,
+    parking_lot::RwLock,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::{
@@ -644,6 +645,67 @@ fn is_renderable(span: &Span) -> bool {
     !span.file_content().is_empty()
 }
 
+/// Files at least this long have their [`Source`] built once and kept, by [`shared_source`].
+///
+/// Building a `Source` indexes every line of the file. That is nothing for a test program,
+/// but `core` and `alloc` run to hundreds of thousands of lines, and every error that points
+/// into them would otherwise pay for indexing the whole file again.
+const SHARED_SOURCE_MIN_LEN: usize = 64 * 1024;
+
+type SharedSource = Arc<Source<Arc<str>>>;
+
+/// The [`Source`] of a large file, built the first time an error points into it.
+///
+/// Keyed by the address of the file's text. The entry holds that text alive, so no other
+/// file can come to occupy the address while the entry exists. Entries are never evicted:
+/// only large files are kept, and there are few of those -- `core`, `alloc`, and whatever
+/// large crates the program loads.
+fn shared_source(content: &Arc<str>) -> SharedSource {
+    static SOURCES: LazyLock<RwLock<HashMap<usize, SharedSource>>> =
+        LazyLock::new(Default::default);
+    let key = content.as_ptr().addr();
+    if let Some(source) = SOURCES.read().get(&key) {
+        return source.clone();
+    }
+    // Built outside the lock: indexing a large file is the slow part, and a concurrent
+    // first error in the same file just builds an identical copy that loses the race.
+    let source = Arc::new(Source::from(content.clone()));
+    SOURCES.write().entry(key).or_insert(source).clone()
+}
+
+/// The sources one report draws its snippets from, by file name.
+#[derive(Default)]
+struct ReportSources(HashMap<Arc<str>, SharedSource>);
+
+impl ReportSources {
+    fn add(&mut self, span: &Span) {
+        let content = span.file_content();
+        // Every span from the same file shares one text, so the first one is enough.
+        self.0.entry(span.file().clone()).or_insert_with(|| {
+            if content.len() >= SHARED_SOURCE_MIN_LEN {
+                shared_source(content)
+            } else {
+                Arc::new(Source::from(content.clone()))
+            }
+        });
+    }
+}
+
+impl ariadne::Cache<Arc<str>> for ReportSources {
+    type Storage = Arc<str>;
+
+    fn fetch(&mut self, id: &Arc<str>) -> Result<&Source<Arc<str>>, impl Debug> {
+        self.0
+            .get(id)
+            .map(|source| &**source)
+            .context(ErrorLevel::Detailed, "missing source when formatting error")
+    }
+
+    fn display<'a>(&self, id: &'a Arc<str>) -> Option<impl Display + 'a> {
+        Some(id)
+    }
+}
+
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (suppress_color, suppress_backtrace) = THREAD_LOCAL_CONFIG.with(|c| {
@@ -652,11 +714,10 @@ impl Display for Error {
         });
         if let Some(span) = self.span() {
             let id = span.file().clone();
-            let content = span.file_content().clone();
             let range = span.byte_range();
 
-            let mut sources = HashMap::new();
-            sources.insert(id.clone(), content);
+            let mut sources = ReportSources::default();
+            sources.add(span);
 
             let mut report = ariadne::Report::build(ReportKind::Error, (id.clone(), range))
                 .with_config(
@@ -679,11 +740,8 @@ impl Display for Error {
                         continue;
                     }
                     let id = span.file().clone();
-                    let content = span.file_content().clone();
                     let range = span.byte_range();
-                    // This can overwrite a previous entry, but that's okay because
-                    // they all have the same value.
-                    sources.insert(id.clone(), content);
+                    sources.add(span);
 
                     report = report.with_label(
                         Label::new((id, range))
@@ -703,13 +761,8 @@ impl Display for Error {
                 }
             }
             let report = report.finish();
-            let cache = FnCache::new(|id: &Arc<str>| {
-                sources
-                    .get(id)
-                    .context(ErrorLevel::Detailed, "missing source when formatting error")
-            });
             let mut output_buffer = Vec::new();
-            report.write(cache, &mut output_buffer).map_err(|err| {
+            report.write(sources, &mut output_buffer).map_err(|err| {
                 error!(?err, "error formatting failed");
                 fmt::Error
             })?;
