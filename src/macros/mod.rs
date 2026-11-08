@@ -4,7 +4,7 @@ mod walk;
 use {
     crate::{Result, macros::walk::expand_macros_in_item},
     proc_macro2::{Span, TokenStream},
-    quote::quote_spanned,
+    quote::{ToTokens, quote_spanned},
 };
 
 pub fn expand_macros(ast: &mut syn::File) -> Result<()> {
@@ -34,7 +34,10 @@ fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
         return Ok(Some(format_args::expand(macro_, span)?));
     }
     if macro_.path.is_ident("format") {
-        return Ok(Some(expand_format(macro_, span)));
+        return Ok(Some(expand_format(&macro_.tokens, span)));
+    }
+    if macro_.path.is_ident("println") {
+        return Ok(Some(expand_println(macro_, span)));
     }
 
     Ok(None)
@@ -42,12 +45,25 @@ fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
 
 /// `alloc::format!`, as declared, with `$crate` as `::alloc`: the bundled `alloc` comes with
 /// its own invocations already expanded, so an invocation reaching us is never from inside it.
-fn expand_format(macro_: &syn::Macro, span: Span) -> TokenStream {
-    let arguments = &macro_.tokens;
+fn expand_format(arguments: &TokenStream, span: Span) -> TokenStream {
     quote_spanned! { span =>
         ::alloc::__export::must_use({
             ::alloc::fmt::format(::alloc::__export::format_args!(#arguments))
         })
+    }
+}
+
+/// `println!` expands to `core::__rintr::println(&format!(..))` until `std` support is added.
+fn expand_println(macro_: &syn::Macro, span: Span) -> TokenStream {
+    let arguments = if macro_.tokens.is_empty() {
+        // `println!()` - just a newline.
+        syn::LitStr::new("", span.clone()).to_token_stream()
+    } else {
+        macro_.tokens.clone()
+    };
+    let text = expand_format(&arguments, span.clone());
+    quote_spanned! { span =>
+        ::core::__rintr::println(&#text)
     }
 }
 

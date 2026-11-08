@@ -797,22 +797,12 @@ fn execute_macro(
     }
     match kind {
         MacroKind::PrintlnOld => {
-            let mut output = displayed
+            let output = displayed
                 .into_iter()
                 .next()
                 .context(context.error_level, "missing argument for `println_old!`")
                 .or_err_span(span)?;
-            output.push('\n');
-            let stdout = context.stdout.ok_or_else(|| {
-                Error::new(
-                    ErrorId::ConstStdoutAccess,
-                    span,
-                    "cannot print during const evaluation",
-                    "not allowed in a const context",
-                    context.error_level,
-                )
-            })?;
-            stdout.print(output)?;
+            context.print_line(output, span)?;
         }
         MacroKind::Assert => {
             let argument = arguments
