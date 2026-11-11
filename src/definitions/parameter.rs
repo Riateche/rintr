@@ -376,9 +376,22 @@ impl ParamMapping {
         self.consts.extend(other.consts);
     }
 
-    pub fn drain_from(&mut self, other: &mut ParamMapping) {
-        self.types.extend(other.types.drain(..));
-        self.consts.extend(other.consts.drain(..));
+    /// Moves the mappings of `other` here, returning whether that changed anything.
+    pub fn drain_from(&mut self, other: &mut ParamMapping) -> bool {
+        let mut changed = false;
+        for (from, to) in other.types.drain(..) {
+            changed |= self
+                .types
+                .insert(from, to.clone())
+                .is_none_or(|old| old != to);
+        }
+        for (from, to) in other.consts.drain(..) {
+            changed |= self
+                .consts
+                .insert(from, to.clone())
+                .is_none_or(|old| old != to);
+        }
+        changed
     }
 
     pub fn is_empty(&self) -> bool {

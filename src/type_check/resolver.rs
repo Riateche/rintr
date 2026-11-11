@@ -266,10 +266,14 @@ pub fn resolve_function_or_const(
                 context.current_type_substitutions,
                 context.new_type_substitutions,
             );
-        } else {
-            context
-                .current_type_substitutions
-                .drain_from(context.new_type_substitutions);
+        } else if context
+            .current_type_substitutions
+            .drain_from(context.new_type_substitutions)
+        {
+            // A failed pass still learns types, and the passes after it must get to use
+            // them at every strength: otherwise the strength climbs past the numeric
+            // fallback while the types it needs are still arriving.
+            *context.had_progress = true;
         }
 
         if *context.had_progress {
