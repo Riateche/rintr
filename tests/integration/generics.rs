@@ -2219,3 +2219,20 @@ fn unknown_associated_type_binding() {
     "
     );
 }
+
+/// A default can name an earlier parameter: `Pair<A>` is `Pair<A, A>`.
+#[test]
+fn default_param_names_earlier_param() {
+    assert_output(
+        r#"
+        struct Pair<A, B = A>(A, B);
+        fn second<A: Copy>(pair: &Pair<A>) -> A { pair.1 }
+        fn main() {
+            println!("{}", second(&Pair(1u8, 2)));
+        }
+        "#,
+        "
+        2
+        ",
+    );
+}

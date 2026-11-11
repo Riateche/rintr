@@ -127,28 +127,43 @@ impl BinaryExpression {
                             Some(&self.span),
                         ));
                     }
-                    let impls = context
-                        .definitions
-                        .trait_impls(
-                            &self.left.type_,
-                            TraitRequest::Path(trait_path),
-                            context.knowns,
-                            context.error_level,
-                        )
-                        .or_err_span(&self.op.span())
-                        // NOTE: `BinaryExpression::promote` will return a better error if the trait impl
-                        // is missing, so we should ignore the error here.
-                        .ok()
+                    // Searching for an impl or a bound that can settle the right operand type.
+                    let bounds = context
+                        .knowns
+                        .trait_impls(&self.left.type_)
                         .into_iter()
-                        .flatten()
-                        .filter(|impl_| {
+                        .filter(|instance| instance.trait_().trait_path() == trait_path)
+                        .collect_vec();
+                    let instances = if bounds.is_empty() {
+                        context
+                            .definitions
+                            .trait_impls(
+                                &self.left.type_,
+                                TraitRequest::Path(trait_path),
+                                context.knowns,
+                                context.error_level,
+                            )
+                            .or_err_span(&self.op.span())
+                            // NOTE: `BinaryExpression::promote` will return a better error if the
+                            // trait impl is missing, so we should ignore the error here.
+                            .ok()
+                            .into_iter()
+                            .flatten()
+                            .map(|impl_| impl_.trait_instance().clone())
+                            .collect_vec()
+                    } else {
+                        bounds
+                    };
+                    let instances = instances
+                        .into_iter()
+                        .filter(|instance| {
                             if self
                                 .right
                                 .type_
                                 .as_numeric()
                                 .is_some_and(|n| n.is_unknown_integer())
                             {
-                                impl_.trait_instance().params().first().is_some_and(|arg| {
+                                instance.params().first().is_some_and(|arg| {
                                     arg.as_type()
                                         .and_then(|t| t.as_numeric())
                                         .is_some_and(|arg| arg.is_known_integer())
@@ -158,12 +173,11 @@ impl BinaryExpression {
                             }
                         })
                         .collect_vec();
-                    if impls.len() == 1 {
-                        let param_type =
-                            results.add_value(impls[0].trait_instance().params().first().context(
-                                context.error_level,
-                                "missing generic arg in binary operator trait",
-                            ));
+                    if instances.len() == 1 {
+                        let param_type = results.add_value(instances[0].params().first().context(
+                            context.error_level,
+                            "missing generic arg in binary operator trait",
+                        ));
 
                         if let Some(param_type) = param_type {
                             let param_type = results.add_value(param_type.as_type().context(

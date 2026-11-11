@@ -50,13 +50,6 @@ pub enum Bound {
     // TODO: lifetime bound
 }
 
-impl Bound {
-    #[must_use]
-    pub fn is_type(&self) -> bool {
-        matches!(self, Self::Type { .. })
-    }
-}
-
 /// Hashed without the span, because `Span` is `Eq` but not `Hash`.
 ///
 /// Skipping a field is the safe direction: `span` still takes part in `PartialEq`, so equal

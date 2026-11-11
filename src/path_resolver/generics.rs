@@ -195,13 +195,30 @@ pub fn parse_param_values(
         ));
     }
     let mut new_values = Vec::new();
+    // A default can name an earlier parameter, as `B` does in `struct S<A, B = A>`, so each
+    // value is mapped for the defaults after it. A trait's `Self` is not known here: see
+    // `TraitInstance::with_self_type`.
+    let mut mapping = ParamMapping::new();
     for zipped in params.into_iter().zip_longest(item_params) {
-        let param_value = match zipped {
-            EitherOrBoth::Both(arg, _) | EitherOrBoth::Left(arg) => arg,
-            EitherOrBoth::Right(param) => {
-                param.default(context.definitions, context.knowns, context.error_level)?
-            }
+        let (param_value, param) = match zipped {
+            EitherOrBoth::Both(arg, param) => (arg, Some(param)),
+            EitherOrBoth::Left(arg) => (arg, None),
+            EitherOrBoth::Right(param) => (
+                param
+                    .default(context.definitions, context.knowns, context.error_level)?
+                    .substitute_params(SubstitutionContext::new(
+                        context.definitions,
+                        &mapping,
+                        context.knowns,
+                        context.error_level,
+                    ))
+                    .or_err_span(&param.default_span().unwrap())?,
+                Some(param),
+            ),
         };
+        if let Some(param) = param {
+            mapping.insert_param_mapping(param.clone(), param_value.clone());
+        }
 
         new_values.push(param_value);
     }

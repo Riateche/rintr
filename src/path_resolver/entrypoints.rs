@@ -275,7 +275,9 @@ impl<'a> ResolutionContext<'a> {
                     error_level,
                 )),
             },
-            ResolvedPath::Trait(instance) => Ok(instance),
+            ResolvedPath::Trait(instance) => {
+                instance.with_self_type(context, self_type, knowns, error_level)
+            }
             ResolvedPath::ValueNamespaceItem(_)
             | ResolvedPath::MacroNamespaceItem(_)
             | ResolvedPath::Type(_)
@@ -342,7 +344,12 @@ impl<'a> ResolutionContext<'a> {
                     error_level,
                 )),
             },
-            ResolvedPath::Trait(instance) => Ok(vec![instance]),
+            ResolvedPath::Trait(instance) => Ok(vec![instance.with_self_type(
+                context,
+                self_type,
+                knowns,
+                error_level,
+            )?]),
             ResolvedPath::ValueNamespaceItem(_)
             | ResolvedPath::MacroNamespaceItem(_)
             | ResolvedPath::Type(_)

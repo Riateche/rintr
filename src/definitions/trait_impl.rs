@@ -489,6 +489,8 @@ pub struct AssociatedTypeParseInput<'a> {
     /// Parameters of the enclosing `impl` block or trait declaration.
     pub impl_or_trait_params: &'a Parameters,
     pub impl_or_trait_knowns: &'a Knowns,
+    /// What the written type is resolved under, when it differs from `impl_or_trait_knowns`.
+    pub type_knowns: Option<&'a Knowns>,
     pub type_scope_path: &'a ScopePath,
     pub ident: &'a Ident,
     pub syn_type: Option<&'a syn::Type>,
@@ -503,6 +505,7 @@ impl AssociatedTypeDefinition {
             trait_,
             impl_or_trait_params,
             impl_or_trait_knowns,
+            type_knowns,
             type_scope_path,
             ident,
             syn_type,
@@ -513,13 +516,14 @@ impl AssociatedTypeDefinition {
         // is written under this associated type's own bounds.
         let bounds = context.scope_bounds(type_scope_path, impl_or_trait_knowns, error_level)?;
         let knowns = bounds.to_knowns_with(impl_or_trait_knowns);
+        let type_knowns = type_knowns.map(|type_knowns| bounds.to_knowns_with(type_knowns));
         let type_ = if let Some(syn_type) = syn_type {
             Some(syn_type_to_type(
                 context,
                 type_scope_path,
                 syn_type,
                 PathContext::Regular,
-                &knowns,
+                type_knowns.as_ref().unwrap_or(&knowns),
                 None,
                 error_level,
             )?)
@@ -580,7 +584,9 @@ impl AssociatedTypeDefinition {
         let impl_or_trait_params = self.0.impl_or_trait_params.substitute_params(context)?;
         let params = self.0.params.substitute_params(context)?;
         let knowns = self.0.knowns.substitute_params(context)?;
-        let context = context.with_knowns(&knowns);
+        // See `ResolvedTraitImpl::substitute_params`.
+        let substitution_knowns = knowns.clone().with(context.knowns.clone());
+        let context = context.with_knowns(&substitution_knowns);
 
         let inner = AssociatedTypeDefinitionInner {
             impl_or_trait_params,
@@ -672,6 +678,11 @@ impl ResolvedTraitImpl {
             .clone()
             .with_item_bounds(context, &Knowns::EMPTY, error_level)
             .into_knowns();
+        // The types used in the impl's associated types are resolved without the bound
+        // below: a shorthand such as `I::Item` in
+        // `impl<I: Iterator> IntoIterator for I` names an item of `I`'s declared bounds, and
+        // with `I: IntoIterator` it would be ambiguous. The definitions keep the full knowns.
+        let type_knowns = knowns.clone();
         // The trait impl's items can assume that `self_type` implements the trait.
         knowns.add(Bound::Type {
             type_: self_type.clone(),
@@ -726,6 +737,7 @@ impl ResolvedTraitImpl {
                     syn_type: Some(&item.ty),
                     error_level,
                     impl_or_trait_knowns: &knowns,
+                    type_knowns: Some(&type_knowns),
                 }) {
                     Ok(item) => ImplItemDefinition::Type(item).into(),
                     Err(error) => {
@@ -997,7 +1009,12 @@ impl ResolvedTraitImpl {
 
         let params = self.0.params.substitute_params(context)?;
         let knowns = self.0.knowns.substitute_params(context)?;
-        let context = context.with_knowns(&knowns);
+        // The items are substituted knowing what the caller does: a blanket
+        // `impl<I: Iterator> IntoIterator for I` taken for `Cloned<J>` resolves its `Item` to
+        // `<Cloned<J> as Iterator>::Item`, and only the caller's `J: Iterator<Item = &U>`
+        // decides the `T` of `Cloned`'s impl. The impl keeps its own knowns.
+        let substitution_knowns = knowns.clone().with(context.knowns.clone());
+        let context = context.with_knowns(&substitution_knowns);
 
         let new_self_type = self.0.type_.substitute_params(context)?;
         let new_trait_instance = self.0.trait_instance.substitute_params(context)?;

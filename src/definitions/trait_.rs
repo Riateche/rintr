@@ -246,6 +246,32 @@ impl TraitInstance {
     pub fn has_type_params(&self) -> bool {
         self.params.iter().any(|param| param.has_params())
     }
+
+    /// Replace the trait's own `Self` in the arguments of `instance` with `self_type`.
+    ///
+    /// A trait written with arguments, as in `T: BitAnd<Output = T>`, gets the arguments it
+    /// leaves out from their defaults in `parse_param_values`, before the self type
+    /// is known. `Rhs = Self` then stands for `BitAnd`'s own `Self`, where `T` was meant. Only a
+    /// default can name that parameter: a `Self` written in the path is the enclosing item's.
+    pub fn with_self_type(
+        &self,
+        context: Definitions<'_>,
+        self_type: &Type,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<TraitInstance> {
+        let mut mapping = ParamMapping::new();
+        mapping.insert_type_mapping(
+            Type::Parameter(self.trait_().self_param().clone()),
+            self_type.clone(),
+        );
+        self.substitute_params(SubstitutionContext::new(
+            context,
+            &mapping,
+            knowns,
+            error_level,
+        ))
+    }
 }
 
 impl PartialEq for TraitItem {
@@ -423,22 +449,14 @@ impl TraitItem {
                 item.ident.clone(),
             )
             .into();
-            output.extend(
-                parse_requirements(
-                    context,
-                    &trait_scope_path,
-                    &knowns,
-                    &projection,
-                    &item.bounds,
-                    error_level,
-                )?
-                .into_iter()
-                // Only what the projection implements. An equality such as the one in
-                // `type IntoIter: Iterator<Item = Self::Item>` sends resolving
-                // `<I as IntoIterator>::Item` in `impl<I: Iterator> IntoIterator for I`
-                // back into that impl.
-                .filter(|bound| bound.is_type()),
-            );
+            output.extend(parse_requirements(
+                context,
+                &trait_scope_path,
+                &knowns,
+                &projection,
+                &item.bounds,
+                error_level,
+            )?);
         }
         Ok(Bounds::empty().with_bounds(output))
     }
@@ -641,6 +659,7 @@ impl TraitDefinition {
                         syn_type: item.default.as_ref().map(|(_eq, t)| t),
                         error_level,
                         impl_or_trait_knowns: &knowns,
+                        type_knowns: None,
                     },
                 )?);
                 partial.update(error_level, |definition| {
