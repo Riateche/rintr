@@ -387,14 +387,6 @@ impl ConstDefinition {
         if !self.0.is_trait_item {
             return Ok(self);
         }
-        if self
-            .0
-            .body
-            .as_ref()
-            .is_none_or(|input| !input.is_in_trait())
-        {
-            return Ok(self);
-        }
         let (Some(self_type), Some(trait_instance)) = (&self.0.self_type, &self.0.trait_instance)
         else {
             return Ok(self);

@@ -215,14 +215,6 @@ impl SynConst {
             SynConst::Anonymous(expr) => expr.span(),
         }
     }
-
-    /// Returns `true` if the syn const is [`Trait`].
-    ///
-    /// [`Trait`]: SynConst::Trait
-    #[must_use]
-    pub fn is_trait(&self) -> bool {
-        matches!(self, Self::Trait(..))
-    }
 }
 
 /// Everything the analysis of one const needs to know about it.
@@ -258,9 +250,5 @@ impl ConstAnalysisInput {
             type_,
             parent_scope_path,
         }
-    }
-
-    pub fn is_in_trait(&self) -> bool {
-        self.syn_repr.is_trait()
     }
 }

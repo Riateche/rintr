@@ -1002,6 +1002,11 @@ impl Bounds {
         if let Some((_, value)) = constraints().find(|(candidate, _)| *candidate == projection) {
             return Some(value);
         }
+        // Arguments that are all known and still don't match name another instance:
+        // `<T as BitOr<W<T>>>::Output` is not `<T as BitOr<T>>::Output`.
+        if !projection.trait_().has_unknowns() {
+            return None;
+        }
         let mut loose = constraints().filter(|(candidate, _)| {
             candidate.ident() == projection.ident()
                 && candidate.trait_().trait_() == projection.trait_().trait_()

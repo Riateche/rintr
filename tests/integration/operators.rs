@@ -386,3 +386,22 @@ fn operators_through_supertrait_bounds() {
         ",
     );
 }
+
+/// `core`'s `impl BitOr<NonZero<T>> for T` computes `self | rhs.get()`, whose right operand
+/// is not inferred yet when the operator is first looked at. Taking the first impl that
+/// accepts it would pick that very impl instead of `T: BitOr<T>`.
+#[test]
+fn operator_waits_for_right_operand() {
+    assert_output(
+        r#"
+        use core::num::NonZero;
+        fn main() {
+            let x = 1u32 | NonZero::new(2u32).unwrap();
+            println!("{}", x.get());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}
