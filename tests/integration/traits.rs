@@ -2624,3 +2624,71 @@ fn sized_impl_specializes_unsized_one() {
         ",
     );
 }
+
+/// A trait const without a default is the impl's, once `Self` is known: through a bound on a
+/// parameter, on an associated type in a supertrait's default method, and through a
+/// qualified path on an associated type.
+#[test]
+fn trait_const_without_default_through_bounds() {
+    assert_output(
+        r#"
+        trait Int: Copy {
+            const ZERO: Self;
+            fn get(self) -> u32;
+        }
+        impl Int for u32 {
+            const ZERO: Self = 7;
+            fn get(self) -> u32 { self }
+        }
+        trait Float {
+            type Int: Int;
+        }
+        impl Float for f32 {
+            type Int = u32;
+        }
+        trait FloatExt: Float {
+            fn zero_bits() -> u32 { Self::Int::ZERO.get() }
+        }
+        impl FloatExt for f32 {}
+        fn param<T: Int>() -> u32 { T::ZERO.get() }
+        fn qualified<F: Float>() -> u32 { <F::Int as Int>::ZERO.get() }
+        fn main() {
+            println!("{}", param::<u32>());
+            println!("{}", f32::zero_bits());
+            println!("{}", qualified::<f32>());
+        }
+        "#,
+        "
+        7
+        7
+        7
+        ",
+    );
+}
+
+/// `Self::Output` in `impl BitOr<W<T>> for T` is this impl's, even though a bound states the
+/// `Output` of `T: BitOr<T>`: that is another instance of the trait.
+#[test]
+fn impl_projection_is_not_another_instances_bound() {
+    assert_output(
+        r#"
+        use core::ops::BitOr;
+        #[derive(Clone, Copy)]
+        struct W<T>(T);
+        impl<T: Copy> W<T> {
+            fn new(x: T) -> Self { W(x) }
+            fn get(self) -> T { self.0 }
+        }
+        impl<T: Copy + BitOr<Output = T>> BitOr<W<T>> for T {
+            type Output = W<T>;
+            fn bitor(self, rhs: W<T>) -> Self::Output { W::new(self | rhs.get()) }
+        }
+        fn main() {
+            println!("{}", (1u32 | W(2u32)).get());
+        }
+        "#,
+        "
+        3
+        ",
+    );
+}

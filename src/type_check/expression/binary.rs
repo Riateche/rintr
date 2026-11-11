@@ -7,7 +7,7 @@ use {
         scoped,
         type_::Type,
         type_check::{
-            context::AnalysisContext,
+            context::{AnalysisContext, MAX_STRENGTH},
             expression::{CallExpression, Expression},
         },
     },
@@ -233,6 +233,15 @@ impl BinaryExpression {
         // commit to it; wait for the type instead. An unsuffixed literal is still
         // `_integer_` here, and the only impl that matches it is a blanket one.
         if self.left.type_.has_inference_variables() {
+            return Ok(None);
+        }
+        // The same goes for a right operand of which nothing is known yet, while anything
+        // else may still settle it. Once nothing else makes progress, the impls are
+        // left to decide. An unsuffixed literal is not waited for: an impl is what gives it
+        // a type before the numeric fallback would.
+        if matches!(self.right.type_, Type::Unknown(_) | Type::Infer)
+            && context.strength < MAX_STRENGTH
+        {
             return Ok(None);
         }
 
