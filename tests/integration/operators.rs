@@ -405,3 +405,24 @@ fn operator_waits_for_right_operand() {
         ",
     );
 }
+
+/// An unsuffixed literal operand takes its type from the result of an enclosing operator:
+/// every primitive impl, shifts included, returns the type of its left operand.
+#[test]
+fn literal_operand_inferred_through_nested_operators() {
+    assert_output(
+        r#"
+        fn mask(b: u32) -> u32 {
+            (1 << b) - 1
+        }
+        fn main() {
+            let x: u64 = (1 << 40u8) | 1;
+            let y: f32 = (1.5 * 2.0) + 1.0;
+            println!("{} {} {}", mask(3), x, y == 4.0);
+        }
+        "#,
+        "
+        7 1099511627777 true
+        ",
+    );
+}

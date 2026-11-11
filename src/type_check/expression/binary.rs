@@ -127,6 +127,26 @@ impl BinaryExpression {
                             Some(&self.span),
                         ));
                     }
+                    // A literal on the left with a number of its kind on the right is a
+                    // primitive operation, and every primitive impl returns `Self` -- shifts
+                    // too, whatever integer the right side is. Saying so before an impl is
+                    // picked lets the type flow both ways: in `(1 << b) - 1` returning
+                    // `u32`, the outer result is what types the inner literal.
+                    if operand_mode != OperandMode::AssignInPlace
+                        && let Some(left) = self.left.type_.as_numeric()
+                        && let Some(right) = self.right.type_.as_numeric()
+                        && ((left.is_unknown_integer()
+                            && (right.is_unknown_integer() || right.is_known_integer()))
+                            || (left.is_unknown_float()
+                                && (right.is_unknown_float() || right.is_known_float())))
+                    {
+                        results.add(context.equalize_types(
+                            self_type,
+                            &self.span,
+                            &self.left.type_,
+                            Some(&self.left.span),
+                        ));
+                    }
                     // Searching for an impl or a bound that can settle the right operand type.
                     let bounds = context
                         .knowns
