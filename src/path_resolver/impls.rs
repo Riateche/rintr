@@ -10,6 +10,7 @@ use {
         packages::{AssociatedItemQuery, Definitions, TraitRequest},
         path_resolver::{
             errors::unresolved_name_error,
+            keywords::enclosing_trait_impl,
             types::{ResolutionPos, ResolvedPath, SegmentContext},
         },
         type_::{Type, UnresolvedAssociatedType},
@@ -31,6 +32,32 @@ pub fn lookup_type_associated_item(
         && let Some(definitions) = ctx.interpreter.definitions()
         && let Some(type_) = pos.type_(ctx)?
     {
+        // Inside a trait impl, `Self::X` names the implemented trait's `X` when it
+        // declares one. Any other path on the self type sees only the bounds the impl
+        // declares: in `impl<I: Iterator> IntoIterator for I`, `I::Item` is `Iterator`'s,
+        // since `I: IntoIterator` holds only by the impl itself.
+        let impl_trait = enclosing_trait_impl(definitions, ctx.original_scope_path)?
+            .filter(|impl_| impl_.self_type() == &type_)
+            .map(|impl_| impl_.trait_instance().clone());
+        let refers_to_item_of_trait_being_implemented = ctx.previous_segment_is_self_type
+            && impl_trait.as_ref().is_some_and(|trait_| {
+                trait_
+                    .trait_()
+                    .items()
+                    .iter()
+                    .any(|item| item.ident == ctx.segment.ident)
+            });
+        let declared_knowns;
+        let (knowns, trait_) = if let Some(trait_) = &impl_trait {
+            if refers_to_item_of_trait_being_implemented {
+                (ctx.knowns, Some(trait_.into()))
+            } else {
+                declared_knowns = ctx.knowns.without_trait_impl(&type_, trait_);
+                (&declared_knowns, None)
+            }
+        } else {
+            (ctx.knowns, None)
+        };
         let mut query = AssociatedItemQuery {
             ctx: definitions,
             self_type: &type_,
@@ -38,11 +65,11 @@ pub fn lookup_type_associated_item(
             only_methods_with_receiver: false,
             only_in_scope: true,
             from_scope_path: ctx.original_scope_path,
-            knowns: ctx.knowns,
+            knowns,
             unknown_factory: ctx.unknown_factory.as_deref_mut(),
             error_level,
             namespace: Some(ctx.segment_namespace),
-            trait_: None,
+            trait_,
         };
         match definitions.associated_item(&mut query) {
             Ok(impl_item) => return Ok(ResolvedPath::ImplItem(impl_item)),

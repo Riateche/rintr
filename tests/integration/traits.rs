@@ -2336,7 +2336,9 @@ fn impl_param_inferred_from_associated_type_bound() {
 }
 
 /// In a blanket impl, `I::Item` names the item of `I`'s declared bound, not of the trait
-/// being implemented -- which `I` implements too, by this very impl.
+/// being implemented -- which `I` implements too, by this very impl -- in the impl's
+/// associated type, a method signature and a body alike. `Self::Item` and `Self::first` name
+/// the implemented trait's items.
 #[test]
 fn blanket_impl_associated_type_from_bound() {
     assert_output(
@@ -2344,17 +2346,54 @@ fn blanket_impl_associated_type_from_bound() {
         trait Named {
             type Item;
             fn first(self) -> Option<Self::Item>;
+            fn first_or(self, default: Self::Item) -> Self::Item;
         }
         impl<I: Iterator> Named for I {
             type Item = I::Item;
-            fn first(mut self) -> Option<<I as Iterator>::Item> { self.next() }
+            fn first(mut self) -> Option<I::Item> {
+                let item: Option<I::Item> = self.next();
+                item
+            }
+            fn first_or(self, default: Self::Item) -> Self::Item {
+                match Self::first(self) {
+                    Some(item) => item,
+                    None => default,
+                }
+            }
         }
         fn main() {
             println!("{}", (7u32..9).first().unwrap());
+            println!("{}", (7u32..7).first_or(3));
         }
         "#,
         "
         7
+        3
+        ",
+    );
+}
+
+/// An associated type in an `impl` sees the impl's `Self`, as its functions do.
+#[test]
+fn self_in_impl_associated_type() {
+    assert_output(
+        r#"
+        struct S(u32);
+        trait Make {
+            type Output;
+            fn make(x: u32) -> Self::Output;
+        }
+        impl Make for S {
+            type Output = Self;
+            fn make(x: u32) -> S { S(x) }
+        }
+        fn main() {
+            let s: <S as Make>::Output = S::make(4);
+            println!("{}", s.0);
+        }
+        "#,
+        "
+        4
         ",
     );
 }

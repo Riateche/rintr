@@ -1151,6 +1151,36 @@ impl Knowns {
         self.0.trait_impls(type_)
     }
 
+    /// Returns a copy of `self` with `type_: trait_` requirement removed,
+    /// keeping everything else.
+    pub fn without_trait_impl(&self, type_: &Type, trait_: &TraitInstance) -> Knowns {
+        let mut items = Vec::with_capacity(self.0.items.len());
+        for bound in &self.0.items {
+            match bound {
+                Bound::Type {
+                    type_: bound_type,
+                    requirements,
+                    span,
+                } if bound_type == type_ => {
+                    let requirements = requirements
+                        .iter()
+                        .filter(|Requirement::Trait(instance)| instance != trait_)
+                        .cloned()
+                        .collect_vec();
+                    if !requirements.is_empty() {
+                        items.push(Bound::Type {
+                            type_: bound_type.clone(),
+                            requirements,
+                            span: span.clone(),
+                        });
+                    }
+                }
+                _ => items.push(bound.clone()),
+            }
+        }
+        Knowns(Bounds { items })
+    }
+
     pub fn associated_type_value(&self, projection: &UnresolvedAssociatedType) -> Option<&Type> {
         self.0.associated_type_value(projection)
     }

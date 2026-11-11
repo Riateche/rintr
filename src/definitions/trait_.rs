@@ -659,7 +659,6 @@ impl TraitDefinition {
                         syn_type: item.default.as_ref().map(|(_eq, t)| t),
                         error_level,
                         impl_or_trait_knowns: &knowns,
-                        type_knowns: None,
                     },
                 )?);
                 partial.update(error_level, |definition| {
