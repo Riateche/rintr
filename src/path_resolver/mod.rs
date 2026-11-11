@@ -651,6 +651,12 @@ fn resolve_path_single_stage(
             *namespace
         };
         let next_segment = path.segments.get(segment_index + 1);
+        let previous_segment_is_self_type = qself.is_none()
+            && segment_index == 1
+            && path
+                .segments
+                .first()
+                .is_some_and(|first| first.ident == "Self");
         let ctx = &mut SegmentContext {
             interpreter: context,
             error_level: *error_level,
@@ -663,6 +669,7 @@ fn resolve_path_single_stage(
             segment,
             is_first_segment,
             is_last_segment,
+            previous_segment_is_self_type,
             stage,
             qself: *qself,
             qself_type: qself_type.as_ref(),

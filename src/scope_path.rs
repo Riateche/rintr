@@ -327,8 +327,8 @@ impl ScopePath {
     /// Whether the generic parameters `scope` declares are in scope at `self`.
     ///
     /// An item declared inside a body starts a fresh generics context: `fn f<T>() { struct
-    /// S(T); }` names a parameter it cannot use. A method does inherit its `impl`'s, and a
-    /// closure does inherit its function's, because neither of those crosses an item
+    /// S(T); }` names a parameter it cannot use. A method does inherit its `impl`'s parameters,
+    /// and a closure does inherit its function's parameters, because neither of those crosses an item
     /// declared in a body.
     ///
     /// `true` for a `scope` that is not an ancestor of `self`, which leaves a lookup in an

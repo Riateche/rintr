@@ -1,6 +1,8 @@
 use {
     crate::{
-        bail, ensure,
+        bail,
+        definitions::TraitImpl,
+        ensure,
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         packages::Definitions,
@@ -12,7 +14,7 @@ use {
             types::{ResolutionPos, ResolvedPath, SegmentContext},
         },
         scope::ScopeKind,
-        scope_path::ScopePath,
+        scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
     },
     syn::spanned::Spanned,
@@ -33,29 +35,79 @@ fn self_type(
     span: &impl Spanned,
     error_level: ErrorLevel,
 ) -> Result<Option<Type>> {
+    let Some(SelfTypeScope {
+        self_type,
+        inherited,
+        ..
+    }) = self_type_scope(context, original_scope_path)?
+    else {
+        return Ok(None);
+    };
+    ensure!(
+        inherited,
+        Error::new(
+            ErrorId::GenericParamFromOuterItem,
+            span,
+            "can't use `Self` from outer item",
+            "use of `Self` from outer item",
+            error_level,
+        )
+    );
+    Ok(Some(self_type))
+}
+
+/// The trait impl whose `Self` is in effect at `original_scope_path`, if any.
+pub fn enclosing_trait_impl<'a>(
+    context: Definitions<'a>,
+    original_scope_path: &ScopePath,
+) -> Result<Option<&'a TraitImpl>> {
+    Ok(self_type_scope(context, original_scope_path)?
+        .filter(|self_scope| self_scope.inherited)
+        .and_then(|self_scope| context.trait_impl_by_scope(&self_scope.scope_path)))
+}
+
+/// The innermost scope around `original_scope_path` that defines `Self`.
+struct SelfTypeScope {
+    scope_path: ScopePath,
+    self_type: Type,
+    /// Whether `original_scope_path` may use it: see [`self_type`].
+    inherited: bool,
+}
+
+fn self_type_scope(
+    context: Definitions<'_>,
+    original_scope_path: &ScopePath,
+) -> Result<Option<SelfTypeScope>> {
     let mut walker = context.item_graph.walker(original_scope_path.clone());
     loop {
-        let inherited = original_scope_path.inherits_params_from(walker.current_path());
         let scope = walker.current()?;
         if let Some(self_type) = &scope.self_type {
-            ensure!(
-                inherited,
-                Error::new(
-                    ErrorId::GenericParamFromOuterItem,
-                    span,
-                    "can't use `Self` from outer item",
-                    "use of `Self` from outer item",
-                    error_level,
-                )
-            );
-            return Ok(Some(self_type.clone()));
+            return Ok(Some(SelfTypeScope {
+                scope_path: walker.current_path().clone(),
+                self_type: self_type.clone(),
+                inherited: original_scope_path.inherits_params_from(walker.current_path()),
+            }));
         }
+
         match scope.kind {
-            ScopeKind::PackageRoot
-            | ScopeKind::Module
-            | ScopeKind::Impl
-            | ScopeKind::Trait
-            | ScopeKind::Type => {
+            ScopeKind::Type => {
+                // An associated type takes `Self` from its `impl` or trait, as an associated function
+                // does. A struct, an enum or a type alias is an item of its own.
+                let is_associated_type = walker
+                    .current_path()
+                    .parent()
+                    .and_then(|parent| parent.last().cloned())
+                    .is_some_and(|parent| {
+                        matches!(
+                            parent,
+                            ScopePathComponent::Impl(_) | ScopePathComponent::Trait(_)
+                        )
+                    });
+                if !is_associated_type {
+                    return Ok(None);
+                }
+            }
+            ScopeKind::PackageRoot | ScopeKind::Module | ScopeKind::Impl | ScopeKind::Trait => {
                 return Ok(None);
             }
             ScopeKind::Function

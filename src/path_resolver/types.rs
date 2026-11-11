@@ -297,6 +297,8 @@ pub struct SegmentContext<'a> {
     pub segment: &'a syn::PathSegment,
     pub is_first_segment: bool,
     pub is_last_segment: bool,
+    /// The previous segment is a leading `Self`, as in `Self::Item`.
+    pub previous_segment_is_self_type: bool,
 
     pub next_segment: Option<&'a syn::PathSegment>,
 }
