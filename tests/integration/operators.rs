@@ -344,3 +344,45 @@ fn comparison_of_generic_type_does_not_hit_fn_pointer_blanket_impl() {
         ",
     );
 }
+
+/// An operator on a generic operand dispatches through a bound in scope, including
+/// a supertrait of the bound written, or an associated type's declared bound. Writing
+/// `BitAnd<Output = Self>` leaves `Rhs` at its default, which is the bounded type itself, and
+/// `Shl<u32>` being the only shift in scope makes `1` a `u32`.
+#[test]
+fn operators_through_supertrait_bounds() {
+    assert_output(
+        r#"
+        use core::ops::{BitAnd, Shl};
+        trait Int: BitAnd<Output = Self> + Shl<u32, Output = Self> + Copy {
+            fn get(self) -> u32;
+        }
+        impl Int for u32 {
+            fn get(self) -> u32 { self }
+        }
+        trait Float {
+            type Int: Int;
+            fn bits(self) -> Self::Int;
+        }
+        impl Float for f32 {
+            type Int = u32;
+            fn bits(self) -> u32 { 6 }
+        }
+        fn param<T: Int>(x: T, mask: T) -> u32 {
+            ((x & mask) << 1).get()
+        }
+        fn projection<F: Float>(f: F) -> u32 {
+            let bits = f.bits();
+            ((bits & bits) << 2).get()
+        }
+        fn main() {
+            println!("{}", param(6u32, 3));
+            println!("{}", projection(1.0f32));
+        }
+        "#,
+        "
+        4
+        24
+        ",
+    );
+}

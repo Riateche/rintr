@@ -2335,6 +2335,30 @@ fn impl_param_inferred_from_associated_type_bound() {
     );
 }
 
+/// In a blanket impl, `I::Item` names the item of `I`'s declared bound, not of the trait
+/// being implemented -- which `I` implements too, by this very impl.
+#[test]
+fn blanket_impl_associated_type_from_bound() {
+    assert_output(
+        r#"
+        trait Named {
+            type Item;
+            fn first(self) -> Option<Self::Item>;
+        }
+        impl<I: Iterator> Named for I {
+            type Item = I::Item;
+            fn first(mut self) -> Option<<I as Iterator>::Item> { self.next() }
+        }
+        fn main() {
+            println!("{}", (7u32..9).first().unwrap());
+        }
+        "#,
+        "
+        7
+        ",
+    );
+}
+
 /// Associated items can be found through a bound declared on an associated type in the trait declaration.
 /// Tested in a supertrait's default method, in a generic function, through a qualified path
 /// and in an inherent impl.  `get` is reached through `Wide`'s supertrait.
