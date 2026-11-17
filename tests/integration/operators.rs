@@ -426,3 +426,32 @@ fn literal_operand_inferred_through_nested_operators() {
         ",
     );
 }
+
+/// An unsuffixed literal on the left takes the type of a typed number on the right, as the
+/// one on the right takes it from the left: only that type implements the operator for it.
+/// Shifts are the exception -- any integer shifts by any other.
+#[test]
+fn literal_left_operand_inferred_from_right_operand() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: u64 = 5;
+            let r: &u64 = &x;
+            let f: f32 = 1.5;
+            let mut acc = 0;
+            acc += x;
+            let mut m = 3;
+            m *= r;
+            let s = 1 << x;
+            println!("{} {} {} {}", 10 + x, 10 + r, 100 - x, 3 * (2 + x));
+            println!("{} {} {}", acc, m, s);
+            println!("{}", 2.0 * f == 3.0);
+        }
+        "#,
+        "
+        15 15 95 21
+        5 15 32
+        true
+        ",
+    );
+}

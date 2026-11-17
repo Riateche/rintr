@@ -147,6 +147,37 @@ impl BinaryExpression {
                             Some(&self.left.span),
                         ));
                     }
+                    // A literal on the left with a typed number on the right: of all the
+                    // numeric types, only the one on the right implements the operator for
+                    // it (`u64: Add<u64>`, `u64: Add<&u64>`), so that is what the literal is.
+                    // Without this, the numeric fallback would make it `i32` and `10 + x`
+                    // would fail where `x + 10` works. Shifts are the exception: every
+                    // integer shifts by every other, so the right side says nothing.
+                    if !matches!(
+                        self.op,
+                        syn::BinOp::Shl(_)
+                            | syn::BinOp::Shr(_)
+                            | syn::BinOp::ShlAssign(_)
+                            | syn::BinOp::ShrAssign(_)
+                    ) && let Some(left) = self.left.type_.as_numeric()
+                    {
+                        let right_type = match self.right.type_.as_ref_type() {
+                            Some(ref_type) => ref_type.target(),
+                            None => &self.right.type_,
+                        };
+                        if let Some(right) = right_type.as_numeric()
+                            && ((left.is_unknown_integer() && right.is_known_integer())
+                                || (left.is_unknown_float() && right.is_known_float()))
+                        {
+                            let right_type = right_type.clone();
+                            results.add(context.equalize_types(
+                                &self.left.type_,
+                                &self.left.span,
+                                &right_type,
+                                Some(&self.right.span),
+                            ));
+                        }
+                    }
                     // Searching for an impl or a bound that can settle the right operand type.
                     let bounds = context
                         .knowns
