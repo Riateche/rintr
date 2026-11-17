@@ -238,6 +238,11 @@ pub enum ExprKind {
         #[serde(with = "serde_rc")]
         spans: Arc<ClosureSpans>,
     },
+    /// A `let` that is not a link of an `if` or `while` condition, where it is not an
+    /// expression at all: `(let p = e)`, `a || let p = e`, `x = let p = e`.
+    ///
+    /// Like [`ExprKind::Unsupported`], it gets no scopes inside it.
+    MisplacedLet,
     /// A construct analysis rejects.
     ///
     /// No scopes are created inside it: analysis stops at the node, so anything further in
@@ -254,7 +259,7 @@ pub enum UnsupportedExpr {
     Async,
     Await,
     Infer,
-    Let,
+    LetGuard,
     TryBlock,
     Yield,
     Other,
@@ -266,7 +271,7 @@ impl UnsupportedExpr {
             Self::Async => "async",
             Self::Await => "await",
             Self::Infer => "inferred value outside a const generic argument",
-            Self::Let => "`let` expression in this position",
+            Self::LetGuard => "`let` in a match guard",
             Self::TryBlock => "unstable try block",
             Self::Yield => "unstable yield expression",
             Self::Other => "expression",

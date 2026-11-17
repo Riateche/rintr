@@ -925,14 +925,86 @@ fn let_in_parentheses() {
         }
         "#,
         @"
-    Error: unsupported `let` expression in this position
+    Error: expected expression, found `let` statement
        ╭─[ main.rs:3:9 ]
        │
      3 │     if (let Some(x) = a) && x > 0 {
        │         ───────┬───────
-       │                ╰───────── unsupported
+       │                ╰───────── only supported directly in conditions of `if` and `while` expressions
     ───╯
     "
+    );
+}
+
+/// `||` does not chain `let`s.
+#[test]
+fn let_under_or() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = Some(1u32);
+            if true || let Some(x) = a {
+                println!("{}", 1);
+            }
+        }
+        "#,
+        @"
+    Error: expected expression, found `let` statement
+       ╭─[ main.rs:3:16 ]
+       │
+     3 │     if true || let Some(x) = a {
+       │                ───────┬───────
+       │                       ╰───────── only supported directly in conditions of `if` and `while` expressions
+    ───╯
+    "
+    );
+}
+
+/// A `let` is not an expression outside a condition.
+#[test]
+fn let_as_a_value() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = Some(1u32);
+            let b = let Some(x) = a;
+        }
+        "#,
+        @"
+    Error: expected expression, found `let` statement
+       ╭─[ main.rs:3:13 ]
+       │
+     3 │     let b = let Some(x) = a;
+       │             ───────┬───────
+       │                    ╰───────── only supported directly in conditions of `if` and `while` expressions
+    ───╯
+    "
+    );
+}
+
+/// A guard may be a let chain in Rust, which is not implemented.
+#[test]
+fn let_in_match_guard() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = Some(1u32);
+            let b = Some(2u32);
+            match a {
+                Some(x) if let Some(y) = b && x < y => println!("{}", x + y),
+                _ => println!("{}", 0),
+            }
+        }
+        "#,
+        @r#"
+    Error: unsupported `let` in a match guard
+       ╭─[ main.rs:5:20 ]
+       │
+     5 │         Some(x) if let Some(y) = b && x < y => println!("{}", x + y),
+       │                    ────────────┬───────────
+       │                                ╰───────────── unsupported
+    ───╯
+    "#
     );
 }
 

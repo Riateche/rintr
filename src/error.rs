@@ -266,6 +266,7 @@ pub enum ErrorId {
     BreakWithoutLabelInLabeledBlock,
     ContinueWithoutLabelInLabeledBlock,
     ContinuePointingToLabeledBlock,
+    MisplacedLet,
     ReturnOutsideFn,
     UnnamedConst,
     IncorrectVisibility,

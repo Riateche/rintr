@@ -16,8 +16,9 @@
 //! | `e?` | two `MatchArm`s | the arms analysis desugars it into | the base expression |
 //! | `\|a\| ..` | `Closure` | the parameters and the body | |
 //!
-//! Anything analysis rejects becomes [`ExprKind::Unsupported`] and gets no scopes inside it:
-//! analysis stops at the node, so a scope further in is one nothing could enter.
+//! Anything analysis rejects becomes [`ExprKind::Unsupported`] -- or [`ExprKind::MisplacedLet`],
+//! for a `let` that is not valid where it stands -- and gets no scopes inside it: analysis
+//! stops at the node, so a scope further in is one nothing could enter.
 
 use {
     super::ClosureSpans,
@@ -495,7 +496,7 @@ pub fn build_expr(
                     // The guard sees the pattern's bindings, so it belongs to the arm scope
                     // just as the body does.
                     guard: guard
-                        .map(|guard| build_expr(context, &scope, guard))
+                        .map(|guard| build_guard(context, &scope, guard))
                         .transpose()?,
                     body: build_expr(context, &scope, &arm.body)?,
                     scope,
@@ -689,7 +690,7 @@ pub fn build_expr(
         syn::Expr::Async(_) => (ExprKind::Unsupported(UnsupportedExpr::Async), span_of(expr)),
         syn::Expr::Await(_) => (ExprKind::Unsupported(UnsupportedExpr::Await), span_of(expr)),
         syn::Expr::Infer(_) => (ExprKind::Unsupported(UnsupportedExpr::Infer), span_of(expr)),
-        syn::Expr::Let(_) => (ExprKind::Unsupported(UnsupportedExpr::Let), span_of(expr)),
+        syn::Expr::Let(_) => (ExprKind::MisplacedLet, span_of(expr)),
         syn::Expr::TryBlock(_) => (
             ExprKind::Unsupported(UnsupportedExpr::TryBlock),
             span_of(expr),
@@ -704,7 +705,7 @@ pub fn build_expr(
 ///
 /// A `let` is only a link of the chain when it is an operand of the condition's outermost
 /// `&&`s. Anywhere else -- in parentheses, under `||` -- it is not valid Rust, and is left to
-/// [`build_expr`] to turn into [`ExprKind::Unsupported`].
+/// [`build_expr`] to turn into [`ExprKind::MisplacedLet`].
 fn build_condition(
     context: &mut LoadContext,
     scope: &ScopePath,
@@ -717,6 +718,20 @@ fn build_condition(
         links.push(Subcondition::Bool(build_expr(context, scope, condition)?));
     }
     Ok(Condition { items: links })
+}
+
+/// Build the guard of a match arm, which belongs to the arm's `scope`.
+///
+/// A guard takes the same chains an `if` condition does, but only a plain condition is
+/// implemented. So a chain is valid Rust that is unsupported, rather than a misplaced `let`.
+fn build_guard(context: &mut LoadContext, scope: &ScopePath, guard: &syn::Expr) -> Result<Expr> {
+    if is_let_chain(guard) {
+        return Ok(Expr {
+            span: span_of(guard),
+            kind: ExprKind::Unsupported(UnsupportedExpr::LetGuard),
+        });
+    }
+    build_expr(context, scope, guard)
 }
 
 /// Whether `condition` is a `let`, or `&&`s with a `let` among their operands.

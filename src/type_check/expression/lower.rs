@@ -655,6 +655,9 @@ fn vtable_slot(
 impl BinaryExpression {
     /// `a && b` is `a; if a { b }`, and `a || b` is `a; if a {} else { b }`. There is no `!`
     /// to negate with, so the branches swap instead.
+    ///
+    /// Each operand is a terminating scope: its temporaries are dropped as soon as it has
+    /// been evaluated, the left one's before the right one runs.
     fn lower(
         &self,
         ctx: &mut LoweringContext,
@@ -676,10 +679,10 @@ impl BinaryExpression {
             Some(place) => place,
             None => Place::local(ctx.new_temp(span.clone(), Type::BOOL)),
         };
-        self.left.lower_into(ctx, Some(&place), out)?;
+        lower_terminating_into(ctx, &self.left, &place, out)?;
 
         let mut right_out = Vec::new();
-        self.right.lower_into(ctx, Some(&place), &mut right_out)?;
+        lower_terminating_into(ctx, &self.right, &place, &mut right_out)?;
         let right = execution::Block::new(right_out, vec![]);
 
         let (then_block, else_block) = if is_and {
@@ -727,6 +730,22 @@ fn lower_terminating_condition(
     }
     push_frame(out, statements, temporaries);
     Ok(operand)
+}
+
+/// Lower `expression` into `place`, dropping the temporaries it needed right afterwards.
+fn lower_terminating_into(
+    ctx: &mut LoweringContext,
+    expression: &Expression,
+    place: &Place,
+    out: &mut Out,
+) -> Result<()> {
+    ctx.push_temp_scope();
+    let mut statements = Vec::new();
+    let lowered = expression.lower_into(ctx, Some(place), &mut statements);
+    let temporaries = ctx.pop_temp_scope()?;
+    lowered?;
+    push_frame(out, statements, temporaries);
+    Ok(())
 }
 
 /// Lower the items of a condition, nesting each one inside the ones before it, with `body`
@@ -1040,7 +1059,9 @@ impl IfExpression {
         let Some(condition) = self.condition.as_bool() else {
             return self.lower_binding(ctx, destination, out);
         };
-        let condition = condition.lower_operand(ctx, out)?;
+        // The condition is a terminating scope: its temporaries are dropped before either
+        // branch runs, not at the end of the statement the `if` is part of.
+        let condition = lower_terminating_condition(ctx, condition, out)?;
         let span = self.span.clone();
         let place = destination.place(ctx, &span, &self.type_of_branches());
         let then_block = ctx.lower_block(&self.then, place.as_ref())?;
