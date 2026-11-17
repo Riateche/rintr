@@ -132,13 +132,35 @@ impl StructOrVariantExpression {
                 None,
             ));
             results.add(self.check_fields(context));
-            for field in &self.fields {
+            for field in &mut self.fields {
                 let Some(field_definition) =
                     field_definition(self.definition.fields(), &field.member)
                 else {
                     // Already reported by `check_fields`.
                     continue;
                 };
+                let expected = field_definition.type_();
+                // A reference given for a generic field would pin the parameter to it,
+                // while the type the value is expected to have may still settle the
+                // parameter to something the reference coerces to:
+                // `Wrapper { inner: buf }` where `Wrapper<&[u8]>` is expected and `buf` is
+                // a `&mut [u8]`. Give that a round to arrive. A value whose type is not
+                // visible yet may turn out to be such a reference.
+                if context.strength == 0
+                    && !context.ensure_full_resolution
+                    && expected.is_inference_variable()
+                    && (matches!(field.value.type_, Type::Unknown(_) | Type::Infer)
+                        || field.value.type_.is_ref()
+                        || field.value.type_.is_pointer())
+                {
+                    continue;
+                }
+                // A field initializer is a coercion site.
+                let may_still_coerce =
+                    results.add_value(context.coerce(&mut field.value, expected));
+                if may_still_coerce != Some(false) {
+                    continue;
+                }
                 results.add(context.equalize_types(
                     &field.value.type_,
                     &field.value.span,
