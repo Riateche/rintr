@@ -49,10 +49,11 @@ impl OrPattern {
         &self,
         place: &Place,
         value: &MemoryRef,
+        value_type: &Type,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         for case in &self.cases {
-            if case.match_value(place, value, context)? {
+            if case.match_value(place, value, value_type, context)? {
                 return Ok(true);
             }
         }

@@ -740,6 +740,65 @@ fn macros_lift_their_arguments() {
     );
 }
 
+// A slice pattern stays one `Bind`: its literal is materialized ahead of it like any other,
+// and each element it can move out gets a flag, counted from the end after `..`.
+#[test]
+fn slice_pattern_binds_elements_and_flags_them() {
+    assert_body!(
+        r#"
+        struct Owned(u32);
+
+        fn pick(array: [Owned; 4]) -> u32 {
+            let numbers = [1u32, 2u32];
+            let [1u32, n] = numbers else {
+                return 0u32;
+            };
+            let [first, .., last] = array;
+            first.0 + last.0 + n
+        }
+
+        fn main() {}
+        "#,
+        "pick",
+        @"
+    fn pick(array: [crate::Owned; 4]) -> u32 {
+        let numbers: [u32; 2];
+        let n: u32;
+        let first: crate::Owned;
+        let last: crate::Owned;
+        let _return: u32;
+        let _low1: u32;
+        let _low2: u32;
+        let _low3: u32;
+        let _low4: u32;
+        flags array.0, array.3, numbers.1, first.0, last.0;
+
+        {
+            _low1 = 1u32;
+            _low2 = 2u32;
+            numbers = [_low1, _low2];
+            drop _low2, _low1;
+        }
+        {
+            _low3 = 1u32;
+            let [1u32 , n] = numbers else {
+                _return = 0u32;
+                return;
+            };
+            drop _low3;
+        }
+        let [first , .. , last] = array;
+        {
+            _low4 = core::ops::arith::{impl}::add(first.0, last.0);
+            _return = core::ops::arith::{impl}::add(_low4, n);
+            drop _low4;
+        }
+        drop last, first, n, numbers, array;
+    }
+    "
+    );
+}
+
 #[test]
 fn literal_and_const_patterns_materialize_their_values() {
     assert_body!(

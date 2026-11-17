@@ -48,6 +48,7 @@ mod repr;
 mod runner;
 mod scopes;
 mod self_type;
+mod slice_patterns;
 mod slices;
 mod stack;
 mod statics;

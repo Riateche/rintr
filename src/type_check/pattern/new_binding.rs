@@ -1,8 +1,8 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{ErrorLevel, Result, WithErrSpan, unsupported_spanless},
-        execution::{ExecutionContext, MemoryRef, Place},
+        error::{Context, ErrorLevel, Result, WithErrSpan, unsupported_spanless},
+        execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::{RefType, Type},
         type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
     },
@@ -10,6 +10,7 @@ use {
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
     std::borrow::Cow,
+    std::ops::Range,
     std::sync::Arc,
     syn::spanned::Spanned,
 };
@@ -142,29 +143,41 @@ impl NewBindingPattern {
         self_type_is_copy: bool,
         place: &Place,
         source_memory: &MemoryRef,
+        source_type: &Type,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         if let Some(subpattern) = &self.subpattern {
-            if !subpattern.match_value(place, source_memory, context)? {
+            // `name @ subpattern` matches the same value, so it gets the same type.
+            if !subpattern.match_value(place, source_memory, source_type, context)? {
                 return Ok(false);
             }
         }
         let memory = context.frame.local_memory(&self.local_id)?;
         if self.is_by_ref() {
             // Borrows the matched value in place, like `Rvalue::Ref`, so nothing is moved.
+            let word = size_of::<usize>();
             if self_type.is_unsized() {
-                return Err(unsupported_spanless(
-                    "`ref` binding to an unsized value",
-                    ErrorLevel::Detailed,
-                ))
-                .with_err_span(&self.syn_repr.span());
+                // A reference to a slice carries its length, which is in the type the
+                // slice's place resolved to.
+                let source_array_len = source_type
+                    .as_array()
+                    .and_then(|array| array.length_value());
+                if let (Type::Slice(_), Some(length)) = (self_type, source_array_len) {
+                    memory.slice(word..2 * word)?.store_value(&length)?;
+                } else {
+                    return Err(unsupported_spanless(
+                        "`ref` binding to an unsized value",
+                        ErrorLevel::Detailed,
+                    ))
+                    .with_err_span(&self.syn_repr.span());
+                }
             }
             // Never null, like any reference: see `Rvalue::Ref`.
             let address = match source_memory.addr() {
-                0 => self_type.memory_layout(context.definitions)?.alignment,
+                0 => source_type.memory_layout(context.definitions)?.alignment,
                 address => address,
             };
-            memory.store_value(&address)?;
+            memory.slice(..word)?.store_value(&address)?;
             context.frame.set_initialized(self.local_id.clone())?;
         } else {
             memory.set_from(source_memory)?;
@@ -174,6 +187,58 @@ impl NewBindingPattern {
             }
         }
         Ok(true)
+    }
+
+    /// Bind `name @ ..` in a slice pattern: `memory` holds the specified index range of the
+    /// array or slice at `base`.
+    ///
+    /// `matched_type` is the type of those elements together: `[T; n]` when the pattern
+    /// matches an array, `[T]` when it matches a slice.
+    pub fn bind_subslice(
+        &self,
+        matched_type: &Type,
+        item_type: &Type,
+        index_range: Range<usize>,
+        base: &Place,
+        memory: &MemoryRef,
+        context: &mut ExecutionContext<'_, '_>,
+    ) -> Result<()> {
+        let local_memory = context.frame.local_memory(&self.local_id)?;
+        if self.is_by_ref() {
+            let word = size_of::<usize>();
+            // Never null, like any reference: see `Rvalue::Ref`.
+            let address = match memory.addr() {
+                0 => item_type.memory_layout(context.definitions)?.alignment,
+                address => address,
+            };
+            local_memory.slice(..word)?.store_value(&address)?;
+            // A reference to a slice also says how many elements it covers.
+            if matched_type.is_unsized() {
+                local_memory
+                    .slice(word..2 * word)?
+                    .store_value(&index_range.len())?;
+            }
+            context.frame.set_initialized(self.local_id.clone())?;
+        } else {
+            local_memory.set_from(memory)?;
+            context.frame.set_initialized(self.local_id.clone())?;
+            // The elements are tracked one by one, so they are moved out one by one.
+            let item_layout = item_type.memory_layout(context.definitions)?;
+            if !item_layout.is_copy {
+                let item_size = item_layout
+                    .size
+                    .context(ErrorLevel::Detailed, "unsized item in slice pattern")?;
+                for (index_in_memory, original_index) in index_range.enumerate() {
+                    let item_place = base
+                        .clone()
+                        .project(Projection::unnamed_field(original_index));
+                    let item_memory = memory
+                        .slice(index_in_memory * item_size..(index_in_memory + 1) * item_size)?;
+                    context.consume_place(&item_place, &item_memory, item_type)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
