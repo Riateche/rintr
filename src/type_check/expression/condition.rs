@@ -58,8 +58,9 @@ impl Condition {
                 Subcondition::Let { scrutinee, pattern } => {
                     results.add(scrutinee.resolve(context));
                     results.add(pattern.resolve(context));
-                    // The pattern matches the value, so it has the value's type.
-                    // TODO: coerce
+                    // The pattern matches the value, so it has the value's type. Unlike a
+                    // `let` statement, this is not a coercion site: a `let` coerces to its
+                    // type ascription, and a `let` in a condition cannot have one.
                     // TODO: default binding modes
                     results.add(context.equalize_types(
                         &pattern.type_,

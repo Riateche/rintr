@@ -72,7 +72,7 @@ use {
     crate::{
         ErrorId, bail,
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector, WithErrSpan, unsupported},
+        error::{Error, Result, ResultCollector, WithErrSpan, unsupported},
         scoped,
         type_::{RefType, Type},
         type_check::{context::AnalysisContext, label::Label},
@@ -331,6 +331,13 @@ impl Expression {
                     context,
                 )?
                 .into(),
+                K::MisplacedLet => bail!(Error::new(
+                    ErrorId::MisplacedLet,
+                    span,
+                    "expected expression, found `let` statement",
+                    "only supported directly in conditions of `if` and `while` expressions",
+                    context.error_level,
+                )),
                 K::Unsupported(what) => {
                     bail!(unsupported(span, what.description(), context.error_level))
                 }

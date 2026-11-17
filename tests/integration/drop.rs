@@ -2460,3 +2460,103 @@ fn while_let_binding_is_dropped_every_iteration() {
         ",
     );
 }
+
+// The condition of an `if` is a terminating scope: a temporary it needed is dropped before
+// either branch runs, not at the end of the statement the `if` is part of.
+#[test]
+fn if_condition_temporary_is_dropped_before_the_branches() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn is_big(s: &S) -> bool {
+            s.0 > 5
+        }
+
+        fn main() {
+            if is_big(&S(7)) {
+                println!("{}", 50);
+            } else {
+                println!("{}", 60);
+            }
+            let n = if is_big(&S(1)) { 70 } else { 80 };
+            println!("{}", n);
+            println!("{}", 100);
+        }
+        "#,
+        "
+        7
+        50
+        1
+        80
+        100
+        ",
+    );
+}
+
+// Each operand of `&&` and `||` is a terminating scope of its own: a temporary the left
+// operand needed is dropped before the right operand runs, in a condition or anywhere else.
+#[test]
+fn lazy_boolean_operand_temporary_is_dropped_after_the_operand() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn is_big(s: &S) -> bool {
+            s.0 > 5
+        }
+
+        fn main() {
+            if is_big(&S(6)) && (is_big(&S(7)) && is_big(&S(8))) {
+                println!("{}", 50);
+            }
+            if (is_big(&S(1)) || is_big(&S(7))) && is_big(&S(8)) {
+                println!("{}", 60);
+            }
+            let b = is_big(&S(6)) && is_big(&S(7));
+            println!("{}", b);
+            let mut n = 0u32;
+            while is_big(&S(6)) && is_big(&S(7)) && n < 1 {
+                n += 1;
+                println!("{}", 70);
+            }
+            if let Some(x) = Some(81u32) && is_big(&S(6)) && is_big(&S(7)) {
+                println!("{}", x);
+            }
+        }
+        "#,
+        "
+        6
+        7
+        8
+        50
+        1
+        7
+        8
+        60
+        6
+        7
+        true
+        6
+        7
+        70
+        6
+        7
+        6
+        7
+        81
+        ",
+    );
+}
