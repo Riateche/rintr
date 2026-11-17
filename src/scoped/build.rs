@@ -9,10 +9,9 @@
 //! | function body | nothing | | the body's statements belong to the `fn` scope |
 //! | `{ .. }`, `unsafe { .. }`, `const { .. }` | `Block` | its statements | |
 //! | `loop { .. }` | `Block` (the body's) | the body | |
-//! | `while c { .. }` | `WhileLoop` | the condition and the body | |
+//! | `while c { .. }` | `WhileLoop` | the condition, with the patterns of its `let`s, and the body | |
 //! | `for p in e { .. }` | `ForLoop` | the pattern and the body | the iterable |
-//! | `if c { .. } else ..` | `IfThen` | the condition and the then branch | the `else` branch, which gets its own `Block` if it is one |
-//! | `if let p = e { .. }` | `IfThen` | the scrutinee, the pattern and the then branch | the `else` branch |
+//! | `if c { .. } else ..` | `IfThen` | the condition, with the patterns of its `let`s, and the then branch | the `else` branch, which gets its own `Block` if it is one |
 //! | `match e { arms }` | one `MatchArm` per arm | each arm's pattern, guard and body | the scrutinee |
 //! | `e?` | two `MatchArm`s | the arms analysis desugars it into | the base expression |
 //! | `\|a\| ..` | `Closure` | the parameters and the body | |
@@ -34,7 +33,10 @@ use {
         join_spans,
         scope::UnnamedScopeKind,
         scope_path::ScopePath,
-        scoped::{Arm, Block, Expr, ExprKind, FieldValue, Local, Stmt, UnsupportedExpr},
+        scoped::{
+            Arm, Block, Condition, Expr, ExprKind, FieldValue, Local, Stmt, Subcondition,
+            UnsupportedExpr,
+        },
     },
     proc_macro2::Span,
     std::sync::Arc,
@@ -412,35 +414,18 @@ pub fn build_expr(
                 scope_path,
                 expr.else_branch.as_ref().map(|(_else, expr)| &**expr),
             )?;
-            if let syn::Expr::Let(let_) = &*expr.cond {
-                prepare_const_args_in_pattern(context, &scope, &let_.pat)?;
-                let scrutinee = build_box_expr(context, &scope, &let_.expr)?;
-                let then = build_block(context, &scope, &expr.then_branch)?;
-                let span = if_span(expr, else_.as_deref(), outer);
-                (
-                    ExprKind::IfLet {
-                        pat: Arc::new((*let_.pat).clone()),
-                        scope,
-                        scrutinee,
-                        then,
-                        else_,
-                    },
-                    span,
-                )
-            } else {
-                let condition = build_box_expr(context, &scope, &expr.cond)?;
-                let then = build_block(context, &scope, &expr.then_branch)?;
-                let span = if_span(expr, else_.as_deref(), outer);
-                (
-                    ExprKind::If {
-                        scope,
-                        condition,
-                        then,
-                        else_,
-                    },
-                    span,
-                )
-            }
+            let condition = build_condition(context, &scope, &expr.cond)?;
+            let then = build_block(context, &scope, &expr.then_branch)?;
+            let span = if_span(expr, else_.as_deref(), outer);
+            (
+                ExprKind::If {
+                    scope,
+                    condition,
+                    then,
+                    else_,
+                },
+                span,
+            )
         }
         syn::Expr::Index(expr) => {
             let base = build_box_expr(context, scope_path, &expr.expr)?;
@@ -682,7 +667,7 @@ pub fn build_expr(
             let scope = context
                 .packages
                 .add_unnamed_scope(scope_path, UnnamedScopeKind::WhileLoop)?;
-            let condition = build_box_expr(context, &scope, &expr.cond)?;
+            let condition = build_condition(context, &scope, &expr.cond)?;
             let body = build_block(context, &scope, &expr.body)?;
             let span = with_attrs(&expr.attrs, outer, || {
                 join_spans(
@@ -713,6 +698,63 @@ pub fn build_expr(
         _ => (ExprKind::Unsupported(UnsupportedExpr::Other), span_of(expr)),
     };
     Ok(Expr { span, kind })
+}
+
+/// Build the condition of an `if` or a `while`, all of which belongs to `scope`.
+///
+/// A `let` is only a link of the chain when it is an operand of the condition's outermost
+/// `&&`s. Anywhere else -- in parentheses, under `||` -- it is not valid Rust, and is left to
+/// [`build_expr`] to turn into [`ExprKind::Unsupported`].
+fn build_condition(
+    context: &mut LoadContext,
+    scope: &ScopePath,
+    condition: &syn::Expr,
+) -> Result<Condition> {
+    let mut links = Vec::new();
+    if is_let_chain(condition) {
+        push_condition_links(context, scope, condition, &mut links)?;
+    } else {
+        links.push(Subcondition::Bool(build_expr(context, scope, condition)?));
+    }
+    Ok(Condition { items: links })
+}
+
+/// Whether `condition` is a `let`, or `&&`s with a `let` among their operands.
+///
+/// `syn` parses a `let`'s scrutinee above the precedence of `&&`, so `a && let p = b && c`
+/// is `(a && (let p = b)) && c`: the chain leans left, and its links are the right operands
+/// along it.
+fn is_let_chain(condition: &syn::Expr) -> bool {
+    match condition {
+        syn::Expr::Let(_) => true,
+        syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::And(_)) => {
+            matches!(&*binary.right, syn::Expr::Let(_)) || is_let_chain(&binary.left)
+        }
+        _ => false,
+    }
+}
+
+fn push_condition_links(
+    context: &mut LoadContext,
+    scope: &ScopePath,
+    condition: &syn::Expr,
+    links: &mut Vec<Subcondition>,
+) -> Result<()> {
+    match condition {
+        syn::Expr::Let(let_) => {
+            prepare_const_args_in_pattern(context, scope, &let_.pat)?;
+            links.push(Subcondition::Let {
+                pat: Arc::new((*let_.pat).clone()),
+                scrutinee: build_expr(context, scope, &let_.expr)?,
+            });
+        }
+        syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::And(_)) => {
+            push_condition_links(context, scope, &binary.left, links)?;
+            push_condition_links(context, scope, &binary.right, links)?;
+        }
+        condition => links.push(Subcondition::Bool(build_expr(context, scope, condition)?)),
+    }
+    Ok(())
 }
 
 /// Parse a macro's body once, so its arguments are scoped like any other expression.

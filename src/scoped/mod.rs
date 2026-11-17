@@ -108,27 +108,14 @@ pub enum ExprKind {
     Group {
         inner: Box<Expr>,
     },
-    /// `if c { .. } else ..`.
+    /// `if c { .. } else ..`, where `c` may be a `let` or a chain containing some.
     ///
-    /// `scope` holds the condition and the then branch. The `else` branch belongs to the
-    /// enclosing scope, and gets a scope of its own if it is a block.
+    /// `scope` holds the condition -- every link of it, patterns included -- and the then
+    /// branch. The `else` branch belongs to the enclosing scope, and gets a scope of its own
+    /// if it is a block.
     If {
         scope: ScopePath,
-        condition: Box<Expr>,
-        then: Block,
-        else_: Option<Box<Expr>>,
-    },
-    /// `if let p = e { .. } else ..`, which `syn` folds into `ExprIf` with a `Expr::Let`
-    /// condition.
-    ///
-    /// Split from [`ExprKind::If`] here so that analysis does not have to look inside the
-    /// condition to tell the two apart. `scope` holds the scrutinee, the pattern and the then
-    /// branch, as for `if`.
-    IfLet {
-        scope: ScopePath,
-        #[serde(with = "serde_rc")]
-        pat: Arc<syn::Pat>,
-        scrutinee: Box<Expr>,
+        condition: Condition,
         then: Block,
         else_: Option<Box<Expr>>,
     },
@@ -227,13 +214,14 @@ pub enum ExprKind {
         op: syn::UnOp,
         base: Box<Expr>,
     },
-    /// `while c { .. }`. `scope` holds both the condition and the body.
+    /// `while c { .. }`, where `c` may be a `let` or a chain containing some. `scope` holds
+    /// both the condition and the body.
     While {
         label: Option<syn::Label>,
         /// Span of the `while` keyword, which the `break` lowering is attributed to.
         while_span: Span,
         scope: ScopePath,
-        condition: Box<Expr>,
+        condition: Condition,
         body: Block,
     },
     /// `|a| ..`, whose scope holds the closure's parameters and body.
@@ -284,6 +272,31 @@ impl UnsupportedExpr {
             Self::Other => "expression",
         }
     }
+}
+
+/// The condition of an `if` or a `while`: links joined by `&&`, evaluated left to right.
+///
+/// `syn` has no node for this: `if let p = e && c` is an `ExprIf` whose condition is an
+/// `&&` with an `Expr::Let` operand. It is split into links here so that analysis does not
+/// have to look inside the condition to find the patterns. A condition with no `let` in it
+/// is a single [`Subcondition::Bool`] holding the whole expression, `&&`s included.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Condition {
+    // Subconditions are joined by `&&`, i.e. they all must be true for a condition to be true.
+    pub items: Vec<Subcondition>,
+}
+
+/// One operand of the `&&` chain a [`Condition`] is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Subcondition {
+    Bool(Expr),
+    /// `let pat = scrutinee`. The pattern's bindings are in scope for the subconditions after this
+    /// one, but not for the current scrutinee.
+    Let {
+        #[serde(with = "serde_rc")]
+        pat: Arc<syn::Pat>,
+        scrutinee: Expr,
+    },
 }
 
 /// A match arm. `scope` holds the pattern's bindings, the guard and the body.

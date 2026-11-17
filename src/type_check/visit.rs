@@ -4,7 +4,7 @@ use crate::{
     error::Result,
     type_check::{
         block::Block,
-        expression::{Expression, ExpressionKind},
+        expression::{Condition, Expression, ExpressionKind, Subcondition},
         local::{Local, LocalInitValue},
         pattern::{Pattern, PatternKind},
         statement::Statement,
@@ -105,15 +105,7 @@ pub fn visit_direct_children(
             }
             ExpressionKind::Group(e) => visitor(Node::Expression(&e.inner))?,
             ExpressionKind::If(e) => {
-                visitor(Node::Expression(&e.condition))?;
-                visitor(Node::Block(&e.then))?;
-                if let Some(else_) = &e.else_ {
-                    visitor(Node::Expression(else_))?;
-                }
-            }
-            ExpressionKind::IfLet(e) => {
-                visitor(Node::Expression(&e.scrutinee))?;
-                visitor(Node::Pattern(&e.pattern))?;
+                visit_condition(&e.condition, visitor)?;
                 visitor(Node::Block(&e.then))?;
                 if let Some(else_) = &e.else_ {
                     visitor(Node::Expression(else_))?;
@@ -177,7 +169,7 @@ pub fn visit_direct_children(
             ExpressionKind::Unary(e) => visitor(Node::Expression(&e.base))?,
             ExpressionKind::Unsize(e) => visitor(Node::Expression(&e.base))?,
             ExpressionKind::WhileLoop(e) => {
-                visitor(Node::Expression(&e.condition))?;
+                visit_condition(&e.condition, visitor)?;
                 visitor(Node::Block(&e.body))?;
             }
             ExpressionKind::Const(_)
@@ -230,6 +222,40 @@ pub fn visit_direct_children(
             | PatternKind::Rest(_)
             | PatternKind::Wild(_) => {}
         },
+    }
+    Ok(())
+}
+
+/// Hand the nodes of a condition to `visitor`, in evaluation order.
+fn visit_condition(
+    condition: &Condition,
+    visitor: &mut impl FnMut(Node<'_>) -> Result<()>,
+) -> Result<()> {
+    for item in &condition.items {
+        match item {
+            Subcondition::Bool(expression) => visitor(Node::Expression(expression))?,
+            Subcondition::Let { scrutinee, pattern } => {
+                visitor(Node::Expression(scrutinee))?;
+                visitor(Node::Pattern(pattern))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`visit_mut`] every node of a condition, in evaluation order.
+fn visit_condition_mut(
+    condition: &mut Condition,
+    visitor: &mut impl FnMut(NodeMut<'_>) -> Result<()>,
+) -> Result<()> {
+    for item in &mut condition.items {
+        match item {
+            Subcondition::Bool(expression) => visit_mut(NodeMut::Expression(expression), visitor)?,
+            Subcondition::Let { scrutinee, pattern } => {
+                visit_mut(NodeMut::Expression(scrutinee), visitor)?;
+                visit_mut(NodeMut::Pattern(pattern), visitor)?;
+            }
+        }
     }
     Ok(())
 }
@@ -314,15 +340,7 @@ pub fn visit_mut(
                 }
                 ExpressionKind::Group(e) => visit_mut(NodeMut::Expression(&mut e.inner), visitor)?,
                 ExpressionKind::If(e) => {
-                    visit_mut(NodeMut::Expression(&mut e.condition), visitor)?;
-                    visit_mut(NodeMut::Block(&mut e.then), visitor)?;
-                    if let Some(else_) = &mut e.else_ {
-                        visit_mut(NodeMut::Expression(else_), visitor)?;
-                    }
-                }
-                ExpressionKind::IfLet(e) => {
-                    visit_mut(NodeMut::Expression(&mut e.scrutinee), visitor)?;
-                    visit_mut(NodeMut::Pattern(&mut e.pattern), visitor)?;
+                    visit_condition_mut(&mut e.condition, visitor)?;
                     visit_mut(NodeMut::Block(&mut e.then), visitor)?;
                     if let Some(else_) = &mut e.else_ {
                         visit_mut(NodeMut::Expression(else_), visitor)?;
@@ -390,7 +408,7 @@ pub fn visit_mut(
                 ExpressionKind::Unary(e) => visit_mut(NodeMut::Expression(&mut e.base), visitor)?,
                 ExpressionKind::Unsize(e) => visit_mut(NodeMut::Expression(&mut e.base), visitor)?,
                 ExpressionKind::WhileLoop(e) => {
-                    visit_mut(NodeMut::Expression(&mut e.condition), visitor)?;
+                    visit_condition_mut(&mut e.condition, visitor)?;
                     visit_mut(NodeMut::Block(&mut e.body), visitor)?;
                 }
                 ExpressionKind::Const(_)

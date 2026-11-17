@@ -130,6 +130,14 @@ impl<'a> LoweringContext<'a> {
         local
     }
 
+    /// Move an existing temporary into the current scope, which keeps it alive for longer
+    /// than the scope it was created in. The caller has taken it out of that one.
+    pub fn adopt_temp(&mut self, local: LocalId) {
+        if let Some(scope) = self.temp_scopes.last_mut() {
+            scope.push(local);
+        }
+    }
+
     pub fn push_temp_scope(&mut self) {
         self.temp_scopes.push(Vec::new());
     }

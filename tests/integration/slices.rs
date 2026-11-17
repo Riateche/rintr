@@ -970,8 +970,29 @@ fn subslice_of_zero_sized_elements() {
     );
 }
 
+/// `a..b` goes through `<Range<usize> as SliceIndex<[T]>>::index`, which `core` writes with
+/// a let chain.
+#[test]
+fn index_by_range() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [10u32, 20, 30, 40];
+            let s = &a[1..3];
+            println!("{}", s.len());
+            println!("{}", s[0]);
+            println!("{}", s[1]);
+        }
+        "#,
+        "
+        2
+        20
+        30
+        ",
+    );
+}
+
 /// What stops the remaining forms, all inside `core`:
-/// - `a..b` -- `<Range<usize> as SliceIndex<[T]>>::index` is written with a let-chain.
 /// - `..b` and `..=b` -- their impls call `(0..self.end).index(slice)`, and that method
 ///   call is not resolved: `Range<usize>` implements both `SliceIndex<[T]>` and
 ///   `SliceIndex<str>`, and choosing by the argument fails when the method returns
@@ -985,13 +1006,11 @@ fn index_by_remaining_ranges() {
         r#"
         fn main() {
             let a = [10u32, 20, 30, 40];
-            println!("{}", a[1..3].len());
             println!("{}", a[..2].len());
             println!("{}", a[..=2].len());
         }
         "#,
         "
-        2
         2
         3
         ",

@@ -10,10 +10,10 @@ use {
         break_::BreakExpression,
         call::CallExpression,
         cast::CastExpression,
+        condition::Subcondition,
         field_access::{FieldAccessExpression, FieldAccessKind},
         for_loop::ForLoopExpression,
         if_::IfExpression,
-        if_let::IfLetExpression,
         loop_::LoopExpression,
         macro_::MacroExpression,
         match_::MatchExpression,
@@ -30,13 +30,14 @@ use {
     crate::{
         bail,
         definitions::{FunctionDefinition, Knowns, StructVariantOrUnionDefinition},
-        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         execution::{
             self, AggregateKind, Callee, Guard, Operand, Place, Projection, Rvalue, Statement,
         },
         type_::{PointerType, RefType, Type},
-        type_check::{Label, Pattern, expression::match_::MatchArm, lower::LoweringContext},
+        type_check::{
+            Label, LocalId, Pattern, expression::match_::MatchArm, lower::LoweringContext,
+        },
         vtable::vtable_layout,
     },
     itertools::Itertools,
@@ -133,7 +134,6 @@ impl Expression {
 
             // Control flow, which writes its own destination.
             ExpressionKind::If(expression) => expression.lower(ctx, destination, out),
-            ExpressionKind::IfLet(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Match(expression) => expression.lower(ctx, destination, out),
             ExpressionKind::Block(expression) => {
                 expression.lower(ctx, destination, &span, &self.type_, out)
@@ -696,63 +696,164 @@ impl BinaryExpression {
     }
 }
 
+/// `flag = value;`, for the flag an `if` with a binding condition routes its `else` through.
+fn assign_bool(place: &Place, value: bool, span: &Span) -> execution::Statement {
+    execution::Statement::Assign {
+        place: place.clone(),
+        value: Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(value, span.clone()))),
+        span: span.clone(),
+    }
+}
+
+/// Lower a condition whose temporaries die as soon as it has been evaluated, rather than
+/// at the end of the enclosing statement.
+///
+/// The exception is the temporary holding the condition's own value, which the `if` testing
+/// it still has to read: that one moves out to the enclosing scope.
+fn lower_terminating_condition(
+    ctx: &mut LoweringContext,
+    condition: &Expression,
+    out: &mut Out,
+) -> Result<Operand> {
+    ctx.push_temp_scope();
+    let mut statements = Vec::new();
+    let operand = condition.lower_operand(ctx, &mut statements);
+    let mut temporaries = ctx.pop_temp_scope()?;
+    let operand = operand?;
+    if operand.place.projections.is_empty()
+        && let Some(index) = temporaries.iter().position(|t| t == &operand.place.local)
+    {
+        ctx.adopt_temp(temporaries.remove(index));
+    }
+    push_frame(out, statements, temporaries);
+    Ok(operand)
+}
+
+/// Lower the items of a condition, nesting each one inside the ones before it, with `body`
+/// innermost: it runs when every subcondition held, with every binding in scope.
+///
+/// A bool subcondition lowers to an `if`, and a `let` becomes a two-armed `match` --
+/// its pattern, then a wildcard for everything else.
+/// `on_fail` is what the failing side of each subcondition runs. It
+/// is repeated at every subcondition, so it has to be small: a `while` passes its `break`, and an
+/// `if` passes nothing (`else` checks for a boolean flag instead).
+///
+/// A `let`'s temporaries get a frame around its `match`, and so around everything nested in
+/// it. They are available through the rest of the condition and the body,
+/// and gone before anything that follows -- an `else` in particular. The bindings are
+/// dropped by the arm that made them, which is inside that frame.
+fn lower_subconditions(
+    ctx: &mut LoweringContext,
+    subconditions: &[Subcondition],
+    on_fail: &dyn Fn() -> Out,
+    body: &mut dyn FnMut(&mut LoweringContext) -> Result<execution::Block>,
+) -> Result<execution::Block> {
+    let Some((first_item, rest)) = subconditions.split_first() else {
+        return body(ctx);
+    };
+    let mut statements = Vec::new();
+    match first_item {
+        Subcondition::Bool(condition) => {
+            let condition = lower_terminating_condition(ctx, condition, &mut statements)?;
+            let then_block = lower_subconditions(ctx, rest, on_fail, body)?;
+            let on_fail = on_fail();
+            statements.push(execution::Statement::If {
+                condition,
+                then_block,
+                else_block: (!on_fail.is_empty()).then(|| execution::Block::new(on_fail, vec![])),
+            });
+        }
+        Subcondition::Let { scrutinee, pattern } => {
+            ctx.push_temp_scope();
+            let mut frame = Vec::new();
+            let match_ = (|| {
+                let scrutinee = scrutinee.lower_operand(ctx, &mut frame)?;
+                // The values a pattern compares against are materialized before the match.
+                let pattern = pattern.lower(ctx, &mut frame)?;
+                let matched = lower_subconditions(ctx, rest, on_fail, body)?;
+                let otherwise = execution::Block::new(on_fail(), vec![]);
+                Ok(let_match(ctx, scrutinee, pattern, matched, otherwise))
+            })();
+            let temporaries = ctx.pop_temp_scope()?;
+            frame.push(match_?);
+            push_frame(&mut statements, frame, temporaries);
+        }
+    }
+    Ok(execution::Block::new(statements, vec![]))
+}
+
+/// `match scrutinee { pattern => matched, _ => otherwise }`, which is what a `let` in a
+/// condition is. The wildcard arm is what makes it exhaustive.
+fn let_match(
+    ctx: &LoweringContext,
+    scrutinee: Operand,
+    pattern: Pattern,
+    matched: execution::Block,
+    otherwise: execution::Block,
+) -> execution::Statement {
+    let wild = Pattern::new_wild(scrutinee.type_.clone(), &scrutinee.span, ctx.definitions());
+    let arms = vec![
+        execution::Arm {
+            pattern,
+            guard: None,
+            body: matched,
+        },
+        execution::Arm {
+            pattern: wild,
+            guard: None,
+            body: otherwise,
+        },
+    ];
+    execution::Statement::Match { scrutinee, arms }
+}
+
+/// Emit `statements`, in a frame that drops `temporaries` after them if there are any.
+fn push_frame(out: &mut Out, statements: Out, temporaries: Vec<LocalId>) {
+    if temporaries.is_empty() {
+        out.extend(statements);
+    } else {
+        out.push(execution::Statement::TemporaryFrame {
+            statements,
+            temporaries,
+        });
+    }
+}
+
 impl WhileLoopExpression {
-    /// `while c { body }` is `loop { c; if c { body } else { break } }`.
+    /// `while c { body }` is `loop { c; if c { body } else { break } }`, and
+    /// `while let p = e { body }` is `loop { match e { p => body, _ => break } }`. A chain
+    /// nests one inside the other, each subcondition breaking out of the loop when it fails.
     ///
     /// Writing it out means there is no `while` in the representation at all, and the
     /// condition's temporaries are dropped once per iteration like any other statement's.
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
         let label: Option<Label> = self.label.clone().map(Into::into);
-        let mut loop_body = Vec::new();
-        let mut loop_body_temporaries = Vec::new();
+        let break_ = || {
+            vec![execution::Statement::Break {
+                label: label.clone(),
+                span: self.while_span.clone(),
+            }]
+        };
         // The loop is in scope while its own condition is lowered -- `'a: while break 'a {}`
         // targets the loop being built -- but an *unlabelled* jump there is rejected, since
         // this loop's body has not run. A `while` never produces a value, so a `break`
         // inside it cannot carry one either.
         ctx.push_while_condition(label.clone());
+        // What the condition leaves alive -- the value of a boolean subcondition -- is dropped at
+        // the end of the iteration.
         ctx.push_temp_scope();
-        let mut condition_statements = Vec::new();
-        let condition = self.condition.lower_operand(ctx, &mut condition_statements);
-        let mut condition_temporaries = ctx.pop_temp_scope()?;
-        let condition = condition?;
-        if condition.place.projections.is_empty()
-            && let Some(index) = condition_temporaries
-                .iter()
-                .position(|t| t == &condition.place.local)
-        {
-            // Don't immediately drop the temporary containing the condition value.
-            // Drop it at the end of the iteration.
-            condition_temporaries.remove(index);
-            loop_body_temporaries.push(condition.place.local.clone());
-        }
-        ctx.end_while_condition()?;
-        if condition_temporaries.is_empty() {
-            loop_body.extend(condition_statements);
-        } else {
-            loop_body.push(execution::Statement::TemporaryFrame {
-                statements: condition_statements,
-                temporaries: condition_temporaries,
-            });
-        }
-
-        let body = ctx.lower_block(&self.body, None);
+        // The body is innermost, so by the time it is lowered every subcondition has been.
+        let loop_body = lower_subconditions(ctx, &self.condition.items, &break_, &mut |ctx| {
+            ctx.end_while_condition()?;
+            ctx.lower_block(&self.body, None)
+        });
+        let temporaries = ctx.pop_temp_scope();
         ctx.pop_jump_frame()?;
 
-        loop_body.push(execution::Statement::If {
-            condition,
-            then_block: body?,
-            else_block: Some(execution::Block::new(
-                vec![execution::Statement::Break {
-                    label: label.clone(),
-                    span: self.while_span.clone(),
-                }],
-                vec![],
-            )),
-        });
         // There are no temporaries or locals in the outer loop.
         out.push(execution::Statement::Loop {
-            label,
-            body: execution::Block::new(loop_body, loop_body_temporaries),
+            label: label.clone(),
+            body: execution::Block::new(loop_body?.statements, temporaries?),
         });
         Ok(Lowered::Written(None))
     }
@@ -936,17 +1037,15 @@ impl IfExpression {
         destination: Destination<'_>,
         out: &mut Out,
     ) -> Result<Lowered> {
-        let condition = self.condition.lower_operand(ctx, out)?;
+        let Some(condition) = self.condition.as_bool() else {
+            return self.lower_binding(ctx, destination, out);
+        };
+        let condition = condition.lower_operand(ctx, out)?;
         let span = self.span.clone();
         let place = destination.place(ctx, &span, &self.type_of_branches());
         let then_block = ctx.lower_block(&self.then, place.as_ref())?;
-        let else_block = match &self.else_ {
+        let else_block = match self.else_branch()? {
             Some(else_) => {
-                ensure!(
-                    else_.kind.is_block() || else_.kind.is_if(),
-                    ErrorLevel::Detailed,
-                    "else is not block or if"
-                );
                 let mut else_out = Vec::new();
                 else_.lower_into(ctx, place.as_ref(), &mut else_out)?;
                 // Locals are in the inner block.
@@ -962,80 +1061,116 @@ impl IfExpression {
         Ok(Lowered::Written(place))
     }
 
-    /// The type both branches produce, for the temporary an `Anywhere` destination needs.
-    fn type_of_branches(&self) -> Type {
-        self.else_
-            .as_ref()
-            .map_or(Type::UNIT, |else_| else_.type_.clone())
-    }
-}
-
-impl IfLetExpression {
-    /// An `if let` is a two-armed `match`: the pattern, then a wildcard for everything else.
+    /// Lower an `if` whose condition has a `let` in it: `if let p = e`, or a chain.
     ///
-    /// That second arm is what makes it exhaustive, and it is where the `else` branch goes --
-    /// or nothing at all, which is the `()` an `if let` without one produces.
-    fn lower(
+    /// The subconditions nest, with the then branch innermost -- see [`lower_subconditions`]. What is left
+    /// is the `else`, which has to run when *any* subcondition fails, and only after the bindings
+    /// and temporaries of the subconditions before it are gone. So it goes after the whole nest,
+    /// behind a flag the then branch clears:
+    ///
+    /// ```text
+    /// flag = true;
+    /// <subconditions, innermost: { flag = false; then }>
+    /// if flag { else }
+    /// ```
+    ///
+    /// A lone `let` with no temporaries has nothing for its `else` to wait for, and keeps
+    /// the plain form: a two-armed `match` with the `else` as its wildcard arm.
+    fn lower_binding(
         &self,
         ctx: &mut LoweringContext,
         destination: Destination<'_>,
         out: &mut Out,
     ) -> Result<Lowered> {
-        let scrutinee = self.scrutinee.lower_operand(ctx, out)?;
-        let span = self.span.clone();
-        let place = destination.place(ctx, &span, &self.type_of_branches());
+        let span = &self.span;
+        let subconditions = &*self.condition.items;
+        // Allocated before any subcondition: a temporary created inside one would be dropped with
+        // it, before the caller reads the value.
+        let place = destination.place(ctx, span, &self.type_of_branches());
+        let Some(else_) = self.else_branch()? else {
+            // Nothing runs when a subcondition fails, so there is nothing to route.
+            let nest = lower_subconditions(ctx, subconditions, &Vec::new, &mut |ctx| {
+                self.lower_then(ctx, place.as_ref())
+            })?;
+            out.extend(nest.statements);
+            return Ok(Lowered::Written(place));
+        };
 
-        // The values a pattern compares against are materialized before the match, and
-        // belong to the statement rather than to the arm.
-        ctx.push_temp_scope();
-        let mut pattern_statements = Vec::new();
-        let pattern = self.pattern.lower(ctx, &mut pattern_statements);
-        let pattern_temporaries = ctx.pop_temp_scope()?;
-        let pattern = pattern?;
-
-        ctx.push_temp_scope();
-        let then_block = ctx.lower_block(&self.then, place.as_ref());
-        let then_temporaries = ctx.pop_temp_scope()?;
-        let mut then_block = then_block?;
-        then_block.temporaries.extend(then_temporaries);
-
-        ctx.push_temp_scope();
-        let else_statements = self.lower_else(ctx, place.as_ref());
-        let else_temporaries = ctx.pop_temp_scope()?;
-
-        let arms = vec![
-            execution::Arm {
-                pattern,
-                guard: None,
-                body: then_block,
-            },
-            execution::Arm {
-                pattern: Pattern::new_wild(scrutinee.type_.clone(), &span, ctx.definitions()),
-                guard: None,
-                body: execution::Block::new(else_statements?, else_temporaries),
-            },
-        ];
-        let statements = pattern_statements
-            .into_iter()
-            .chain(once(execution::Statement::Match { scrutinee, arms }))
-            .collect_vec();
-        if pattern_temporaries.is_empty() {
-            out.extend(statements);
+        let flag;
+        let mut nest = Vec::new();
+        if let [Subcondition::Let { scrutinee, pattern }] = subconditions {
+            // Whether this needs the flag is only known once it is clear that the subcondition has
+            // temporaries, so it is lowered here rather than by `lower_subconditions`.
+            ctx.push_temp_scope();
+            let mut frame = Vec::new();
+            let lowered = (|| {
+                let scrutinee = scrutinee.lower_operand(ctx, &mut frame)?;
+                let pattern = pattern.lower(ctx, &mut frame)?;
+                let then_block = self.lower_then(ctx, place.as_ref())?;
+                Ok((scrutinee, pattern, then_block))
+            })();
+            let temporaries = ctx.pop_temp_scope()?;
+            let (scrutinee, pattern, mut then_block) = lowered?;
+            if temporaries.is_empty() {
+                let else_block = Self::lower_else(ctx, else_, place.as_ref())?;
+                out.extend(frame);
+                out.push(let_match(ctx, scrutinee, pattern, then_block, else_block));
+                return Ok(Lowered::Written(place));
+            }
+            flag = Place::local(ctx.new_temp(span.clone(), Type::BOOL));
+            then_block
+                .statements
+                .insert(0, assign_bool(&flag, false, span));
+            let otherwise = execution::Block::default();
+            frame.push(let_match(ctx, scrutinee, pattern, then_block, otherwise));
+            push_frame(&mut nest, frame, temporaries);
         } else {
-            out.push(execution::Statement::TemporaryFrame {
-                statements,
-                temporaries: pattern_temporaries,
-            });
+            flag = Place::local(ctx.new_temp(span.clone(), Type::BOOL));
+            nest = lower_subconditions(ctx, subconditions, &Vec::new, &mut |ctx| {
+                let mut then_block = self.lower_then(ctx, place.as_ref())?;
+                then_block
+                    .statements
+                    .insert(0, assign_bool(&flag, false, span));
+                Ok(then_block)
+            })?
+            .statements;
         }
+
+        out.push(assign_bool(&flag, true, span));
+        out.extend(nest);
+        out.push(execution::Statement::If {
+            condition: Operand::new(flag, span.clone(), Type::BOOL, ctx.definitions()),
+            then_block: Self::lower_else(ctx, else_, place.as_ref())?,
+            else_block: None,
+        });
         Ok(Lowered::Written(place))
     }
 
-    fn lower_else(&self, ctx: &mut LoweringContext, place: Option<&Place>) -> Result<Out> {
-        let mut out = Vec::new();
-        if let Some(else_) = self.else_branch()? {
-            else_.lower_into(ctx, place, &mut out)?;
-        }
-        Ok(out)
+    /// Lower the `else` branch as a block of its own, holding its own temporaries.
+    fn lower_else(
+        ctx: &mut LoweringContext,
+        else_: &Expression,
+        place: Option<&Place>,
+    ) -> Result<execution::Block> {
+        ctx.push_temp_scope();
+        let mut statements = Vec::new();
+        let lowered = else_.lower_into(ctx, place, &mut statements);
+        let temporaries = ctx.pop_temp_scope()?;
+        lowered?;
+        Ok(execution::Block::new(statements, temporaries))
+    }
+
+    fn lower_then(
+        &self,
+        ctx: &mut LoweringContext,
+        place: Option<&Place>,
+    ) -> Result<execution::Block> {
+        ctx.push_temp_scope();
+        let then_block = ctx.lower_block(&self.then, place);
+        let then_temporaries = ctx.pop_temp_scope()?;
+        let mut then_block = then_block?;
+        then_block.temporaries.extend(then_temporaries);
+        Ok(then_block)
     }
 }
 
