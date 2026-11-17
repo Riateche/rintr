@@ -1332,6 +1332,223 @@ fn if_let() {
     );
 }
 
+/// A temporary of the scrutinee has to be dropped before the `else` branch runs, so the
+/// `else` cannot be the wildcard arm: it follows the frame, behind a flag the then branch
+/// clears.
+#[test]
+fn if_let_with_a_temporary_runs_else_after_the_frame() {
+    assert_body!(
+        r#"
+        fn make() -> Option<u32> {
+            None
+        }
+        fn get() -> u32 {
+            if let Some(inner) = make() { inner } else { 7u32 }
+        }
+        fn main() {}
+        "#,
+        "get",
+        @"
+    fn get() -> u32 {
+        let inner: u32;
+        let _return: u32;
+        let _low1: core::option::Option<u32>;
+        let _low2: bool;
+        flags _low1.0;
+
+        {
+            _low2 = true;
+            {
+                _low1 = crate::make();
+                match _low1 {
+                    Some (inner) => {
+                        _low2 = false;
+                        _return = inner;
+                    },
+                    _ => {},
+                }
+                drop _low1;
+            }
+            if _low2 {
+                _return = 7u32;
+            }
+            drop _low2;
+        }
+    }
+    "
+    );
+}
+
+/// The subconditions of a let chain nest: a `match` for a `let`, an `if` for a plain condition,
+/// with the then branch innermost. The `else` follows the whole nest.
+#[test]
+fn let_chain() {
+    assert_body!(
+        r#"
+        fn get(a: Option<u32>, b: Option<u32>, c: bool) -> u32 {
+            let v = if let Some(x) = a && c && let Some(y) = b { y } else { 7u32 };
+            v
+        }
+        fn main() {}
+        "#,
+        "get",
+        @"
+    fn get(a: core::option::Option<u32>, b: core::option::Option<u32>, c: bool) -> u32 {
+        let v: u32;
+        let x: u32;
+        let y: u32;
+        let _return: u32;
+        let _low1: bool;
+        flags a.0, b.0;
+
+        {
+            _low1 = true;
+            match a {
+                Some (x) => {
+                    if c {
+                        match b {
+                            Some (y) => {
+                                _low1 = false;
+                                v = y;
+                            },
+                            _ => {},
+                        }
+                    }
+                },
+                _ => {},
+            }
+            if _low1 {
+                v = 7u32;
+            }
+            drop _low1;
+        }
+        _return = v;
+        drop v, c, b, a;
+    }
+    "
+    );
+}
+
+/// Without an `else` there is nothing to run when a subcondition fails, and no flag.
+#[test]
+fn let_chain_without_else() {
+    assert_body!(
+        r#"
+        fn get(a: Option<u32>, c: bool) {
+            if let Some(x) = a && c {
+                let y = x;
+            }
+        }
+        fn main() {}
+        "#,
+        "get",
+        @"
+    fn get(a: core::option::Option<u32>, c: bool) -> () {
+        let x: u32;
+        let y: u32;
+        let _return: ();
+        flags a.0;
+
+        match a {
+            Some (x) => {
+                if c {
+                    y = x;
+                    drop y;
+                }
+            },
+            _ => {},
+        }
+        drop c, a;
+    }
+    "
+    );
+}
+
+/// `while let` is a `loop` around a two-armed `match` whose wildcard arm leaves the loop.
+#[test]
+fn while_let() {
+    assert_body!(
+        r#"
+        fn make() -> Option<u32> {
+            None
+        }
+        fn get() {
+            while let Some(x) = make() {
+                let y = x;
+            }
+        }
+        fn main() {}
+        "#,
+        "get",
+        @"
+    fn get() -> () {
+        let x: u32;
+        let y: u32;
+        let _return: ();
+        let _low1: core::option::Option<u32>;
+        flags _low1.0;
+
+        loop {
+            {
+                _low1 = crate::make();
+                match _low1 {
+                    Some (x) => {
+                        y = x;
+                        drop y;
+                    },
+                    _ => {
+                        break;
+                    },
+                }
+                drop _low1;
+            }
+        }
+    }
+    "
+    );
+}
+
+/// Every subcondition of a `while` chain leaves the loop when it fails.
+#[test]
+fn while_let_chain() {
+    assert_body!(
+        r#"
+        fn get(a: Option<u32>, c: bool) {
+            'outer: while c && let Some(x) = a {
+                let y = x;
+            }
+        }
+        fn main() {}
+        "#,
+        "get",
+        @"
+    fn get(a: core::option::Option<u32>, c: bool) -> () {
+        let x: u32;
+        let y: u32;
+        let _return: ();
+        flags a.0;
+
+        'outer: loop {
+            if c {
+                match a {
+                    Some (x) => {
+                        y = x;
+                        drop y;
+                    },
+                    _ => {
+                        break 'outer;
+                    },
+                }
+            } else {
+                break 'outer;
+            }
+        }
+        drop c, a;
+    }
+    "
+    );
+}
+
 /// A union literal carries one operand and the field it initializes, so the rendering has
 /// to name that field rather than the first one.
 #[test]

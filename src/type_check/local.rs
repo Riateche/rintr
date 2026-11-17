@@ -103,6 +103,7 @@ impl Local {
                 *context.had_progress = true;
             }
         }
+        // TODO: default binding modes
         if let Some(LocalInitValue::Expression(init_value)) = &self.init_value
             && !initializer_may_still_coerce
         {

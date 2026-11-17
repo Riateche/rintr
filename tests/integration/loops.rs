@@ -1554,3 +1554,98 @@ fn for_loop_over_non_iterator() {
     "#
     );
 }
+
+/// `while let` runs its body for as long as the pattern matches.
+#[test]
+fn while_let() {
+    assert_output(
+        r#"
+        fn next(n: &mut u32) -> Option<u32> {
+            if *n < 3 {
+                *n += 1;
+                Some(*n)
+            } else {
+                None
+            }
+        }
+
+        fn main() {
+            let mut n = 0u32;
+            while let Some(x) = next(&mut n) {
+                println!("{}", x);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        2
+        3
+        100
+        ",
+    );
+}
+
+/// A `while` condition may be a chain: the loop ends as soon as any subcondition fails.
+#[test]
+fn while_let_chain() {
+    assert_output(
+        r#"
+        fn next(n: &mut u32) -> Option<u32> {
+            *n += 1;
+            Some(*n)
+        }
+
+        fn main() {
+            let mut n = 0u32;
+            while let Some(x) = next(&mut n) && x < 3 {
+                println!("{}", x);
+            }
+            println!("{}", n + 100);
+        }
+        "#,
+        "
+        1
+        2
+        103
+        ",
+    );
+}
+
+/// `break` and `continue` in the body of a `while let` target it, with or without a label.
+#[test]
+fn while_let_break_and_continue() {
+    assert_output(
+        r#"
+        fn next(n: &mut u32) -> Option<u32> {
+            *n += 1;
+            Some(*n)
+        }
+
+        fn main() {
+            let mut n = 0u32;
+            'outer: while let Some(x) = next(&mut n) {
+                if x == 2 {
+                    continue;
+                }
+                loop {
+                    if x == 4 {
+                        break 'outer;
+                    }
+                    break;
+                }
+                if x == 6 {
+                    break;
+                }
+                println!("{}", x);
+            }
+            println!("{}", n + 100);
+        }
+        "#,
+        "
+        1
+        3
+        104
+        ",
+    );
+}

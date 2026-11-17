@@ -6,6 +6,7 @@ mod break_;
 mod call;
 mod cast;
 mod closure;
+mod condition;
 mod const_;
 mod const_parameter;
 mod deref;
@@ -14,7 +15,6 @@ mod for_loop;
 mod function_pointer;
 mod group;
 mod if_;
-mod if_let;
 mod index;
 mod literal;
 mod local_binding_value;
@@ -43,6 +43,7 @@ pub use self::{
     cast::CastExpression,
     cast::{CastAction, NumberSource, NumberTarget},
     closure::ClosureExpression,
+    condition::{Condition, Subcondition},
     deref::{coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
     field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
@@ -59,7 +60,7 @@ use {
         array::ArrayExpression, assign::AssignExpression, binary::BinaryExpression,
         block::BlockExpression, break_::BreakExpression, const_::ConstExpression,
         const_parameter::ConstParameterExpression, for_loop::ForLoopExpression,
-        group::GroupExpression, if_::IfExpression, if_let::IfLetExpression, index::IndexExpression,
+        group::GroupExpression, if_::IfExpression, index::IndexExpression,
         literal::LiteralExpression, loop_::LoopExpression, macro_::MacroExpression,
         match_::MatchExpression, method_call::MethodCallExpression,
         parenthesized::ParenthesizedExpression, path::parse_path_expression,
@@ -99,7 +100,6 @@ pub enum ExpressionKind {
 
     Loop(LoopExpression),
     If(IfExpression),
-    IfLet(IfLetExpression),
     Literal(LiteralExpression),
     Macro(MacroExpression),
     Match(MatchExpression),
@@ -238,22 +238,6 @@ impl Expression {
                     else_,
                 } => IfExpression::new(span, scope, condition, then, else_.as_deref(), context)?
                     .into(),
-                K::IfLet {
-                    pat,
-                    scope,
-                    scrutinee,
-                    then,
-                    else_,
-                } => IfLetExpression::new(
-                    span,
-                    pat,
-                    scope,
-                    scrutinee,
-                    then,
-                    else_.as_deref(),
-                    context,
-                )?
-                .into(),
                 K::Index {
                     bracket_span,
                     base,
@@ -488,7 +472,6 @@ impl Expression {
             ExpressionKind::Group(e) => e.resolve(context, &self.type_),
             ExpressionKind::Loop(e) => e.resolve(context, &self.type_),
             ExpressionKind::If(e) => e.resolve(context, &self.type_),
-            ExpressionKind::IfLet(e) => e.resolve(context, &self.type_),
             ExpressionKind::Literal(e) => e.resolve(context, &self.type_),
             ExpressionKind::Macro(e) => e.resolve(context, &self.type_),
             ExpressionKind::Match(e) => e.resolve(context, &self.type_),
@@ -550,7 +533,6 @@ impl ExpressionKind {
             ExpressionKind::Parenthesized(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Loop(e) => e.substitute_params(context)?.into(),
             ExpressionKind::If(e) => e.substitute_params(context)?.into(),
-            ExpressionKind::IfLet(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Literal(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Macro(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Match(e) => e.substitute_params(context)?.into(),
@@ -588,6 +570,6 @@ impl ExpressionKind {
     /// Both are what an `else` branch is allowed to be, which is all this answers.
     #[must_use]
     pub fn is_if(&self) -> bool {
-        matches!(self, Self::If(..) | Self::IfLet(..))
+        matches!(self, Self::If(..))
     }
 }

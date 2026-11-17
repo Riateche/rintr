@@ -2300,3 +2300,163 @@ fn argument_patterns_drop_order() {
         ",
     );
 }
+
+// The bindings of a let chain are dropped when the then branch ends, the later one first.
+#[test]
+fn let_chain_bindings_are_dropped_in_reverse_order() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let a = Some(S(1));
+            let b = Some(S(2));
+            if let Some(x) = a && let Some(y) = b {
+                println!("{}", 50);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        50
+        2
+        1
+        100
+        ",
+    );
+}
+
+// When a later subcondition of a chain fails, what the earlier subconditions bound is dropped before the
+// `else` branch runs.
+#[test]
+fn let_chain_binding_is_dropped_before_else() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let a = Some(S(1));
+            let b: Option<S> = None;
+            if let Some(x) = a && let Some(y) = b {
+                println!("{}", 50);
+            } else {
+                println!("{}", 60);
+            }
+            let c = Some(S(2));
+            if let Some(x) = c && x.0 > 5 {
+                println!("{}", 70);
+            } else {
+                println!("{}", 80);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        60
+        2
+        80
+        100
+        ",
+    );
+}
+
+// A temporary in the scrutinee of an `if let` lives through the then branch, and is dropped
+// before the `else` branch runs.
+#[test]
+fn if_let_scrutinee_temporary_is_dropped_before_else() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn pick(s: &S) -> Option<u32> {
+            if s.0 > 5 { Some(50) } else { None }
+        }
+
+        fn main() {
+            if let Some(n) = pick(&S(1)) {
+                println!("{}", n);
+            } else {
+                println!("{}", 60);
+            }
+            if let Some(n) = pick(&S(7)) {
+                println!("{}", n);
+            } else {
+                println!("{}", 60);
+            }
+            println!("{}", 100);
+        }
+        "#,
+        "
+        1
+        60
+        50
+        7
+        100
+        ",
+    );
+}
+
+// What a `while let` binds is dropped at the end of each iteration, and also when a later
+// subcondition of its condition ends the loop.
+#[test]
+fn while_let_binding_is_dropped_every_iteration() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        impl Drop for S {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn make(n: &mut u32, limit: u32) -> Option<S> {
+            *n += 1;
+            if *n < limit { Some(S(*n)) } else { None }
+        }
+
+        fn main() {
+            let mut n = 0u32;
+            while let Some(s) = make(&mut n, 3) {
+                println!("{}", 50);
+            }
+            println!("{}", 100);
+            let mut n = 10u32;
+            while let Some(s) = make(&mut n, 20) && s.0 < 12 {
+                println!("{}", 60);
+            }
+            println!("{}", 200);
+        }
+        "#,
+        "
+        50
+        1
+        50
+        2
+        100
+        60
+        11
+        12
+        200
+        ",
+    );
+}

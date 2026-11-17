@@ -758,6 +758,184 @@ fn nested_if_let() {
     );
 }
 
+/// A `let` in a condition may be chained with plain conditions and other `let`s by `&&`.
+/// The `else` branch runs whichever subcondition fails.
+#[test]
+fn let_chain() {
+    assert_output(
+        r#"
+        fn show(a: Option<u32>, b: Option<u32>) -> u32 {
+            if let Some(x) = a
+                && x > 1
+                && let Some(y) = b
+            {
+                x + y
+            } else {
+                100
+            }
+        }
+
+        fn main() {
+            println!("{}", show(Some(2), Some(3)));
+            println!("{}", show(None, Some(3)));
+            println!("{}", show(Some(1), Some(3)));
+            println!("{}", show(Some(2), None));
+        }
+        "#,
+        "
+        5
+        100
+        100
+        100
+        ",
+    );
+}
+
+/// Without an `else`, a chain that fails does nothing. A chain may start with a plain
+/// condition, which is evaluated before the `let` after it.
+#[test]
+fn let_chain_without_else() {
+    assert_output(
+        r#"
+        fn main() {
+            let flag = true;
+            let a = Some(4u32);
+            if flag && let Some(x) = a {
+                println!("{}", x);
+            }
+            if !flag && let Some(x) = a {
+                println!("{}", x + 10);
+            }
+            if let Some(x) = a && x > 10 {
+                println!("{}", x + 20);
+            }
+            println!("{}", 0);
+        }
+        "#,
+        "
+        4
+        0
+        ",
+    );
+}
+
+/// A binding is in scope for the subconditions after it -- where it can be shadowed -- but not for
+/// its own scrutinee, which still sees the outer variable.
+#[test]
+fn let_chain_binding_is_visible_to_later_subconditions() {
+    assert_output(
+        r#"
+        fn half(n: u32) -> Option<u32> {
+            if n % 2 == 0 { Some(n / 2) } else { None }
+        }
+
+        fn show(n: Option<u32>) -> u32 {
+            if let Some(n) = n
+                && let Some(n) = half(n)
+                && let Some(n) = half(n)
+            {
+                n
+            } else {
+                100
+            }
+        }
+
+        fn main() {
+            println!("{}", show(Some(12)));
+            println!("{}", show(Some(6)));
+            println!("{}", show(Some(5)));
+            println!("{}", show(None));
+        }
+        "#,
+        "
+        3
+        100
+        100
+        100
+        ",
+    );
+}
+
+/// The `else` of a chain may be another `if` with a chain of its own.
+#[test]
+fn let_chain_in_else_if() {
+    assert_output(
+        r#"
+        fn show(a: Option<u32>, b: Option<u32>) -> u32 {
+            if let Some(x) = a && x > 5 {
+                1
+            } else if let Some(y) = b && y > 5 {
+                2
+            } else {
+                3
+            }
+        }
+
+        fn main() {
+            println!("{}", show(Some(6), Some(6)));
+            println!("{}", show(Some(1), Some(6)));
+            println!("{}", show(Some(1), None));
+        }
+        "#,
+        "
+        1
+        2
+        3
+        ",
+    );
+}
+
+/// A `break` or `continue` in the body of a chain targets the enclosing loop.
+#[test]
+fn let_chain_body_jumps_to_enclosing_loop() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut i = 0u32;
+            loop {
+                i += 1;
+                let v = if i < 5 { Some(i) } else { None };
+                if let Some(x) = v && x % 2 == 0 {
+                    continue;
+                }
+                if i > 4 && let None = v {
+                    break;
+                }
+                println!("{}", i);
+            }
+        }
+        "#,
+        "
+        1
+        3
+        ",
+    );
+}
+
+/// A `let` is only part of a chain as an operand of the condition's outermost `&&`s.
+#[test]
+fn let_in_parentheses() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = Some(1u32);
+            if (let Some(x) = a) && x > 0 {
+                println!("{}", x);
+            }
+        }
+        "#,
+        @"
+    Error: unsupported `let` expression in this position
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │     if (let Some(x) = a) && x > 0 {
+       │         ───────┬───────
+       │                ╰───────── unsupported
+    ───╯
+    "
+    );
+}
+
 /// A guard sees the pattern's bindings, so it belongs to the arm's scope -- and a block in
 /// one therefore nests inside that scope rather than the enclosing one.
 #[test]
