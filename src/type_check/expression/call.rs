@@ -322,7 +322,6 @@ impl CallExpression {
 
         self.propagate_fn_args_from_callable_bounds(&mut results, context)?;
         self.promote_generic_fn_call(context)?;
-
         let callable_args_and_return_type = if !callable_resolved {
             None
         } else if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
@@ -369,6 +368,26 @@ impl CallExpression {
                         && !context.ensure_full_resolution
                         && (expected.is_ref() || expected.is_pointer())
                         && self.arguments[index].type_.has_inference_variables()
+                    {
+                        continue;
+                    }
+                    // A reference handed to a generic parameter would pin the parameter to
+                    // it, while what the call is expected to return may still settle the
+                    // parameter to something the reference coerces to: `Some(buf)` where
+                    // `Option<&[u8]>` is expected and `buf` is a `&mut [u8]`. Rust derives
+                    // the argument's expected type from the expected return type; give that
+                    // a round to arrive. An argument whose type is not visible yet may turn
+                    // out to be such a reference.
+                    if context.strength == 0
+                        && !context.ensure_full_resolution
+                        && expected.is_inference_variable()
+                        && expected_return.all_inner_types().any(|t| t == expected)
+                        && {
+                            let provided = &self.arguments[index].type_;
+                            matches!(provided, Type::Unknown(_) | Type::Infer)
+                                || provided.is_ref()
+                                || provided.is_pointer()
+                        }
                     {
                         continue;
                     }

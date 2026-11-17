@@ -779,3 +779,67 @@ fn raw_address_of_field() {
         ",
     );
 }
+
+/// A `&mut` coerces to a `&` inside a tuple, a variant constructor and a struct literal
+/// whose expected type comes from the function's return type, the way `rustc` passes the
+/// expectation down to the fields.
+#[test]
+fn mutable_reference_coerces_to_shared_inside_constructors() {
+    assert_output(
+        r#"
+        struct Wrapper<T> {
+            inner: T,
+        }
+        fn tuple(b: &mut [u8]) -> (&[u8], i16) {
+            (b, 1)
+        }
+        fn variant(b: &mut [u8]) -> Option<&[u8]> {
+            if b.is_empty() {
+                return None;
+            }
+            Some(b)
+        }
+        fn variant_of_tuple(b: &mut [u8]) -> Option<(&[u8], i16)> {
+            if b.is_empty() { None } else { Some((b, 2)) }
+        }
+        fn struct_(b: &mut [u8]) -> Wrapper<&[u8]> {
+            Wrapper { inner: b }
+        }
+        fn main() {
+            let mut a = [7u8, 8];
+            let (t, n) = tuple(&mut a);
+            println!("{} {}", t[0], n);
+            println!("{}", variant(&mut a).unwrap()[1]);
+            let (t, n) = variant_of_tuple(&mut a).unwrap();
+            println!("{} {}", t[1], n);
+            println!("{}", struct_(&mut a).inner.len());
+        }
+        "#,
+        "
+        7 1
+        8
+        8 2
+        2
+        ",
+    );
+}
+
+/// A tuple of references matched against a tuple pattern, as `assert_eq!` expands to: the
+/// literal's type comes from the other operand, not from the numeric fallback.
+#[test]
+fn tuple_of_references_in_match_scrutinee() {
+    assert_output(
+        r#"
+        fn main() {
+            let x: u32 = 1;
+            let r = &x;
+            match (r, &1) {
+                (left, right) => println!("{}", *left == *right),
+            }
+        }
+        "#,
+        "
+        true
+        ",
+    );
+}
