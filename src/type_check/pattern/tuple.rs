@@ -87,7 +87,7 @@ impl TuplePattern {
             let field_place = place
                 .clone()
                 .project(Projection::Field { index, name: None });
-            if !field.match_value(&field_place, &field_value, context)? {
+            if !field.match_value(&field_place, &field_value, &field.type_, context)? {
                 return Ok(false);
             }
         }

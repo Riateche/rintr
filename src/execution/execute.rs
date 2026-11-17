@@ -318,8 +318,8 @@ impl Statement {
                 else_block,
             } => {
                 context.frame.ensure_operand_initialized(source)?;
-                let (memory, _) = source.resolve(body, context)?;
-                if pattern.match_value(&source.place, &memory, context)? {
+                let (memory, type_) = source.resolve(body, context)?;
+                if pattern.match_value(&source.place, &memory, &type_, context)? {
                     return Ok(Flow::Normal);
                 }
                 let Some(else_block) = else_block else {
@@ -377,12 +377,12 @@ impl Statement {
             }
             Statement::Match { scrutinee, arms } => {
                 context.frame.ensure_operand_initialized(scrutinee)?;
-                let (memory, _) = scrutinee.resolve(body, context)?;
+                let (memory, type_) = scrutinee.resolve(body, context)?;
                 let mut output = None;
                 for arm in arms {
                     // An arm drops what it owns itself: its body's locals when the body's
                     // block ends, its pattern's bindings once the body is done.
-                    match arm.execute(body, context, &scrutinee.place, &memory)? {
+                    match arm.execute(body, context, &scrutinee.place, &memory, &type_)? {
                         ArmOutput::Matched(flow) => {
                             output = Some(flow);
                             break;
@@ -427,8 +427,12 @@ impl Arm {
         context: &mut ExecutionContext<'_, '_>,
         place: &Place,
         operand_memory: &MemoryRef,
+        operand_type: &Type,
     ) -> Result<ArmOutput> {
-        if !self.pattern.match_value(place, operand_memory, context)? {
+        if !self
+            .pattern
+            .match_value(place, operand_memory, operand_type, context)?
+        {
             return Ok(ArmOutput::NotMatched);
         }
         if let Some(guard) = &self.guard {

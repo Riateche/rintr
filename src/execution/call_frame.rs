@@ -176,6 +176,21 @@ impl<'a> CallFrame<'a> {
         }
     }
 
+    /// Whether this place has an init flag of its own: something moves out of it, or out of
+    /// part of it.
+    pub fn has_init_flag(&self, place: &Place) -> bool {
+        place.is_init_flag_path() && self.init_flags.exact(place).is_some()
+    }
+
+    /// Whether some part of this place has an init flag of its own.
+    pub fn has_nested_init_flags(&self, place: &Place) -> bool {
+        place.is_init_flag_path()
+            && self
+                .init_flags
+                .exact(place)
+                .is_some_and(|id| self.init_flags.subtree(id).len() > 1)
+    }
+
     /// Whether any part of this place is initialized, i.e. whether there is anything to drop.
     pub fn is_place_partially_initialized(&self, place: &Place) -> Result<bool> {
         let Some(id) = self.init_flags.exact(&place.flag_path()) else {

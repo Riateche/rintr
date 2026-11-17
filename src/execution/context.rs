@@ -14,7 +14,7 @@ use {
         type_check::LocalId,
     },
     proc_macro2::Span,
-    std::borrow::Cow,
+    std::{borrow::Cow, ops::Range},
 };
 
 #[derive(Debug)]
@@ -149,7 +149,9 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
         if !self.frame.is_place_partially_initialized(place)? {
             return Ok(());
         }
-        if self.frame.is_place_initialized(place)? {
+        // A value with tracked parts is taken apart even when all of them are still there:
+        // the order an array is dropped in depends on which elements are tracked.
+        if self.frame.is_place_initialized(place)? && !self.frame.has_nested_init_flags(place) {
             return self.call_drop_code(memory, type_, span);
         }
         self.drop_partially_initialized_value(place, span, memory, type_)
@@ -185,6 +187,9 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             return call_drop_impl(self, drop_fn, memory, memory_layout.alignment, span);
         }
         if memory_layout.drop_impl_method.is_some() {
+            if self.frame.is_place_initialized(place)? {
+                return self.call_drop_code(memory, type_, span);
+            }
             bail!(
                 ErrorLevel::Detailed,
                 "partially initialized type with Drop impl"
@@ -214,7 +219,21 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 let count = layout
                     .len
                     .context(self.error_level, "cannot drop a slice in place")?;
+                // Rust drops an array that a slice pattern can move out of in pieces, last
+                // piece first: each element that can be moved out on its own is a piece, and
+                // so is each run of elements between them. Within a run the order is the
+                // usual one, first to last.
+                let mut pieces: Vec<Range<usize>> = Vec::new();
+                let mut run_start = 0;
                 for index in 0..count {
+                    let item_place = place.clone().project(Projection::unnamed_field(index));
+                    if self.frame.has_init_flag(&item_place) {
+                        pieces.extend([run_start..index, index..index + 1]);
+                        run_start = index + 1;
+                    }
+                }
+                pieces.push(run_start..count);
+                for index in pieces.into_iter().rev().flatten() {
                     let item_memory =
                         memory.slice(index * layout.stride..(index + 1) * layout.stride)?;
 

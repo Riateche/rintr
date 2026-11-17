@@ -2,7 +2,8 @@
 //! `let` and `let ... else` position.
 //!
 //! `Pattern::match_value` dispatches over eleven pattern kinds; these cover the ones
-//! that run. Range and slice patterns bail as unsupported and are not tested here.
+//! that run. Range patterns bail as unsupported and are not tested here; slice patterns
+//! have their own file, `slice_patterns.rs`.
 
 use crate::{assert_error, runner::assert_output};
 

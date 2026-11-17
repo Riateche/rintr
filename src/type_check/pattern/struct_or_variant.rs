@@ -139,10 +139,12 @@ impl StructOrVariantPattern {
                 index: field.field_definition.index(),
                 name: field.field_definition.ident().cloned(),
             });
-            if !field
-                .pattern
-                .match_value(&field_place, &value_slice, context)?
-            {
+            if !field.pattern.match_value(
+                &field_place,
+                &value_slice,
+                &field.pattern.type_,
+                context,
+            )? {
                 return Ok(false);
             }
         }

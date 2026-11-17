@@ -320,21 +320,30 @@ impl Pattern {
     /// Try to match `value`, adding every binding the pattern introduces to the current
     /// frame. Returns `false` if the value doesn't match, in which case some bindings
     /// may already have been added; the caller only reads them after a match.
+    ///
+    /// `value_type` is the type of what lives at `place`, as resolving the place reports it.
+    /// It is the pattern's own type except for a slice, which resolves to the `[T; n]` whose
+    /// length the reference to it carried. That length exists nowhere else -- not in the
+    /// pattern's type, and not in the memory when the elements are zero-sized -- so it is
+    /// handed down to the slice pattern that needs it.
     pub fn match_value(
         &self,
         place: &Place,
         value: &MemoryRef,
+        value_type: &Type,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
         match &self.kind {
             PatternKind::Const(pattern) => pattern.match_value(value, context),
             PatternKind::StructOrVariant(pattern) => pattern.match_value(place, value, context),
             PatternKind::NewBinding(pattern) => {
-                pattern.match_value(&self.type_, self.is_copy, place, value, context)
+                pattern.match_value(&self.type_, self.is_copy, place, value, value_type, context)
             }
             PatternKind::Literal(pattern) => pattern.match_value(value, context),
-            PatternKind::Or(pattern) => pattern.match_value(place, value, context),
-            PatternKind::Parenthesized(pattern) => pattern.inner.match_value(place, value, context),
+            PatternKind::Or(pattern) => pattern.match_value(place, value, value_type, context),
+            PatternKind::Parenthesized(pattern) => {
+                pattern.inner.match_value(place, value, value_type, context)
+            }
             PatternKind::Range(pattern) => bail!(unsupported(
                 &pattern.syn_repr,
                 "range pattern",
@@ -344,11 +353,7 @@ impl Pattern {
             // `..` matches whatever the enclosing pattern didn't ask for; the enclosing
             // pattern is what decides which fields that is.
             PatternKind::Rest(_) => Ok(true),
-            PatternKind::Slice(pattern) => bail!(unsupported(
-                &pattern.syn_repr,
-                "slice pattern",
-                context.error_level
-            )),
+            PatternKind::Slice(pattern) => pattern.match_value(place, value, value_type, context),
             PatternKind::Tuple(pattern) => pattern.match_value(&self.type_, place, value, context),
             PatternKind::Wild(_) => Ok(true),
         }
@@ -396,12 +401,12 @@ impl Pattern {
                 }
             }
             PatternKind::Parenthesized(pattern) => pattern.inner.for_each_consumed_place(base, f),
+            PatternKind::Slice(pattern) => pattern.for_each_consumed_place(&self.type_, base, f),
             PatternKind::Const(_)
             | PatternKind::Literal(_)
             | PatternKind::Range(_)
             | PatternKind::Reference(_)
             | PatternKind::Rest(_)
-            | PatternKind::Slice(_)
             | PatternKind::Wild(_) => {}
         }
     }
