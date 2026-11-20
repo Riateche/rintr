@@ -44,6 +44,14 @@ impl LiteralPattern {
         context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)
     }
 
+    /// Whether the literal is a reference, like `"text"`, rather than a value, like `1`.
+    pub fn is_reference(&self) -> bool {
+        matches!(
+            self.literal.syn_repr,
+            syn::Lit::Str(_) | syn::Lit::ByteStr(_) | syn::Lit::CStr(_)
+        )
+    }
+
     pub fn match_value(
         &self,
         value: &MemoryRef,

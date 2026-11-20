@@ -5,7 +5,11 @@ use {
         scope_path::ScopePath,
         scoped,
         type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            expression::Expression,
+            pattern::{BindingMode, Pattern},
+        },
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -48,7 +52,10 @@ impl MatchArm {
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         let mut results = ResultCollector::new(context.error_level, &self.span);
         let mut new_context = context.enter_scope(&self.scope);
-        results.add(self.pattern.resolve(&mut new_context));
+        results.add(
+            self.pattern
+                .resolve(&mut new_context, Some(BindingMode::Move)),
+        );
         if let Some(guard) = &mut self.guard {
             results.add(guard.resolve(&mut new_context));
         }

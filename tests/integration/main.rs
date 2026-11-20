@@ -7,6 +7,7 @@ mod alloc;
 mod arrays;
 mod assert;
 mod assignments;
+mod binding_modes;
 mod bool;
 mod boxed;
 mod builtins;

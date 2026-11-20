@@ -1,8 +1,7 @@
 //! Slice patterns: `[a, b]`, `[first, .., last]` and `[head, tail @ ..]`, matching arrays
 //! by value and slices through a place such as `*s`.
 //!
-//! Matching a `&[T]` directly needs default binding modes, which are not supported yet, so
-//! slices are matched as `*s` with `ref` bindings here.
+//! Matching a `&[T]` directly, with the bindings borrowing, is in `binding_modes.rs`.
 
 use crate::{assert_error, runner::assert_output};
 
@@ -609,13 +608,11 @@ fn slice_pattern_element_type_mismatch() {
         "#,
         @"
     Error: type mismatch: expected `u8`, provided `bool`
-       ╭─[ main.rs:3:10 ]
+       ╭─[ main.rs:3:13 ]
        │
      3 │     let [x, true] = a;
-       │         ─┬──┬────
-       │          ╰───────── type mismatch
-       │             │
-       │             ╰────── expected type `u8` based on this
+       │             ──┬─
+       │               ╰─── type mismatch
     ───╯
     "
     );
@@ -632,7 +629,7 @@ fn slice_pattern_for_non_array() {
         }
         "#,
         @"
-    Error: type mismatch: expected an array or slice, found `u32`
+    Error: type mismatch: expected `u32`, provided a slice pattern
        ╭─[ main.rs:3:9 ]
        │
      3 │     let [a, ..] = x;

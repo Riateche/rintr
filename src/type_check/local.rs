@@ -7,7 +7,7 @@ use {
         type_check::{
             context::AnalysisContext,
             expression::{Expression, coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
-            pattern::Pattern,
+            pattern::{BindingMode, Pattern},
         },
     },
     proc_macro2::Span,
@@ -81,7 +81,7 @@ impl Local {
         if let Some(LocalInitValue::Expression(init_value)) = &mut self.init_value {
             init_value.resolve(context)?;
         }
-        self.pattern.resolve(context)?;
+        self.pattern.resolve(context, Some(BindingMode::Move))?;
         // A `let` with a type is a coercion site, like an argument position: the ascription
         // is what the initializer has to reach, and it may need a `Deref` or an unsize to
         // get there.
@@ -103,7 +103,6 @@ impl Local {
                 *context.had_progress = true;
             }
         }
-        // TODO: default binding modes
         if let Some(LocalInitValue::Expression(init_value)) = &self.init_value
             && !initializer_may_still_coerce
         {

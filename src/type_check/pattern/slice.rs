@@ -7,7 +7,10 @@ use {
         type_::{ArrayType, Type},
         type_check::{
             context::AnalysisContext,
-            pattern::{Pattern, PatternKind, new_binding::NewBindingPattern},
+            pattern::{
+                BindingMode, Pattern, PatternKind, is_undetermined, new_binding::NewBindingPattern,
+                pattern_form_mismatch,
+            },
         },
     },
     serde::{Deserialize, Serialize},
@@ -126,7 +129,12 @@ impl SlicePattern {
     /// Runs before the elements are resolved: the pass that reports errors stops at the first
     /// one, and an element that got no type because of the misfit would fail first, with a
     /// message that says nothing about the cause.
-    fn check_matched_type(&self, context: &AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+    fn check_matched_type(
+        &self,
+        context: &AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
         match self_type {
             Type::Array(array) => {
                 // Which elements exist is only known per instantiation, which is too late
@@ -176,7 +184,8 @@ impl SlicePattern {
             Type::Slice(_) => {
                 // Length will be checked at execution stage, not here.
                 if let Some(rest) = self.rest()
-                    && self.rest_binding().is_some_and(|rest| !rest.is_by_ref())
+                    && let Some(binding) = self.rest_binding()
+                    && binding.mode_under(mode) == Some(BindingMode::Move)
                 {
                     bail!(Error::new(
                         ErrorId::InvalidPattern,
@@ -190,21 +199,30 @@ impl SlicePattern {
             }
             // Not known yet. A later pass sees the type of the matched value; if none does,
             // whoever equalizes this pattern's type reports that it cannot be inferred.
-            Type::Unknown(_) | Type::Infer | Type::AssociatedType(_) => Ok(()),
-            _ => bail!(Error::new(
-                ErrorId::TypeMismatch,
-                &self.syn_repr,
-                format!("type mismatch: expected an array or slice, found `{self_type}`"),
-                "type mismatch",
-                context.error_level,
-            )),
+            _ => {
+                if is_undetermined(self_type) {
+                    Ok(())
+                } else {
+                    bail!(pattern_form_mismatch(
+                        "a slice pattern",
+                        self_type,
+                        &self.syn_repr,
+                        context.error_level
+                    ))
+                }
+            }
         }
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.check_matched_type(context, self_type)?;
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
+        self.check_matched_type(context, self_type, mode)?;
         for element in &mut self.elements {
-            element.resolve(context)?;
+            element.resolve(context, mode)?;
         }
         let span = self.syn_repr.span();
 

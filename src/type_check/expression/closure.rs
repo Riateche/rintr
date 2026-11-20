@@ -10,6 +10,7 @@ use {
             Pattern,
             context::{AnalysisContext, Closure, MAX_STRENGTH},
             expression::Expression,
+            pattern::BindingMode,
         },
     },
     serde::{Deserialize, Serialize},
@@ -92,7 +93,7 @@ impl ClosureExpression {
         let mut new_context =
             context.enter_closure_scope(&self.scope_path, closure.return_type.clone());
         for (argument, arg_type) in self.arguments.iter_mut().zip(&closure.arguments) {
-            results.add(argument.resolve(&mut new_context));
+            results.add(argument.resolve(&mut new_context, Some(BindingMode::Move)));
             new_context.equalize_types(
                 &argument.type_,
                 &argument.syn_repr.span(),
