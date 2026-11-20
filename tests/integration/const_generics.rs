@@ -1239,7 +1239,7 @@ fn named_struct_literal_cannot_infer_const_param() {
         }
         "#,
         @"
-    Error: cannot fully infer type `crate::S<_unknown3_>`
+    Error: cannot fully infer type `crate::S<_unknown4_>`
        ╭─[ main.rs:6:13 ]
        │
      6 │     let s = S { x: 1 };
@@ -1262,7 +1262,7 @@ fn tuple_struct_cannot_infer_const_param() {
         }
         "#,
         @"
-    Error: cannot fully infer type `fn(u32) -> crate::S<_unknown3_>`
+    Error: cannot fully infer type `fn(u32) -> crate::S<_unknown4_>`
        ╭─[ main.rs:4:13 ]
        │
      4 │     let s = S(1);

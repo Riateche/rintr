@@ -4,7 +4,10 @@ use {
         error::Result,
         execution::{ExecutionContext, MemoryRef, Place},
         type_::Type,
-        type_check::{context::AnalysisContext, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            pattern::{BindingMode, Pattern},
+        },
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -32,9 +35,14 @@ impl OrPattern {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
         for case in &mut self.cases {
-            case.resolve(context)?;
+            case.resolve(context, mode)?;
             context.equalize_types(
                 &case.type_,
                 &case.syn_repr.span(),

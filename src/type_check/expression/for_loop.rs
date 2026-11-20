@@ -11,7 +11,7 @@ use {
             block::Block,
             context::{AnalysisContext, BreakTarget},
             expression::{Expression, call::CallExpression},
-            pattern::Pattern,
+            pattern::{BindingMode, Pattern},
         },
         well_known::WELL_KNOWN,
     },
@@ -98,7 +98,10 @@ impl ForLoopExpression {
             &self.scope,
             BreakTarget::unit_loop(self.label.clone().map(Into::into)),
         );
-        results.add(self.pattern.resolve(&mut new_context));
+        results.add(
+            self.pattern
+                .resolve(&mut new_context, Some(BindingMode::Move)),
+        );
         results.add(self.body.resolve(&mut new_context, None));
         drop(new_context);
         let (last_expr_type, last_expr_span) = self.body.returned_expr_type();

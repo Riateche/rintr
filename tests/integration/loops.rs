@@ -1498,14 +1498,12 @@ fn for_loop_pattern_type_mismatch() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `(_unknown4_, _unknown6_)`
+    Error: type mismatch: expected `u32`, provided a tuple pattern
         ╭─[ main.rs:12:9 ]
         │
      12 │     for (a, b) in Counter {
-        │         ─┬─┬──
-        │          │ ╰──── unknown type
-        │          │
-        │          ╰────── cannot infer type of this expression
+        │         ───┬──
+        │            ╰──── type mismatch
      13 │         println_old!("{}", a);
         │                            ┬
         │                            ╰── cannot infer type of this expression

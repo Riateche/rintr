@@ -740,6 +740,41 @@ fn macros_lift_their_arguments() {
     );
 }
 
+// Looking through a reference leaves no trace in the statement: the pattern is the one the
+// source wrote, and only the types of the bindings show that they borrow.
+#[test]
+fn pattern_behind_reference_binds_references() {
+    assert_body!(
+        r#"
+        fn sum(pair: &mut (u32, u32)) -> u32 {
+            let (a, b) = pair;
+            *a = 1u32;
+            *a + *b
+        }
+
+        fn main() {}
+        "#,
+        "sum",
+        @"
+    fn sum(pair: &mut (u32, u32)) -> u32 {
+        let a: &mut u32;
+        let b: &mut u32;
+        let _return: u32;
+        let _low1: u32;
+
+        let (a , b) = pair;
+        {
+            _low1 = 1u32;
+            (*a) = _low1;
+            drop _low1;
+        }
+        _return = core::ops::arith::{impl}::add((*a), (*b));
+        drop b, a, pair;
+    }
+    "
+    );
+}
+
 // A slice pattern stays one `Bind`: its literal is materialized ahead of it like any other,
 // and each element it can move out gets a flag, counted from the end after `..`.
 #[test]

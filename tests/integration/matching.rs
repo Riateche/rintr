@@ -652,15 +652,15 @@ fn or_pattern_alternatives_must_have_one_type() {
             }
         }
         "#,
-        @"
-    Error: type mismatch: expected `bool`, provided `i32`
-       ╭─[ main.rs:2:13 ]
+        @r#"
+    Error: type mismatch: expected `i32`, provided `bool`
+       ╭─[ main.rs:4:13 ]
        │
-     2 │     let x = 1;
-       │             ┬
-       │             ╰── type mismatch
+     4 │         1 | true => println!("{}", 10),
+       │             ──┬─
+       │               ╰─── type mismatch
     ───╯
-    "
+    "#
     );
 }
 

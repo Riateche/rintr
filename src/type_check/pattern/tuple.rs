@@ -1,11 +1,15 @@
 use {
     crate::{
+        bail,
         definitions::SubstitutionContext,
         ensure,
         error::{Context, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::{TupleType, Type},
-        type_check::{context::AnalysisContext, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            pattern::{BindingMode, Pattern, is_undetermined, pattern_form_mismatch},
+        },
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -33,9 +37,22 @@ impl TuplePattern {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
+        if !self_type.is_tuple() && !is_undetermined(self_type) {
+            bail!(pattern_form_mismatch(
+                "a tuple pattern",
+                self_type,
+                &self.syn_repr,
+                context.error_level
+            ));
+        }
         for field in &mut self.fields {
-            field.resolve(context)?;
+            field.resolve(context, mode)?;
         }
 
         if let Type::Tuple(tuple_type) = self_type {

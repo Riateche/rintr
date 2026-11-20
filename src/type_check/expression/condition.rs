@@ -4,7 +4,11 @@ use {
         error::{Result, ResultCollector},
         scoped,
         type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            expression::Expression,
+            pattern::{BindingMode, Pattern},
+        },
     },
     serde::{Deserialize, Serialize},
 };
@@ -57,11 +61,10 @@ impl Condition {
                 Subcondition::Bool(expression) => results.add(expression.resolve(context)),
                 Subcondition::Let { scrutinee, pattern } => {
                     results.add(scrutinee.resolve(context));
-                    results.add(pattern.resolve(context));
+                    results.add(pattern.resolve(context, Some(BindingMode::Move)));
                     // The pattern matches the value, so it has the value's type. Unlike a
                     // `let` statement, this is not a coercion site: a `let` coerces to its
                     // type ascription, and a `let` in a condition cannot have one.
-                    // TODO: default binding modes
                     results.add(context.equalize_types(
                         &pattern.type_,
                         &pattern.syn_repr.span(),

@@ -2,9 +2,12 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::Result,
-        execution::{ExecutionContext, MemoryRef},
+        execution::{ExecutionContext, MemoryRef, Place},
         type_::{RefType, Type},
-        type_check::{context::AnalysisContext, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            pattern::{BindingMode, Pattern, dereference},
+        },
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -29,7 +32,9 @@ impl ReferencePattern {
     }
 
     pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.inner.resolve(context)?;
+        // `&p` is where matching by reference stops: `p` gets the referent itself, and a
+        // binding in it takes its value.
+        self.inner.resolve(context, Some(BindingMode::Move))?;
         let expected_type: Type =
             RefType::new(self.inner.type_.clone(), self.syn_repr.mutability.is_some()).into();
         context.equalize_types(&expected_type, &self.syn_repr.span(), self_type, None)
@@ -37,17 +42,13 @@ impl ReferencePattern {
 
     pub fn match_value(
         &self,
-        _value: &MemoryRef,
+        place: &Place,
+        value: &MemoryRef,
+        value_type: &Type,
         context: &mut ExecutionContext<'_, '_>,
     ) -> Result<bool> {
-        // A `RefValue` holds a read permit rather than the referent's `ValueBox`, so
-        // there is nothing to hand to the inner pattern. The old executor did not
-        // support these either.
-        crate::bail!(crate::error::unsupported(
-            &self.syn_repr,
-            "reference pattern",
-            context.error_level
-        ));
+        let (place, value, value_type) = dereference(place, value, value_type, context)?;
+        self.inner.match_value(&place, &value, &value_type, context)
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

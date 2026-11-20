@@ -8,7 +8,11 @@ use {
         error::{Error, ErrorId, Result, WithErrSpan},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::Type,
-        type_check::{context::AnalysisContext, member_text, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            member_text,
+            pattern::{BindingMode, Pattern},
+        },
     },
     cadd::convert::IntoType,
     derive_more::From,
@@ -63,13 +67,18 @@ pub struct StructOrVariantPattern {
 }
 
 impl StructOrVariantPattern {
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
         self.definition = self
             .definition
             .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
         for field in self.fields.fields_mut() {
-            field.resolve(context)?;
+            field.resolve(context, mode)?;
         }
         context.equalize_types(
             &self.definition.as_type(),
@@ -169,12 +178,16 @@ pub struct PatternField {
 }
 
 impl PatternField {
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
         self.field_definition = self
             .field_definition
             .substitute_params(context.substitution(context.current_type_substitutions))
             .or_err_span(&self.syn_repr.span())?;
-        self.pattern.resolve(context)?;
+        self.pattern.resolve(context, mode)?;
         context.equalize_types(
             &self.pattern.type_,
             &self.pattern.syn_repr.span(),

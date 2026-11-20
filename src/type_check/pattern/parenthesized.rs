@@ -3,7 +3,10 @@ use {
         definitions::SubstitutionContext,
         error::Result,
         type_::Type,
-        type_check::{context::AnalysisContext, pattern::Pattern},
+        type_check::{
+            context::AnalysisContext,
+            pattern::{BindingMode, Pattern},
+        },
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -26,8 +29,13 @@ impl ParenthesizedPattern {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.inner.resolve(context)?;
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
+        self.inner.resolve(context, mode)?;
         context.equalize_types(&self.inner.type_, &self.syn_repr.span(), self_type, None)
     }
 

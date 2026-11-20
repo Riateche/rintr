@@ -4,7 +4,11 @@ use {
         error::{Context, ErrorLevel, Result, WithErrSpan, unsupported_spanless},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::{RefType, Type},
-        type_check::{Binding, LocalId, context::AnalysisContext, pattern::Pattern},
+        type_check::{
+            Binding, LocalId,
+            context::AnalysisContext,
+            pattern::{BindingMode, Pattern},
+        },
     },
     derive_more::From,
     proc_macro2::Span,
@@ -45,19 +49,17 @@ impl SynPatIdent {
         }
     }
 
-    /// `Some(is_mutable)` for a `ref` or `ref mut` binding, `None` for one that takes the
-    /// value itself.
-    pub fn by_ref_mutability(&self) -> Option<bool> {
+    /// The binding mode the binding spells out, if it does: `ref x` and `ref mut x` borrow,
+    /// and `mut x` takes the value. A plain `x` leaves it to the default binding mode.
+    pub fn explicit_mode(&self) -> Option<BindingMode> {
         match self {
-            SynPatIdent::PatIdent(pat) => pat.by_ref.as_ref().map(|_| pat.mutability.is_some()),
+            SynPatIdent::PatIdent(pat) => match (&pat.by_ref, &pat.mutability) {
+                (Some(_), Some(_)) => Some(BindingMode::RefMut),
+                (Some(_), None) => Some(BindingMode::Ref),
+                (None, Some(_)) => Some(BindingMode::Move),
+                (None, None) => None,
+            },
             SynPatIdent::Temporary(_) | SynPatIdent::Generated(_) => None,
-        }
-    }
-
-    pub fn is_by_ref(&self) -> bool {
-        match self {
-            SynPatIdent::PatIdent(pat) => pat.by_ref.is_some(),
-            SynPatIdent::Temporary(_) | SynPatIdent::Generated(_) => false,
         }
     }
 }
@@ -67,6 +69,9 @@ pub struct NewBindingPattern {
     local_id: LocalId,
     // from syn_repr: by_ref, mutability
     subpattern: Option<Box<Pattern>>,
+    /// How the binding takes its value: what it spells out, or else the default binding
+    /// mode where it stands. `None` until analysis has decided the latter.
+    mode: Option<BindingMode>,
     syn_repr: SynPatIdent,
 }
 
@@ -79,6 +84,7 @@ impl NewBindingPattern {
         Self {
             local_id,
             subpattern,
+            mode: None,
             syn_repr: syn_repr.into(),
         }
     }
@@ -95,13 +101,27 @@ impl NewBindingPattern {
         self.subpattern.as_deref_mut()
     }
 
-    /// See [`SynPatIdent::by_ref_mutability`].
+    /// How the binding takes its value under the default binding mode `default`.
+    /// `None` if that depends on a default mode that is not decided yet.
+    pub fn mode_under(&self, default: Option<BindingMode>) -> Option<BindingMode> {
+        self.syn_repr.explicit_mode().or(default)
+    }
+
+    /// How the binding takes its value. Before analysis has decided, this is what the
+    /// binding spells out, and by value if it spells out nothing.
+    fn mode(&self) -> BindingMode {
+        self.mode_under(self.mode).unwrap_or(BindingMode::Move)
+    }
+
+    /// `Some(is_mutable)` for a binding that borrows the value it matches -- `ref`,
+    /// `ref mut`, or a plain binding behind a reference the pattern looked through --
+    /// and `None` for one that takes the value itself.
     pub fn by_ref_mutability(&self) -> Option<bool> {
-        self.syn_repr.by_ref_mutability()
+        self.mode().by_ref_mutability()
     }
 
     pub fn is_by_ref(&self) -> bool {
-        self.syn_repr.is_by_ref()
+        self.by_ref_mutability().is_some()
     }
 
     /// The type of the local this binding introduces, given the type of the value it
@@ -116,17 +136,27 @@ impl NewBindingPattern {
 }
 
 impl NewBindingPattern {
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
+    pub fn resolve(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+        self_type: &Type,
+        mode: Option<BindingMode>,
+    ) -> Result<()> {
         let frame = context.binding_frames.last_mut()?;
         frame.add_binding(Binding::new(self.local_id.clone()));
-        let type_ = context.local_type(&self.local_id)?;
-        let expected_type = self.local_type(self_type);
-        context.equalize_types(&type_, &self.syn_repr.span(), &expected_type, None)?;
+        // Whether the local is the value or a reference to it is not known before the
+        // mode is, so its type waits for that.
+        self.mode = self.mode_under(mode);
+        if self.mode.is_some() {
+            let type_ = context.local_type(&self.local_id)?;
+            let expected_type = self.local_type(self_type);
+            context.equalize_types(&type_, &self.syn_repr.span(), &expected_type, None)?;
+        }
         // `n @ subpattern` matches the same value the binding takes, so the subpattern has
         // the same type. Without this, a literal in the subpattern never gets one and an
         // unsuffixed `n @ 2` fails lowering with an unresolved inference variable.
         if let Some(subpattern) = &mut self.subpattern {
-            subpattern.resolve(context)?;
+            subpattern.resolve(context, mode)?;
             context.equalize_types(
                 &subpattern.type_,
                 &subpattern.syn_repr.span(),
@@ -246,6 +276,7 @@ impl NewBindingPattern {
             // `LocalBindingIdent` has identity semantics, so the clone keeps
             // pointing at the same binding.
             local_id: self.local_id.clone(),
+            mode: self.mode,
             subpattern: self
                 .subpattern
                 .as_ref()
