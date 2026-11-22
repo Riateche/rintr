@@ -113,17 +113,14 @@ pub fn implied_bounds(
     trait_
         .trait_()
         .bounds(context, error_level)?
-        .substitute_params_internal(
-            SubstitutionContext::new(
-                context,
-                &trait_mapping(self_type, trait_),
-                knowns,
-                error_level,
-            ),
-            // No need to verify: we're constructing an input requirement, not something
-            // that's already known.
-            false,
-        )
+        // No need to verify: we're constructing an input requirement, not something
+        // that's already known.
+        .substitute_unverified(SubstitutionContext::new(
+            context,
+            &trait_mapping(self_type, trait_),
+            knowns,
+            error_level,
+        ))
 }
 
 /// What is known about the associated types of `trait_` once `self_type: trait_` is: the
@@ -139,17 +136,14 @@ pub fn item_bounds(
     trait_
         .trait_()
         .item_bounds(context, error_level)?
-        .substitute_params_internal(
-            SubstitutionContext::new(
-                context,
-                &trait_mapping(self_type, trait_),
-                knowns,
-                error_level,
-            ),
-            // No need to verify: we're constructing an input requirement, not something
-            // that's already known.
-            false,
-        )
+        // No need to verify: we're constructing an input requirement, not something
+        // that's already known.
+        .substitute_unverified(SubstitutionContext::new(
+            context,
+            &trait_mapping(self_type, trait_),
+            knowns,
+            error_level,
+        ))
 }
 
 /// Maps the trait's `Self` to `self_type`, and its parameters to the arguments of `trait_`.
@@ -538,21 +532,25 @@ pub struct Bounds {
     items: Vec<Bound>,
 }
 
-/// Whether `type_` satisfies `type_: trait_instance`, deciding the compiler builtins from the
-/// shape of the type and everything else from the impl search.
-pub fn verify_bound(
+/// Decide `type_: trait_instance` where the compiler/interpreter, not an `impl`, is what provides the
+/// answer: the sizedness traits, `Destruct`, `FnPtr`, `Tuple`, a trait object's own traits,
+/// `Copy`/`Clone` for tuples, and the `Fn*` traits of function pointers and closures.
+///
+/// Returns `true` when the bound holds, an error when it is refuted,
+/// and `false` when nothing here decides it and the impl search has to.
+pub fn verify_builtin_bound(
     context: SubstitutionContext<'_>,
     type_: &Type,
     trait_instance: &TraitInstance,
     span: &Span,
-) -> Result<()> {
+) -> Result<bool> {
     let trait_ = trait_instance.trait_().trait_path();
     // The sizedness traits are compiler builtins: `core` declares them with
     // `#[rustc_deny_explicit_impl]` and carries no impl for any of them. Every `T: Sized`
     // drags `T: MetaSized` and `T: PointeeSized` along as supertraits, and those two hold
     // for everything rintr can represent, so they are taken on faith.
     if trait_ == &WELL_KNOWN.traits.pointee_sized || trait_ == &WELL_KNOWN.traits.meta_sized {
-        return Ok(());
+        return Ok(true);
     }
     // `Sized` is decided from the shape of the type rather than from an impl. Deciding it
     // is what keeps a blanket `impl<T: Sized> Pointee for T` from being a candidate for
@@ -570,7 +568,7 @@ pub fn verify_bound(
             )
             .with_detail(span, "trait bound introduced here")
         );
-        return Ok(());
+        return Ok(true);
     }
 
     // A trait object implements its own trait, and every supertrait of it.
@@ -589,12 +587,12 @@ pub fn verify_bound(
         )?
         .contains(trait_instance)
     {
-        return Ok(());
+        return Ok(true);
     }
 
     // Every type implements `Destruct`.
     if trait_ == &WELL_KNOWN.traits.destruct {
-        return Ok(());
+        return Ok(true);
     }
 
     // `FnPtr` is a compiler builtin too -- declared with `#[rustc_deny_explicit_impl]` and
@@ -617,7 +615,7 @@ pub fn verify_bound(
             )
             .with_detail(span, "trait bound introduced here")
         );
-        return Ok(());
+        return Ok(true);
     }
 
     // `Copy`/`Clone` for tuples are derived by the compiler rather than written in `core`,
@@ -628,11 +626,11 @@ pub fn verify_bound(
         for field in tuple.fields() {
             verify_bound(context, field, trait_instance, span)?;
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if trait_ == &WELL_KNOWN.traits.tuple && type_.is_tuple() {
-        return Ok(());
+        return Ok(true);
     }
 
     let fn_traits = [
@@ -656,7 +654,7 @@ pub fn verify_bound(
                 .all(|(type_arg, trait_arg)| type_arg == trait_arg)
         {
             // Note: return type is handled as a separate `Bound::AssociatedType` constraint.
-            return Ok(());
+            return Ok(true);
         }
 
         if let Type::Struct(type_) = &type_
@@ -704,11 +702,27 @@ pub fn verify_bound(
                     .collect::<Result<Vec<_>>>()?;
                 if matches.into_iter().all(|matched| matched) {
                     // Note: return type is handled as a separate `Bound::AssociatedType` constraint.
-                    return Ok(());
+                    return Ok(true);
                 }
             }
         }
     }
+
+    Ok(false)
+}
+
+/// Whether `type_` satisfies `type_: trait_instance`, deciding the compiler builtins from the
+/// shape of the type and everything else from the impl search.
+pub fn verify_bound(
+    context: SubstitutionContext<'_>,
+    type_: &Type,
+    trait_instance: &TraitInstance,
+    span: &Span,
+) -> Result<()> {
+    if verify_builtin_bound(context, type_, trait_instance, span)? {
+        return Ok(());
+    }
+    let trait_ = trait_instance.trait_().trait_path();
 
     if type_.has_unknowns()
         || trait_instance.has_unknowns()
@@ -874,6 +888,15 @@ impl Bounds {
     /// substituted.
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Bounds> {
         self.substitute_params_internal(context, true)
+    }
+
+    /// Like [`Self::substitute_params`], but without evaluating any bound: every bound is
+    /// kept in the output, whether or not it holds.
+    ///
+    /// This is for a set of bounds that states what has to be proven, or what is assumed,
+    /// rather than something to check right now.
+    pub fn substitute_unverified(&self, context: SubstitutionContext<'_>) -> Result<Bounds> {
+        self.substitute_params_internal(context, false)
     }
 
     fn substitute_params_internal(
@@ -1149,7 +1172,7 @@ impl Knowns {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Knowns> {
-        self.0.substitute_params_internal(context, false).map(Self)
+        self.0.substitute_unverified(context).map(Self)
     }
 
     pub fn trait_impls(&self, type_: &Type) -> Vec<TraitInstance> {

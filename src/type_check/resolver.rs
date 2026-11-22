@@ -10,6 +10,7 @@ use {
         type_check::{
             Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
             LocalId, SynFn, UnknownFactory,
+            check::{self, CheckerMode, NotYetMigrated},
             closure::{desugar_closures, report_undesugared_closures},
             const_::{ConstBody, SynConst},
             context::{AnalysisContext, MAX_STRENGTH},
@@ -94,7 +95,39 @@ pub enum FunctionOrConstBody {
 
 const MAX_ITERATIONS: usize = 64;
 
+/// Analyse a body: infer every type in it and bind every call.
+///
+/// The single-pass checker in [`check`] is replacing the fixpoint loop below one construct
+/// at a time. Until it covers everything, a body containing something it does not handle
+/// yet is analysed by the loop instead. An error the checker reports is a real one and is
+/// never retried with the loop.
 pub fn resolve_function_or_const(
+    definitions: Definitions<'_>,
+    input: &AnalysisInput,
+) -> Result<FunctionOrConstBody> {
+    let mode = check::checker_mode();
+    if mode == CheckerMode::Old {
+        return resolve_with_fixpoint_loop(definitions, input);
+    }
+    match check::check_function_or_const(definitions, input)? {
+        Ok(body) => Ok(body),
+        Err(NotYetMigrated(construct)) => {
+            if mode == CheckerMode::NewOnly {
+                bail!(Error::new(
+                    ErrorId::Unsupported,
+                    &input.syn_repr.primary_span(),
+                    format!("the new type checker does not support {construct} yet"),
+                    "cannot analyse this body",
+                    ErrorLevel::Detailed,
+                ));
+            }
+            tracing::trace!("falling back to the fixpoint loop: {construct}");
+            resolve_with_fixpoint_loop(definitions, input)
+        }
+    }
+}
+
+fn resolve_with_fixpoint_loop(
     definitions: Definitions<'_>,
     input: &AnalysisInput,
 ) -> Result<FunctionOrConstBody> {

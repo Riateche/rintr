@@ -740,39 +740,11 @@ impl FunctionDefinition {
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),
         };
-        if let Some(trait_instance) = &inner.trait_instance
-            && trait_instance.params().len() == 1
-            && let Some(ParameterValue::Type(arg)) = trait_instance.params().first()
-            && !arg.is_parameter()
-            && !arg.is_unknown()
-        {
-            if WELL_KNOWN
-                .traits
-                .all_fn_traits
-                .contains(trait_instance.trait_().trait_path())
-            {
-                let args = arg.as_tuple().with_context(context.error_level, || {
-                    format!(
-                        "invalid trait instance `{}`: expected tuple argument",
-                        trait_instance
-                    )
-                })?;
-
-                let self_arg = inner
-                    .fn_type
-                    .arguments()
-                    .first()
-                    .context(context.error_level, "missing expected self arg")?
-                    .clone();
-
-                inner.fn_type = FnType::new(
-                    once(self_arg)
-                        .chain(args.fields().iter().cloned())
-                        .collect(),
-                    inner.fn_type.return_type().clone(),
-                );
-            }
-        }
+        inner.fn_type = untuple_fn_trait_arguments(
+            inner.trait_instance.as_ref(),
+            inner.fn_type,
+            context.error_level,
+        )?;
 
         let mut definition = Self(Arc::new(inner));
         builtins::override_function_substitution(&mut definition);
@@ -1194,4 +1166,47 @@ fn receiver_type(receiver: &syn::Receiver, error_level: ErrorLevel) -> Result<Co
         syn::ReceiverKind::Typed(_colon, type_) => Cow::Borrowed(&**type_),
         _ => bail!(unsupported(receiver, "receiver", error_level)),
     })
+}
+
+/// Give a method of an `Fn*` trait the signature its caller sees.
+///
+/// `Fn::call` and its siblings are declared as taking the arguments as one tuple, `Args`,
+/// but are called with the arguments spread out. Once `Args` is a known tuple, the declared
+/// `fn(self, Args) -> R` is rewritten to `fn(self, A, B, ..) -> R`. A function that is not
+/// an item of an `Fn*` trait, or whose `Args` is not known yet, keeps its type.
+pub fn untuple_fn_trait_arguments(
+    trait_instance: Option<&TraitInstance>,
+    fn_type: FnType,
+    error_level: ErrorLevel,
+) -> Result<FnType> {
+    let Some(trait_instance) = trait_instance else {
+        return Ok(fn_type);
+    };
+    if !WELL_KNOWN
+        .traits
+        .all_fn_traits
+        .contains(trait_instance.trait_().trait_path())
+    {
+        return Ok(fn_type);
+    }
+    let [ParameterValue::Type(arg)] = trait_instance.params() else {
+        return Ok(fn_type);
+    };
+    if arg.is_parameter() || arg.is_unknown() {
+        return Ok(fn_type);
+    }
+    let args = arg.as_tuple().with_context(error_level, || {
+        format!("invalid trait instance `{trait_instance}`: expected tuple argument")
+    })?;
+    let self_arg = fn_type
+        .arguments()
+        .first()
+        .context(error_level, "missing expected self arg")?
+        .clone();
+    Ok(FnType::new(
+        once(self_arg)
+            .chain(args.fields().iter().cloned())
+            .collect(),
+        fn_type.return_type().clone(),
+    ))
 }
