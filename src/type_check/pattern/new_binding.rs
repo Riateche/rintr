@@ -101,6 +101,11 @@ impl NewBindingPattern {
         self.subpattern.as_deref_mut()
     }
 
+    /// Record the binding mode that was decided for this binding.
+    pub(super) fn set_mode(&mut self, mode: BindingMode) {
+        self.mode = Some(mode);
+    }
+
     /// How the binding takes its value under the default binding mode `default`.
     /// `None` if that depends on a default mode that is not decided yet.
     pub fn mode_under(&self, default: Option<BindingMode>) -> Option<BindingMode> {

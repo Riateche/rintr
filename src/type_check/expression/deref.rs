@@ -342,11 +342,66 @@ pub fn coerce_reborrow(provided: &Expression) -> Option<Expression> {
     Some(Expression::new_reference(deref, true))
 }
 
+/// `x` -> `&mut *x`, for a `provided` whose type is the mutable reference `provided_ref`.
+///
+/// What [`coerce_reborrow`] builds, without its conditions: the caller has decided that the
+/// reborrow is wanted, and the pointee may still mention inference variables.
+pub fn mutable_reborrow(provided: &Expression, provided_ref: &RefType) -> Expression {
+    let span = provided.span.clone();
+    let mut base = provided.clone();
+    // The reborrow writes through the reference, so any `*` inside it wants `DerefMut`.
+    base.mark_mutable_place();
+    let deref = Expression {
+        type_: provided_ref.target().clone(),
+        span: span.clone(),
+        kind: UnaryExpression {
+            base: Box::new(base),
+            is_mutable_place: true,
+            op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+            span: span.clone(),
+        }
+        .into(),
+    };
+    Expression::new_reference(deref, true)
+}
+
+/// `r` -> `&*r` seen as a slice: a reference to the array `array` turned into a reference to
+/// the slice of its items, mutable when `mutable` is set.
+///
+/// The deref reaches the array place, the unsize renames it to a slice, and the `&` is what
+/// writes the length into the new reference.
+pub fn unsize_array_reference(
+    provided: &Expression,
+    array: &Type,
+    slice: Type,
+    mutable: bool,
+) -> Expression {
+    let span = provided.span.clone();
+    let deref = Expression {
+        type_: array.clone(),
+        span: span.clone(),
+        kind: ExpressionKind::Unary(UnaryExpression {
+            base: Box::new(provided.clone()),
+            is_mutable_place: mutable,
+            op: syn::UnOp::Deref(syn::Token![*](span.clone())),
+            span: span.clone(),
+        }),
+    };
+    let unsized_ = Expression {
+        type_: slice,
+        span,
+        kind: ExpressionKind::Unsize(UnsizeExpression {
+            base: Box::new(deref),
+        }),
+    };
+    Expression::new_reference(unsized_, mutable)
+}
+
 /// `r` -> `&*r`: a `&mut T` read as a `&T`.
 ///
 /// A fresh borrow of the referent rather than the reference itself:
 /// moving `r` would leave it unusable afterwards.
-fn shared_reborrow(provided: &Expression, provided_ref: &RefType) -> Expression {
+pub fn shared_reborrow(provided: &Expression, provided_ref: &RefType) -> Expression {
     let span = provided.span.clone();
     let deref = Expression {
         type_: provided_ref.target().clone(),

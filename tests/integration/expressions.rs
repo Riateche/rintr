@@ -54,7 +54,7 @@ fn if_expression_condition_type_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected `bool`, provided `i32`
+    Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:3:16 ]
        │
      3 │     let r = if a {
@@ -73,11 +73,11 @@ fn if_expression_disallows_non_unit_value_without_else() {
             let r = if a {
                 1
             };
-            println!("{}", r);
+            println!("{:?}", r);
         }
         "#,
         @"
-    Error: type mismatch: expected `()`, provided `i32`
+    Error: type mismatch: expected `()`, provided `{integer}`
        ╭─[ main.rs:4:9 ]
        │
      4 │         1
@@ -478,12 +478,12 @@ fn binding_with_no_type_constraint() {
         }
         "#,
         @"
-    Error: cannot infer type of this expression
+    Error: type annotations needed: cannot infer the type of `x`
        ╭─[ main.rs:3:9 ]
        │
      3 │     let x;
        │         ┬
-       │         ╰── unknown type
+       │         ╰── cannot infer type
     ───╯
     "
     );

@@ -1940,33 +1940,13 @@ fn associated_function_with_no_matching_trait_impl() {
         }
         "#,
         @r#"
-    Error: trait `core::convert::From<bool>` is not implemented for struct `crate::S`
-            ╭─[ main.rs:10:20 ]
-            │
-         10 │     println!("{}", S::from(true).0);
-            │                    ───┬───
-            │                       ╰───── trait not implemented
-            │
-            ├─[ main.rs:10:20 ]
-            │
-          3 │ impl From<u32> for S {
-            │ ──┬─
-            │   ╰─── `crate::S` implements trait `core::convert::From<u32>`, not `core::convert::From<bool>`
-            │
-            ├─[ core.rs:999:9 ]
-            │
-            │         impl<T> const From<NonZero<T>> for T where T: ZeroablePrimitive {
-            │         ──┬─
-            │           ╰─── this `impl` is not applicable: trait mismatch after substitution: looking for `core::convert::From<bool>`, got `core::convert::From<core::num::nonzero::NonZero<crate::S>>`
-            │
-            │     impl<T> const From<T> for T {
-            │     ──┬─
-            │       ╰─── this `impl` is not applicable (cannot infer generic params)
-            │
-            │     impl<T> const From<!> for T {
-            │     ──┬─
-            │       ╰─── this `impl` is not applicable: trait mismatch after substitution: looking for `core::convert::From<bool>`, got `core::convert::From<!>`
-    ────────╯
+    Error: the trait bound `crate::S: core::convert::From<bool>` is not satisfied
+        ╭─[ main.rs:10:20 ]
+        │
+     10 │     println!("{}", S::from(true).0);
+        │                    ───┬───
+        │                       ╰───── trait bound not satisfied
+    ────╯
     "#
     );
 }

@@ -592,14 +592,12 @@ fn unsizing_to_a_pointer_does_not_grant_mutability() {
         }
         "#,
         @"
-    Error: type mismatch: expected `&[u8; 3]`, provided `*mut [u8]`
-       ╭─[ main.rs:3:9 ]
+    Error: type mismatch: expected `*mut [u8]`, provided `&[u8; 3]`
+       ╭─[ main.rs:3:24 ]
        │
      3 │     let w: *mut [u8] = &a;
-       │         ┬              ─┬
-       │         ╰────────────────── type mismatch
-       │                         │
-       │                         ╰── expected type `&[u8; 3]` based on this
+       │                        ─┬
+       │                         ╰── type mismatch
     ───╯
     "
     );
@@ -617,14 +615,12 @@ fn const_slice_pointer_does_not_regain_mutability() {
         }
         "#,
         @"
-    Error: type mismatch: expected `*const [u8; 3]`, provided `*mut [u8]`
-       ╭─[ main.rs:4:9 ]
+    Error: type mismatch: expected `*mut [u8]`, provided `*const [u8; 3]`
+       ╭─[ main.rs:4:24 ]
        │
      4 │     let w: *mut [u8] = c;
-       │         ┬              ┬
-       │         ╰───────────────── type mismatch
-       │                        │
-       │                        ╰── expected type `*const [u8; 3]` based on this
+       │                        ┬
+       │                        ╰── type mismatch
     ───╯
     "
     );
@@ -642,14 +638,12 @@ fn unsizing_to_a_pointer_keeps_the_element_type() {
         }
         "#,
         @"
-    Error: type mismatch: expected `&[u8; 3]`, provided `*const [u16]`
-       ╭─[ main.rs:3:9 ]
+    Error: type mismatch: expected `*const [u16]`, provided `&[u8; 3]`
+       ╭─[ main.rs:3:27 ]
        │
      3 │     let w: *const [u16] = &a;
-       │         ┬                 ─┬
-       │         ╰───────────────────── type mismatch
-       │                            │
-       │                            ╰── expected type `&[u8; 3]` based on this
+       │                           ─┬
+       │                            ╰── type mismatch
     ───╯
     "
     );

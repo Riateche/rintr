@@ -123,14 +123,12 @@ fn shared_reference_does_not_coerce_to_mut_pointer() {
         }
         "#,
         @"
-    Error: type mismatch: expected `&u32`, provided `*mut u32`
-       ╭─[ main.rs:3:9 ]
+    Error: type mismatch: expected `*mut u32`, provided `&u32`
+       ╭─[ main.rs:3:23 ]
        │
      3 │     let p: *mut u32 = &x;
-       │         ┬             ─┬
-       │         ╰───────────────── type mismatch
-       │                        │
-       │                        ╰── expected type `&u32` based on this
+       │                       ─┬
+       │                        ╰── type mismatch
     ───╯
     "
     );
@@ -595,12 +593,6 @@ fn const_pointer_does_not_coerce_to_mut_pointer() {
      2 │     p
        │     ┬
        │     ╰── type mismatch
-       │
-       ├─[ main.rs:2:5 ]
-       │
-     1 │ fn strengthen(p: *const u32) -> *mut u32 {
-       │                                 ────┬───
-       │                                     ╰───── expected type `*mut u32` based on this
     ───╯
     "
     );

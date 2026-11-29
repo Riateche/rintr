@@ -890,7 +890,7 @@ fn const_param_default_mismatch() {
         }
         "#,
         @r#"
-    Error: type mismatch: expected `crate::S<5>`, provided `crate::S<4>`
+    Error: type mismatch: expected `crate::S<4>`, provided `crate::S<5>`
        ╭─[ main.rs:8:29 ]
        │
      8 │     println_old!("{}", take(S::<5>(1)));
@@ -912,7 +912,7 @@ fn conflicting_inferred_const_args() {
         }
         "#,
         @"
-    Error: type mismatch: expected `crate::S<2>`, provided `crate::S<3>`
+    Error: type mismatch: expected `crate::S<3>`, provided `crate::S<2>`
        ╭─[ main.rs:4:19 ]
        │
      4 │     let s: S<3> = S::<2>(1);
@@ -936,18 +936,18 @@ fn const_param_cannot_infer() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `_unknown1_` of the const parameter `N` of this associated function
+    Error: type annotations needed: cannot infer generic parameter `N` of function `show`
        ╭─[ main.rs:6:24 ]
        │
      6 │     println_old!("{}", show());
        │                        ──┬─
-       │                          ╰─── unknown type
+       │                          ╰─── cannot infer type
        │
        ├─[ main.rs:6:24 ]
        │
      1 │ fn show<const N: usize>() -> usize {
        │               ┬
-       │               ╰── const parameter defined here
+       │               ╰── generic parameter defined here
     ───╯
     "#
     );
@@ -1239,12 +1239,18 @@ fn named_struct_literal_cannot_infer_const_param() {
         }
         "#,
         @"
-    Error: cannot fully infer type `crate::S<_unknown4_>`
+    Error: type annotations needed: cannot infer generic parameter `N` of struct `crate::S`
        ╭─[ main.rs:6:13 ]
        │
      6 │     let s = S { x: 1 };
-       │             ─────┬────
-       │                  ╰────── unknown type
+       │             ┬
+       │             ╰── cannot infer type
+       │
+       ├─[ main.rs:6:13 ]
+       │
+     1 │ struct S<const N: usize> {
+       │                ┬
+       │                ╰── generic parameter defined here
     ───╯
     "
     );
@@ -1262,12 +1268,18 @@ fn tuple_struct_cannot_infer_const_param() {
         }
         "#,
         @"
-    Error: cannot fully infer type `fn(u32) -> crate::S<_unknown4_>`
+    Error: type annotations needed: cannot infer generic parameter `N` of function `S`
        ╭─[ main.rs:4:13 ]
        │
      4 │     let s = S(1);
        │             ┬
-       │             ╰── unknown type
+       │             ╰── cannot infer type
+       │
+       ├─[ main.rs:4:13 ]
+       │
+     1 │ struct S<const N: usize>(u32);
+       │                ┬
+       │                ╰── generic parameter defined here
     ───╯
     "
     );
@@ -1593,18 +1605,18 @@ fn array_length_cannot_use_type_param() {
         }
         "#,
         @"
-    Error: cannot infer type parameter `T` of this associated function
+    Error: type annotations needed: cannot infer generic parameter `T` of function `size_of`
             ╭─[ main.rs:1:17 ]
             │
           1 │ fn f<T>(a: [u8; core::mem::size_of::<T>()]) {
             │                 ───────────┬───────────
-            │                            ╰───────────── unknown type
+            │                            ╰───────────── cannot infer type
             │
             ├─[ core.rs:999:9 ]
             │
             │     pub const fn size_of<T>() -> usize { <T as SizedTypeProperties>::SIZE }
             │                          ┬
-            │                          ╰── type parameter defined here
+            │                          ╰── generic parameter defined here
     ────────╯
     "
     );

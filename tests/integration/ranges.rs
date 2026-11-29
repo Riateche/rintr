@@ -96,12 +96,12 @@ fn range_bounds_must_have_one_type() {
         }
         "#,
         @"
-    Error: type mismatch: expected `u32`, provided `u8`
-       ╭─[ main.rs:2:14 ]
+    Error: type mismatch: expected `u8`, provided `u32`
+       ╭─[ main.rs:2:19 ]
        │
      2 │     let _r = 1u8..2u32;
-       │              ─┬─
-       │               ╰─── type mismatch
+       │                   ──┬─
+       │                     ╰─── type mismatch
     ───╯
     "
     );

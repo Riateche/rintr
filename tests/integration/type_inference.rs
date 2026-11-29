@@ -1,4 +1,4 @@
-use crate::runner::assert_output;
+use crate::{assert_error, runner::assert_output};
 
 #[test]
 fn default_int_type() {
@@ -152,5 +152,98 @@ fn infer_trait_param_behind_projection_in_return_type() {
         }
         "#,
         "2",
+    );
+}
+
+#[test]
+fn infer_generic_argument_from_expected_type() {
+    assert_output(
+        r#"
+        fn make<T: Default>() -> T {
+            T::default()
+        }
+
+        fn id<T>(x: T) -> T {
+            x
+        }
+
+        fn main() {
+            let x: u8 = make();
+            let y: (u8, u64) = (id(1), make());
+            let z: Option<u16> = Some(id(7));
+            println!("{} {} {}", x, y.0, y.1);
+            if let Some(v) = z {
+                println!("{}", v);
+            }
+        }
+        "#,
+        "
+        0 1 0
+        7
+        ",
+    );
+}
+
+#[test]
+fn if_branches_coerce_to_expected_type() {
+    assert_output(
+        r#"
+        fn first(items: &[u8]) -> u8 {
+            items[0]
+        }
+
+        fn pick(c: bool, a: &[u8; 2], b: &[u8; 3]) -> u8 {
+            let r: &[u8] = if c { a } else { b };
+            first(r)
+        }
+
+        fn main() {
+            println!("{}", pick(true, &[1, 2], &[3, 4, 5]));
+            println!("{}", pick(false, &[1, 2], &[3, 4, 5]));
+        }
+        "#,
+        "
+        1
+        3
+        ",
+    );
+}
+
+#[test]
+fn loop_without_break_is_never() {
+    assert_output(
+        r#"
+        fn forever() -> u32 {
+            loop {}
+        }
+
+        fn main() {
+            let _f: fn() -> u32 = forever;
+            println!("ok");
+        }
+        "#,
+        "ok",
+    );
+}
+
+#[test]
+fn let_else_must_diverge() {
+    assert_error!(
+        r#"
+        fn main() {
+            let v: Option<u8> = None;
+            let Some(x) = v else { println!("no") };
+            println!("{}", x);
+        }
+        "#,
+        @r#"
+    Error: `else` clause of `let...else` does not diverge
+       ╭─[ main.rs:3:26 ]
+       │
+     3 │     let Some(x) = v else { println!("no") };
+       │                          ─────────┬────────
+       │                                   ╰────────── expected `!`: this block has to `return`, `break`, `continue` or panic
+    ───╯
+    "#
     );
 }

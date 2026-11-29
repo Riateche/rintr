@@ -22,7 +22,7 @@ use {
 };
 
 /// Field of `definition` that `member` refers to, if any.
-fn field_definition<'a>(
+pub fn field_definition<'a>(
     fields: &'a FieldsDefinitionKind,
     member: &syn::Member,
 ) -> Option<&'a FieldDefinition> {
@@ -174,7 +174,7 @@ impl StructOrVariantExpression {
 
     /// Check that the initializer names each field of the definition exactly once, and
     /// names nothing else.
-    fn check_fields(&self, context: &AnalysisContext<'_>) -> Result<()> {
+    pub fn check_fields(&self, context: &AnalysisContext<'_>) -> Result<()> {
         let mut seen = Vec::new();
         for field in &self.fields {
             let member = &field.member;

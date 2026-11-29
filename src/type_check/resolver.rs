@@ -140,47 +140,14 @@ fn resolve_with_fixpoint_loop(
         SynFnOrConst::Const(_) => BindingFrameKind::Const,
     };
     binding_frames.push_frame(frame_kind, input.scope_path.clone());
-    if !input.params.current_mapping().is_empty() {
-        // not analysing already instantiated function
-        bail!(
-            ErrorLevel::Detailed,
-            "function or const is already instantiated"
-        );
-    }
-    if let Some(impl_generics) = &input.impl_or_trait_params {
-        if !impl_generics.current_mapping().is_empty() {
-            // not analysing already instantiated function
-            bail!(
-                ErrorLevel::Detailed,
-                "function or const is already instantiated"
-            );
-        }
-    }
+    ensure_not_instantiated(input)?;
     let mut generated_scopes = 0;
     let mut current_type_substitutions = ParamMapping::new();
     let mut new_type_substitutions = ParamMapping::new();
     let mut locals = IndexMap::new();
     let mut closures = IndexMap::new();
     let mut details = Vec::new();
-    // Collect parameters of the current function (unless we're analyzing a const)
-    // and parameters of the owning trait or impl block (if any).
-    // Used as params for desugared closure structs.
-    let mut all_bounds = input
-        .impl_or_trait_params
-        .as_ref()
-        .map_or_else(Bounds::empty, |params| params.bounds().clone());
-    all_bounds.append(input.params.bounds());
-    let all_params = Parameters::new(
-        input
-            .impl_or_trait_params
-            .as_ref()
-            .into_iter()
-            .flat_map(|g| g.params())
-            .chain(input.params.params())
-            .cloned()
-            .collect_vec(),
-        all_bounds,
-    );
+    let all_params = all_params(input);
 
     let mut context = AnalysisContext {
         definitions,
@@ -212,69 +179,7 @@ fn resolve_with_fixpoint_loop(
         error_level: ErrorLevel::Detailed,
     };
 
-    let mut arg_locals = Vec::new();
-    if let SynFnOrConst::Fn(syn_repr) = &input.syn_repr {
-        let fn_type = input
-            .type_
-            .as_fn()
-            .context(ErrorLevel::Detailed, "function type must be fn")?;
-        let signature = syn_repr.signature().context(
-            ErrorLevel::Detailed,
-            "cannot resolve closure outside of its owning body",
-        )?;
-        ensure!(
-            signature.inputs.len() == fn_type.arguments().len(),
-            ErrorLevel::Detailed,
-            "argument count mismatch in signature"
-        );
-
-        for (pos, (input, type_)) in signature.inputs.iter().zip(fn_type.arguments()).enumerate() {
-            match input {
-                syn::FnArg::Receiver(receiver) => {
-                    let self_ident = Ident::new("self", receiver.self_token.span.clone());
-                    let self_local_id = LocalId::new(self_ident.clone());
-                    context
-                        .binding_frames
-                        .last_mut()?
-                        .add_binding(Binding::new(self_local_id.clone()));
-                    context.locals.insert(self_local_id.clone(), type_.clone());
-                    arg_locals.push(create_self_local(
-                        context.definitions,
-                        self_ident,
-                        self_local_id,
-                        type_.clone(),
-                        receiver.span().into_owned(),
-                    ));
-                }
-                syn::FnArg::Typed(pat_type) => {
-                    let local = Local {
-                        pattern: Pattern::new((*pat_type.pat).clone(), &mut context)?,
-                        type_ascription: Some(type_.clone()),
-                        init_value: Some(LocalInitValue::Argument(pos)),
-                        diverge: None,
-                        span: pat_type.span().into_owned(),
-                    };
-                    arg_locals.push(local);
-                }
-            }
-        }
-    }
-
-    // The body was built by scope initialization, with the scope of every construct inside
-    // it already attached.
-    let mut block_or_expr: BlockOrExpression = match &input.body {
-        ScopedBody::Fn(body) => {
-            let mut block = Block::new(body, &mut context)?;
-            block.statements = arg_locals
-                .into_iter()
-                .map(Box::new)
-                .map(Statement::Local)
-                .chain(block.statements)
-                .collect();
-            block.into()
-        }
-        ScopedBody::Const(body) => Expression::new(body, &mut context)?.into(),
-    };
+    let mut block_or_expr = build_body(input, &mut context)?;
 
     for iteration in 1..=MAX_ITERATIONS {
         *context.had_progress = false;
@@ -373,6 +278,122 @@ fn resolve_with_fixpoint_loop(
             Ok(ConstBody::new(locals, expression, input.knowns.clone(), syn_repr.clone()).into())
         }
     }
+}
+
+/// A body is analysed as it was declared, with none of its generic parameters set.
+pub(super) fn ensure_not_instantiated(input: &AnalysisInput) -> Result<()> {
+    if !input.params.current_mapping().is_empty() {
+        bail!(
+            ErrorLevel::Detailed,
+            "function or const is already instantiated"
+        );
+    }
+    if let Some(impl_generics) = &input.impl_or_trait_params {
+        if !impl_generics.current_mapping().is_empty() {
+            bail!(
+                ErrorLevel::Detailed,
+                "function or const is already instantiated"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The parameters of the function being analysed (a const has none of its own) and of the
+/// trait or `impl` block it belongs to, if any, with the bounds of both.
+///
+/// These are the parameters that are fixed while the body is analysed, and the ones a
+/// desugared closure struct is generic over.
+pub(super) fn all_params(input: &AnalysisInput) -> Parameters {
+    let mut all_bounds = input
+        .impl_or_trait_params
+        .as_ref()
+        .map_or_else(Bounds::empty, |params| params.bounds().clone());
+    all_bounds.append(input.params.bounds());
+    Parameters::new(
+        input
+            .impl_or_trait_params
+            .as_ref()
+            .into_iter()
+            .flat_map(|g| g.params())
+            .chain(input.params.params())
+            .cloned()
+            .collect_vec(),
+        all_bounds,
+    )
+}
+
+/// Build the typed tree of a body, with nothing in it inferred yet: names are resolved,
+/// locals are created, and `?` and `for` are desugared.
+///
+/// A function's arguments become `let` statements at the start of its block.
+pub(super) fn build_body(
+    input: &AnalysisInput,
+    context: &mut AnalysisContext<'_>,
+) -> Result<BlockOrExpression> {
+    let mut arg_locals = Vec::new();
+    if let SynFnOrConst::Fn(syn_repr) = &input.syn_repr {
+        let fn_type = input
+            .type_
+            .as_fn()
+            .context(ErrorLevel::Detailed, "function type must be fn")?;
+        let signature = syn_repr.signature().context(
+            ErrorLevel::Detailed,
+            "cannot resolve closure outside of its owning body",
+        )?;
+        ensure!(
+            signature.inputs.len() == fn_type.arguments().len(),
+            ErrorLevel::Detailed,
+            "argument count mismatch in signature"
+        );
+
+        for (pos, (input, type_)) in signature.inputs.iter().zip(fn_type.arguments()).enumerate() {
+            match input {
+                syn::FnArg::Receiver(receiver) => {
+                    let self_ident = Ident::new("self", receiver.self_token.span.clone());
+                    let self_local_id = LocalId::new(self_ident.clone());
+                    context
+                        .binding_frames
+                        .last_mut()?
+                        .add_binding(Binding::new(self_local_id.clone()));
+                    context.locals.insert(self_local_id.clone(), type_.clone());
+                    arg_locals.push(create_self_local(
+                        context.definitions,
+                        self_ident,
+                        self_local_id,
+                        type_.clone(),
+                        receiver.span().into_owned(),
+                    ));
+                }
+                syn::FnArg::Typed(pat_type) => {
+                    let local = Local {
+                        pattern: Pattern::new((*pat_type.pat).clone(), context)?,
+                        type_ascription: Some(type_.clone()),
+                        init_value: Some(LocalInitValue::Argument(pos)),
+                        diverge: None,
+                        span: pat_type.span().into_owned(),
+                    };
+                    arg_locals.push(local);
+                }
+            }
+        }
+    }
+
+    // The body was built by scope initialization, with the scope of every construct inside
+    // it already attached.
+    Ok(match &input.body {
+        ScopedBody::Fn(body) => {
+            let mut block = Block::new(body, context)?;
+            block.statements = arg_locals
+                .into_iter()
+                .map(Box::new)
+                .map(Statement::Local)
+                .chain(block.statements)
+                .collect();
+            block.into()
+        }
+        ScopedBody::Const(body) => Expression::new(body, context)?.into(),
+    })
 }
 
 fn resolve_locals_and_block(

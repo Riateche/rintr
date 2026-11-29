@@ -653,7 +653,7 @@ fn or_pattern_alternatives_must_have_one_type() {
         }
         "#,
         @r#"
-    Error: type mismatch: expected `i32`, provided `bool`
+    Error: type mismatch: expected `{integer}`, provided `bool`
        ╭─[ main.rs:4:13 ]
        │
      4 │         1 | true => println!("{}", 10),
@@ -677,15 +677,15 @@ fn const_pattern_type_mismatch() {
             }
         }
         "#,
-        @"
-    Error: type mismatch: expected `u32`, provided `u64`
-       ╭─[ main.rs:3:13 ]
+        @r#"
+    Error: type mismatch: expected `u64`, provided `u32`
+       ╭─[ main.rs:5:9 ]
        │
-     3 │     let x = 1_u64;
-       │             ──┬──
-       │               ╰──── type mismatch
+     5 │         A => println!("{}", 10),
+       │         ┬
+       │         ╰── type mismatch
     ───╯
-    "
+    "#
     );
 }
 

@@ -55,7 +55,6 @@ fn struct_initializer_unknown_field() {
         }
         fn main() {
             let car = Car { speed: 1, price: 2_u64, wheels: 5 };
-            println!("{}", car);
         }
         "#,
         @"
@@ -80,7 +79,6 @@ fn struct_initializer_missing_field() {
         }
         fn main() {
             let car = Car { speed: 1 };
-            println!("{}", car);
         }
         "#,
         @"
@@ -105,7 +103,6 @@ fn struct_initializer_unexpected_number_field() {
         }
         fn main() {
             let car = Car { speed: 1, 1: 2_u64 };
-            println!("{}", car);
         }
         "#,
         @"
@@ -130,7 +127,6 @@ fn struct_initializer_type_mismatch() {
         }
         fn main() {
             let car = Car { speed: 1, price: true };
-            println!("{}", car);
         }
         "#,
         @"
