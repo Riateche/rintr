@@ -1,0 +1,471 @@
+use {
+    crate::{
+        Error, ErrorId, ErrorLevel, Result, ScopePath,
+        definitions::{ParamMapping, ParameterValue, Parameters},
+        error::ErrorDetail,
+        infer::{
+            FulfillmentContext, FulfillmentError, FulfillmentErrorKind, InferTable, Obligation,
+            ObligationCause, PackagesOracle, Predicate, SelectionContext, UnifyError, VarOrigin,
+            mentions_params,
+        },
+        packages::Definitions,
+        type_::Type,
+        type_check::{
+            BindingFrames, LocalId,
+            check::coerce::CoerceMany,
+            context::{AnalysisContext, BreakTarget, Closure, MAX_STRENGTH},
+            label::Label,
+            resolver::AnalysisInput,
+        },
+    },
+    indexmap::IndexMap,
+    proc_macro2::Span,
+    std::mem,
+};
+
+/// The bounds that hold where a body is do not always say what an associated type of a
+/// generic parameter is, though the code is valid: the binding of a trait alias such as
+/// `Thin = Pointee<Metadata = ()>` is not among them. The fixpoint loop takes an associated
+/// type it knows nothing about to be equal to anything. Until the bounds are complete, a
+/// body in which such a type turns out to differ from another type is left to the loop.
+const UNDERDETERMINED_ASSOCIATED_TYPE: &str =
+    "an associated type of a generic parameter that the bounds in scope do not determine";
+
+/// A loop or a labeled block that a `break` in the code being checked can leave.
+pub struct BreakScope {
+    pub label: Option<Label>,
+    /// What the values of the `break`s that leave this construct are coerced to. `None`
+    /// for a `while` or `for` loop, which a `break` cannot hand a value to.
+    ///
+    /// It is taken out of here for as long as a `break` is adding its value to it.
+    pub coercion: Option<CoerceMany>,
+    /// Whether this is a labeled block rather than a loop. A `break` with no label
+    /// cannot leave a labeled block.
+    pub is_labeled_block: bool,
+    /// Whether a `break` that leaves this construct was seen.
+    pub may_break: bool,
+}
+
+/// A cast whose types are checked once the whole body has been checked.
+pub struct DeferredCast {
+    /// The type of the expression that is cast.
+    pub source: Type,
+    pub destination: Type,
+}
+
+/// What the helpers of the fixpoint loop need to be handed in an [`AnalysisContext`]. The
+/// checker has no use for any of it, and it goes away with the loop.
+pub(super) struct LegacyState {
+    pub binding_frames: BindingFrames,
+    pub break_targets: Vec<BreakTarget>,
+    pub current_type_substitutions: ParamMapping,
+    pub new_type_substitutions: ParamMapping,
+    pub details: Vec<ErrorDetail>,
+    pub closures: IndexMap<ScopePath, Closure>,
+    pub generated_scopes: u32,
+    pub had_progress: bool,
+}
+
+impl LegacyState {
+    pub fn new() -> Self {
+        Self {
+            binding_frames: BindingFrames::new(),
+            break_targets: Vec::new(),
+            current_type_substitutions: ParamMapping::new(),
+            new_type_substitutions: ParamMapping::new(),
+            details: Vec::new(),
+            closures: IndexMap::new(),
+            generated_scopes: 0,
+            had_progress: false,
+        }
+    }
+}
+
+/// The state of checking one body.
+pub struct Checker<'a> {
+    pub definitions: Definitions<'a>,
+    pub input: &'a AnalysisInput,
+    /// The generic parameters that are fixed while this body is checked: its own and the
+    /// ones of the trait or `impl` around it.
+    pub all_params: &'a Parameters,
+    pub oracle: PackagesOracle<'a>,
+    pub table: InferTable,
+    pub fulfillment: FulfillmentContext,
+    pub locals: IndexMap<LocalId, Type>,
+    /// The scope of the code being checked.
+    pub scope_path: ScopePath,
+    /// Whether the code being checked is only reached after an expression that never
+    /// produces a value: what follows a `return`, or a call to a function returning `!`.
+    pub diverges: bool,
+    /// The type a `return` has to produce. `None` in a const, which cannot return.
+    pub return_type: Option<Type>,
+    /// The loops and labeled blocks around the code being checked, innermost last.
+    pub break_targets: Vec<BreakScope>,
+    pub deferred_casts: Vec<DeferredCast>,
+    /// Set when the body turned out to contain something this checker does not handle
+    /// yet. Once it is set, the errors that follow mean nothing.
+    not_migrated: Option<&'static str>,
+    errors: Vec<Error>,
+    pub(super) legacy: LegacyState,
+}
+
+impl<'a> Checker<'a> {
+    pub(super) fn new(
+        definitions: Definitions<'a>,
+        input: &'a AnalysisInput,
+        all_params: &'a Parameters,
+        table: InferTable,
+        locals: IndexMap<LocalId, Type>,
+        legacy: LegacyState,
+    ) -> Self {
+        Self {
+            definitions,
+            input,
+            all_params,
+            oracle: PackagesOracle::new(definitions, &input.knowns, ErrorLevel::Detailed),
+            table,
+            fulfillment: FulfillmentContext::new(),
+            locals,
+            scope_path: input.scope_path.clone(),
+            diverges: false,
+            return_type: None,
+            break_targets: Vec::new(),
+            deferred_casts: Vec::new(),
+            not_migrated: None,
+            errors: Vec::new(),
+            legacy,
+        }
+    }
+
+    pub const ERROR_LEVEL: ErrorLevel = ErrorLevel::Detailed;
+
+    /// Give up on the body: it contains `construct`, which this checker does not handle
+    /// yet. The error this returns only serves to leave the checker, and is never shown.
+    pub fn not_migrated<T>(&mut self, construct: &'static str) -> Result<T> {
+        self.not_migrated.get_or_insert(construct);
+        Err(Error::new_spanless(
+            ErrorId::Internal,
+            format!("the new type checker does not support {construct} yet"),
+            ErrorLevel::Minimal,
+        ))
+    }
+
+    /// The construct that made the checker give up, if it did.
+    pub fn gave_up_on(&self) -> Option<&'static str> {
+        self.not_migrated
+    }
+
+    /// Record an error in the body and go on checking.
+    pub fn report(&mut self, error: Error) {
+        self.errors.push(error);
+    }
+
+    pub fn has_errors(&self) -> bool {
+        !self.errors.is_empty()
+    }
+
+    pub(super) fn take_errors(&mut self) -> Vec<Error> {
+        mem::take(&mut self.errors)
+    }
+
+    /// Run `f` with `scope` as the scope of the code being checked.
+    pub fn in_scope<R>(&mut self, scope: &ScopePath, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = mem::replace(&mut self.scope_path, scope.clone());
+        let result = f(self);
+        self.scope_path = outer;
+        result
+    }
+
+    /// An [`AnalysisContext`] for a helper of the fixpoint loop that is still in use.
+    ///
+    /// It is set up as the last round of the loop is, the one in which nothing waits for a
+    /// later round any more.
+    pub fn legacy(&mut self) -> AnalysisContext<'_> {
+        AnalysisContext {
+            definitions: self.definitions,
+            syn_repr: &self.input.syn_repr,
+            type_: &self.input.type_,
+            all_params: self.all_params,
+            knowns: &self.input.knowns,
+            binding_frames: &mut self.legacy.binding_frames,
+            closure_return_type: None,
+            break_targets: &mut self.legacy.break_targets,
+            break_target_min_index: 0,
+            strength: MAX_STRENGTH,
+            had_progress: &mut self.legacy.had_progress,
+            defer_numeric_fallback: false,
+            unknown_factory: self.table.factory(),
+            current_type_substitutions: &mut self.legacy.current_type_substitutions,
+            new_type_substitutions: &mut self.legacy.new_type_substitutions,
+            details: &mut self.legacy.details,
+            locals: &mut self.locals,
+            closures: &mut self.legacy.closures,
+            pop_frame_on_drop: false,
+            pop_break_target_on_drop: false,
+            ensure_full_resolution: false,
+            error_level: Self::ERROR_LEVEL,
+            scope_path: self.scope_path.clone(),
+            generated_scopes: &mut self.legacy.generated_scopes,
+        }
+    }
+
+    /// A new variable for the type of the expression at `span`.
+    pub fn fresh_type(&mut self, span: &Span) -> Type {
+        self.table
+            .fresh_type(VarOrigin::Expression { span: span.clone() })
+    }
+
+    /// Take a type that was built outside the checker into it: the variables in it that
+    /// the table has not seen get `origin`, and every associated type is replaced by a
+    /// variable that an obligation will resolve.
+    pub fn import(&mut self, type_: &Type, origin: &VarOrigin, span: &Span) -> Type {
+        self.table.adopt(type_, origin);
+        self.normalize(type_, span)
+    }
+
+    /// `type_` with every associated type in it replaced by a variable, and the
+    /// obligations that say what those variables are registered.
+    pub fn normalize(&mut self, type_: &Type, span: &Span) -> Type {
+        let cause = ObligationCause::Expression { span: span.clone() };
+        let normalized = self.table.normalize(type_, &cause, 0);
+        self.fulfillment.register_all(normalized.obligations);
+        normalized.value
+    }
+
+    /// Require `predicate` to hold. The associated types in it are normalized first.
+    pub fn register_predicate(&mut self, predicate: &Predicate, cause: ObligationCause) {
+        let normalized = self.table.normalize_predicate(predicate, &cause, 0);
+        self.fulfillment.register_all(normalized.obligations);
+        self.fulfillment
+            .register(Obligation::new(normalized.value, cause, 0));
+    }
+
+    /// Record where the variables standing for the generic arguments of `item` come
+    /// from. `item` is how an error message names the item: "function `f`".
+    pub fn adopt_generic_arguments(&mut self, params: &Parameters, item: &str, use_span: &Span) {
+        for (param, value) in params.pairs() {
+            let origin = VarOrigin::GenericParam {
+                param: param.ident().clone(),
+                item: item.to_owned(),
+                use_span: use_span.clone(),
+            };
+            match value {
+                ParameterValue::Type(type_) => self.table.adopt(type_, &origin),
+                ParameterValue::Const(value) => self.table.adopt_const(value, &origin),
+            }
+        }
+    }
+
+    /// Decide every pending obligation that can be decided now, which can resolve
+    /// variables. The obligations found not to hold are reported.
+    pub fn process_obligations(&mut self) -> Result<()> {
+        let mut selection = SelectionContext::new(&mut self.table, &self.oracle);
+        let errors = self.fulfillment.process(&mut selection)?;
+        for error in errors {
+            // Whether a bound on a generic parameter of this body holds is decided where
+            // the parameter is given a value, as it was before this checker.
+            let predicate = self.table.resolve_predicate(&error.obligation.predicate);
+            let trait_predicate = match &predicate {
+                Predicate::Trait(predicate) => predicate.clone(),
+                Predicate::Projection(predicate) => predicate.trait_predicate(),
+            };
+            if mentions_params(&trait_predicate) {
+                match error.kind {
+                    FulfillmentErrorKind::Unsatisfied => continue,
+                    FulfillmentErrorKind::Mismatch(_) => {
+                        return self.not_migrated(UNDERDETERMINED_ASSOCIATED_TYPE);
+                    }
+                    FulfillmentErrorKind::Overflow => {}
+                }
+            }
+            let error = self.fulfillment_error(&error);
+            self.report(error);
+        }
+        Ok(())
+    }
+
+    /// `type_` as far as it is known, after giving the pending obligations a chance to
+    /// say more about it. Only the outermost layer is looked at.
+    pub fn resolve_if_possible(&mut self, type_: &Type) -> Result<Type> {
+        let resolved = self.table.shallow_resolve(type_);
+        if !resolved.is_unknown() {
+            return Ok(resolved);
+        }
+        self.process_obligations()?;
+        Ok(self.table.shallow_resolve(type_))
+    }
+
+    /// The outermost layer of `type_`, which has to be known for what `needed_by` names
+    /// -- "a field access", "a call" -- to be checked. It is an error if it is not.
+    pub fn structurally_resolve(
+        &mut self,
+        type_: &Type,
+        span: &Span,
+        needed_by: &str,
+    ) -> Result<Type> {
+        let resolved = self.resolve_if_possible(type_)?;
+        if !resolved.is_unknown() {
+            return Ok(resolved);
+        }
+        let mut error = Error::new(
+            ErrorId::CannotInferType,
+            span,
+            format!("type annotations needed: the type must be known for {needed_by}"),
+            "cannot infer type",
+            Self::ERROR_LEVEL,
+        );
+        let origin = self
+            .table
+            .fully_resolve(&resolved)
+            .err()
+            .and_then(|unresolved| {
+                let origin = self.table.origin(unresolved.var)?;
+                Some((origin.span()?, origin.description()))
+            });
+        if let Some((origin_span, description)) = origin {
+            if origin_span.byte_range() != span.byte_range() {
+                error = error.with_detail(&origin_span, format!("{description} is not known"));
+            }
+        }
+        Err(error)
+    }
+
+    /// Make `expected` and `found` the same type. Returns whether that was possible; the
+    /// table is left as it was when it was not.
+    pub fn try_unify(&mut self, expected: &Type, found: &Type) -> bool {
+        let snapshot = self.table.snapshot();
+        if self.table.unify(expected, found).is_ok() {
+            self.table.commit(snapshot);
+            true
+        } else {
+            self.table.rollback_to(snapshot);
+            false
+        }
+    }
+
+    /// Make `expected` and `found` the same type, or fail with a mismatch reported at
+    /// `span`, which is where `found` comes from.
+    pub fn unify(&mut self, expected: &Type, found: &Type, span: &Span) -> Result<()> {
+        if self.try_unify(expected, found) {
+            return Ok(());
+        }
+        Err(self.mismatch(expected, found, span))
+    }
+
+    /// The error for `found`, the type of what is at `span`, not being `expected`.
+    pub fn mismatch(&mut self, expected: &Type, found: &Type, span: &Span) -> Error {
+        let expected = self.table.resolve(expected);
+        let found = self.table.resolve(found);
+        let has_associated_type =
+            |type_: &Type| type_.all_inner_types().any(Type::is_associated_type);
+        if has_associated_type(&expected) || has_associated_type(&found) {
+            if let Err(error) = self.not_migrated::<()>(UNDERDETERMINED_ASSOCIATED_TYPE) {
+                return error;
+            }
+        }
+        Error::new(
+            ErrorId::TypeMismatch,
+            span,
+            format!(
+                "type mismatch: expected `{}`, provided `{}`",
+                display_type(&expected),
+                display_type(&found)
+            ),
+            "type mismatch",
+            Self::ERROR_LEVEL,
+        )
+    }
+
+    fn fulfillment_error(&self, error: &FulfillmentError) -> Error {
+        let cause = &error.obligation.cause;
+        let predicate = self.table.resolve_predicate(&error.obligation.predicate);
+        let trait_predicate = match &predicate {
+            Predicate::Trait(predicate) => predicate.clone(),
+            Predicate::Projection(predicate) => predicate.trait_predicate(),
+        };
+        let mut output = match &error.kind {
+            FulfillmentErrorKind::Unsatisfied => Error::new(
+                ErrorId::TraitBoundNotSatisfied,
+                cause.span(),
+                format!(
+                    "the trait bound `{}` is not satisfied",
+                    display(&trait_predicate)
+                ),
+                "trait bound not satisfied",
+                Self::ERROR_LEVEL,
+            ),
+            FulfillmentErrorKind::Mismatch(mismatch) => {
+                let label = match &**mismatch {
+                    UnifyError::Mismatch { expected, found } => format!(
+                        "expected `{}`, found `{}`",
+                        display_type(expected),
+                        display_type(found)
+                    ),
+                    _ => "associated type mismatch".to_owned(),
+                };
+                Error::new(
+                    ErrorId::TraitBoundNotSatisfied,
+                    cause.span(),
+                    format!("type mismatch resolving `{}`", display(&predicate)),
+                    label,
+                    Self::ERROR_LEVEL,
+                )
+            }
+            FulfillmentErrorKind::Overflow => Error::new(
+                ErrorId::TraitBoundNotSatisfied,
+                cause.span(),
+                format!(
+                    "overflow evaluating the requirement `{}`",
+                    display(&predicate)
+                ),
+                "trait bound not satisfied",
+                Self::ERROR_LEVEL,
+            ),
+        };
+        for bound_span in cause.bound_spans() {
+            output = output.with_detail(bound_span, "required by this bound");
+        }
+        output
+    }
+}
+
+/// `type_` as an error message shows it: what is not known is written `_`, and the type of
+/// an unsuffixed literal that nothing has settled is `{integer}` or `{float}`.
+pub fn display_type(type_: &Type) -> String {
+    display(type_)
+}
+
+/// [`display_type`] for anything that is written with types in it.
+pub fn display(value: &impl std::fmt::Display) -> String {
+    let text = value.to_string();
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    // An inference variable is written `_unknown12_`, `_integer_` or `_float_`.
+    while let Some(start) = rest.find('_') {
+        let (before, candidate) = rest.split_at(start);
+        output.push_str(before);
+        let replacement = [("_integer_", "{integer}"), ("_float_", "{float}")]
+            .into_iter()
+            .find(|(pattern, _)| candidate.starts_with(pattern))
+            .map(|(pattern, replacement)| (pattern.len(), replacement))
+            .or_else(|| {
+                let digits = candidate.strip_prefix("_unknown")?;
+                let count = digits.chars().take_while(char::is_ascii_digit).count();
+                digits[count..]
+                    .starts_with('_')
+                    .then_some(("_unknown".len() + count + 1, "_"))
+            });
+        match replacement {
+            Some((length, replacement)) => {
+                output.push_str(replacement);
+                rest = &candidate[length..];
+            }
+            None => {
+                output.push('_');
+                rest = &candidate[1..];
+            }
+        }
+    }
+    output.push_str(rest);
+    output
+}

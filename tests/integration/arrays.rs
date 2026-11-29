@@ -337,7 +337,7 @@ fn length_mismatch() {
         r#"
         fn main() {
             let a: [u32; 4] = [1, 2, 3];
-            println!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         @"
@@ -358,7 +358,7 @@ fn mixed_element_types() {
         r#"
         fn main() {
             let a = [1u32, 2u64];
-            println!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         @"
@@ -384,12 +384,12 @@ fn empty_array_without_annotation() {
         }
         "#,
         @"
-    Error: cannot fully infer type `[_; 0]`
-       ╭─[ main.rs:2:9 ]
+    Error: type annotations needed: cannot infer the type of this expression
+       ╭─[ main.rs:2:13 ]
        │
      2 │     let a = [];
-       │         ┬
-       │         ╰── unknown type
+       │             ─┬
+       │              ╰── cannot infer type
     ───╯
     "
     );
@@ -428,12 +428,12 @@ fn repeated_value_must_be_copy() {
         }
         "#,
         @"
-    Error: the trait bound `crate::S: Copy` is not satisfied
+    Error: the trait bound `crate::S: core::marker::Copy` is not satisfied
        ╭─[ main.rs:4:14 ]
        │
      4 │     let a = [S(1); 3];
        │              ──┬─
-       │                ╰─── repeated value must be `Copy`
+       │                ╰─── trait bound not satisfied
     ───╯
     "
     );

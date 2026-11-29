@@ -1,4 +1,5 @@
 mod binding_mode;
+mod check;
 mod const_;
 mod ident;
 mod literal;

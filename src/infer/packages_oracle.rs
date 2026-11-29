@@ -201,6 +201,19 @@ impl<'a> PackagesOracle<'a> {
     }
 }
 
+impl PackagesOracle<'_> {
+    /// Whether `type_: Sized` is among the bounds that hold by assumption.
+    fn is_assumed_sized(&self, type_: &Type) -> bool {
+        self.env.iter().any(|predicate| match predicate {
+            Predicate::Trait(predicate) => {
+                &predicate.self_type == type_
+                    && predicate.trait_.trait_().trait_path() == &WELL_KNOWN.traits.sized
+            }
+            Predicate::Projection(_) => false,
+        })
+    }
+}
+
 impl Oracle for PackagesOracle<'_> {
     fn env(&self) -> &[Predicate] {
         &self.env
@@ -230,6 +243,16 @@ impl Oracle for PackagesOracle<'_> {
             return Ok(holds());
         }
         if trait_path == &traits.destruct {
+            return Ok(holds());
+        }
+        // Every type is `Pointee`, and the compiler knows the metadata of each. Here that
+        // knowledge is written as impls, one of them for every `Sized` type. A generic
+        // parameter that is not known to be `Sized` is still `Pointee`, but which metadata
+        // it has depends on what it is instantiated with, so nothing is said about it.
+        if trait_path == &traits.pointee
+            && matches!(self_type, Type::Parameter(_) | Type::AssociatedType(_))
+            && !self.is_assumed_sized(self_type)
+        {
             return Ok(holds());
         }
         // Only a function pointer is `FnPtr`. Deciding this here is what keeps `core`'s

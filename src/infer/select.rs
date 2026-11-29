@@ -136,6 +136,17 @@ impl InferTable {
     }
 }
 
+/// Whether `predicate` is about a type that depends on a generic parameter of the code
+/// being checked.
+pub fn mentions_params(predicate: &TraitPredicate) -> bool {
+    predicate.self_type.has_params()
+        || predicate
+            .trait_
+            .params()
+            .iter()
+            .any(|value| value.has_params())
+}
+
 #[derive(Debug, Clone)]
 enum Candidate {
     Env(usize),
@@ -193,6 +204,18 @@ impl<'a> SelectionContext<'a> {
         cause: &ObligationCause,
         depth: usize,
     ) -> Result<Selection> {
+        self.select_from(goal, cause, depth, true)
+    }
+
+    /// [`Self::select`], leaving out what holds by assumption unless `with_assumptions`
+    /// is set.
+    fn select_from(
+        &mut self,
+        goal: &TraitPredicate,
+        cause: &ObligationCause,
+        depth: usize,
+        with_assumptions: bool,
+    ) -> Result<Selection> {
         let goal = self.table.resolve_trait_predicate(goal);
         // Anything can still be said about a type that is not known at all. A numeric
         // variable is different: there are only so many types it can be.
@@ -216,9 +239,11 @@ impl<'a> SelectionContext<'a> {
                 Predicate::Projection(_) => None,
             })
             .collect();
-        let selection = self.choose(&goal, assumed, cause, depth)?;
-        if !matches!(selection, Selection::None) {
-            return Ok(selection);
+        if with_assumptions {
+            let selection = self.choose(&goal, assumed, cause, depth)?;
+            if !matches!(selection, Selection::None) {
+                return Ok(selection);
+            }
         }
 
         match self.oracle.builtin(&goal)? {
@@ -433,14 +458,45 @@ impl<'a> SelectionContext<'a> {
             trait_: projection.trait_().clone(),
         };
         let confirmation = match self.select(&trait_goal, cause, depth)? {
-            Selection::None => return Ok(Projected::NotImplemented),
+            Selection::None => {
+                // Whether a bound on a generic parameter holds is not decided where the
+                // parameter is declared but where it is given a value: a generic body may
+                // use `<T as Tr>::A` without `T: Tr` being among its bounds. Until then the
+                // associated type is a type of its own.
+                if mentions_params(&trait_goal) {
+                    return match self.table.unify(&goal.value, &Type::from(projection)) {
+                        Ok(()) => Ok(Projected::Done(Vec::new())),
+                        Err(error) => Ok(Projected::Mismatch(error)),
+                    };
+                }
+                return Ok(Projected::NotImplemented);
+            }
             Selection::Ambiguous => return Ok(Projected::Ambiguous),
             Selection::One(confirmation) => confirmation,
         };
-        let mut nested = confirmation.nested;
-        let defined = match &confirmation.source {
-            CandidateSource::Env { .. } => self.assumed_value(&projection),
-            CandidateSource::Builtin(impl_) => impl_
+        let Confirmation { source, mut nested } = confirmation;
+        // An assumed equality says what the associated type is whatever makes the trait
+        // hold.
+        let assumed = self.assumed_value(&projection);
+        let source = match (&assumed, source) {
+            // The trait is assumed to hold and nothing is assumed about the associated
+            // type. An `impl` that applies as well defines it all the same: what makes
+            // `[T; N]: Index<I>` hold inside the `impl` of that very trait is the `impl`.
+            (None, CandidateSource::Env { .. }) => {
+                match self.select_from(&trait_goal, cause, depth, false)? {
+                    Selection::One(beyond) => {
+                        nested.extend(beyond.nested);
+                        Some(beyond.source)
+                    }
+                    Selection::None | Selection::Ambiguous => None,
+                }
+            }
+            (None, source) => Some(source),
+            (Some(_), _) => None,
+        };
+        let defined = match &source {
+            None | Some(CandidateSource::Env { .. }) => assumed,
+            Some(CandidateSource::Builtin(impl_)) => impl_
                 .bindings
                 .iter()
                 .find(|(ident, _)| ident == projection.ident())
@@ -451,7 +507,7 @@ impl<'a> SelectionContext<'a> {
                 }),
             // With `impl`s that specialize one another, the first one is asked. An
             // associated type that a more specific `impl` redefines would be missed here.
-            CandidateSource::Impl { header, args, .. } => {
+            Some(CandidateSource::Impl { header, args, .. }) => {
                 match self
                     .oracle
                     .impl_associated_type(header.id, projection.ident())?

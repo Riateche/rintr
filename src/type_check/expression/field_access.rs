@@ -225,7 +225,7 @@ impl FieldAccessExpression {
 }
 
 /// What looking for a field on one type found.
-enum FieldLookup {
+pub enum FieldLookup {
     Found((FieldAccessKind, Type)),
     /// The field exists, but `scope` may not name it.
     Private,
@@ -233,7 +233,7 @@ enum FieldLookup {
 }
 
 /// The kind and type of `member` on `type_`, as seen from `scope`.
-fn field_of(
+pub fn field_of(
     context: Definitions<'_>,
     knowns: &Knowns,
     error_level: ErrorLevel,

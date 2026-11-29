@@ -160,6 +160,7 @@ pub struct WellKnownTraits {
     pub sized: TraitPath,
     pub meta_sized: TraitPath,
     pub pointee_sized: TraitPath,
+    pub pointee: TraitPath,
     pub try_: TraitPath,
     pub from_residual: TraitPath,
 }
@@ -222,6 +223,7 @@ impl WellKnownTraits {
             sized: trait_("core::marker::Sized"),
             meta_sized: trait_("core::marker::MetaSized"),
             pointee_sized: trait_("core::marker::PointeeSized"),
+            pointee: trait_("core::ptr::metadata::Pointee"),
             try_: trait_("core::ops::try_trait::Try"),
             from_residual: trait_("core::ops::try_trait::FromResidual"),
         }
@@ -264,6 +266,7 @@ impl WellKnownTraits {
             ("partial_ord", &self.partial_ord),
             ("meta_sized", &self.meta_sized),
             ("pointee_sized", &self.pointee_sized),
+            ("pointee", &self.pointee),
             ("range_bounds", &self.range_bounds),
             ("rem", &self.rem),
             ("rem_assign", &self.rem_assign),

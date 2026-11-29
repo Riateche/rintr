@@ -244,7 +244,7 @@ impl CastExpression {
     /// not `r` itself. A `&mut` is not `Copy`, so casting it directly would
     /// move it and leave `r` unusable afterwards. The same goes for the coercions that are
     /// rewritten into casts -- `&mut T` to `*const T`, `*mut T` or `&T`.
-    fn reborrow_mutable_operand(&mut self, context: &mut AnalysisContext<'_>) {
+    pub fn reborrow_mutable_operand(&mut self, context: &mut AnalysisContext<'_>) {
         if !matches!(self.destination_type, Type::Pointer(_) | Type::Ref(_)) {
             return;
         }
@@ -288,7 +288,7 @@ impl CastExpression {
     /// stays an unknown integer until the fallback settles it on `i32`. A generic parameter
     /// counts as settled -- `*const T as usize` is the same cast whatever `T` turns out to
     /// be, and the body is analysed once for all instantiations.
-    fn resolve_action(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
+    pub fn resolve_action(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
         if self.action.is_some()
             || !is_settled(&self.base.type_)
             || !is_settled(&self.destination_type)

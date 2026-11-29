@@ -748,7 +748,7 @@ fn while_condition_type_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected `bool`, provided `i32`
+    Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:2:11 ]
        │
      2 │     while 1 {
@@ -879,12 +879,12 @@ fn loop_break_values_must_agree() {
         }
         "#,
         @"
-    Error: type mismatch: expected `u64`, provided `u32`
-       ╭─[ main.rs:4:19 ]
+    Error: type mismatch: expected `u32`, provided `u64`
+       ╭─[ main.rs:6:15 ]
        │
-     4 │             break 1u32;
-       │                   ──┬─
-       │                     ╰─── type mismatch
+     6 │         break 2u64;
+       │               ──┬─
+       │                 ╰─── type mismatch
     ───╯
     "
     );
@@ -1055,12 +1055,12 @@ fn labeled_block_break_values_must_agree() {
         }
         "#,
         @"
-    Error: type mismatch: expected `u64`, provided `u32`
-       ╭─[ main.rs:4:22 ]
+    Error: type mismatch: expected `u32`, provided `u64`
+       ╭─[ main.rs:6:18 ]
        │
-     4 │             break 'a 1u32;
-       │                      ──┬─
-       │                        ╰─── type mismatch
+     6 │         break 'a 2u64;
+       │                  ──┬─
+       │                    ╰─── type mismatch
     ───╯
     "
     );

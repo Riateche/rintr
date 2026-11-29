@@ -85,12 +85,12 @@ fn generic_fn_two_same_args_type_mismatch() {
         }
         "#,
         @r#"
-    Error: type mismatch: expected `bool`, provided `i32`
-        ╭─[ main.rs:10:30 ]
+    Error: type mismatch: expected `{integer}`, provided `bool`
+        ╭─[ main.rs:10:33 ]
         │
      10 │     println!("{}", equalness(1, true));
-        │                              ┬
-        │                              ╰── type mismatch
+        │                                 ──┬─
+        │                                   ╰─── type mismatch
     ────╯
     "#
     );
@@ -107,25 +107,24 @@ fn generic_fn_cannot_infer_type() {
         }
         "#,
         @"
-    Error: cannot infer type parameter `T` of this associated function
+    Error: type annotations needed: cannot infer generic parameter `T` of function `x`
        ╭─[ main.rs:4:5 ]
        │
      4 │     x();
        │     ┬
-       │     ╰── unknown type
+       │     ╰── cannot infer type
        │
        ├─[ main.rs:4:5 ]
        │
      1 │ fn x<T>() {}
        │      ┬
-       │      ╰── type parameter defined here
+       │      ╰── generic parameter defined here
     ───╯
     "
     );
 }
 
 #[test]
-#[ignore = "requires smarter inference"]
 fn generic_fn_infer_from_return_type() {
     assert_output(
         r#"
@@ -163,17 +162,13 @@ fn generic_fn_unsatisfied_bound() {
        │
      4 │     x(S);
        │     ┬
-       │     ╰── unsatisfied trait bound
+       │     ╰── trait bound not satisfied
        │
        ├─[ main.rs:4:5 ]
        │
      1 │ fn x<T: Clone>(value: T) {}
        │         ──┬──
-       │           ╰──── trait bound introduced here
-       │
-     4 │     x(S);
-       │     ┬
-       │     ╰── trait `core::clone::Clone` is not implemented for struct `crate::S`
+       │           ╰──── required by this bound
     ───╯
     "
     );
@@ -195,17 +190,13 @@ fn generic_fn_unsatisfied_bound_in_where() {
        │
      4 │     x(S);
        │     ┬
-       │     ╰── unsatisfied trait bound
+       │     ╰── trait bound not satisfied
        │
        ├─[ main.rs:4:5 ]
        │
      1 │ fn x<T>(value: T) where T: Clone {}
        │                            ──┬──
-       │                              ╰──── trait bound introduced here
-       │
-     4 │     x(S);
-       │     ┬
-       │     ╰── trait `core::clone::Clone` is not implemented for struct `crate::S`
+       │                              ╰──── required by this bound
     ───╯
     "
     );
@@ -950,7 +941,7 @@ fn struct_default_generic_param_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected `crate::S<f64>`, provided `crate::S<u32>`
+    Error: type mismatch: expected `crate::S<u32>`, provided `crate::S<{float}>`
         ╭─[ main.rs:10:16 ]
         │
      10 │     let x: S = S::new(1.5);
@@ -1006,14 +997,18 @@ fn struct_default_generic_param_cannot_infer_none() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `core::option::Option<_unknown1_>`
-       ╭─[ main.rs:4:26 ]
+    Error: type annotations needed: cannot infer generic parameter `T` of function `S`
+       ╭─[ main.rs:4:24 ]
        │
      4 │     println_old!("{}", S(None));
-       │                        ┬ ──┬─
-       │                        │   ╰─── unknown type
-       │                        │
-       │                        ╰─────── cannot fully infer type `fn(core::option::Option<_unknown1_>) -> crate::S<_unknown1_>`
+       │                        ┬
+       │                        ╰── cannot infer type
+       │
+       ├─[ main.rs:4:24 ]
+       │
+     1 │ struct S<T = u32>(Option<T>);
+       │          ┬
+       │          ╰── generic parameter defined here
     ───╯
     "#
     );
@@ -1036,12 +1031,18 @@ fn struct_default_generic_param_cannot_infer_new() {
         }
         "#,
         @r#"
-    Error: cannot fully infer type `fn() -> crate::S<_unknown3_>`
+    Error: type annotations needed: cannot infer generic parameter `T` of function `new`
         ╭─[ main.rs:10:24 ]
         │
      10 │     println_old!("{}", S::new());
         │                        ───┬──
-        │                           ╰──── unknown type
+        │                           ╰──── cannot infer type
+        │
+        ├─[ main.rs:10:24 ]
+        │
+      3 │ impl<T> S<T> {
+        │      ┬
+        │      ╰── generic parameter defined here
     ────╯
     "#
     );
@@ -1441,23 +1442,13 @@ fn generic_impl_conflicting_inference() {
         │
      12 │     g(S(1_u32));
         │     ┬
-        │     ╰── unsatisfied trait bound
+        │     ╰── trait bound not satisfied
         │
         ├─[ main.rs:12:5 ]
         │
       8 │ fn g<A: Tr<bool>>(a: A) {
         │         ────┬───
-        │             ╰───── trait bound introduced here
-        │
-     12 │     g(S(1_u32));
-        │     ┬
-        │     ╰── trait `crate::Tr<bool>` is not implemented for struct `crate::S<u32>`
-        │
-        ├─[ main.rs:12:5 ]
-        │
-      5 │ impl<T> Tr<T> for S<T> {
-        │ ──┬─
-        │   ╰─── this `impl` is not applicable (cannot infer generic params)
+        │             ╰───── required by this bound
     ────╯
     "
     );
@@ -2187,7 +2178,7 @@ fn associated_type_equality_bound_mismatch() {
         │
      16 │ fn show<C: Carrier<Item = u32>>(c: &C) -> u32 {
         │                    ──┬─
-        │                      ╰─── associated type bound introduced here
+        │                      ╰─── required by this bound
     ────╯
     "#
     );

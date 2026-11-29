@@ -34,7 +34,7 @@ fn expected_function() {
         }
         "#,
         @r#"
-    Error: expected function, found i32
+    Error: expected function, found {integer}
        ╭─[ main.rs:3:24 ]
        │
      3 │     println_old!("{}", foo(10));
@@ -197,18 +197,18 @@ fn generic_function_parameter_not_inferrable_from_call() {
         }
         "#,
         @"
-    Error: cannot infer type parameter `T` of this associated function
+    Error: type annotations needed: cannot infer generic parameter `T` of function `f`
        ╭─[ main.rs:3:5 ]
        │
      3 │     f();
        │     ┬
-       │     ╰── unknown type
+       │     ╰── cannot infer type
        │
        ├─[ main.rs:3:5 ]
        │
      1 │ fn f<T>() {}
        │      ┬
-       │      ╰── type parameter defined here
+       │      ╰── generic parameter defined here
     ───╯
     "
     );

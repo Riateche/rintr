@@ -55,10 +55,16 @@ impl TypeMap for Normalizer<'_> {
         // Innermost first: `<<I as IntoIterator>::IntoIter as Iterator>::Item` is an
         // associated type of whatever the inner one turns out to be.
         let projection = self.normalize_parts(projection);
+        let projection = self.table.resolve_projection(&projection);
+        if let Some(variable) = self.table.projection_variable(&projection) {
+            return variable;
+        }
         let value = self.table.fresh_type(VarOrigin::AssociatedType {
             projection: projection.to_string(),
             span: self.cause.span().clone(),
         });
+        self.table
+            .record_projection(projection.clone(), value.clone());
         self.obligations.push(Obligation::new(
             ProjectionPredicate {
                 projection,
@@ -206,13 +212,35 @@ mod tests {
         assert_eq!(normalized_predicate.projection, item);
         assert!(normalized_predicate.value.is_unknown());
         assert_eq!(normalized.obligations.len(), 1);
+        let variable = normalized_predicate.value.clone();
 
+        // The same associated type is the same variable wherever it shows up, and the
+        // obligation that says what it is was made the first time.
         let bound = implements(Type::from(item), &iterator, vec![]);
         let normalized = table.normalize_predicate(&bound, &cause(), 0);
         let Predicate::Trait(normalized_predicate) = &normalized.value else {
             panic!("{:?}", normalized.value);
         };
-        assert!(normalized_predicate.self_type.is_unknown());
-        assert_eq!(normalized.obligations.len(), 1);
+        assert_eq!(normalized_predicate.self_type, variable);
+        assert!(normalized.obligations.is_empty());
+    }
+
+    #[test]
+    fn a_variable_made_in_a_snapshot_is_not_reused() {
+        let iterator = trait_item("Iterator", &[]);
+        let item = Type::from(projection(
+            struct_type("S", vec![]),
+            &iterator,
+            vec![],
+            "Item",
+        ));
+        let mut table = InferTable::new();
+        let snapshot = table.snapshot();
+        let inside = table.normalize(&item, &cause(), 0);
+        table.rollback_to(snapshot);
+        let outside = table.normalize(&item, &cause(), 0);
+        assert_eq!(inside.obligations.len(), 1);
+        assert_eq!(outside.obligations.len(), 1);
+        assert_eq!(table.normalize(&item, &cause(), 0).value, outside.value);
     }
 }

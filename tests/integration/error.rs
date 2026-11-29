@@ -20,10 +20,9 @@ fn error_debug_display() {
         r#"
         fn main() {
             let a = true;
-            let r = if a {
+            if a {
                 1
-            };
-            println!("{}", r);
+            }
         }
         "#,
     )
@@ -33,7 +32,7 @@ fn error_debug_display() {
     let error_text = with_thread_local_config_for_test(|| error.to_string());
 
     assert_snapshot!(error_text, @"
-    Error: type mismatch: expected `()`, provided `i32`
+    Error: type mismatch: expected `()`, provided `{integer}`
        ╭─[ main.rs:4:9 ]
        │
      4 │         1

@@ -446,7 +446,7 @@ fn tuple_type_field_count_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected `(u32, u64)`, provided `(i32, i32, i32)`
+    Error: type mismatch: expected `(u32, u64)`, provided `({integer}, {integer}, {integer})`
        ╭─[ main.rs:2:25 ]
        │
      2 │     let t: (u32, u64) = (1, 2, 3);
@@ -467,14 +467,12 @@ fn tuple_type_field_type_mismatch() {
         }
         "#,
         @"
-    Error: type mismatch: expected `bool`, provided `i32`
+    Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:2:30 ]
        │
      2 │     let t: (u32, bool) = (1, 2);
-       │                          ───┬┬─
-       │                             │╰─── type mismatch
-       │                             │
-       │                             ╰──── expected type `bool` based on this
+       │                              ┬
+       │                              ╰── type mismatch
     ───╯
     "
     );

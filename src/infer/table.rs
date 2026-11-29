@@ -1,11 +1,12 @@
 use {
     crate::{
-        definitions::{ConstParameterValue, UnknownConstParamValue},
+        definitions::{ConstParameterValue, ParamMapping, UnknownConstParamValue},
         infer::VarOrigin,
-        type_::{NumericType, Type, UnknownType},
+        type_::{NumericType, Type, UnknownType, UnresolvedAssociatedType},
         type_check::UnknownFactory,
     },
     indexmap::IndexMap,
+    std::collections::HashMap,
 };
 
 /// Identifies an inference variable, whichever kind it is. Type variables and const
@@ -105,6 +106,10 @@ pub struct InferTable {
     /// In order of registration, which is what lets a rollback drop the variables created
     /// since the snapshot.
     vars: IndexMap<VarId, VarInfo>,
+    /// The variables that stand for associated types: `<T as Iterator>::Item` is the same
+    /// type wherever it is written, so it is the same variable too. Left alone while a
+    /// snapshot is open, because a variable made then does not outlive a rollback.
+    projections: HashMap<UnresolvedAssociatedType, Type>,
     /// What to revert on a rollback. Only recorded while a snapshot is open.
     undo_log: Vec<Update>,
     open_snapshots: usize,
@@ -121,6 +126,7 @@ impl InferTable {
         Self {
             factory: UnknownFactory::new(),
             vars: IndexMap::new(),
+            projections: HashMap::new(),
             undo_log: Vec::new(),
             open_snapshots: 0,
         }
@@ -179,6 +185,66 @@ impl InferTable {
                     .or_insert_with(|| VarInfo::new(VarKind::Const, origin.clone()));
             }
         }
+    }
+
+    /// The variable that already stands for the associated type `projection`, if one was
+    /// [recorded](Self::record_projection).
+    pub(super) fn projection_variable(
+        &self,
+        projection: &UnresolvedAssociatedType,
+    ) -> Option<Type> {
+        if self.open_snapshots > 0 {
+            return None;
+        }
+        self.projections.get(projection).cloned()
+    }
+
+    /// Remember that `variable` stands for the associated type `projection`.
+    pub(super) fn record_projection(
+        &mut self,
+        projection: UnresolvedAssociatedType,
+        variable: Type,
+    ) {
+        if self.open_snapshots == 0 {
+            self.projections.insert(projection, variable);
+        }
+    }
+
+    /// [`Self::adopt`] for a const value.
+    pub fn adopt_const(&mut self, value: &ConstParameterValue, origin: &VarOrigin) {
+        if let ConstParameterValue::Unknown(unknown) = value {
+            self.vars
+                .entry((*unknown).into())
+                .or_insert_with(|| VarInfo::new(VarKind::Const, origin.clone()));
+        }
+    }
+
+    /// What every resolved variable stands for, as a mapping that rewrites a type the way
+    /// [`Self::resolve`] does. This is how what was inferred is written into a tree that
+    /// mentions the variables. Variables nothing is known about are not in it.
+    pub fn resolution_mapping(&self) -> ParamMapping {
+        let mut mapping = ParamMapping::new();
+        for (var, info) in &self.vars {
+            match &info.binding {
+                Binding::Unbound => {}
+                Binding::Type(_) => {
+                    let unknown = UnknownType::new(var.0);
+                    let key = match info.kind {
+                        VarKind::Integer => Type::Numeric(NumericType::UnknownInteger(unknown)),
+                        VarKind::Float => Type::Numeric(NumericType::UnknownFloat(unknown)),
+                        VarKind::General | VarKind::Const => Type::Unknown(unknown),
+                    };
+                    let value = self.resolve(&key);
+                    mapping.insert_type_mapping(key, value);
+                }
+                Binding::Const(_) => {
+                    let key = ConstParameterValue::Unknown(UnknownConstParamValue::new(var.0));
+                    let value = self.shallow_resolve_const(&key);
+                    mapping.insert_const_mapping(key, value);
+                }
+            }
+        }
+        mapping
     }
 
     fn register(&mut self, var: VarId, kind: VarKind, origin: VarOrigin) {
@@ -289,6 +355,20 @@ impl InferTable {
         if self.open_snapshots > 0 {
             self.undo_log.push(Update::Bind(var));
         }
+    }
+
+    /// Resolve the unresolved type variable `var` to `type_`, with nothing to check: the
+    /// caller knows that the variable can be that type. This is for the types that
+    /// variables fall back to when nothing else decided them.
+    pub fn resolve_var(&mut self, var: VarId, type_: &Type) {
+        let Some(info) = self.vars.get(&var) else {
+            return;
+        };
+        if !matches!(info.binding, Binding::Unbound) {
+            return;
+        }
+        let kind = info.kind;
+        self.bind_type(var, kind, type_.clone());
     }
 
     /// Make the unbound type variable `from` stand for the unbound type variable `into`,

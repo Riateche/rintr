@@ -5,6 +5,7 @@ mod block;
 mod break_;
 mod call;
 mod cast;
+mod check;
 mod closure;
 mod condition;
 mod const_;
@@ -52,6 +53,8 @@ pub use self::{
     struct_or_variant::{FieldValue, StructOrVariantExpression},
     unary::UnaryExpression,
 };
+
+pub use self::deref::{mutable_reborrow, shared_reborrow, unsize_array_reference};
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
 // stay inside this module.
