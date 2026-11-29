@@ -35,6 +35,7 @@ mod error;
 mod execution;
 mod global_caches;
 mod import;
+mod infer;
 mod init_scopes;
 mod layout;
 mod macros;
