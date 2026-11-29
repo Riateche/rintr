@@ -12,6 +12,7 @@ use {
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{Memory, StackConfig},
         global_caches::{GlobalCaches, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
+        infer::TraitPredicate,
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         package::{Package, PackageCaches},
         package_config::PackageDependencyConfig,
@@ -1328,27 +1329,22 @@ impl Packages {
         Ok(candidates)
     }
 
-    fn search_trait_impls(
+    /// The packages an impl of the trait at `trait_path`, with the arguments `trait_args`,
+    /// can be in when it is an impl for `type_`.
+    fn packages_with_impls<'a>(
         &self,
-        ctx: Definitions<'_>,
-        type_: &Type,
-        trait_: TraitRequest<'_>,
-        knowns: &Knowns,
-        error_level: ErrorLevel,
-        mut error_details: Option<&mut Vec<ErrorDetail>>,
-    ) -> Result<Vec<ResolvedTraitImpl>> {
+        type_: &'a Type,
+        trait_path: &'a TraitPath,
+        trait_args: &'a [ParameterValue],
+    ) -> Vec<&'a PackageId> {
         let mut package_ids = vec![type_.owner_package()];
-        let trait_package_id = trait_.trait_path().parent_scope_path.package_id();
+        let trait_package_id = trait_path.parent_scope_path.package_id();
         if type_.owner_package() != trait_package_id {
             package_ids.push(trait_package_id);
         }
         // The orphan rule lets an impl live with any type it names, not only with the self
         // type or the trait: `impl From<Box<T>> for Pin<Box<T>>` is in `alloc`, while `Pin`
         // and `From` are both in `core`.
-        let trait_args = match trait_ {
-            TraitRequest::Instance(instance) | TraitRequest::Partial(instance) => instance.params(),
-            TraitRequest::Path(_) => &[],
-        };
         let named_types = type_.all_inner_types().chain(
             trait_args
                 .iter()
@@ -1364,6 +1360,68 @@ impl Packages {
                 package_ids.push(package_id);
             }
         }
+        package_ids
+    }
+
+    /// The impls of the trait of `goal` that the shape of its self type does not rule out,
+    /// for a self type and trait arguments that can contain inference variables.
+    ///
+    /// Whether one of them applies is not decided here: see
+    /// [`InferTable::match_impl`](crate::infer::InferTable::match_impl).
+    fn candidate_trait_impls(&self, goal: &TraitPredicate) -> Result<Vec<&TraitImpl>> {
+        let trait_path = goal.trait_.trait_().trait_path();
+        let key = TypeKey::of(&goal.self_type);
+        let mut impl_lists: Vec<&Vec<TraitImpl>> = Vec::new();
+        if goal.self_type.has_unknowns() || goal.trait_.has_unknowns() {
+            // What is not known can turn out to be a type of any package, and an unknown
+            // part of the self type can be under any key.
+            for package in self.0.values() {
+                for (impl_key, impls) in package.trait_impls() {
+                    if impl_key.may_unify(&key) {
+                        impl_lists.push(impls);
+                    }
+                }
+            }
+        } else {
+            let package_ids =
+                self.packages_with_impls(&goal.self_type, trait_path, goal.trait_.params());
+            let lookup_keys = key.lookup_keys();
+            for package_id in package_ids {
+                let package = self
+                    .0
+                    .get(package_id)
+                    .with_context(ErrorLevel::Detailed, || {
+                        format!("unknown package id: {package_id:?}")
+                    })?;
+                impl_lists.extend(
+                    lookup_keys
+                        .iter()
+                        .filter_map(|lookup_key| package.trait_impls().get(lookup_key)),
+                );
+            }
+        }
+        let candidates = impl_lists
+            .into_iter()
+            .flatten()
+            .filter(|impl_| impl_.trait_instance().trait_().trait_path() == trait_path)
+            .collect();
+        Ok(candidates)
+    }
+
+    fn search_trait_impls(
+        &self,
+        ctx: Definitions<'_>,
+        type_: &Type,
+        trait_: TraitRequest<'_>,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+        mut error_details: Option<&mut Vec<ErrorDetail>>,
+    ) -> Result<Vec<ResolvedTraitImpl>> {
+        let trait_args = match trait_ {
+            TraitRequest::Instance(instance) | TraitRequest::Partial(instance) => instance.params(),
+            TraitRequest::Path(_) => &[],
+        };
+        let package_ids = self.packages_with_impls(type_, trait_.trait_path(), trait_args);
         let mut candidates = Vec::new();
         for package_id in package_ids {
             let package = self.0.get(package_id).with_context(error_level, || {
@@ -1975,6 +2033,11 @@ impl<'a> Definitions<'a> {
     ) -> Result<Option<ResolvedTraitImpl>> {
         self.packages()
             .find_trait_impl(*self, type_, trait_, knowns, error_level)
+    }
+
+    /// See [`Packages::candidate_trait_impls`].
+    pub fn candidate_trait_impls(&self, goal: &TraitPredicate) -> Result<Vec<&'a TraitImpl>> {
+        self.packages().candidate_trait_impls(goal)
     }
 
     /// The trait impl declared at `scope_path`, if that is one.

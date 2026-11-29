@@ -91,6 +91,72 @@ impl TypeKey {
         }
     }
 
+    /// Whether a type with this key and a type with the key `other` can be the same type
+    /// once everything that is still open in either is filled in.
+    ///
+    /// This is for looking up a type that is not fully known: `Vec<_>` is found under the
+    /// key of `Vec<T>`, `&_` under that of `&[T]`, and an unsuffixed integer literal under
+    /// that of every integer type. Like the key itself, it only narrows candidates down:
+    /// two different arrays of `u8` have the same key.
+    pub fn may_unify(&self, other: &TypeKey) -> bool {
+        match (self, other) {
+            (TypeKey::Any, _) | (_, TypeKey::Any) => true,
+            (TypeKey::Numeric(this), TypeKey::Numeric(other)) => {
+                this == other
+                    || (this.is_unknown_integer() || other.is_unknown_integer())
+                        && (this.is_known_integer() || this.is_unknown_integer())
+                        && (other.is_known_integer() || other.is_unknown_integer())
+                    || (this.is_unknown_float() || other.is_unknown_float())
+                        && (this.is_known_float() || this.is_unknown_float())
+                        && (other.is_known_float() || other.is_unknown_float())
+            }
+            (TypeKey::Str, TypeKey::Str) | (TypeKey::Never, TypeKey::Never) => true,
+            (TypeKey::Slice(this), TypeKey::Slice(other))
+            | (TypeKey::Array(this), TypeKey::Array(other))
+            | (TypeKey::Ref(this), TypeKey::Ref(other))
+            | (TypeKey::RefMut(this), TypeKey::RefMut(other)) => this.may_unify(other),
+            (TypeKey::Tuple(this), TypeKey::Tuple(other)) => {
+                this.len() == other.len()
+                    && this
+                        .iter()
+                        .zip(other)
+                        .all(|(this, other)| this.may_unify(other))
+            }
+            (TypeKey::Enum(this), TypeKey::Enum(other))
+            | (TypeKey::Struct(this), TypeKey::Struct(other))
+            | (TypeKey::Union(this), TypeKey::Union(other)) => this == other,
+            (
+                TypeKey::Fn {
+                    arguments: this_arguments,
+                    return_type: this_return_type,
+                },
+                TypeKey::Fn {
+                    arguments: other_arguments,
+                    return_type: other_return_type,
+                },
+            ) => {
+                this_arguments.len() == other_arguments.len()
+                    && this_arguments
+                        .iter()
+                        .zip(other_arguments)
+                        .all(|(this, other)| this.may_unify(other))
+                    && this_return_type.may_unify(other_return_type)
+            }
+            (
+                TypeKey::Pointer {
+                    target: this_target,
+                    is_mutable: this_is_mutable,
+                },
+                TypeKey::Pointer {
+                    target: other_target,
+                    is_mutable: other_is_mutable,
+                },
+            ) => this_is_mutable == other_is_mutable && this_target.may_unify(other_target),
+            (TypeKey::Dyn(this), TypeKey::Dyn(other)) => this == other,
+            _ => false,
+        }
+    }
+
     /// The key for the type behind a reference, for method lookup through auto-deref.
     pub fn referent(&self) -> Option<&TypeKey> {
         match self {
@@ -184,5 +250,52 @@ impl TypeKey {
             | TypeKey::Union(_)
             | TypeKey::Dyn(_) => Box::new(std::iter::empty()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        crate::type_::{TupleType, UnknownType},
+    };
+
+    fn key(type_: &Type) -> TypeKey {
+        TypeKey::of(type_)
+    }
+
+    #[test]
+    fn open_positions_may_be_anything() {
+        let unknown = Type::Unknown(UnknownType::new(0));
+        assert!(key(&unknown).may_unify(&key(&Type::U8)));
+        assert!(key(&Type::new_ref(unknown.clone())).may_unify(&key(&Type::new_ref(Type::Str))));
+        assert!(
+            !key(&Type::new_ref(unknown.clone())).may_unify(&key(&Type::new_ref_mut(Type::Str)))
+        );
+        assert!(!key(&Type::new_slice(unknown.clone())).may_unify(&key(&Type::Str)));
+
+        let pair: Type = TupleType::new(vec![unknown.clone(), Type::BOOL]).into();
+        let matching: Type = TupleType::new(vec![Type::U8, Type::BOOL]).into();
+        let other: Type = TupleType::new(vec![Type::U8, Type::CHAR]).into();
+        let triple: Type = TupleType::new(vec![Type::U8, Type::BOOL, Type::BOOL]).into();
+        assert!(key(&pair).may_unify(&key(&matching)));
+        assert!(!key(&pair).may_unify(&key(&other)));
+        assert!(!key(&pair).may_unify(&key(&triple)));
+    }
+
+    #[test]
+    fn a_literal_may_be_any_type_of_its_kind() {
+        let integer = Type::Numeric(NumericType::UnknownInteger(UnknownType::new(0)));
+        let other_integer = Type::Numeric(NumericType::UnknownInteger(UnknownType::new(1)));
+        let float = Type::Numeric(NumericType::UnknownFloat(UnknownType::new(2)));
+        assert!(key(&integer).may_unify(&key(&Type::U8)));
+        assert!(key(&Type::I64).may_unify(&key(&integer)));
+        assert!(key(&integer).may_unify(&key(&other_integer)));
+        assert!(!key(&integer).may_unify(&key(&Type::F64)));
+        assert!(!key(&integer).may_unify(&key(&Type::BOOL)));
+        assert!(!key(&integer).may_unify(&key(&float)));
+        assert!(key(&float).may_unify(&key(&Type::F32)));
+        assert!(!key(&float).may_unify(&key(&Type::U8)));
+        assert!(!key(&Type::U8).may_unify(&key(&Type::U16)));
     }
 }

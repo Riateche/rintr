@@ -100,6 +100,65 @@ impl VarOrigin {
     }
 }
 
+/// Why an [obligation](super::Obligation) has to hold. This is what an error about one
+/// that does not hold points at.
+#[derive(Debug, Clone)]
+pub enum ObligationCause {
+    /// The code at `span` needs it as it is: an operator needs its trait, a `for` loop
+    /// needs an iterator.
+    Expression { span: Span },
+    /// A bound declared by an item that is used at `use_span`.
+    ItemBound {
+        /// The item, as an error message names it: "function `f`".
+        item: String,
+        /// The bound, where the item declares it.
+        bound_span: Span,
+        use_span: Span,
+    },
+    /// A bound declared by an `impl` that was chosen to satisfy another obligation, the
+    /// one `parent` is the cause of.
+    ImplBound {
+        /// The bound, where the `impl` declares it.
+        bound_span: Span,
+        parent: Box<ObligationCause>,
+    },
+}
+
+impl ObligationCause {
+    /// The place in the body being checked that the obligation comes from, however many
+    /// `impl`s it took to get to it.
+    pub fn span(&self) -> &Span {
+        match self {
+            ObligationCause::Expression { span } => span,
+            ObligationCause::ItemBound { use_span, .. } => use_span,
+            ObligationCause::ImplBound { parent, .. } => parent.span(),
+        }
+    }
+
+    /// The cause of an obligation that the `impl` chosen for this one declares at
+    /// `bound_span`.
+    pub fn nested(&self, bound_span: Span) -> ObligationCause {
+        ObligationCause::ImplBound {
+            bound_span,
+            parent: Box::new(self.clone()),
+        }
+    }
+
+    /// The declarations of the bounds that lead from the code being checked to this
+    /// obligation, outermost first.
+    pub fn bound_spans(&self) -> Vec<&Span> {
+        match self {
+            ObligationCause::Expression { .. } => Vec::new(),
+            ObligationCause::ItemBound { bound_span, .. } => vec![bound_span],
+            ObligationCause::ImplBound { bound_span, parent } => {
+                let mut spans = parent.bound_spans();
+                spans.push(bound_span);
+                spans
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,6 @@
 use {
     crate::{
-        definitions::{ConstParameterValue, ParameterValue},
+        definitions::{ConstParameterValue, ParameterValue, TraitInstance},
         infer::{InferTable, VarId, VarKind, table::type_variable},
         type_::Type,
     },
@@ -22,6 +22,12 @@ pub enum UnifyError {
     /// `variable` would have to be `type_`, which contains `variable`: a type of infinite
     /// size.
     RecursiveType { variable: Type, type_: Type },
+    /// Two different traits, or one trait with arguments that are not of the same kind.
+    /// Arguments of the same kind that differ are reported as the pair that differs.
+    TraitMismatch {
+        expected: TraitInstance,
+        found: TraitInstance,
+    },
 }
 
 impl InferTable {
@@ -76,6 +82,55 @@ impl InferTable {
             }
             _ => Err(Box::new(UnifyError::ConstMismatch { expected, found })),
         }
+    }
+
+    /// Make `expected` and `found` the same trait with the same arguments.
+    ///
+    /// When they cannot be the same, the table is left as it was.
+    pub fn unify_trait(
+        &mut self,
+        expected: &TraitInstance,
+        found: &TraitInstance,
+    ) -> Result<(), Box<UnifyError>> {
+        let snapshot = self.snapshot();
+        let result = self.unify_trait_args(expected, found);
+        if result.is_ok() {
+            self.commit(snapshot);
+        } else {
+            self.rollback_to(snapshot);
+        }
+        result
+    }
+
+    fn unify_trait_args(
+        &mut self,
+        expected: &TraitInstance,
+        found: &TraitInstance,
+    ) -> Result<(), Box<UnifyError>> {
+        let mismatch = |table: &Self| {
+            Box::new(UnifyError::TraitMismatch {
+                expected: table.resolve_trait(expected),
+                found: table.resolve_trait(found),
+            })
+        };
+        if expected.trait_() != found.trait_() || expected.params().len() != found.params().len() {
+            return Err(mismatch(self));
+        }
+        for pair in expected.params().iter().zip_eq(found.params()) {
+            match pair {
+                (ParameterValue::Type(expected_type), ParameterValue::Type(found_type)) => {
+                    self.unify_types(expected_type, found_type)?;
+                }
+                (ParameterValue::Const(expected_value), ParameterValue::Const(found_value)) => {
+                    self.unify_const(expected_value, found_value)?;
+                }
+                (ParameterValue::Type(_), ParameterValue::Const(_))
+                | (ParameterValue::Const(_), ParameterValue::Type(_)) => {
+                    return Err(mismatch(self));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn unify_types(&mut self, expected: &Type, found: &Type) -> Result<(), Box<UnifyError>> {
@@ -656,6 +711,43 @@ mod tests {
         assert_eq!(table.resolve(&a), a);
         assert_eq!(table.resolve(&b), b);
         assert_eq!(table.unresolved_vars().count(), 2);
+    }
+
+    #[test]
+    fn traits_unify_by_their_arguments() {
+        use crate::infer::test_utils::{trait_, trait_item};
+
+        let from = trait_item("From", &["T"]);
+        let into = trait_item("Into", &["T"]);
+        let mut table = InferTable::new();
+        let a = table.fresh_type(origin());
+        table
+            .unify_trait(
+                &trait_(&from, vec![tuple(vec![a.clone(), Type::BOOL])]),
+                &trait_(&from, vec![tuple(vec![Type::U8, Type::BOOL])]),
+            )
+            .unwrap();
+        assert_eq!(table.resolve(&a), Type::U8);
+
+        assert_eq!(
+            table.unify_trait(
+                &trait_(&from, vec![a.clone()]),
+                &trait_(&from, vec![Type::CHAR])
+            ),
+            Err(mismatch(Type::U8, Type::CHAR))
+        );
+        // Another trait is another trait, whatever its arguments.
+        let b = table.fresh_type(origin());
+        let expected = trait_(&from, vec![b.clone()]);
+        let found = trait_(&into, vec![Type::U8]);
+        assert_eq!(
+            table.unify_trait(&expected, &found),
+            Err(Box::new(UnifyError::TraitMismatch {
+                expected: expected.clone(),
+                found: found.clone()
+            }))
+        );
+        assert_eq!(table.resolve(&b), b);
     }
 
     #[test]

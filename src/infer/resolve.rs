@@ -1,10 +1,7 @@
 use crate::{
     definitions::{ConstParameterValue, ParameterValue, TraitInstance},
-    infer::{InferTable, VarId, table::type_variable},
-    type_::{
-        ArrayType, DynType, EnumType, FnType, PointerType, RefType, StructType, TupleType, Type,
-        UnionType, UnresolvedAssociatedType,
-    },
+    infer::{InferTable, VarId, fold::TypeMap, table::type_variable},
+    type_::{Type, UnresolvedAssociatedType},
 };
 
 /// A type could not be [fully resolved](InferTable::fully_resolve): it still mentions
@@ -12,6 +9,18 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unresolved {
     pub var: VarId,
+}
+
+struct Resolver<'a>(&'a InferTable);
+
+impl TypeMap for Resolver<'_> {
+    fn map_type(&mut self, type_: &Type) -> Type {
+        self.0.resolve(type_)
+    }
+
+    fn map_const(&mut self, value: &ConstParameterValue) -> ConstParameterValue {
+        self.0.shallow_resolve_const(value)
+    }
 }
 
 impl InferTable {
@@ -22,87 +31,25 @@ impl InferTable {
             return type_.clone();
         }
         let type_ = self.shallow_resolve(type_);
-        match &type_ {
-            Type::Numeric(_)
-            | Type::Str
-            | Type::Never
-            | Type::Parameter(_)
-            | Type::Infer
-            | Type::Unknown(_)
-            | Type::Closure(_) => type_,
-            Type::Slice(slice) => Type::new_slice(self.resolve(slice.item())),
-            Type::Array(array) => ArrayType::new(
-                self.resolve(array.item()),
-                self.shallow_resolve_const(array.length()),
-            )
-            .into(),
-            Type::Tuple(tuple) => TupleType::new(self.resolve_types(tuple.fields())).into(),
-            Type::Enum(enum_) => EnumType::new(
-                enum_.enum_scope_path().clone(),
-                self.resolve_values(enum_.params()),
-            )
-            .into(),
-            Type::Struct(struct_) => StructType::new(
-                struct_.struct_scope_path().clone(),
-                self.resolve_values(struct_.params()),
-            )
-            .into(),
-            Type::Union(union_) => UnionType::new(
-                union_.union_scope_path().clone(),
-                self.resolve_values(union_.params()),
-            )
-            .into(),
-            Type::Fn(fn_) => FnType::new(
-                self.resolve_types(fn_.arguments()),
-                self.resolve(fn_.return_type()),
-            )
-            .into(),
-            Type::Ref(ref_) => RefType::new(self.resolve(ref_.target()), ref_.is_mutable()).into(),
-            Type::Pointer(pointer) => {
-                PointerType::new(self.resolve(pointer.target()), pointer.is_mutable()).into()
-            }
-            Type::Dyn(dyn_) => DynType::new(
-                self.resolve_trait(dyn_.trait_()),
-                dyn_.bindings()
-                    .map(|(key, value)| (key.clone(), self.resolve(value))),
-            )
-            .into(),
-            Type::AssociatedType(projection) => UnresolvedAssociatedType::new(
-                self.resolve(projection.self_type()),
-                self.resolve_trait(projection.trait_()),
-                projection.ident().clone(),
-            )
-            .into(),
-        }
+        Resolver(self).map_parts(&type_)
     }
 
     /// [`Self::resolve`] for a generic argument.
     pub fn resolve_value(&self, value: &ParameterValue) -> ParameterValue {
-        match value {
-            ParameterValue::Type(type_) => ParameterValue::Type(self.resolve(type_)),
-            ParameterValue::Const(value) => {
-                ParameterValue::Const(self.shallow_resolve_const(value))
-            }
-        }
+        Resolver(self).map_value(value)
     }
 
     /// [`Self::resolve`] for a trait with its generic arguments.
     pub fn resolve_trait(&self, trait_: &TraitInstance) -> TraitInstance {
-        TraitInstance::new(
-            trait_.trait_().clone(),
-            self.resolve_values(trait_.params()),
-        )
+        Resolver(self).map_trait(trait_)
     }
 
-    fn resolve_types(&self, types: &[Type]) -> Vec<Type> {
-        types.iter().map(|type_| self.resolve(type_)).collect()
-    }
-
-    fn resolve_values(&self, values: &[ParameterValue]) -> Vec<ParameterValue> {
-        values
-            .iter()
-            .map(|value| self.resolve_value(value))
-            .collect()
+    /// [`Self::resolve`] for an associated type that has not been worked out.
+    pub fn resolve_projection(
+        &self,
+        projection: &UnresolvedAssociatedType,
+    ) -> UnresolvedAssociatedType {
+        Resolver(self).map_projection(projection)
     }
 
     /// [`Self::resolve`], for when the result has to be free of variables: at the end of
@@ -132,9 +79,12 @@ impl InferTable {
 mod tests {
     use {
         super::*,
-        crate::infer::{
-            VarKind,
-            test_utils::{origin, struct_type, tuple},
+        crate::{
+            infer::{
+                VarKind,
+                test_utils::{origin, struct_type, tuple},
+            },
+            type_::ArrayType,
         },
     };
 
