@@ -20,7 +20,7 @@ mod finish;
 
 pub use self::{
     coerce::CoercionSite,
-    context::{BreakScope, Checker, DeferredCast, display_type},
+    context::{BreakScope, Checker, DeferredCast, display, display_type},
     expectation::Expectation,
 };
 

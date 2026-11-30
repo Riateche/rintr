@@ -64,6 +64,11 @@ impl Checker<'_> {
         mut tree: BlockOrExpression,
     ) -> Result<std::result::Result<FunctionOrConstBody, &'static str>> {
         self.process_obligations()?;
+        self.bind_place_operators(&mut tree)?;
+        if let Some(construct) = self.gave_up_on() {
+            return Ok(Err(construct));
+        }
+        self.process_obligations()?;
         self.infer_from_casts();
         self.apply_fallbacks();
         self.process_obligations()?;
@@ -129,6 +134,22 @@ impl Checker<'_> {
             }
             _ => crate::bail!(Self::ERROR_LEVEL, "body kind mismatch"),
         }))
+    }
+
+    /// Put in the calls that the overloaded `*a` and `a[i]` in the body stand for. Only now
+    /// is it known which of these places are written through.
+    fn bind_place_operators(&mut self, tree: &mut BlockOrExpression) -> Result<()> {
+        let root = match tree {
+            BlockOrExpression::Block(block) => NodeMut::Block(block),
+            BlockOrExpression::Expression(expression) => NodeMut::Expression(expression),
+        };
+        visit_mut(root, &mut |node| {
+            let NodeMut::Expression(expression) = node else {
+                return Ok(());
+            };
+            let result = self.bind_place_operator(expression);
+            self.report_unless_gave_up(result)
+        })
     }
 
     /// Let the casts say what nothing else did. Converting a value to a type that is not

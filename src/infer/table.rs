@@ -1,4 +1,5 @@
 use {
+    super::fold::TypeMap,
     crate::{
         definitions::{ConstParameterValue, ParamMapping, UnknownConstParamValue},
         infer::VarOrigin,
@@ -185,6 +186,22 @@ impl InferTable {
                     .or_insert_with(|| VarInfo::new(VarKind::Const, origin.clone()));
             }
         }
+    }
+
+    /// `type_` with a new variable for every `_` in it that nobody made a variable for.
+    pub fn replace_placeholders(&mut self, type_: &Type, origin: &VarOrigin) -> Type {
+        let has_placeholders = type_.all_inner_types().any(|inner| inner == &Type::Infer)
+            || type_
+                .all_inner_const_params()
+                .any(|value| matches!(value, ConstParameterValue::Infer));
+        if !has_placeholders {
+            return type_.clone();
+        }
+        ReplacePlaceholders {
+            table: self,
+            origin,
+        }
+        .map_type(type_)
     }
 
     /// The variable that already stands for the associated type `projection`, if one was
@@ -447,6 +464,28 @@ impl InferTable {
         let result = f(self);
         self.rollback_to(snapshot);
         result
+    }
+}
+
+/// Makes a variable of every `_` that is not one.
+struct ReplacePlaceholders<'a> {
+    table: &'a mut InferTable,
+    origin: &'a VarOrigin,
+}
+
+impl TypeMap for ReplacePlaceholders<'_> {
+    fn map_type(&mut self, type_: &Type) -> Type {
+        match type_ {
+            Type::Infer => self.table.fresh_type(self.origin.clone()),
+            _ => self.map_parts(type_),
+        }
+    }
+
+    fn map_const(&mut self, value: &ConstParameterValue) -> ConstParameterValue {
+        match value {
+            ConstParameterValue::Infer => self.table.fresh_const(self.origin.clone()),
+            _ => value.clone(),
+        }
     }
 }
 

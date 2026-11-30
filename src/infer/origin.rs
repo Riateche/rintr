@@ -107,6 +107,8 @@ pub enum ObligationCause {
     /// The code at `span` needs it as it is: an operator needs its trait, a `for` loop
     /// needs an iterator.
     Expression { span: Span },
+    /// The operator at `span` needs its trait to be implemented for its operand.
+    Operator { span: Span },
     /// A bound declared by an item that is used at `use_span`.
     ItemBound {
         /// The item, as an error message names it: "function `f`".
@@ -129,7 +131,7 @@ impl ObligationCause {
     /// `impl`s it took to get to it.
     pub fn span(&self) -> &Span {
         match self {
-            ObligationCause::Expression { span } => span,
+            ObligationCause::Expression { span } | ObligationCause::Operator { span } => span,
             ObligationCause::ItemBound { use_span, .. } => use_span,
             ObligationCause::ImplBound { parent, .. } => parent.span(),
         }
@@ -148,7 +150,7 @@ impl ObligationCause {
     /// obligation, outermost first.
     pub fn bound_spans(&self) -> Vec<&Span> {
         match self {
-            ObligationCause::Expression { .. } => Vec::new(),
+            ObligationCause::Expression { .. } | ObligationCause::Operator { .. } => Vec::new(),
             ObligationCause::ItemBound { bound_span, .. } => vec![bound_span],
             ObligationCause::ImplBound { bound_span, parent } => {
                 let mut spans = parent.bound_spans();

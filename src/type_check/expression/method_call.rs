@@ -199,7 +199,7 @@ impl MethodCallExpression {
     /// Arguments are matched against the declaration positionally, so this can only run
     /// once the method is resolved. A parameter given `_` is left out of the mapping and
     /// inferred like an omitted one.
-    fn explicit_param_mapping(
+    pub(super) fn explicit_param_mapping(
         &self,
         method: &MethodDefinition,
         turbofish: &syn::AngleBracketedGenericArguments,

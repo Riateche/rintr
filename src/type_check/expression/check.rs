@@ -10,11 +10,9 @@ use {
         call::CallExpression,
         cast::CastExpression,
         condition::{Condition, Subcondition},
-        deref::{
-            DerefKind, DerefPurpose, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
-            deref_steps_to_expression,
-        },
+        deref::MAX_AUTODEREF_STEPS,
         field_access::{FieldAccessExpression, FieldLookup, field_of},
+        for_loop::{ForLoopExpression, item_type},
         if_::IfExpression,
         loop_::LoopExpression,
         macro_::{MacroExpression, MacroKind},
@@ -35,7 +33,9 @@ use {
         type_::{ArrayType, NumericType, PointerType, RefType, TupleType, Type},
         type_check::{
             block::Block,
-            check::{BreakScope, Checker, CoercionSite, DeferredCast, Expectation, display_type},
+            check::{
+                BreakScope, Checker, CoercionSite, DeferredCast, Expectation, display, display_type,
+            },
             expression::Expression,
             label::Label,
             literal::Literal,
@@ -120,6 +120,14 @@ impl Checker<'_> {
 
     fn check_expr_kind(&mut self, expr: &mut Expression, expected: &Expectation) -> Result<Type> {
         let span = expr.span.clone();
+        // These replace the expression by the call it stands for.
+        match &expr.kind {
+            ExpressionKind::MethodCall(_) => return self.check_method_call(expr, expected),
+            ExpressionKind::Binary(_) => return self.check_binary(expr),
+            ExpressionKind::Unary(_) => return self.check_unary(expr, expected),
+            ExpressionKind::Index(_) => return self.check_index(expr),
+            _ => {}
+        }
         match &mut expr.kind {
             ExpressionKind::Array(e) => self.check_array(e, expected, &span),
             ExpressionKind::Assign(e) => {
@@ -177,11 +185,13 @@ impl Checker<'_> {
             ExpressionKind::StructOrVariant(e) => self.check_struct(e, expected, &span),
             ExpressionKind::Tuple(e) => self.check_tuple(e, expected),
             ExpressionKind::WhileLoop(e) => self.check_while(e),
-            ExpressionKind::Binary(_) => self.not_migrated("binary operators"),
-            ExpressionKind::Unary(_) => self.not_migrated("unary operators"),
-            ExpressionKind::Index(_) => self.not_migrated("indexing"),
-            ExpressionKind::MethodCall(_) => self.not_migrated("method calls"),
-            ExpressionKind::ForLoop(_) => self.not_migrated("`for` loops"),
+            ExpressionKind::Binary(_)
+            | ExpressionKind::Unary(_)
+            | ExpressionKind::Index(_)
+            | ExpressionKind::MethodCall(_) => {
+                bail!(Self::ERROR_LEVEL, "expression is checked before this point")
+            }
+            ExpressionKind::ForLoop(e) => self.check_for(e),
             ExpressionKind::Closure(_) => self.not_migrated("closures"),
             ExpressionKind::Unsize(_) => self.not_migrated("unsizing"),
         }
@@ -253,12 +263,16 @@ impl Checker<'_> {
             && let (Some(self_type), Some(trait_)) =
                 (definition.self_type(), definition.trait_instance())
         {
+            let cause = match self.operator.take() {
+                Some(span) => ObligationCause::Operator { span },
+                None => ObligationCause::Expression { span: span.clone() },
+            };
             self.register_predicate(
                 &Predicate::Trait(TraitPredicate {
                     self_type: self_type.clone(),
                     trait_: trait_.clone(),
                 }),
-                ObligationCause::Expression { span: span.clone() },
+                cause,
             );
         }
         let type_ = Type::Fn(definition.fn_type().clone());
@@ -287,24 +301,64 @@ impl Checker<'_> {
     ) -> Result<Type> {
         let callee = self.check_expr(&mut e.callable, &Expectation::None)?;
         let callee = self.structurally_resolve(&callee, &e.callable.span, "a call")?;
-        let fn_type = match &callee {
-            Type::Fn(fn_type) => fn_type.clone(),
-            Type::Closure(_) => return self.not_migrated("calls of closures"),
-            Type::Parameter(_)
-            | Type::Struct(_)
-            | Type::Ref(_)
-            | Type::Dyn(_)
-            | Type::AssociatedType(_) => return self.not_migrated("calls through the `Fn` traits"),
-            _ => bail!(Error::new(
-                ErrorId::ExpectedFunction,
-                &e.callable.span,
-                format!(
-                    "expected function, found {}",
-                    display_type(&self.table.resolve(&callee))
-                ),
-                "not a function",
-                Self::ERROR_LEVEL,
-            )),
+        match &callee {
+            Type::Parameter(_) => {
+                // A value of a generic type is called through the `Fn` trait that its
+                // bounds name: `f(a)` is `Fn::call(&f, a)`.
+                e.callable.type_ = callee.clone();
+                e.promote_generic_fn_call(&mut self.legacy())?;
+                if !matches!(e.callable.kind, ExpressionKind::FunctionPointer(_)) {
+                    return self.not_a_function(&callee, &e.callable.span);
+                }
+                self.check_call_with(e, 1, expected, span)
+            }
+            Type::Closure(_) => self.not_migrated("calls of closures"),
+            Type::Struct(_) | Type::Ref(_) | Type::Dyn(_) | Type::AssociatedType(_) => {
+                self.not_migrated("calls through the `Fn` traits")
+            }
+            _ => self.check_call_arguments(e, &callee, 0, expected, span),
+        }
+    }
+
+    fn not_a_function<T>(&mut self, callee: &Type, span: &Span) -> Result<T> {
+        bail!(Error::new(
+            ErrorId::ExpectedFunction,
+            span,
+            format!(
+                "expected function, found {}",
+                display_type(&self.table.resolve(callee))
+            ),
+            "not a function",
+            Self::ERROR_LEVEL,
+        ))
+    }
+
+    /// Check a call that was built for a method call or an
+    /// operator. Its first `prechecked` arguments were checked before it was built.
+    pub(super) fn check_call_with(
+        &mut self,
+        e: &mut CallExpression,
+        prechecked: usize,
+        expected: &Expectation,
+        span: &Span,
+    ) -> Result<Type> {
+        let callee = self.check_expr(&mut e.callable, &Expectation::None)?;
+        self.check_call_arguments(e, &callee, prechecked, expected, span)
+    }
+
+    /// Check the arguments of a call of something of type `callee` and return the type of
+    /// the call. The first `prechecked` arguments were checked already.
+    pub(super) fn check_call_arguments(
+        &mut self,
+        e: &mut CallExpression,
+        callee: &Type,
+        prechecked: usize,
+        expected: &Expectation,
+        span: &Span,
+    ) -> Result<Type> {
+        let callee = self.structurally_resolve(callee, &e.callable.span, "a call")?;
+        let Type::Fn(fn_type) = &callee else {
+            return self.not_a_function(&callee, &e.callable.span);
         };
         let inputs = fn_type.arguments();
         let output = fn_type.return_type();
@@ -339,12 +393,92 @@ impl Checker<'_> {
             hints
         });
         for (index, (argument, input)) in e.arguments.iter_mut().zip(inputs).enumerate() {
-            let hint = hints.as_ref().map_or(input, |hints| &hints[index]);
+            if index < prechecked {
+                self.coerce_checked_argument(argument, input)?;
+                continue;
+            }
+            let Some(hint) = hints.as_ref().map(|hints| &hints[index]) else {
+                let found = self.check_expr(argument, &Expectation::has_type(input))?;
+                let result = self.coerce(argument, &found, input, CoercionSite::Argument);
+                self.report_unless_gave_up(result)?;
+                continue;
+            };
+            // The argument is coerced to what is expected of it rather than to the declared
+            // type of the parameter, which may be less specific: `Some(b)` with a `b` that is
+            // a `&mut [u8]` is an `Option<&[u8]>` where one is expected. If that coercion
+            // does not apply, the hint was wrong and is dropped.
             let found = self.check_expr(argument, &Expectation::has_type(hint))?;
-            let result = self.coerce(argument, &found, input, CoercionSite::Argument);
-            self.report_unless_gave_up(result)?;
+            let snapshot = self.table.snapshot();
+            let mut coerced = argument.clone();
+            let hinted = self
+                .coerce(&mut coerced, &found, hint, CoercionSite::Argument)
+                .and_then(|()| self.unify(input, hint, &argument.span));
+            if self.gave_up_on().is_some() {
+                return hinted.map(|()| Type::UNIT);
+            }
+            match hinted {
+                Ok(()) => {
+                    self.table.commit(snapshot);
+                    *argument = coerced;
+                }
+                Err(_) => {
+                    self.table.rollback_to(snapshot);
+                    let result = self.coerce(argument, &found, input, CoercionSite::Argument);
+                    self.report_unless_gave_up(result)?;
+                }
+            }
         }
         Ok(output.clone())
+    }
+
+    /// A `for` loop calls `IntoIterator::into_iter` on what it iterates over and then
+    /// `Iterator::next` on what that returns, matching each item with the pattern.
+    fn check_for(&mut self, e: &mut ForLoopExpression) -> Result<Type> {
+        let iterable_span = e.iterable.span.clone();
+        let iterable_type = self.check_expr(&mut e.iterable, &Expectation::None)?;
+        let into_iter = self.check_expr(&mut e.into_iter, &Expectation::None)?;
+        let next = self.check_expr(&mut e.next, &Expectation::None)?;
+        let (Type::Fn(into_iter), Type::Fn(next)) = (
+            self.table.shallow_resolve(&into_iter),
+            self.table.shallow_resolve(&next),
+        ) else {
+            bail!(Self::ERROR_LEVEL, "`for` loop callable is not a function");
+        };
+        let [iterable_argument] = into_iter.arguments() else {
+            bail!(
+                Self::ERROR_LEVEL,
+                "`IntoIterator::into_iter` takes one argument"
+            );
+        };
+        let [receiver] = next.arguments() else {
+            bail!(Self::ERROR_LEVEL, "`Iterator::next` takes one argument");
+        };
+        let result = self.unify(iterable_argument, &iterable_type, &iterable_span);
+        self.report_unless_gave_up(result)?;
+        let iterator = RefType::new(into_iter.return_type().clone(), true).into();
+        let result = self.unify(receiver, &iterator, &iterable_span);
+        self.report_unless_gave_up(result)?;
+        let next_return_type = self.table.shallow_resolve(next.return_type());
+        let item = item_type(&next_return_type, Self::ERROR_LEVEL)?.clone();
+
+        self.break_targets.push(BreakScope {
+            label: e.label.clone().map(Into::into),
+            coercion: None,
+            is_labeled_block: false,
+            may_break: false,
+        });
+        let scope = e.scope.clone();
+        let result = self.in_scope(&scope, |this| -> Result<()> {
+            let result = e.pattern.check(this, &item, BindingMode::Move);
+            this.report_unless_gave_up(result)?;
+            this.check_block(&mut e.body, &Expectation::HasType(Type::UNIT))?;
+            Ok(())
+        });
+        self.break_targets.pop();
+        result?;
+        // The body may not run at all.
+        self.diverges = false;
+        Ok(Type::UNIT)
     }
 
     /// Check a block and return its type. The value of the block is its tail expression,
@@ -893,26 +1027,17 @@ impl Checker<'_> {
             if steps.len() >= MAX_AUTODEREF_STEPS {
                 break None;
             }
-            let step = deref_lookup(
-                &mut self.legacy(),
-                &current,
-                e.is_mutable_place,
-                DerefPurpose::Auto,
-                &e.base_span,
-            )?;
+            let step = match &current {
+                // A raw pointer is only dereferenced where the code says so.
+                Type::Pointer(_) => None,
+                _ => self.autoderef_step(&current, &e.base_span, "a field access")?,
+            };
             match step {
-                TypeDerefInfo::Step(step) => {
-                    if let DerefKind::Trait { .. } = step.kind {
-                        return self.not_migrated("field access through a `Deref` impl");
-                    }
-                    self.structurally_resolve(&step.target, &e.base_span, "a field access")?;
-                    current = self.table.resolve(&step.target);
+                Some(step) => {
+                    current = step.target().clone();
                     steps.push(step);
                 }
-                TypeDerefInfo::Unknown => {
-                    return self.not_migrated("field access on a type that is not fully inferred");
-                }
-                TypeDerefInfo::NoDeref | TypeDerefInfo::NoDerefMut => break None,
+                None => break None,
             }
         };
 
@@ -924,7 +1049,7 @@ impl Checker<'_> {
                     format!(
                         "field `{}` of {} is private",
                         member_text(&e.member),
-                        owner.description_for_error(),
+                        display(&owner.description_for_error()),
                     ),
                     "private field",
                     Self::ERROR_LEVEL,
@@ -938,7 +1063,7 @@ impl Checker<'_> {
                     format!(
                         "no field `{}` on {}",
                         member_text(&e.member),
-                        base_type.description_for_error(),
+                        display(&base_type.description_for_error()),
                     ),
                     "unknown field",
                     Self::ERROR_LEVEL,
@@ -946,20 +1071,21 @@ impl Checker<'_> {
                 _ => bail!(Error::new(
                     ErrorId::ExpectedStruct,
                     &e.base_span,
-                    format!("{} doesn't have fields", base_type.description_for_error()),
+                    format!(
+                        "{} doesn't have fields",
+                        display(&base_type.description_for_error())
+                    ),
                     "invalid field access",
                     Self::ERROR_LEVEL,
                 )),
             }
         };
 
-        *e.base = deref_steps_to_expression(
-            &mut self.legacy(),
-            (*e.base).clone(),
-            &steps,
-            e.is_mutable_place,
-            &e.base_span,
-        )?;
+        let mut base = (*e.base).clone();
+        for step in &steps {
+            base = self.apply_autoderef_step(base, step, e.is_mutable_place, &e.base_span)?;
+        }
+        *e.base = base;
         e.kind = Some(kind);
         Ok(self.import(
             &field_type,

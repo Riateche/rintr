@@ -196,7 +196,7 @@ fn bind_trait_method(
 }
 
 /// The `Item` of the `Option<Item>` that `Iterator::next` returns.
-fn item_type(next_return_type: &Type, error_level: ErrorLevel) -> Result<&Type> {
+pub(super) fn item_type(next_return_type: &Type, error_level: ErrorLevel) -> Result<&Type> {
     let Type::Enum(option) = next_return_type else {
         bail!(error_level, "`Iterator::next` does not return an enum");
     };

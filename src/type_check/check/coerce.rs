@@ -7,7 +7,7 @@ use {
             check::{context::Checker, expectation::Expectation},
             expression::{
                 Expression, ExpressionKind, coerce_deref, coerce_pointer, coerce_unsize_to_dyn,
-                mutable_reborrow, shared_reborrow, unsize_array_reference,
+                mutable_reborrow, reference_to_pointer, shared_reborrow, unsize_array_reference,
             },
         },
     },
@@ -87,8 +87,18 @@ impl Checker<'_> {
             (Type::Ref(found_ref), Type::Ref(target_ref)) => {
                 self.coerce_reference(expr, found_ref, target_ref, &found_now, &target_now, site)
             }
-            (Type::Ref(_) | Type::Pointer(_), Type::Pointer(_)) => {
+            (Type::Ref(_) | Type::Pointer(_), Type::Pointer(target_pointer)) => {
                 if self.try_unify(&target_now, &found_now) {
+                    return Ok(());
+                }
+                // A reference becomes a pointer to the same thing, which settles a pointee
+                // that is still being inferred on either side.
+                if let Type::Ref(found_ref) = &found_now
+                    && (found_ref.is_mutable() || !target_pointer.is_mutable())
+                    && self.try_unify(target_pointer.target(), found_ref.target())
+                {
+                    expr.type_ = self.table.resolve(&found_now);
+                    *expr = reference_to_pointer(expr, self.table.resolve(&target_now));
                     return Ok(());
                 }
                 let found_full = self.table.resolve(&found_now);

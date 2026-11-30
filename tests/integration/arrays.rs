@@ -448,7 +448,7 @@ fn array_has_no_fields() {
         }
         "#,
         @r#"
-    Error: array `[i32; 2]` doesn't have fields
+    Error: array `[{integer}; 2]` doesn't have fields
        ╭─[ main.rs:3:24 ]
        │
      3 │     println_old!("{}", a.0);

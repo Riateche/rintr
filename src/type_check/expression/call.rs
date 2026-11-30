@@ -185,7 +185,10 @@ impl CallExpression {
         Ok(())
     }
 
-    fn promote_generic_fn_call(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
+    pub(super) fn promote_generic_fn_call(
+        &mut self,
+        context: &mut AnalysisContext<'_>,
+    ) -> Result<()> {
         // TODO: support callables with ref type
         if !self.callable.type_.is_parameter() {
             return Ok(());

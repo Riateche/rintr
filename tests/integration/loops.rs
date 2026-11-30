@@ -772,7 +772,7 @@ fn while_body_disallows_non_unit_value() {
         }
         "#,
         @"
-    Error: type mismatch: expected `()`, provided `i32`
+    Error: type mismatch: expected `()`, provided `{integer}`
        ╭─[ main.rs:5:9 ]
        │
      5 │         5
@@ -1462,7 +1462,7 @@ fn for_loop_body_disallows_non_unit_value() {
         }
         "#,
         @"
-    Error: type mismatch: expected `()`, provided `i32`
+    Error: type mismatch: expected `()`, provided `{integer}`
         ╭─[ main.rs:13:9 ]
         │
      13 │         5
@@ -1497,18 +1497,15 @@ fn for_loop_pattern_type_mismatch() {
             }
         }
         "#,
-        @r#"
+        @"
     Error: type mismatch: expected `u32`, provided a tuple pattern
         ╭─[ main.rs:12:9 ]
         │
      12 │     for (a, b) in Counter {
         │         ───┬──
         │            ╰──── type mismatch
-     13 │         println_old!("{}", a);
-        │                            ┬
-        │                            ╰── cannot infer type of this expression
     ────╯
-    "#
+    "
     );
 }
 
@@ -1522,34 +1519,15 @@ fn for_loop_over_non_iterator() {
             }
         }
         "#,
-        @r#"
-    Error: cannot resolve associated type: missing `impl core::iter::traits::collect::IntoIterator for i32`
-            ╭─[ main.rs:2:14 ]
-            │
-          2 │     for x in 1 {
-            │              ┬
-            │              ╰── missing trait implementation
-            │              │
-            │              ╰── the trait bound `i32: core::iter::traits::iterator::Iterator` is not satisfied
-            │
-            ├─[ core.rs:999:9 ]
-            │
-            │             impl<I: [const] Iterator> const IntoIterator for I {
-            │                     ────────┬───────
-            │                             ╰───────── trait bound introduced here
-            │
-            ├─[ main.rs:2:14 ]
-            │
-          2 │     for x in 1 {
-            │         ┬    ┬
-            │         │    ╰── trait `core::iter::traits::iterator::Iterator` is not implemented for primitive type `i32`
-            │         │
-            │         ╰─────── cannot infer type of this expression
-          3 │         println_old!("{}", x);
-            │                            ┬
-            │                            ╰── cannot infer type of this expression
-    ────────╯
-    "#
+        @"
+    Error: the trait bound `i32: core::iter::traits::iterator::Iterator` is not satisfied
+       ╭─[ main.rs:2:14 ]
+       │
+     2 │     for x in 1 {
+       │              ┬
+       │              ╰── trait bound not satisfied
+    ───╯
+    "
     );
 }
 

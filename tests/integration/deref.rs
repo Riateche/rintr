@@ -188,14 +188,12 @@ fn deref_operator_is_single_step() {
         }
         "#,
         @"
-    Error: type mismatch: expected `&i32`, provided `&crate::Inner`
+    Error: type mismatch: expected `i32`, provided `crate::Inner`
         ╭─[ main.rs:28:19 ]
         │
      28 │     let _x: i32 = *outer;
         │                   ───┬──
         │                      ╰──── type mismatch
-        │                      │
-        │                      ╰──── expected type `&i32` based on this
     ────╯
     "
     );
