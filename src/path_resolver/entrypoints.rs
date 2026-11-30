@@ -15,8 +15,8 @@ use {
             PathContext,
             errors::expected_x_got_y_error,
             generics::{
-                struct_to_type, trait_alias_to_traits, trait_to_instance, type_alias_to_type,
-                union_to_type,
+                TraitBound, struct_to_type, trait_alias_to_traits, trait_to_instance,
+                type_alias_to_type, union_to_type,
             },
             resolve_path, resolve_path_as_type_both_stages,
             types::{ResolvePathArgs, ResolvedPath},
@@ -296,7 +296,8 @@ impl<'a> ResolutionContext<'a> {
     /// Convert `syn::Path` written in bound position to the traits it requires.
     ///
     /// If `path` refers to a trait, it returns a single trait instance.
-    /// If it uses a trait alias, it can resolve to a combination of multiple trait instances.
+    /// If it uses a trait alias, it can resolve to a combination of multiple trait instances,
+    /// along with the associated types the alias gives a value to.
     ///
     /// Path is resolved relative to `self.scope_path`.
     pub fn resolve_path_as_trait_bound(
@@ -305,7 +306,7 @@ impl<'a> ResolutionContext<'a> {
         self_type: &Type,
         path_context: PathContext,
         unknown_factory: Option<&mut UnknownFactory>,
-    ) -> Result<Vec<TraitInstance>> {
+    ) -> Result<TraitBound> {
         let context = self.definitions;
         let knowns = self.knowns;
         let error_level = self.error_level;
@@ -319,14 +320,17 @@ impl<'a> ResolutionContext<'a> {
         let resolved = resolve_path(&mut args)?;
         match resolved {
             ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-                TypeNamespaceItemKind::Trait(item) => Ok(vec![trait_to_instance(
-                    context,
-                    item,
-                    self_type,
-                    true,
-                    knowns,
-                    error_level,
-                )?]),
+                TypeNamespaceItemKind::Trait(item) => Ok(TraitBound {
+                    traits: vec![trait_to_instance(
+                        context,
+                        item,
+                        self_type,
+                        true,
+                        knowns,
+                        error_level,
+                    )?],
+                    bindings: Vec::new(),
+                }),
                 TypeNamespaceItemKind::TraitAlias(item) => trait_alias_to_traits(
                     context,
                     &item,
@@ -344,12 +348,10 @@ impl<'a> ResolutionContext<'a> {
                     error_level,
                 )),
             },
-            ResolvedPath::Trait(instance) => Ok(vec![instance.with_self_type(
-                context,
-                self_type,
-                knowns,
-                error_level,
-            )?]),
+            ResolvedPath::Trait(instance) => Ok(TraitBound {
+                traits: vec![instance.with_self_type(context, self_type, knowns, error_level)?],
+                bindings: Vec::new(),
+            }),
             ResolvedPath::ValueNamespaceItem(_)
             | ResolvedPath::MacroNamespaceItem(_)
             | ResolvedPath::Type(_)

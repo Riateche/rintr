@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
-        definitions::{Knowns, Parameter, Parameters, TraitInstance},
+        definitions::{Bound, Knowns, Parameter, Parameters, TraitInstance, parse_requirements},
         ensure,
         error::{Context, unsupported},
         packages::Definitions,
@@ -136,6 +136,7 @@ struct TraitAliasDefinitionInner {
     params: Parameters,
     self_param: TypeParameter,
     traits: Vec<TraitInstance>,
+    bindings: Vec<Bound>,
 }
 
 /// Trait alias with resolved traits.
@@ -205,20 +206,30 @@ impl TraitAliasDefinition {
                     knowns: &knowns,
                     error_level,
                 }
-                .resolve_path_as_trait_bound(
-                    &bound.path,
-                    &self_type,
-                    PathContext::Regular,
-                    None,
-                )?,
+                .resolve_path_as_trait_bound(&bound.path, &self_type, PathContext::Regular, None)?
+                .traits,
             );
         }
+        // What the alias says about associated types (e.g. `Metadata = ()` in
+        // `trait Thin = Pointee<Metadata = ()>`), and what the aliases it names say.
+        let bindings = parse_requirements(
+            context,
+            trait_alias_scope_path,
+            &knowns,
+            &self_type,
+            &item.bounds,
+            error_level,
+        )?
+        .into_iter()
+        .filter(|bound| matches!(bound, Bound::AssociatedType { .. }))
+        .collect();
         Ok(Self(Arc::new(TraitAliasDefinitionInner {
             trait_alias_scope_path: trait_alias_scope_path.clone(),
             ident: item.ident.clone(),
             params: Parameters::new(params, bounds),
             self_param,
             traits,
+            bindings,
         })))
     }
 
@@ -238,6 +249,12 @@ impl TraitAliasDefinition {
 
     pub fn traits(&self) -> &[TraitInstance] {
         &self.0.traits
+    }
+
+    /// The associated types the alias gives a value to, as [`Bound::AssociatedType`]s
+    /// about the alias's own `Self`.
+    pub fn bindings(&self) -> &[Bound] {
+        &self.0.bindings
     }
 
     #[allow(dead_code)]

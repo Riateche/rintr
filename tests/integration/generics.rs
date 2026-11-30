@@ -1651,13 +1651,13 @@ fn generic_call_with_satisfied_bound_on_param() {
             fn f2(self);
         }
 
-        impl<T> Tr for S<T> {
+        impl<T: core::fmt::Display> Tr for S<T> {
             fn f2(self) {
                 println!("{}", self.0);
             }
         }
 
-        fn f1<T>(value: T) {
+        fn f1<T: core::fmt::Display>(value: T) {
             S(value).f2();
         }
 
@@ -1709,13 +1709,13 @@ fn generic_call_with_satisfied_fn_bound_on_param() {
             fn f2(self);
         }
 
-        impl<T> Tr for S<T> {
+        impl<T: core::fmt::Display> Tr for S<T> {
             fn f2(self) {
                 println!("{}", self.0);
             }
         }
 
-        fn f1<T>(value: T) {
+        fn f1<T: core::fmt::Display>(value: T) {
             f3(S(value));
         }
 
@@ -1732,7 +1732,6 @@ fn generic_call_with_satisfied_fn_bound_on_param() {
 }
 
 #[test]
-#[ignore]
 fn generic_call_with_unsatisfied_fn_bound_on_param() {
     assert_error!(
         r#"
@@ -1755,7 +1754,17 @@ fn generic_call_with_unsatisfied_fn_bound_on_param() {
         }
         "#,
         @"
-    TODO: needs to happen during f1() analysis with proper error span
+    Error: the trait bound `crate::S<T>: crate::Tr` is not satisfied
+        ╭─[ main.rs:8:5 ]
+        │
+      8 │     f3(S(value));
+        │     ─┬
+        │      ╰── trait bound not satisfied
+        │
+     11 │ fn f3<T: Tr>(value: T) {
+        │          ─┬
+        │           ╰── required by this bound
+    ────╯
     "
     );
 }

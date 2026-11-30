@@ -380,7 +380,6 @@ fn empty_array_without_annotation() {
         r#"
         fn main() {
             let a = [];
-            println!("{}", a);
         }
         "#,
         @"

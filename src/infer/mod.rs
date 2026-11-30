@@ -58,7 +58,7 @@ pub use self::{
     resolve::Unresolved,
     select::{
         CandidateSource, Confirmation, DEPTH_LIMIT, ImplMatch, Projected, Selection,
-        SelectionContext, mentions_params,
+        SelectionContext,
     },
     table::{InferTable, Snapshot, VarId, VarKind},
     unify::UnifyError,
