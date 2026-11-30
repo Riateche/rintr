@@ -186,6 +186,21 @@ impl UnresolvedAssociatedType {
             }
             return Ok(new_type);
         }
+        // Where the trait is assumed to hold based on a written bound,
+        // only that bound provides usable information.
+        // An `impl` that would apply as well has bounds of its
+        // own, which nothing says hold here. Inside
+        // `impl<T, I> Index<I> for [T; N] where [T]: Index<I>`, the type
+        // `<[T] as Index<I>>::Output` is not `<I as SliceIndex<[T]>>::Output`.
+        if context
+            .knowns
+            .assumes(&new_associated_type.self_type, &new_associated_type.trait_)
+        {
+            if let Some(value) = context.knowns.associated_type_value(new_associated_type) {
+                return Ok(value.clone());
+            }
+            return Ok(new_type);
+        }
         match new_associated_type.promote(context) {
             Ok(type_) => Ok(type_),
             Err(err) => {

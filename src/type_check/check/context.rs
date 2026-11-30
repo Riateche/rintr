@@ -6,7 +6,6 @@ use {
         infer::{
             FulfillmentContext, FulfillmentError, FulfillmentErrorKind, InferTable, Obligation,
             ObligationCause, PackagesOracle, Predicate, SelectionContext, UnifyError, VarOrigin,
-            mentions_params,
         },
         packages::Definitions,
         type_::Type,
@@ -22,14 +21,6 @@ use {
     proc_macro2::Span,
     std::mem,
 };
-
-/// The bounds that hold where a body is do not always say what an associated type of a
-/// generic parameter is, though the code is valid: the binding of a trait alias such as
-/// `Thin = Pointee<Metadata = ()>` is not among them. The fixpoint loop takes an associated
-/// type it knows nothing about to be equal to anything. Until the bounds are complete, a
-/// body in which such a type turns out to differ from another type is left to the loop.
-const UNDERDETERMINED_ASSOCIATED_TYPE: &str =
-    "an associated type of a generic parameter that the bounds in scope do not determine";
 
 /// A loop or a labeled block that a `break` in the code being checked can leave.
 pub struct BreakScope {
@@ -262,22 +253,6 @@ impl<'a> Checker<'a> {
         let mut selection = SelectionContext::new(&mut self.table, &self.oracle);
         let errors = self.fulfillment.process(&mut selection)?;
         for error in errors {
-            // Whether a bound on a generic parameter of this body holds is decided where
-            // the parameter is given a value, as it was before this checker.
-            let predicate = self.table.resolve_predicate(&error.obligation.predicate);
-            let trait_predicate = match &predicate {
-                Predicate::Trait(predicate) => predicate.clone(),
-                Predicate::Projection(predicate) => predicate.trait_predicate(),
-            };
-            if mentions_params(&trait_predicate) {
-                match error.kind {
-                    FulfillmentErrorKind::Unsatisfied => continue,
-                    FulfillmentErrorKind::Mismatch(_) => {
-                        return self.not_migrated(UNDERDETERMINED_ASSOCIATED_TYPE);
-                    }
-                    FulfillmentErrorKind::Overflow => {}
-                }
-            }
             let error = self.fulfillment_error(&error);
             self.report(error);
         }
@@ -356,13 +331,6 @@ impl<'a> Checker<'a> {
     pub fn mismatch(&mut self, expected: &Type, found: &Type, span: &Span) -> Error {
         let expected = self.table.resolve(expected);
         let found = self.table.resolve(found);
-        let has_associated_type =
-            |type_: &Type| type_.all_inner_types().any(Type::is_associated_type);
-        if has_associated_type(&expected) || has_associated_type(&found) {
-            if let Err(error) = self.not_migrated::<()>(UNDERDETERMINED_ASSOCIATED_TYPE) {
-                return error;
-            }
-        }
         Error::new(
             ErrorId::TypeMismatch,
             span,

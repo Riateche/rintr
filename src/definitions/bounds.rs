@@ -5,7 +5,7 @@ use {
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         packages::Definitions,
-        path_resolver::{PathContext, ResolutionContext},
+        path_resolver::{PathContext, ResolutionContext, TraitBound},
         type_::{
             ClosureType, Type, UnresolvedAssociatedType, syn_return_type_to_type, syn_type_to_type,
         },
@@ -204,7 +204,10 @@ fn parse_requirements_with_implicit_sized(
                 );
                 // A path in bound position names one trait, or -- if it is a trait alias --
                 // every trait that alias stands for.
-                let traits = ResolutionContext {
+                let TraitBound {
+                    traits,
+                    bindings: alias_bindings,
+                } = ResolutionContext {
                     definitions: context,
                     scope_path,
                     knowns: &current_knowns,
@@ -281,6 +284,7 @@ fn parse_requirements_with_implicit_sized(
                     output.extend(implied.items);
                     output.extend(constraints);
                 }
+                output.extend(alias_bindings);
             }
             syn::TypeParamBound::Lifetime(_)
             | syn::TypeParamBound::PreciseCapture(_)
@@ -808,6 +812,10 @@ impl Bounds {
         self.items.is_empty()
     }
 
+    pub fn from_items(items: Vec<Bound>) -> Self {
+        Self { items }
+    }
+
     pub fn append(&mut self, other: &Self) {
         self.items.extend_from_slice(&other.items);
     }
@@ -1136,11 +1144,14 @@ impl Bounds {
     }
 
     pub fn to_knowns(&self) -> Knowns {
-        Knowns(self.clone())
+        self.clone().into_knowns()
     }
 
     pub fn into_knowns(self) -> Knowns {
-        Knowns(self)
+        Knowns {
+            assumed: self.items.iter().flat_map(assumed_facts).collect(),
+            bounds: self,
+        }
     }
 
     pub fn to_knowns_with(&self, other: &Knowns) -> Knowns {
@@ -1152,38 +1163,87 @@ impl Bounds {
     }
 }
 
+/// The `type: trait` facts that `bound` states.
+fn assumed_facts(bound: &Bound) -> Vec<(Type, TraitInstance)> {
+    match bound {
+        Bound::Type {
+            type_,
+            requirements,
+            ..
+        } => requirements
+            .iter()
+            .map(|Requirement::Trait(trait_)| (type_.clone(), trait_.clone()))
+            .collect(),
+        Bound::AssociatedType { .. } => Vec::new(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-pub struct Knowns(Bounds);
+pub struct Knowns {
+    bounds: Bounds,
+    /// The `type: trait` facts among `bounds` that the code they apply to assumes: the
+    /// bounds of the items around it, as they are written, and what follows from them.
+    ///
+    /// The rest hold for a reason that can be looked up: the header of the `impl` the
+    /// code is in, which holds through that `impl`, and the bounds of an item with values
+    /// put in place of its parameters, which were proven where the values were given.
+    assumed: Vec<(Type, TraitInstance)>,
+}
 
 impl Knowns {
-    pub const EMPTY: Self = Self(Bounds::EMPTY);
+    pub const EMPTY: Self = Self {
+        bounds: Bounds::EMPTY,
+        assumed: Vec::new(),
+    };
 
     pub fn empty() -> Self {
-        Self(Bounds::empty())
+        Self::EMPTY
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.bounds.is_empty()
+    }
+
+    /// Whether `type_: trait_` is assumed to hold, as opposed to holding through an `impl`
+    /// that can be looked up.
+    ///
+    /// What is assumed says all there is to know about the associated types of `trait_`
+    /// for `type_`: an `impl` that applies as well has bounds of its own, and nothing says
+    /// that they hold.
+    ///
+    /// A fact that names no generic parameter is not one of these: whether `u8: Tr` holds
+    /// is the same everywhere.
+    pub fn assumes(&self, type_: &Type, trait_: &TraitInstance) -> bool {
+        if !type_.has_params() && !trait_.params().iter().any(|value| value.has_params()) {
+            return false;
+        }
+        self.assumed
+            .iter()
+            .any(|(assumed_type, assumed_trait)| assumed_type == type_ && assumed_trait == trait_)
     }
 
     pub fn with(mut self, other: Knowns) -> Knowns {
-        self.0.items.extend(other.0.items);
+        self.bounds.items.extend(other.bounds.items);
+        self.assumed.extend(other.assumed);
         self
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Knowns> {
-        self.0.substitute_unverified(context).map(Self)
+        Ok(Self {
+            bounds: self.bounds.substitute_unverified(context)?,
+            assumed: Vec::new(),
+        })
     }
 
     pub fn trait_impls(&self, type_: &Type) -> Vec<TraitInstance> {
-        self.0.trait_impls(type_)
+        self.bounds.trait_impls(type_)
     }
 
     /// Returns a copy of `self` with `type_: trait_` requirement removed,
     /// keeping everything else.
     pub fn without_trait_impl(&self, type_: &Type, trait_: &TraitInstance) -> Knowns {
-        let mut items = Vec::with_capacity(self.0.items.len());
-        for bound in &self.0.items {
+        let mut items = Vec::with_capacity(self.bounds.items.len());
+        for bound in &self.bounds.items {
             match bound {
                 Bound::Type {
                     type_: bound_type,
@@ -1206,23 +1266,42 @@ impl Knowns {
                 _ => items.push(bound.clone()),
             }
         }
-        Knowns(Bounds { items })
+        Knowns {
+            bounds: Bounds { items },
+            assumed: self
+                .assumed
+                .iter()
+                .filter(|(assumed_type, assumed_trait)| {
+                    assumed_type != type_ || assumed_trait != trait_
+                })
+                .cloned()
+                .collect(),
+        }
     }
 
     pub fn associated_type_value(&self, projection: &UnresolvedAssociatedType) -> Option<&Type> {
-        self.0.associated_type_value(projection)
+        self.bounds.associated_type_value(projection)
     }
 
     pub fn associated_type_mapping(&self) -> ParamMapping {
-        self.0.associated_type_mapping()
+        self.bounds.associated_type_mapping()
     }
 
+    /// Add a bound that holds for a reason that can be looked up: the header of an
+    /// `impl`, for the code in it.
     pub fn add(&mut self, bound: Bound) {
-        self.0.add(bound);
+        self.bounds.add(bound);
+    }
+
+    /// Add a bound that the code these apply to assumes: `Self: Trait`, for the code in a
+    /// trait.
+    pub fn add_assumed(&mut self, bound: Bound) {
+        self.assumed.extend(assumed_facts(&bound));
+        self.bounds.add(bound);
     }
 
     pub fn as_bounds(&self) -> &Bounds {
-        &self.0
+        &self.bounds
     }
 
     /// Whether `bound`, one of another impl's, holds wherever this `Knowns` applies.

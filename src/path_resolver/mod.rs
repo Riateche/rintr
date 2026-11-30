@@ -12,7 +12,7 @@ pub use self::{
         ResolutionContext, ResolvedImportPath, ValueDefinition, resolve_path_as_import,
         resolve_path_as_module,
     },
-    generics::parse_param_values,
+    generics::{TraitBound, parse_param_values},
     types::PathContext,
 };
 

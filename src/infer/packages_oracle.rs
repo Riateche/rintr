@@ -89,9 +89,17 @@ impl<'a> PackagesOracle<'a> {
         Self {
             definitions,
             knowns,
+            // The header of the `impl` the code is in is among the bounds as well. It holds
+            // through that `impl`, which is found like any other.
             env: bound_predicates(knowns.as_bounds())
                 .into_iter()
                 .map(|bound| bound.predicate)
+                .filter(|predicate| match predicate {
+                    Predicate::Trait(predicate) => {
+                        knowns.assumes(&predicate.self_type, &predicate.trait_)
+                    }
+                    Predicate::Projection(_) => true,
+                })
                 .collect(),
             error_level,
             impls: RefCell::new(IndexMap::new()),

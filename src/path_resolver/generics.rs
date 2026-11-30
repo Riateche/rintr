@@ -2,9 +2,9 @@ use {
     crate::{
         bail,
         definitions::{
-            ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping, Parameter,
-            ParameterValue, StructItem, SubstitutionContext, TraitAliasItem, TraitInstance,
-            TraitItem, TypeAliasItem, UnionItem, evaluate_const_param_expr,
+            Bound, Bounds, ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping,
+            Parameter, ParameterValue, StructItem, SubstitutionContext, TraitAliasItem,
+            TraitInstance, TraitItem, TypeAliasItem, UnionItem, evaluate_const_param_expr,
             evaluate_const_param_expr_from_syn_type,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
@@ -603,7 +603,18 @@ pub fn type_alias_to_type_with_args(
         .substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
 }
 
-/// The traits a trait alias stands for, with its generic arguments filled in.
+/// What a path written in bound position requires of the type it is applied to.
+#[derive(Debug)]
+pub struct TraitBound {
+    /// One trait, or every trait a trait alias stands for.
+    pub traits: Vec<TraitInstance>,
+    /// The associated types a trait alias gives a value to, as
+    /// [`Bound::AssociatedType`]s: `Metadata = ()` for `trait Thin = Pointee<Metadata = ()>`.
+    /// What is written on the path itself is not here.
+    pub bindings: Vec<Bound>,
+}
+
+/// What a trait alias stands for, with its generic arguments filled in.
 pub fn trait_alias_to_traits(
     ctx: Definitions<'_>,
     item: &TraitAliasItem,
@@ -612,7 +623,7 @@ pub fn trait_alias_to_traits(
     knowns: &Knowns,
     mut unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
-) -> Result<Vec<TraitInstance>> {
+) -> Result<TraitBound> {
     let definition = item.definition(ctx, error_level)?;
     let mut mapping = ParamMapping::new();
     mapping.insert_type_mapping(
@@ -638,13 +649,18 @@ pub fn trait_alias_to_traits(
         };
         mapping.insert_param_mapping(param.clone(), arg);
     }
-    definition
+    let substitution = SubstitutionContext::new(ctx, &mapping, knowns, error_level);
+    let traits = definition
         .traits()
         .iter()
-        .map(|trait_| {
-            trait_.substitute_params(SubstitutionContext::new(ctx, &mapping, knowns, error_level))
-        })
-        .collect()
+        .map(|trait_| trait_.substitute_params(substitution))
+        .collect::<Result<_>>()?;
+    // Nothing is verified: this states what a bound requires.
+    let bindings = Bounds::from_items(definition.bindings().to_vec())
+        .substitute_unverified(substitution)?
+        .items()
+        .to_vec();
+    Ok(TraitBound { traits, bindings })
 }
 
 // Convert current position of path resolver from `ScopePath` to `Type`

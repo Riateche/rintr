@@ -1695,6 +1695,50 @@ fn trait_default_method_own_type_param_unsatisfied_bound() {
     );
 }
 
+/// What a trait alias says about an associated type is known wherever the alias is a
+/// bound.
+#[test]
+fn trait_alias_bound_gives_associated_type() {
+    assert_output(
+        r#"
+        #![feature(trait_alias)]
+
+        trait Carrier {
+            type Item;
+            fn get(&self) -> Self::Item;
+        }
+
+        trait Counter = Carrier<Item = u32>;
+        trait Tally = Counter;
+
+        struct Cell;
+
+        impl Carrier for Cell {
+            type Item = u32;
+
+            fn get(&self) -> u32 {
+                7
+            }
+        }
+
+        fn show<C: Counter>(value: &C) -> u32 {
+            Carrier::get(value)
+        }
+
+        fn show_nested<C: Tally>(value: &C) -> u32 {
+            let item: u32 = Carrier::get(value);
+            item
+        }
+
+        fn main() {
+            println!("{}", show(&Cell));
+            println!("{}", show_nested(&Cell));
+        }
+        "#,
+        "7\n7",
+    );
+}
+
 #[test]
 fn trait_alias_bound() {
     assert_output(

@@ -243,12 +243,8 @@ fn syn_trait_object_to_type(
             knowns,
             error_level,
         }
-        .resolve_path_as_trait_bound(
-            &bound.path,
-            &Type::Infer,
-            PathContext::Regular,
-            None,
-        )?;
+        .resolve_path_as_trait_bound(&bound.path, &Type::Infer, PathContext::Regular, None)?
+        .traits;
         for trait_ in traits {
             if trait_.trait_().syn_item().modifiers.auto_token.is_some() {
                 continue;

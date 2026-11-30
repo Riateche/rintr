@@ -426,7 +426,7 @@ impl TraitItem {
         // A bound can name the trait's own items, e.g. `type IntoIter: Iterator<Item =
         // Self::Item>`.
         let mut knowns = self.bounds(context, error_level)?.into_knowns();
-        knowns.add(Bound::Type {
+        knowns.add_assumed(Bound::Type {
             type_: self_type.clone(),
             requirements: vec![Requirement::Trait(trait_instance.clone())],
             span: self.ident().span().clone(),
@@ -626,7 +626,7 @@ impl TraitDefinition {
         let self_type = Type::Parameter(trait_item.self_param().clone());
         let mut knowns = params.bounds().clone().into_knowns();
         // The trait's items can assume that `self_type` implements the trait.
-        knowns.add(Bound::Type {
+        knowns.add_assumed(Bound::Type {
             type_: self_type.clone(),
             requirements: vec![Requirement::Trait(trait_instance.clone())],
             span: syn_item.ident.span().clone(),
