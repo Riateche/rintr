@@ -247,3 +247,85 @@ fn let_else_must_diverge() {
     "#
     );
 }
+
+/// The operands of a comparison do not have to be of one type.
+#[test]
+fn comparison_of_different_types() {
+    assert_output(
+        r#"
+        use alloc::string::String;
+
+        fn main() {
+            let owned = String::from("abc");
+            let borrowed = "abc";
+            println!("{}", owned == borrowed);
+            println!("{}", owned == *"abd");
+        }
+        "#,
+        "true\nfalse",
+    );
+}
+
+/// A unary operator on a generic type goes by the bound that names its trait.
+#[test]
+fn unary_operator_through_bound() {
+    assert_output(
+        r#"
+        use core::ops::{Neg, Not};
+
+        fn negate<T: Neg<Output = T>>(value: T) -> T {
+            -value
+        }
+
+        fn invert<T: Not<Output = T>>(value: T) -> T {
+            !value
+        }
+
+        fn main() {
+            println!("{}", negate(-5i64));
+            println!("{}", invert(false));
+        }
+        "#,
+        "5\ntrue",
+    );
+}
+
+/// An unsuffixed literal takes its type from the other operand, also behind a reference.
+#[test]
+fn literal_operand_with_reference() {
+    assert_output(
+        r#"
+        fn main() {
+            let x = 5u64;
+            let sum = 1 + &x;
+            let wide: u64 = sum;
+            println!("{}", wide);
+            let shifted: u8 = 1 << 3u32;
+            println!("{}", shifted);
+        }
+        "#,
+        "6\n8",
+    );
+}
+
+/// A method is found on a receiver whose generic argument is only known later.
+#[test]
+fn method_on_partly_inferred_receiver() {
+    assert_output(
+        r#"
+        use alloc::vec::Vec;
+
+        fn main() {
+            let mut items = Vec::new();
+            items.push(3u8);
+            items.push(4);
+            let mut total = 0;
+            for item in items.iter() {
+                total += *item;
+            }
+            println!("{} {}", items.len(), total);
+        }
+        "#,
+        "2 7",
+    );
+}

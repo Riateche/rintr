@@ -16,11 +16,19 @@ use {
             label::Label,
             resolver::AnalysisInput,
         },
+        well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
     std::mem,
 };
+
+/// Something wrong with the body that was found while checking it.
+enum Reported {
+    Error(Error),
+    /// An obligation that does not hold.
+    Unfulfilled(FulfillmentError),
+}
 
 /// A loop or a labeled block that a `break` in the code being checked can leave.
 pub struct BreakScope {
@@ -93,10 +101,13 @@ pub struct Checker<'a> {
     /// The loops and labeled blocks around the code being checked, innermost last.
     pub break_targets: Vec<BreakScope>,
     pub deferred_casts: Vec<DeferredCast>,
+    /// Where the operator is whose call is being checked, for the obligation that says
+    /// its trait is implemented.
+    pub operator: Option<Span>,
     /// Set when the body turned out to contain something this checker does not handle
     /// yet. Once it is set, the errors that follow mean nothing.
     not_migrated: Option<&'static str>,
-    errors: Vec<Error>,
+    errors: Vec<Reported>,
     pub(super) legacy: LegacyState,
 }
 
@@ -122,6 +133,7 @@ impl<'a> Checker<'a> {
             return_type: None,
             break_targets: Vec::new(),
             deferred_casts: Vec::new(),
+            operator: None,
             not_migrated: None,
             errors: Vec::new(),
             legacy,
@@ -148,15 +160,65 @@ impl<'a> Checker<'a> {
 
     /// Record an error in the body and go on checking.
     pub fn report(&mut self, error: Error) {
-        self.errors.push(error);
+        self.errors.push(Reported::Error(error));
     }
 
     pub fn has_errors(&self) -> bool {
         !self.errors.is_empty()
     }
 
+    /// The errors found so far. An obligation that does not hold is described here and not
+    /// where it was found, with all that was inferred about its types in the meantime.
     pub(super) fn take_errors(&mut self) -> Vec<Error> {
-        mem::take(&mut self.errors)
+        let reported = mem::take(&mut self.errors);
+        // A trait that is not implemented is what is wrong, whether it was the trait or
+        // one of its associated types that was asked for.
+        let subject = |this: &Self, error: &FulfillmentError| {
+            let predicate = this.table.resolve_predicate(&error.obligation.predicate);
+            match (&error.kind, &predicate) {
+                (FulfillmentErrorKind::Unsatisfied, Predicate::Projection(predicate)) => {
+                    predicate.trait_predicate().to_string()
+                }
+                _ => predicate.to_string(),
+            }
+        };
+        let key = |this: &Self, error: &FulfillmentError| {
+            (
+                subject(this, error),
+                error.obligation.cause.span().byte_range(),
+            )
+        };
+        // One use of an item can require the same thing more than once: a method of a
+        // trait requires the trait as its own bound and as the bound of being its item.
+        // What an operator requires is said in the words of the operator.
+        let is_operator = |error: &FulfillmentError| {
+            matches!(error.obligation.cause, ObligationCause::Operator { .. })
+        };
+        let by_operators: Vec<_> = reported
+            .iter()
+            .filter_map(|reported| match reported {
+                Reported::Unfulfilled(error) if is_operator(error) => Some(subject(self, error)),
+                _ => None,
+            })
+            .collect();
+        let mut seen = Vec::new();
+        let mut errors = Vec::new();
+        for reported in reported {
+            match reported {
+                Reported::Error(error) => errors.push(error),
+                Reported::Unfulfilled(error) => {
+                    let key = key(self, &error);
+                    if seen.contains(&key)
+                        || (!is_operator(&error) && by_operators.contains(&key.0))
+                    {
+                        continue;
+                    }
+                    seen.push(key);
+                    errors.push(self.fulfillment_error(&error));
+                }
+            }
+        }
+        errors
     }
 
     /// Run `f` with `scope` as the scope of the code being checked.
@@ -210,8 +272,9 @@ impl<'a> Checker<'a> {
     /// the table has not seen get `origin`, and every associated type is replaced by a
     /// variable that an obligation will resolve.
     pub fn import(&mut self, type_: &Type, origin: &VarOrigin, span: &Span) -> Type {
-        self.table.adopt(type_, origin);
-        self.normalize(type_, span)
+        let type_ = self.table.replace_placeholders(type_, origin);
+        self.table.adopt(&type_, origin);
+        self.normalize(&type_, span)
     }
 
     /// `type_` with every associated type in it replaced by a variable, and the
@@ -253,8 +316,7 @@ impl<'a> Checker<'a> {
         let mut selection = SelectionContext::new(&mut self.table, &self.oracle);
         let errors = self.fulfillment.process(&mut selection)?;
         for error in errors {
-            let error = self.fulfillment_error(&error);
-            self.report(error);
+            self.errors.push(Reported::Unfulfilled(error));
         }
         Ok(())
     }
@@ -351,17 +413,45 @@ impl<'a> Checker<'a> {
             Predicate::Trait(predicate) => predicate.clone(),
             Predicate::Projection(predicate) => predicate.trait_predicate(),
         };
+        let is_operator = matches!(cause, ObligationCause::Operator { .. });
         let mut output = match &error.kind {
-            FulfillmentErrorKind::Unsatisfied => Error::new(
-                ErrorId::TraitBoundNotSatisfied,
-                cause.span(),
-                format!(
-                    "the trait bound `{}` is not satisfied",
-                    display(&trait_predicate)
-                ),
-                "trait bound not satisfied",
-                Self::ERROR_LEVEL,
-            ),
+            FulfillmentErrorKind::Unsatisfied => {
+                if is_operator {
+                    Error::new(
+                        ErrorId::MissingOperatorTraitImplementation,
+                        cause.span(),
+                        format!(
+                            "trait `{}` is not implemented for {}",
+                            display(&trait_predicate.trait_),
+                            display(&trait_predicate.self_type.description_for_error()),
+                        ),
+                        "unsupported operator",
+                        Self::ERROR_LEVEL,
+                    )
+                } else if trait_predicate.trait_.trait_().trait_path() == &WELL_KNOWN.traits.sized {
+                    Error::new(
+                        ErrorId::TraitBoundNotSatisfied,
+                        cause.span(),
+                        format!(
+                            "the size for values of type `{}` cannot be known at compilation time",
+                            display(&trait_predicate.self_type)
+                        ),
+                        "doesn't have a size known at compile-time",
+                        Self::ERROR_LEVEL,
+                    )
+                } else {
+                    Error::new(
+                        ErrorId::TraitBoundNotSatisfied,
+                        cause.span(),
+                        format!(
+                            "the trait bound `{}` is not satisfied",
+                            display(&trait_predicate)
+                        ),
+                        "trait bound not satisfied",
+                        Self::ERROR_LEVEL,
+                    )
+                }
+            }
             FulfillmentErrorKind::Mismatch(mismatch) => {
                 let label = match &**mismatch {
                     UnifyError::Mismatch { expected, found } => format!(

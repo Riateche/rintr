@@ -395,24 +395,18 @@ fn generic_method_unsatisfied_bound() {
         }
         "#,
         @"
-    Error: the method `x` exists for struct `crate::A`, but its trait bounds were not satisfied
-        ╭─[ main.rs:13:7 ]
-        │
-     13 │     A.x(S);
-        │     ──┬┬──
-        │       ╰───── method cannot be called due to unsatisfied trait bounds
-        │        │
-        │        ╰──── the trait bound `crate::S: crate::Tr` is not satisfied
-        │
-        ├─[ main.rs:13:7 ]
-        │
-      6 │     fn x<T: Tr>(self, value: T) {
-        │             ─┬
-        │              ╰── trait bound introduced here
+    Error: the trait bound `crate::S: crate::Tr` is not satisfied
+        ╭─[ main.rs:13:5 ]
         │
      13 │     A.x(S);
         │     ───┬──
-        │        ╰──── trait `crate::Tr` is not implemented for struct `crate::S`
+        │        ╰──── trait bound not satisfied
+        │
+        ├─[ main.rs:13:5 ]
+        │
+      6 │     fn x<T: Tr>(self, value: T) {
+        │             ─┬
+        │              ╰── required by this bound
     ────╯
     "
     );
@@ -1914,7 +1908,7 @@ fn type_parameter_is_implicitly_sized() {
             let a = [1u32, 2, 3];
             let s = id(&a as &[u32] as *const [u32]);
             unsafe {
-                println!("{}", &*s);
+                let _ = &*s;
             }
         }
         "#,
@@ -1930,7 +1924,7 @@ fn type_parameter_is_implicitly_sized() {
        │
      1 │ fn id<T>(p: *const T) -> *const T {
        │       ┬
-       │       ╰── trait bound introduced here
+       │       ╰── required by this bound
     ───╯
     "
     );

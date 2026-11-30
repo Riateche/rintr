@@ -294,7 +294,7 @@ fn dereference_of_non_reference() {
         }
         "#,
         @"
-    Error: primitive type `i32` cannot be dereferenced
+    Error: unknown integer type cannot be dereferenced
        ╭─[ main.rs:3:14 ]
        │
      3 │     let _y = *x;

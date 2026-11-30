@@ -702,12 +702,12 @@ fn index_with_wrong_index_type() {
         }
         "#,
         @r#"
-    Error: type mismatch: expected `usize`, provided `bool`
-        ╭─[ main.rs:17:22 ]
+    Error: struct `crate::Pair` cannot be indexed by `bool`
+        ╭─[ main.rs:17:21 ]
         │
      17 │     println!("{}", p[true]);
-        │                      ──┬─
-        │                        ╰─── type mismatch
+        │                     ┬
+        │                     ╰── `Index<bool>` is not implemented
     ────╯
     "#
     );
@@ -754,12 +754,12 @@ fn mutable_index_through_deref_without_deref_mut() {
         }
         "#,
         @"
-    Error: struct `crate::Holder` cannot be indexed as mutable
-        ╭─[ main.rs:34:6 ]
+    Error: struct `crate::Holder` cannot be dereferenced as mutable
+        ╭─[ main.rs:34:5 ]
         │
      34 │     h[0] = 9;
-        │      ┬
-        │      ╰── `IndexMut` is not implemented
+        │     ┬
+        │     ╰── `DerefMut` is not implemented
     ────╯
     "
     );

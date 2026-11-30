@@ -6,6 +6,7 @@ mod break_;
 mod call;
 mod cast;
 mod check;
+mod check_dispatch;
 mod closure;
 mod condition;
 mod const_;
@@ -54,7 +55,9 @@ pub use self::{
     unary::UnaryExpression,
 };
 
-pub use self::deref::{mutable_reborrow, shared_reborrow, unsize_array_reference};
+pub use self::deref::{
+    mutable_reborrow, reference_to_pointer, shared_reborrow, unsize_array_reference,
+};
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
 // stay inside this module.

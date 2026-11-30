@@ -429,18 +429,12 @@ fn missing_add_impl_other_type() {
         }
         "#,
         @"
-    Error: trait `core::ops::arith::Add<()>` is not implemented for struct `crate::S`
-        ╭─[ main.rs:14:10 ]
+    Error: type mismatch: expected `crate::S`, provided `()`
+        ╭─[ main.rs:14:12 ]
         │
      14 │     S(1) + ();
-        │          ┬
-        │          ╰── unsupported operator
-        │
-        ├─[ main.rs:14:10 ]
-        │
-      5 │ impl Add for S {
-        │ ──┬─
-        │   ╰─── `crate::S` implements trait `core::ops::arith::Add<crate::S>`, not `core::ops::arith::Add<()>`
+        │            ─┬
+        │             ╰── type mismatch
     ────╯
     "
     );
