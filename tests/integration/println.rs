@@ -1,4 +1,5 @@
-//! Tests for `println!`, which expands to `format!` handed to `core::__rintr::println`.
+//! Tests for `println!`, which expands to the formatted text handed to
+//! `core::__rintr::println`.
 
 use crate::runner::assert_output;
 

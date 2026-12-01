@@ -243,16 +243,16 @@ fn missing_deref() {
     assert_error!(
         r#"
         fn main() {
-            println_old!("{}", *true);
+            println!("{}", *true);
         }
         "#,
         @r#"
     Error: primitive type `bool` cannot be dereferenced
-       ╭─[ main.rs:2:24 ]
+       ╭─[ main.rs:2:20 ]
        │
-     2 │     println_old!("{}", *true);
-       │                        ──┬──
-       │                          ╰──── not a reference
+     2 │     println!("{}", *true);
+       │                    ──┬──
+       │                      ╰──── not a reference
     ───╯
     "#
     );
@@ -780,16 +780,16 @@ fn missing_field_through_deref_chain() {
 
         fn main() {
             let b = MyBox { inner: Inner { value: 5 } };
-            println_old!("{}", b.nope);
+            println!("{}", b.nope);
         }
         "#,
         @r#"
     Error: no field `nope` on struct `crate::MyBox`
-        ╭─[ main.rs:20:24 ]
+        ╭─[ main.rs:20:20 ]
         │
-     20 │     println_old!("{}", b.nope);
-        │                        ┬
-        │                        ╰── unknown field
+     20 │     println!("{}", b.nope);
+        │                    ┬
+        │                    ╰── unknown field
     ────╯
     "#
     );

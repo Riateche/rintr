@@ -4,6 +4,7 @@ use crate::{assert_error, runner::assert_output};
 fn trait_impl() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum X {
             A,
             B,
@@ -15,7 +16,7 @@ fn trait_impl() {
 
         impl Print for X {
             fn print(self) {
-                println_old!("{}", self);
+                println!("{:?}", self);
             }
         }
 
@@ -78,6 +79,7 @@ fn trait_impl_in_scope_as_underscore() {
     assert_output(
         r#"
         mod mod1 {
+            #[derive(Debug)]
             pub enum X { A, B }
 
             pub trait Print {
@@ -86,7 +88,7 @@ fn trait_impl_in_scope_as_underscore() {
 
             impl Print for X {
                 fn print(self) {
-                    println_old!("{}", self);
+                    println!("{:?}", self);
                 }
             }
         }
@@ -105,6 +107,7 @@ fn trait_impl_in_scope_as_underscore_reimport() {
     assert_output(
         r#"
         mod mod1 {
+            #[derive(Debug)]
             pub enum X { A, B }
 
             pub trait Print {
@@ -113,7 +116,7 @@ fn trait_impl_in_scope_as_underscore_reimport() {
 
             impl Print for X {
                 fn print(self) {
-                    println_old!("{}", self);
+                    println!("{:?}", self);
                 }
             }
         }
@@ -230,6 +233,7 @@ fn trait_glob_import_prevented_by_other_item_in_scope() {
 fn generic_trait_impl() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum X {
             A,
             B,
@@ -241,8 +245,8 @@ fn generic_trait_impl() {
 
         impl Print<u32> for X {
             fn print(self, x: u32) {
-                println_old!("{}", self);
-                println_old!("{}", x);
+                println!("{:?}", self);
+                println!("{}", x);
             }
         }
 
@@ -263,6 +267,7 @@ fn custom_add_impl() {
         r#"
         use core::ops::Add;
 
+        #[derive(Debug)]
         struct S(u32);
 
         impl Add for S {
@@ -273,7 +278,7 @@ fn custom_add_impl() {
         }
 
         fn main() {
-            println_old!("{}", S(2) + S(2));
+            println!("{:?}", S(2) + S(2));
         }
         "#,
         "S(4)",
@@ -286,12 +291,13 @@ fn custom_add_impl_dispatches_based_on_rhs_type() {
         r#"
         use core::ops::Add;
 
+        #[derive(Debug)]
         struct S(u32);
 
         impl Add for S {
             type Output = S;
             fn add(self, other: S) -> S {
-                println_old!("{}", 10);
+                println!("{}", 10);
                 S(self.0 + other.0)
             }
         }
@@ -299,14 +305,14 @@ fn custom_add_impl_dispatches_based_on_rhs_type() {
         impl Add<u32> for S {
             type Output = S;
             fn add(self, other: u32) -> S {
-                println_old!("{}", 20);
+                println!("{}", 20);
                 S(self.0 + other)
             }
         }
 
         fn main() {
-            println_old!("{}", S(2) + S(2));
-            println_old!("{}", S(2) + 3u32);
+            println!("{:?}", S(2) + S(2));
+            println!("{:?}", S(2) + 3u32);
         }
         "#,
         "
@@ -473,6 +479,7 @@ fn trait_associated_const() {
 fn trait_impl_fully_qualified_call() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum X {
             A,
             B,
@@ -485,7 +492,7 @@ fn trait_impl_fully_qualified_call() {
 
         impl Print for X {
             fn print(self) {
-                println_old!("{}", self);
+                println!("{:?}", self);
             }
         }
 
@@ -1126,18 +1133,18 @@ fn trait_blanket_impl_unsatisfied_bound() {
         struct S(u32);
 
         fn main() {
-            println_old!("{}", S(3).f2());
+            println!("{}", S(3).f2());
         }
         "#,
         @r#"
     Error: the method `f2` exists for struct `crate::S`, but its trait bounds were not satisfied
-        ╭─[ main.rs:16:29 ]
+        ╭─[ main.rs:16:25 ]
         │
-     16 │     println_old!("{}", S(3).f2());
-        │                             ─┬
-        │                              ╰── method cannot be called due to unsatisfied trait bounds
+     16 │     println!("{}", S(3).f2());
+        │                         ─┬
+        │                          ╰── method cannot be called due to unsatisfied trait bounds
         │
-        ├─[ main.rs:16:29 ]
+        ├─[ main.rs:16:25 ]
         │
       8 │     fn f2(self) -> u32 {
         │        ─┬
@@ -1145,7 +1152,7 @@ fn trait_blanket_impl_unsatisfied_bound() {
         │         │
         │         ╰── the trait bound `crate::S: crate::Tr1` is not satisfied
         │
-        ├─[ main.rs:16:29 ]
+        ├─[ main.rs:16:25 ]
         │
       7 │ impl<T: Tr1> Tr2 for T {
         │         ─┬─
@@ -1173,12 +1180,13 @@ fn self_type_in_trait_const() {
         trait Tr {
             const C: Self;
         }
+        #[derive(Debug)]
         struct S;
         impl Tr for S {
             const C: Self = S;
         }
         fn main() {
-            println_old!("{}", S::C);
+            println!("{:?}", S::C);
         }
         "#,
         "S",
@@ -1235,9 +1243,10 @@ fn associated_type_in_struct() {
         trait Tr {
             type AT;
         }
+        #[derive(Debug)]
         struct S<T: Tr>(T::AT);
         fn f(s: S<u32>) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
         impl Tr for u32 {
             type AT = u64;
@@ -1664,26 +1673,26 @@ fn trait_default_method_own_type_param_unsatisfied_bound() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<u32>());
+            println!("{}", s.get::<u32>());
         }
         "#,
         @r#"
     Error: the trait bound `u32: crate::Named` is not satisfied
-        ╭─[ main.rs:17:26 ]
+        ╭─[ main.rs:17:22 ]
         │
-     17 │     println_old!("{}", s.get::<u32>());
-        │                          ─┬─
-        │                           ╰─── unsatisfied trait bound
+     17 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── unsatisfied trait bound
         │
-        ├─[ main.rs:17:26 ]
+        ├─[ main.rs:17:22 ]
         │
       6 │     fn get<T: Named>(&self) -> u32 {
         │               ──┬──
         │                 ╰──── trait bound introduced here
         │
-     17 │     println_old!("{}", s.get::<u32>());
-        │                          ─┬─
-        │                           ╰─── trait `crate::Named` is not implemented for primitive type `u32`
+     17 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── trait `crate::Named` is not implemented for primitive type `u32`
     ────╯
     "#
     );
@@ -1898,19 +1907,19 @@ fn associated_function_from_one_of_several_trait_impls() {
         }
 
         fn main() {
-            println_old!("{}", S::from(5u32).0);
-            println_old!("{}", S::from(true).0);
+            println!("{}", S::from(5u32).0);
+            println!("{}", S::from(true).0);
             // An unsuffixed literal takes its type from the impl that can accept it.
-            println_old!("{}", S::from(7).0);
+            println!("{}", S::from(7).0);
             // `core`'s blanket `From<T> for T` is one of the candidates too.
-            println_old!("{}", S::from(S(42)).0);
-            println_old!("{}", u32::from(5u8));
-            println_old!("{}", i64::from(-3i32));
+            println!("{}", S::from(S(42)).0);
+            println!("{}", u32::from(5u8));
+            println!("{}", i64::from(-3i32));
             // A trait with one impl resolves as well.
-            println_old!("{}", S::make(1).0);
+            println!("{}", S::make(1).0);
             let s: S = 9u32.into();
-            println_old!("{}", s.0);
-            println_old!("{}", <S as From<bool>>::from(false).0);
+            println!("{}", s.0);
+            println!("{}", <S as From<bool>>::from(false).0);
         }
         "#,
         "

@@ -50,18 +50,18 @@ fn method_call_without_receiver() {
         }
 
         fn main() {
-            println_old!("{}", S(1).foo(2));
+            println!("{}", S(1).foo(2));
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-       ╭─[ main.rs:9:29 ]
+       ╭─[ main.rs:9:25 ]
        │
-     9 │     println_old!("{}", S(1).foo(2));
-       │                             ─┬─
-       │                              ╰─── unresolved name
+     9 │     println!("{}", S(1).foo(2));
+       │                         ─┬─
+       │                          ╰─── unresolved name
        │
-       ├─[ main.rs:9:29 ]
+       ├─[ main.rs:9:25 ]
        │
      3 │     fn foo(a: u32) -> u32 {
        │        ─┬─
@@ -110,16 +110,16 @@ fn fully_qualified_method_with_self_missing_arg() {
         }
 
         fn main() {
-            println_old!("{}", S::foo(2));
+            println!("{}", S::foo(2));
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
-       ╭─[ main.rs:9:24 ]
+       ╭─[ main.rs:9:20 ]
        │
-     9 │     println_old!("{}", S::foo(2));
-       │                        ────┬────
-       │                            ╰────── invalid number of arguments
+     9 │     println!("{}", S::foo(2));
+       │                    ────┬────
+       │                        ╰────── invalid number of arguments
     ───╯
     "#
     );
@@ -189,6 +189,7 @@ fn method_without_self() {
 fn associated_function() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S {
             value: u32,
         }
@@ -200,7 +201,7 @@ fn associated_function() {
 
         fn main() {
             let s = S::new(1);
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
         "#,
         "S { value: 1 }",
@@ -330,18 +331,18 @@ fn method_call_failed_to_parse() {
         }
 
         fn main() {
-            println_old!("{}", S(1).foo(2));
+            println!("{}", S(1).foo(2));
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-       ╭─[ main.rs:9:29 ]
+       ╭─[ main.rs:9:25 ]
        │
-     9 │     println_old!("{}", S(1).foo(2));
-       │                             ─┬─
-       │                              ╰─── unresolved name
+     9 │     println!("{}", S(1).foo(2));
+       │                         ─┬─
+       │                          ╰─── unresolved name
        │
-       ├─[ main.rs:9:29 ]
+       ├─[ main.rs:9:25 ]
        │
      2 │ impl NotS {
        │ ──┬─ ──┬─
@@ -386,18 +387,18 @@ fn method_call_failed_to_parse_over_cap() {
         }
 
         fn main() {
-            println_old!("{}", S(1).foo());
+            println!("{}", S(1).foo());
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-        ╭─[ main.rs:28:29 ]
+        ╭─[ main.rs:28:25 ]
         │
-     28 │     println_old!("{}", S(1).foo());
-        │                             ─┬─
-        │                              ╰─── unresolved name
+     28 │     println!("{}", S(1).foo());
+        │                         ─┬─
+        │                          ╰─── unresolved name
         │
-        ├─[ main.rs:28:29 ]
+        ├─[ main.rs:28:25 ]
         │
       3 │ impl MissingA {
         │ ──┬─ ────┬───
@@ -437,16 +438,16 @@ fn method_call_unrelated_failed_impl_not_shown() {
         }
 
         fn main() {
-            println_old!("{}", S(1).foo());
+            println!("{}", S(1).foo());
         }
         "#,
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
-        ╭─[ main.rs:10:29 ]
+        ╭─[ main.rs:10:25 ]
         │
-     10 │     println_old!("{}", S(1).foo());
-        │                             ─┬─
-        │                              ╰─── unresolved name
+     10 │     println!("{}", S(1).foo());
+        │                         ─┬─
+        │                          ╰─── unresolved name
     ────╯
     "#
     );

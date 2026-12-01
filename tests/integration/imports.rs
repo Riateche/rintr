@@ -920,13 +920,14 @@ fn chain_glob_import() {
     assert_output(
         r#"
         mod a {
+            #[derive(Debug)]
             pub struct S {}
         }
         mod b {
             pub use crate::a::*;
         }
         fn main() {
-            println_old!("{}", b::S {});
+            println!("{:?}", b::S {});
         }
         "#,
         "S",

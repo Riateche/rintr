@@ -30,16 +30,16 @@ fn expected_function() {
         r#"
         fn main() {
             let foo = 42;
-            println_old!("{}", foo(10));
+            println!("{}", foo(10));
         }
         "#,
         @r#"
     Error: expected function, found {integer}
-       ╭─[ main.rs:3:24 ]
+       ╭─[ main.rs:3:20 ]
        │
-     3 │     println_old!("{}", foo(10));
-       │                        ─┬─
-       │                         ╰─── not a function
+     3 │     println!("{}", foo(10));
+       │                    ─┬─
+       │                     ╰─── not a function
     ───╯
     "#
     );
@@ -54,16 +54,16 @@ fn incorrect_number_of_function_parameters() {
         }
 
         fn main() {
-            println_old!("{}", foo(10));
+            println!("{}", foo(10));
         }
         "#,
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
-       ╭─[ main.rs:6:24 ]
+       ╭─[ main.rs:6:20 ]
        │
-     6 │     println_old!("{}", foo(10));
-       │                        ───┬───
-       │                           ╰───── invalid number of arguments
+     6 │     println!("{}", foo(10));
+       │                    ───┬───
+       │                       ╰───── invalid number of arguments
     ───╯
     "#
     );

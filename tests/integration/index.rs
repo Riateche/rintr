@@ -593,16 +593,16 @@ fn index_without_index_impl() {
 
         fn main() {
             let s = S { n: 1 };
-            println_old!("{}", s[0]);
+            println!("{}", s[0]);
         }
         "#,
         @r#"
     Error: struct `crate::S` cannot be indexed
-       ╭─[ main.rs:7:25 ]
+       ╭─[ main.rs:7:21 ]
        │
-     7 │     println_old!("{}", s[0]);
-       │                         ┬
-       │                         ╰── `Index` is not implemented
+     7 │     println!("{}", s[0]);
+       │                     ┬
+       │                     ╰── `Index` is not implemented
     ───╯
     "#
     );

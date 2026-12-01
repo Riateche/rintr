@@ -743,7 +743,7 @@ fn while_condition_type_mismatch() {
         r#"
         fn main() {
             while 1 {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
         "#,
@@ -1565,7 +1565,7 @@ fn for_loop_pattern_type_mismatch() {
 
         fn main() {
             for (a, b) in Counter {
-                println_old!("{}", a);
+                println!("{}", a);
             }
         }
         "#,
@@ -1587,7 +1587,7 @@ fn for_loop_over_non_iterator() {
         r#"
         fn main() {
             for x in 1 {
-                println_old!("{}", x);
+                println!("{}", x);
             }
         }
         "#,

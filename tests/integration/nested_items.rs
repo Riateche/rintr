@@ -426,26 +426,26 @@ fn fn_local_impl_not_visible_outside_module() {
         }
 
         fn main() {
-            println_old!("{}", m::S.hidden());
+            println!("{}", m::S.hidden());
         }
         "#,
         @r#"
     Error: no method `hidden` found for struct `crate::m::S` in the current scope
-        ╭─[ main.rs:14:29 ]
+        ╭─[ main.rs:14:25 ]
         │
-     14 │     println_old!("{}", m::S.hidden());
-        │                             ───┬──
-        │                                ╰──── unresolved name
+     14 │     println!("{}", m::S.hidden());
+        │                         ───┬──
+        │                            ╰──── unresolved name
         │
-        ├─[ main.rs:14:29 ]
+        ├─[ main.rs:14:25 ]
         │
       6 │             fn hidden(&self) -> u32 {
         │                ───┬──
         │                   ╰──── method `hidden` is unavailable:
         │
-     14 │     println_old!("{}", m::S.hidden());
-        │                             ───┬──
-        │                                ╰──── method `hidden` is private
+     14 │     println!("{}", m::S.hidden());
+        │                         ───┬──
+        │                            ╰──── method `hidden` is private
     ────╯
     "#
     );

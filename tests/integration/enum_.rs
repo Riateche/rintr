@@ -4,6 +4,7 @@ use crate::{assert_error, runner::assert_output};
 fn enum_print() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum Operator {
             Add,
             Subtract,
@@ -11,7 +12,7 @@ fn enum_print() {
 
         fn main() {
             let operator = Operator::Add;
-            println_old!("{}", operator);
+            println!("{:?}", operator);
         }
         "#,
         "Add",
@@ -22,6 +23,7 @@ fn enum_print() {
 fn enum_fields_print() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum Operator {
             Add,
             Sub(u32),
@@ -33,10 +35,10 @@ fn enum_fields_print() {
         }
 
         fn main() {
-            println_old!("{}", Operator::Add);
-            println_old!("{}", Operator::Sub(1));
-            println_old!("{}", Operator::Mul(1_i32, 2_i32));
-            println_old!("{}", Operator::Div { a: 13_u64, b: true });
+            println!("{:?}", Operator::Add);
+            println!("{:?}", Operator::Sub(1));
+            println!("{:?}", Operator::Mul(1_i32, 2_i32));
+            println!("{:?}", Operator::Div { a: 13_u64, b: true });
         }
         "#,
         "
@@ -85,6 +87,7 @@ fn enum_pattern_matching() {
 fn enum_const() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum Operator {
             Add,
             Subtract,
@@ -98,8 +101,8 @@ fn enum_const() {
         fn main() {
             let operator = Operator::Y;
             let one = Operator::X;
-            println_old!("{}", one);
-            println_old!("{}", operator);
+            println!("{}", one);
+            println!("{:?}", operator);
         }
         "#,
         "
@@ -123,18 +126,18 @@ fn enum_const_is_not_method() {
         }
 
         fn main() {
-            println_old!("{}", Operator::Add.X());
+            println!("{}", Operator::Add.X());
         }
         "#,
         @r#"
     Error: no method `X` found for enum `crate::Operator` in the current scope
-        ╭─[ main.rs:11:38 ]
+        ╭─[ main.rs:11:34 ]
         │
-     11 │     println_old!("{}", Operator::Add.X());
-        │                                      ┬
-        │                                      ╰── unresolved name
+     11 │     println!("{}", Operator::Add.X());
+        │                                  ┬
+        │                                  ╰── unresolved name
         │
-        ├─[ main.rs:11:38 ]
+        ├─[ main.rs:11:34 ]
         │
       7 │     const X: u32 = 1;
         │           ┬
@@ -152,6 +155,7 @@ fn enum_discriminants() {
     assert_output(
         r#"
         const BASE: isize = 10;
+        #[derive(Debug)]
         enum E {
             A = 5,
             B,
@@ -159,13 +163,13 @@ fn enum_discriminants() {
             D = 2 + 5,
         }
         fn main() {
-            println_old!("{}", E::A);
-            println_old!("{}", E::C);
-            println_old!("{}", E::D);
-            println_old!("{}", E::A as isize);
-            println_old!("{}", E::B as isize);
-            println_old!("{}", E::C as isize);
-            println_old!("{}", E::D as isize);
+            println!("{:?}", E::A);
+            println!("{:?}", E::C);
+            println!("{:?}", E::D);
+            println!("{}", E::A as isize);
+            println!("{}", E::B as isize);
+            println!("{}", E::C as isize);
+            println!("{}", E::D as isize);
         }
         "#,
         "
@@ -307,6 +311,7 @@ fn enum_repr_u8() {
     assert_output(
         r#"
         #[repr(u8)]
+        #[derive(Debug)]
         enum E {
             A(u32),
             B(u64),
@@ -315,15 +320,15 @@ fn enum_repr_u8() {
         fn main() {
             let a = E::A(7);
             let b = E::B(8);
-            println_old!("{}", &a);
-            println_old!("{}", &b);
+            println!("{:?}", &a);
+            println!("{:?}", &b);
             match a {
-                E::A(v) => println_old!("{}", v),
-                E::B(w) => println_old!("{}", w),
+                E::A(v) => println!("{}", v),
+                E::B(w) => println!("{}", w),
             }
             match b {
-                E::A(v) => println_old!("{}", v),
-                E::B(w) => println_old!("{}", w),
+                E::A(v) => println!("{}", v),
+                E::B(w) => println!("{}", w),
             }
         }
         "#,
@@ -371,6 +376,7 @@ fn enum_repr_i32_with_explicit_discriminants() {
     assert_output(
         r#"
         #[repr(i32)]
+        #[derive(Debug)]
         enum E {
             A = 5,
             B = 6,
@@ -378,11 +384,11 @@ fn enum_repr_i32_with_explicit_discriminants() {
 
         fn main() {
             let e = E::B;
-            println_old!("{}", E::A);
-            println_old!("{}", &e);
+            println!("{:?}", E::A);
+            println!("{:?}", &e);
             match e {
-                E::A => println_old!("{}", 1),
-                E::B => println_old!("{}", 2),
+                E::A => println!("{}", 1),
+                E::B => println!("{}", 2),
             }
         }
         "#,
@@ -400,15 +406,16 @@ fn enum_repr_on_single_variant() {
     assert_output(
         r#"
         #[repr(u8)]
+        #[derive(Debug)]
         enum E {
             V(u32),
         }
 
         fn main() {
             let e = E::V(9);
-            println_old!("{}", &e);
+            println!("{:?}", &e);
             match e {
-                E::V(v) => println_old!("{}", v),
+                E::V(v) => println!("{}", v),
             }
         }
         "#,
@@ -423,6 +430,7 @@ fn enum_repr_on_single_variant() {
 fn generic_enum() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum E<T> {
             A(T),
             B,
@@ -430,13 +438,13 @@ fn generic_enum() {
 
         fn f(e: E<u32>) {
             match e {
-                E::A(v) => println_old!("{}", v),
-                E::B => println_old!("{}", 0),
+                E::A(v) => println!("{}", v),
+                E::B => println!("{}", 0),
             }
         }
         fn main() {
             let a = E::A(7);
-            println_old!("{}", a);
+            println!("{:?}", a);
             f(E::A(1));
             f(E::B);
         }
@@ -613,16 +621,16 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
 
         fn main() {
             let r = Raw { e: E::Small };
-            println_old!("{}", unsafe { r.bits });
+            println!("{}", unsafe { r.bits } == 0);
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:14:24 ]
+        ╭─[ main.rs:14:20 ]
         │
-     14 │     println_old!("{}", unsafe { r.bits });
-        │                        ────────┬────────
-        │                                ╰────────── uninitialized
+     14 │     println!("{}", unsafe { r.bits } == 0);
+        │                    ────────┬────────
+        │                            ╰────────── uninitialized
     ────╯
     "#
     );

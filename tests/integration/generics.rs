@@ -252,6 +252,7 @@ fn generic_method() {
 fn generic_struct() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S<T> {
             value: T,
         }
@@ -263,7 +264,7 @@ fn generic_struct() {
         }
 
         fn main() {
-            println_old!("{}", S::new(1));
+            println!("{:?}", S::new(1));
         }
         "#,
         "S { value: 1 }",
@@ -274,6 +275,7 @@ fn generic_struct() {
 fn generic_enum_variant_doesnt_conflict_with_param() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum E<T> {
             T(T),
             U,
@@ -286,9 +288,9 @@ fn generic_enum_variant_doesnt_conflict_with_param() {
         }
 
         fn main() {
-            println_old!("{}", E::new(1));
-            println_old!("{}", E::T(2));
-            println_old!("{}", E::<u32>::U);
+            println!("{:?}", E::new(1));
+            println!("{:?}", E::T(2));
+            println!("{:?}", E::<u32>::U);
         }
         "#,
         "
@@ -739,14 +741,16 @@ fn generic_fn_turbofish() {
 fn generic_struct_value_turbofish() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S<T>(T);
+        #[derive(Debug)]
         struct S2<T> { value: T }
 
         fn main() {
-            println_old!("{}", S::<()>(()));
-            println_old!("{}", S::<u32>(1));
-            println_old!("{}", S2::<()> { value: () });
-            println_old!("{}", S2::<u32> { value: 1 });
+            println!("{:?}", S::<()>(()));
+            println!("{:?}", S::<u32>(1));
+            println!("{:?}", S2::<()> { value: () });
+            println!("{:?}", S2::<u32> { value: 1 });
         }
         "#,
         "
@@ -762,6 +766,7 @@ fn generic_struct_value_turbofish() {
 fn generic_enum_value_turbofish() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum E<T> {
             T(T),
             U,
@@ -769,19 +774,19 @@ fn generic_enum_value_turbofish() {
         }
 
         fn main() {
-            println_old!("{}", E::<()>::T(()));
-            println_old!("{}", E::<u32>::T(1));
-            println_old!("{}", E::<()>::U);
-            println_old!("{}", E::<u32>::U);
-            println_old!("{}", E::<()>::V { f: 2 });
-            println_old!("{}", E::<u32>::V { f: 2 });
+            println!("{:?}", E::<()>::T(()));
+            println!("{:?}", E::<u32>::T(1));
+            println!("{:?}", E::<()>::U);
+            println!("{:?}", E::<u32>::U);
+            println!("{:?}", E::<()>::V { f: 2 });
+            println!("{:?}", E::<u32>::V { f: 2 });
 
-            println_old!("{}", E::T::<()>(()));
-            println_old!("{}", E::T::<u32>(1));
-            println_old!("{}", E::U::<()>);
-            println_old!("{}", E::U::<u32>);
-            println_old!("{}", E::V::<()> { f: 2 });
-            println_old!("{}", E::V::<u32> { f: 2 });
+            println!("{:?}", E::T::<()>(()));
+            println!("{:?}", E::T::<u32>(1));
+            println!("{:?}", E::U::<()>);
+            println!("{:?}", E::U::<u32>);
+            println!("{:?}", E::V::<()> { f: 2 });
+            println!("{:?}", E::V::<u32> { f: 2 });
         }
 
         "#,
@@ -878,6 +883,7 @@ fn turbofish_on_self_type_not_allowed() {
 fn struct_default_generic_param() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S<T = u32>(T);
 
         impl<T> S<T> {
@@ -891,19 +897,19 @@ fn struct_default_generic_param() {
         }
 
         fn main() {
-            println_old!("{}", S(1));
-            println_old!("{}", S(1.5));
+            println!("{:?}", S(1));
+            println!("{:?}", S(1.5));
 
-            println_old!("{}", S::new(1));
-            println_old!("{}", S::new(1.5));
+            println!("{:?}", S::new(1));
+            println!("{:?}", S::new(1.5));
 
             let x: S = S::new(1);
             // TODO: support syn::Type::Infer
             //let x: S<_> = S::new(1.5);
             let x: S<f32> = S::new(1.5);
 
-            println_old!("{}", S::new_default(1));
-            println_old!("{}", S::new_default(1.5));
+            println!("{:?}", S::new_default(1));
+            println!("{:?}", S::new_default(1.5));
         }
 
         "#,
@@ -952,6 +958,7 @@ fn struct_default_generic_param_mismatch() {
 fn struct_default_generic_param_no_arg() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S<T = u32>(Option<T>);
 
         impl<T> S<T> {
@@ -966,10 +973,10 @@ fn struct_default_generic_param_no_arg() {
         }
 
         fn main() {
-            println_old!("{}", S(Some(1)));
-            println_old!("{}", S(Some(1.5)));
+            println!("{:?}", S(Some(1)));
+            println!("{:?}", S(Some(1.5)));
 
-            println_old!("{}", S::new2());
+            println!("{:?}", S::new2());
             let x: S = S::new();
             let x: S<f32> = S::new();
         }
@@ -986,23 +993,24 @@ fn struct_default_generic_param_no_arg() {
 fn struct_default_generic_param_cannot_infer_none() {
     assert_error!(
         r#"
+        #[derive(Debug)]
         struct S<T = u32>(Option<T>);
 
         fn main() {
-            println_old!("{}", S(None));
+            println!("{:?}", S(None));
         }
         "#,
         @r#"
     Error: type annotations needed: cannot infer generic parameter `T` of function `S`
-       ╭─[ main.rs:4:24 ]
+       ╭─[ main.rs:5:22 ]
        │
-     4 │     println_old!("{}", S(None));
-       │                        ┬
-       │                        ╰── consider specifying the generic argument `T`
+     5 │     println!("{:?}", S(None));
+       │                      ┬
+       │                      ╰── consider specifying the generic argument `T`
        │
-       ├─[ main.rs:4:24 ]
+       ├─[ main.rs:5:22 ]
        │
-     1 │ struct S<T = u32>(Option<T>);
+     2 │ struct S<T = u32>(Option<T>);
        │          ┬
        │          ╰── generic parameter defined here
     ───╯
@@ -1014,6 +1022,7 @@ fn struct_default_generic_param_cannot_infer_none() {
 fn struct_default_generic_param_cannot_infer_new() {
     assert_error!(
         r#"
+        #[derive(Debug)]
         struct S<T = u32>(Option<T>);
 
         impl<T> S<T> {
@@ -1023,20 +1032,20 @@ fn struct_default_generic_param_cannot_infer_new() {
         }
 
         fn main() {
-            println_old!("{}", S::new());
+            println!("{:?}", S::new());
         }
         "#,
         @r#"
     Error: type annotations needed: cannot infer generic parameter `T` of function `new`
-        ╭─[ main.rs:10:24 ]
+        ╭─[ main.rs:11:22 ]
         │
-     10 │     println_old!("{}", S::new());
-        │                        ───┬──
-        │                           ╰──── consider specifying the generic argument `T`
+     11 │     println!("{:?}", S::new());
+        │                      ───┬──
+        │                         ╰──── consider specifying the generic argument `T`
         │
-        ├─[ main.rs:10:24 ]
+        ├─[ main.rs:11:22 ]
         │
-      3 │ impl<T> S<T> {
+      4 │ impl<T> S<T> {
         │      ┬
         │      ╰── generic parameter defined here
     ────╯
@@ -1048,6 +1057,7 @@ fn struct_default_generic_param_cannot_infer_new() {
 fn struct_default_in_struct_field() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S<T = u32>(Option<T>);
 
         impl<T> S<T> {
@@ -1056,6 +1066,7 @@ fn struct_default_in_struct_field() {
             }
         }
 
+        #[derive(Debug)]
         struct S2 { f: S, }
 
         impl S2 {
@@ -1066,7 +1077,7 @@ fn struct_default_in_struct_field() {
 
 
         fn main() {
-            println_old!("{}", S2::new());
+            println!("{:?}", S2::new());
         }
         "#,
         r#"
@@ -1596,26 +1607,26 @@ fn generic_method_turbofish_unsatisfied_bound() {
 
         fn main() {
             let s = S;
-            println_old!("{}", s.get::<u32>());
+            println!("{}", s.get::<u32>());
         }
         "#,
         @r#"
     Error: the trait bound `u32: crate::Named` is not satisfied
-        ╭─[ main.rs:15:26 ]
+        ╭─[ main.rs:15:22 ]
         │
-     15 │     println_old!("{}", s.get::<u32>());
-        │                          ─┬─
-        │                           ╰─── unsatisfied trait bound
+     15 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── unsatisfied trait bound
         │
-        ├─[ main.rs:15:26 ]
+        ├─[ main.rs:15:22 ]
         │
       8 │     fn get<T: Named>(&self) -> u32 {
         │               ──┬──
         │                 ╰──── trait bound introduced here
         │
-     15 │     println_old!("{}", s.get::<u32>());
-        │                          ─┬─
-        │                           ╰─── trait `crate::Named` is not implemented for primitive type `u32`
+     15 │     println!("{}", s.get::<u32>());
+        │                      ─┬─
+        │                       ╰─── trait `crate::Named` is not implemented for primitive type `u32`
     ────╯
     "#
     );
@@ -1954,7 +1965,7 @@ fn relaxed_bound_can_be_a_renamed_sized() {
             let a = [1u32, 2, 3];
             let s = id(&a as &[u32] as *const [u32]);
             unsafe {
-                println_old!("{}", &*s);
+                println!("{:?}", &*s);
             }
         }
         "#,

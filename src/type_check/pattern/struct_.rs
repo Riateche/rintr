@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        error::Result,
+        error::{Result, WithErrSpan},
         path_resolver::PathContext,
         type_check::{
             context::AnalysisContext,
@@ -10,6 +10,7 @@ use {
         },
     },
     std::sync::Arc,
+    syn::spanned::Spanned,
 };
 
 pub fn parse_struct_pattern(
@@ -23,6 +24,12 @@ pub fn parse_struct_pattern(
         PathContext::Regular,
         unknown_factory,
     )?;
+    // The parameters of the type are for the value matched to say, as in `Foo { .. }`
+    // written as an expression.
+    let mapping = context.insert_unknowns_mapping(definition.params());
+    let definition = definition
+        .substitute_params(context.substitution(&mapping))
+        .or_err_span(&syn_repr.span())?;
 
     Ok(PatternKind::StructOrVariant(StructOrVariantPattern {
         fields: PatternFields::from_struct_pattern(

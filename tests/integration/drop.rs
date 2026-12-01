@@ -55,22 +55,23 @@ fn struct_drop_after_move() {
 fn struct_drop_in_fn() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S(u32);
 
         fn f(s: S) {
-            println_old!("{}", &s);
+            println!("{:?}", &s);
         }
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", 1);
+                println!("{}", 1);
             }
         }
 
         fn main() {
             let s = S(55);
             f(s);
-            println_old!("{}", 2);
+            println!("{}", 2);
         }
         "#,
         "
@@ -173,7 +174,7 @@ fn temporary_is_dropped_at_end_of_statement() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -182,8 +183,8 @@ fn temporary_is_dropped_at_end_of_statement() {
         }
 
         fn main() {
-            println_old!("{}", f(&S(1)));
-            println_old!("{}", 100);
+            println!("{}", f(&S(1)));
+            println!("{}", 100);
         }
         "#,
         "
@@ -202,7 +203,7 @@ fn multiple_temporaries_are_dropped_in_reverse_order() {
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -211,8 +212,8 @@ fn multiple_temporaries_are_dropped_in_reverse_order() {
         }
 
         fn main() {
-            println_old!("{}", f(&S(1), &S(2)));
-            println_old!("{}", 100);
+            println!("{}", f(&S(1), &S(2)));
+            println!("{}", 100);
         }
         "#,
         "
@@ -1643,11 +1644,12 @@ fn use_of_moved_binding() {
 fn read_of_moved_binding() {
     assert_error!(
         r#"
+        #[derive(Debug)]
         struct S(u32);
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
@@ -1656,16 +1658,16 @@ fn read_of_moved_binding() {
         fn main() {
             let s = S(1);
             f(s);
-            println_old!("{}", &s);
+            println!("{:?}", &s);
         }
         "#,
         @r#"
     Error: attempt to use binding `s` without initializing it
-        ╭─[ main.rs:14:25 ]
+        ╭─[ main.rs:15:23 ]
         │
-     14 │     println_old!("{}", &s);
-        │                         ┬
-        │                         ╰── uninitialized
+     15 │     println!("{:?}", &s);
+        │                       ┬
+        │                       ╰── uninitialized
     ────╯
     "#
     );
@@ -2103,19 +2105,20 @@ fn returning_a_local_moves_it_to_the_caller() {
 fn destructuring_let_moves_each_field() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S(u32);
 
         impl Drop for S {
             fn drop(&mut self) {
-                println_old!("{}", self.0);
+                println!("{}", self.0);
             }
         }
 
         fn main() {
             let (a, b) = (S(1), S(2));
-            println_old!("{}", &a);
-            println_old!("{}", &b);
-            println_old!("{}", 100);
+            println!("{:?}", &a);
+            println!("{:?}", &b);
+            println!("{}", 100);
         }
         "#,
         "
@@ -2214,8 +2217,8 @@ fn copy_enum_of_copy_tuple() {
         fn main() {
             let a = Some(((1u8, true), (2u16, 3u32)));
             let b = a;
-            println_old!("{}", a);
-            println_old!("{}", b);
+            println!("{:?}", a);
+            println!("{:?}", b);
         }
         "#,
         "

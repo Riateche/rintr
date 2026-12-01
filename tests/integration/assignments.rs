@@ -136,12 +136,13 @@ fn assign_field_through_mutable_reference() {
 fn assign_enum_value() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum E { A(i32), B }
         fn main() {
             let mut e = E::B;
-            println_old!("{}", e);
+            println!("{:?}", e);
             e = E::A(7);
-            println_old!("{}", e);
+            println!("{:?}", e);
         }
         "#,
         "

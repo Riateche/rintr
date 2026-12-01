@@ -6,7 +6,7 @@ fn option_some() {
         r#"
         fn main() {
             let a = Some(1);
-            println_old!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         "Some(1)",
