@@ -21,7 +21,7 @@ mod union_;
 
 #[expect(unused_imports)]
 pub use {
-    bounds::{Bound, Bounds, Knowns, Requirement, parse_requirements, verify_bound},
+    bounds::{Bound, Bounds, Knowns, Requirement, item_bounds, parse_requirements, verify_bound},
     const_::{ConstDefinition, ConstItem},
     dyn_compat::{
         DynCompatibility, dyn_binding_mapping, dyn_trait_impls, dyn_traits,

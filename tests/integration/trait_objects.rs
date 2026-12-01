@@ -1043,6 +1043,107 @@ fn raw_pointer_to_a_trait_object() {
     );
 }
 
+/// An associated type implements what its declaration says, and is sized
+/// unless the declaration says otherwise. That is all that is known about
+/// `T::Out` here, and it is enough to make a trait object of it.
+#[test]
+fn coerces_an_associated_type_to_a_trait_object_by_its_declared_bounds() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+        impl Print for u32 {
+            fn print(&self) {
+                println!("{}", *self);
+            }
+        }
+        impl Print for bool {
+            fn print(&self) {
+                println!("{}", *self);
+            }
+        }
+
+        trait Source {
+            type Out: Print;
+            fn get(&self) -> Self::Out;
+        }
+        impl Source for u8 {
+            type Out = u32;
+            fn get(&self) -> u32 {
+                *self as u32 + 100
+            }
+        }
+        impl Source for () {
+            type Out = bool;
+            fn get(&self) -> bool {
+                true
+            }
+        }
+
+        fn show<T: Source>(source: &T) {
+            let out = source.get();
+            let object: &dyn Print = &out;
+            object.print();
+        }
+
+        fn main() {
+            show(&1_u8);
+            show(&());
+        }
+        "#,
+        "
+        101
+        true
+        ",
+    );
+}
+
+/// An associated type that opts out of `Sized` cannot become a trait object.
+#[test]
+fn refuses_unsizing_an_associated_type_that_may_be_unsized() {
+    assert_error!(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+        trait Source {
+            type Out: Print + ?Sized;
+            fn get(&self) -> &Self::Out;
+        }
+        impl Print for str {
+            fn print(&self) {}
+        }
+        impl Source for u8 {
+            type Out = str;
+            fn get(&self) -> &str {
+                "text"
+            }
+        }
+        fn show<T: Source>(source: &T) {
+            let object: &dyn Print = source.get();
+            object.print();
+        }
+        fn main() {
+            show(&1_u8);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `&dyn crate::Print`, provided `&<T as crate::Source>::Out`
+        ╭─[ main.rs:18:30 ]
+        │
+     18 │     let object: &dyn Print = source.get();
+        │                 ─────┬────   ──────┬─────
+        │                      │             ╰─────── type mismatch
+        │                      │
+        │                      ╰───────────────────── expected due to this
+        │
+        │ Note: unable to cast from type `&<T as crate::Source>::Out` to type `&dyn crate::Print`
+    ────╯
+    "
+    );
+}
+
 /// The type of `item` is still for a pending obligation to say when `&item` is passed on:
 /// it is `D`, which coerces to the trait object, rather than the trait object itself.
 #[test]

@@ -421,6 +421,52 @@ fn range_pattern_bound_must_be_a_constant() {
     );
 }
 
+/// A bound with a minus sign is a negative literal, which an unsigned type has none of.
+/// That is also reported when the type is only settled after the pattern.
+#[test]
+fn range_pattern_negative_bound_of_unsigned_type() {
+    assert_error!(
+        r#"
+        fn main() {
+            match 1_u32 {
+                -1..=5 => println!("{}", 10),
+                _ => println!("{}", 20),
+            }
+        }
+        "#,
+        @r#"
+    Error: cannot apply unary operator `-` to type `u32`
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │         -1..=5 => println!("{}", 10),
+       │         ─┬
+       │          ╰── this type has no negative values
+    ───╯
+    "#
+    );
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 1;
+            match x {
+                ..-1 => println!("{}", 10),
+                _ => println!("{}", 20),
+            }
+            let y: u8 = x;
+        }
+        "#,
+        @r#"
+    Error: cannot apply unary operator `-` to type `u8`
+       ╭─[ main.rs:4:11 ]
+       │
+     4 │         ..-1 => println!("{}", 10),
+       │           ─┬
+       │            ╰── this type has no negative values
+    ───╯
+    "#
+    );
+}
+
 #[test]
 fn range_pattern_needs_an_ordered_type() {
     assert_error!(

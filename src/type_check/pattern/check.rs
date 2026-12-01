@@ -111,6 +111,9 @@ impl Pattern {
                 }
                 // Only the numbers and `char` have an order a range can be taken of.
                 let matched = checker.resolve_if_possible(&matched)?;
+                for bound in pattern.bounds() {
+                    bound.ensure_sign_fits(&matched, Checker::ERROR_LEVEL)?;
+                }
                 let is_ordered = match &matched {
                     Type::Numeric(numeric) => !matches!(numeric, NumericType::Bool),
                     _ => is_undetermined(&matched),

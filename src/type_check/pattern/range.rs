@@ -4,7 +4,7 @@ use {
         bail,
         builtins::with_integer_type,
         definitions::{ConstDefinition, SubstitutionContext},
-        error::{Context, Error, ErrorId, Result, unsupported},
+        error::{Context, Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryLoad, MemoryRef, Rvalue},
         path_resolver::ValueDefinition,
         type_::{FloatType, NumericType, Type},
@@ -207,6 +207,32 @@ impl RangeBound {
             span: syn_repr.span().into_owned(),
             value: None,
         })
+    }
+
+    /// Report a bound written with a minus sign whose type, `type_`, has no negative
+    /// values. Nothing is reported while the type is not known to be such a type.
+    pub fn ensure_sign_fits(&self, type_: &Type, error_level: ErrorLevel) -> Result<()> {
+        let RangeBoundKind::Literal(literal) = &self.kind else {
+            return Ok(());
+        };
+        let syn::Lit::Int(integer) = &literal.syn_repr else {
+            return Ok(());
+        };
+        if !integer.base10_digits().starts_with('-') {
+            return Ok(());
+        }
+        if let Type::Numeric(NumericType::Integer(integer_type)) = type_
+            && !integer_type.is_signed()
+        {
+            bail!(Error::new(
+                ErrorId::MissingOperatorTraitImplementation,
+                &self.span,
+                format!("cannot apply unary operator `-` to type `{type_}`"),
+                "this type has no negative values",
+                error_level,
+            ));
+        }
+        Ok(())
     }
 
     /// The type of the bound as written, and what computes its value.
