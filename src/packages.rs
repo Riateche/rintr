@@ -719,6 +719,9 @@ impl Packages {
         {
             keys_to_search.extend(referent.lookup_keys());
         }
+        if query.only_trait_items {
+            possible_packages.clear();
+        }
         for package_id in possible_packages {
             let package = self.0.get(package_id).with_context(query.error_level, || {
                 format!("unknown package id: {package_id:?}")
@@ -2194,6 +2197,8 @@ pub struct AssociatedItemQuery<'a> {
     pub self_type: &'a Type,
     pub ident: &'a Ident,
     pub only_methods_with_receiver: bool,
+    /// Leave out inherent impls.
+    pub only_trait_items: bool,
     pub only_in_scope: bool,
     pub from_scope_path: &'a ScopePath,
     pub namespace: Option<NamespaceKind>,
@@ -2319,6 +2324,7 @@ pub fn find_matching_method(
         method_name,
         knowns,
         Some(unknown_factory),
+        false,
         ErrorLevel::Minimal,
     ) {
         Ok(method) => Ok(method),
@@ -2336,6 +2342,7 @@ pub fn find_matching_method(
                         method_name,
                         knowns,
                         Some(unknown_factory),
+                        false,
                         error_level,
                     ) else {
                         bail!(error_level, "same find operation should return None again");
@@ -2379,6 +2386,30 @@ pub fn find_matching_method(
     }
 }
 
+/// Like [`find_matching_method`], but only looks at the methods of traits, whatever the
+/// type has of its own.
+pub fn find_matching_trait_method(
+    context: Definitions<'_>,
+    from_scope_path: &ScopePath,
+    receiver_type: &Type,
+    method_name: &Ident,
+    knowns: &Knowns,
+    unknown_factory: &mut UnknownFactory,
+    error_level: ErrorLevel,
+) -> Result<MethodDefinition> {
+    find_matching_method_inner(
+        context,
+        from_scope_path,
+        receiver_type,
+        method_name,
+        knowns,
+        Some(unknown_factory),
+        true,
+        error_level,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn find_matching_method_inner(
     context: Definitions<'_>,
     from_scope_path: &ScopePath,
@@ -2386,6 +2417,7 @@ fn find_matching_method_inner(
     method_name: &Ident,
     knowns: &Knowns,
     unknown_factory: Option<&mut UnknownFactory>,
+    only_trait_items: bool,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
     let item = context.associated_item(&mut AssociatedItemQuery {
@@ -2393,6 +2425,7 @@ fn find_matching_method_inner(
         self_type: receiver_type,
         ident: method_name,
         only_methods_with_receiver: true,
+        only_trait_items,
         only_in_scope: true,
         from_scope_path,
         namespace: None,

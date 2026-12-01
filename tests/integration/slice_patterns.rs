@@ -740,3 +740,77 @@ fn slice_pattern_for_unknown_type() {
     "
     );
 }
+
+/// A `let` pattern that names every element says that the value is an array of that
+/// many elements.
+#[test]
+fn slice_pattern_in_let_infers_array() {
+    assert_output(
+        r#"
+        trait Make {
+            fn make() -> Self;
+        }
+        impl Make for [u8; 2] {
+            fn make() -> Self {
+                [1, 2]
+            }
+        }
+        impl Make for [u16; 2] {
+            fn make() -> Self {
+                [5, 6]
+            }
+        }
+        impl Make for [u8; 3] {
+            fn make() -> Self {
+                [7, 8, 9]
+            }
+        }
+
+        fn main() {
+            let [a, b] = Make::make();
+            let first: u8 = a;
+            println!("{} {}", first, b);
+            let (c, [d, e]) = (3u8, Make::make());
+            let pair: (u16, u16) = (d, e);
+            println!("{} {} {}", c, pair.0, pair.1);
+        }
+        "#,
+        "
+        1 2
+        3 5 6
+        ",
+    );
+}
+
+/// With `..` the pattern does not say how long the array is.
+#[test]
+fn slice_pattern_with_rest_in_let_for_unknown_type() {
+    assert_error!(
+        r#"
+        trait Make {
+            fn make() -> Self;
+        }
+        impl Make for [u8; 2] {
+            fn make() -> Self {
+                [1, 2]
+            }
+        }
+
+        fn main() {
+            let [a, ..] = Make::make();
+            let first: u8 = a;
+        }
+        "#,
+        @"
+    Error: type annotations needed: the type must be known for a slice pattern
+        ╭─[ main.rs:11:9 ]
+        │
+     11 │     let [a, ..] = Make::make();
+        │         ───┬───   ─────┬────
+        │            ╰────────────────── cannot infer type
+        │                        │
+        │                        ╰────── generic parameter `Self` of function `make` is not known
+    ────╯
+    "
+    );
+}

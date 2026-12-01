@@ -228,6 +228,16 @@ impl SlicePattern {
         mode: BindingMode,
     ) -> Result<()> {
         let span = self.syn_repr.span();
+        let known = checker.resolve_if_possible(matched)?;
+        if known.is_unknown() && checker.irrefutable_let && self.rest_index.is_none() {
+            // A pattern that always has to match and names every element can only be
+            // matched with an array of that many elements.
+            let array = ArrayType::new(
+                checker.fresh_type(&span),
+                ConstParameterValue::from_usize(self.item_count()),
+            );
+            checker.unify(&known, &array.into(), &span)?;
+        }
         let matched = checker.structurally_resolve(matched, &span, "a slice pattern")?;
         let mut matched = checker.table.resolve(&matched);
         if let Type::Array(array) = &matched
