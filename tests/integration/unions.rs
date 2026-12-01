@@ -537,7 +537,6 @@ fn empty_union_is_rejected() {
             println!("{}", core::mem::size_of::<U>());
         }
         "#,
-        rustc: fail,
         @"
     Error: unions cannot have zero fields
        ╭─[ main.rs:1:7 ]
@@ -592,7 +591,6 @@ fn union_literal_with_two_fields() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: union expressions should have exactly one field
        ╭─[ main.rs:7:13 ]
@@ -619,7 +617,6 @@ fn union_literal_with_no_fields() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: union expressions should have exactly one field
        ╭─[ main.rs:7:13 ]
@@ -647,7 +644,6 @@ fn union_literal_with_rest() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: functional record update syntax requires a struct
        ╭─[ main.rs:8:27 ]
@@ -674,7 +670,6 @@ fn union_literal_with_unknown_field() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: union `U` has no field named `z`
        ╭─[ main.rs:7:17 ]
@@ -702,7 +697,6 @@ fn union_pattern_with_two_fields() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: union patterns should have exactly one field
        ╭─[ main.rs:8:9 ]
@@ -730,7 +724,6 @@ fn union_pattern_with_rest() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: `..` cannot be used in union patterns
        ╭─[ main.rs:8:9 ]

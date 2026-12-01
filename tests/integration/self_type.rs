@@ -122,7 +122,6 @@ fn self_type_not_allowed_in_module() {
             a();
         }
         "#,
-        rustc: fail,
         @"
     Error: cannot find type `Self` in this scope
        ╭─[ main.rs:1:11 ]

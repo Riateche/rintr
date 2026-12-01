@@ -24,7 +24,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: target/tmp/rustc_check/cache
-          key: rustc-check-${{ runner.os }}
+          key: rustc-check-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rustc-check-${{ runner.os }}-
       - name: Mark the start of the test run
         run: |
           mkdir -p target/tmp/rustc_check
@@ -60,7 +61,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: target/tmp/rustc_check/cache
-          key: rustc-check-${{ runner.os }}
+          key: rustc-check-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features -- --deny warnings
       - name: Docs

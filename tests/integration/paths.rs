@@ -368,7 +368,6 @@ fn disallows_self_in_middle() {
             X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: `self` in paths can only be used in start position
        ╭─[ main.rs:8:14 ]
@@ -398,7 +397,6 @@ fn disallows_super_in_middle() {
             X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: `super` in paths can only be used in start position
        ╭─[ main.rs:8:14 ]
@@ -428,7 +426,6 @@ fn disallows_crate_in_middle() {
             X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: `crate` in paths can only be used in start position
        ╭─[ main.rs:8:14 ]
@@ -459,7 +456,6 @@ fn disallows_Self_in_middle() {
             X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: `Self` in paths can only be used in start position
        ╭─[ main.rs:8:14 ]
@@ -487,7 +483,6 @@ fn disallows_too_many_super() {
             X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:6:8 ]
@@ -517,7 +512,6 @@ fn disallows_too_many_super_in_mod() {
             mod1::X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:7:19 ]
@@ -547,7 +541,6 @@ fn disallows_too_many_super_after_self() {
             mod1::X {};
         }
         "#,
-        rustc: fail,
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:7:25 ]

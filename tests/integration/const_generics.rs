@@ -798,7 +798,6 @@ fn const_arg_missing_generics() {
             println!("{}", take(S::<1>(0)));
         }
         "#,
-        rustc: fail,
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:3:12 ]
@@ -1096,7 +1095,6 @@ fn disallows_const_param_in_tuple_struct_pattern() {
             show::<3>(3);
         }
         "#,
-        rustc: fail,
         @r#"
     Error: expected tuple struct or tuple variant, found const parameter `N`
        ╭─[ main.rs:3:9 ]
@@ -1650,7 +1648,6 @@ fn array_length_cannot_use_const_param() {
             f::<2>([0; 3]);
         }
         "#,
-        rustc: fail,
         @r"
     Error: generic parameters may not be used in const operations
        ╭─[ main.rs:1:30 ]

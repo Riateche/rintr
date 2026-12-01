@@ -258,7 +258,6 @@ fn unnamed_const_forbidden_in_impl() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: `const` items in this context need a name
        ╭─[ main.rs:3:11 ]

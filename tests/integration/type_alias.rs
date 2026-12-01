@@ -415,7 +415,6 @@ fn type_alias_missing_generic_arguments() {
             let _a: A;
         }
         "#,
-        rustc: fail,
         @"
     Error: missing generics for type alias `A`
        ╭─[ main.rs:7:13 ]

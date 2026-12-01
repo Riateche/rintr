@@ -112,7 +112,6 @@ fn main_disallows_track_caller() {
             println!("{}", 1);
         }
         "#,
-        rustc: fail,
         @"
     Error: `main` function is not allowed to be `#[track_caller]`
        ╭─[ main.rs:2:4 ]

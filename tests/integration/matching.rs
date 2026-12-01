@@ -1049,7 +1049,6 @@ fn field_bound_twice_in_pattern() {
             println!("{}", a);
         }
         "#,
-        rustc: fail,
         @"
     Error: field `a` bound multiple times in the pattern
        ╭─[ main.rs:7:16 ]
@@ -1381,7 +1380,6 @@ fn let_in_parentheses() {
             }
         }
         "#,
-        rustc: fail,
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:9 ]
@@ -1429,7 +1427,6 @@ fn let_as_a_value() {
             let b = let Some(x) = a;
         }
         "#,
-        rustc: fail,
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:13 ]

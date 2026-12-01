@@ -239,7 +239,6 @@ fn let_else_must_diverge() {
             println!("{}", x);
         }
         "#,
-        rustc: fail,
         @r#"
     Error: `else` clause of `let...else` does not diverge
        ╭─[ main.rs:3:26 ]
@@ -373,7 +372,6 @@ fn inherent_method_on_unsuffixed_literal() {
             println!("{}", 2.pow(3));
         }
         "#,
-        rustc: fail,
         @r#"
     Error: can't call method `pow` on ambiguous numeric type `{integer}`
        ╭─[ main.rs:2:22 ]

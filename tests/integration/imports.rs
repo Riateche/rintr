@@ -287,7 +287,6 @@ fn value_and_type_import_conflicts_with_other_in_submodule() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:23 ]
@@ -323,7 +322,6 @@ fn value_and_type_import_conflicts_with_other() {
             a();
         }
         "#,
-        rustc: fail,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:8 ]
@@ -403,7 +401,6 @@ fn import_self() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:2:5 ]
@@ -424,7 +421,6 @@ fn import_group_self() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:6 ]
@@ -508,7 +504,6 @@ fn import_colon_group_self_rename() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
@@ -529,7 +524,6 @@ fn import_colon_group_self_underscore() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
@@ -550,7 +544,6 @@ fn import_colon_start() {
 
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: cannot glob-import all possible crates
        ╭─[ main.rs:1:7 ]
