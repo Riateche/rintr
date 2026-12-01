@@ -293,7 +293,10 @@ fn temporary_in_block_is_dropped_before_block_value_is_used() {
         }
 
         fn main() {
-            let x = { let s = S(1); size(&s) };
+            let x = {
+                let s = S(1);
+                size(&s)
+            };
             println!("{}", x);
             println!("{}", 100);
         }
@@ -405,7 +408,11 @@ fn nested_structs_are_dropped_outermost_first() {
         }
 
         fn main() {
-            let o = Outer { middle: Middle { inner: Inner { s: S(1) } } };
+            let o = Outer {
+                middle: Middle {
+                    inner: Inner { s: S(1) },
+                },
+            };
             println!("{}", 100);
         }
         "#,
@@ -2329,7 +2336,9 @@ fn let_chain_bindings_are_dropped_in_reverse_order() {
         fn main() {
             let a = Some(S(1));
             let b = Some(S(2));
-            if let Some(x) = a && let Some(y) = b {
+            if let Some(x) = a
+                && let Some(y) = b
+            {
                 println!("{}", 50);
             }
             println!("{}", 100);
@@ -2361,13 +2370,17 @@ fn let_chain_binding_is_dropped_before_else() {
         fn main() {
             let a = Some(S(1));
             let b: Option<S> = None;
-            if let Some(x) = a && let Some(y) = b {
+            if let Some(x) = a
+                && let Some(y) = b
+            {
                 println!("{}", 50);
             } else {
                 println!("{}", 60);
             }
             let c = Some(S(2));
-            if let Some(x) = c && x.0 > 5 {
+            if let Some(x) = c
+                && x.0 > 5
+            {
                 println!("{}", 70);
             } else {
                 println!("{}", 80);
@@ -2453,7 +2466,9 @@ fn while_let_binding_is_dropped_every_iteration() {
             }
             println!("{}", 100);
             let mut n = 10u32;
-            while let Some(s) = make(&mut n, 20) && s.0 < 12 {
+            while let Some(s) = make(&mut n, 20)
+                && s.0 < 12
+            {
                 println!("{}", 60);
             }
             println!("{}", 200);
@@ -2544,7 +2559,10 @@ fn lazy_boolean_operand_temporary_is_dropped_after_the_operand() {
                 n += 1;
                 println!("{}", 70);
             }
-            if let Some(x) = Some(81u32) && is_big(&S(6)) && is_big(&S(7)) {
+            if let Some(x) = Some(81u32)
+                && is_big(&S(6))
+                && is_big(&S(7))
+            {
                 println!("{}", x);
             }
         }

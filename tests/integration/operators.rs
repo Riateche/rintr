@@ -20,7 +20,6 @@ fn add_provides_type_hint() {
         fn main() {
             let _a = S + 1;
         }
-
         "#,
         "
         100
@@ -58,7 +57,6 @@ fn add_no_type_hint_if_two_impls() {
         fn main() {
             let _a = S + 1;
         }
-
         "#,
         rustc: "cannot add `i32` to `S`",
         @"
@@ -79,7 +77,9 @@ fn add_assign_dispatches_to_user_impl() {
         r#"
         use core::ops::AddAssign;
 
-        struct Counter { n: u32 }
+        struct Counter {
+            n: u32,
+        }
 
         impl AddAssign<u32> for Counter {
             fn add_assign(&mut self, other: u32) {
@@ -110,7 +110,9 @@ fn add_assign_provides_type_hint() {
         r#"
         use core::ops::AddAssign;
 
-        struct Counter { n: u64 }
+        struct Counter {
+            n: u64,
+        }
 
         impl AddAssign<u64> for Counter {
             fn add_assign(&mut self, other: u64) {
@@ -136,7 +138,9 @@ fn add_assign_through_trait_bound() {
         r#"
         use core::ops::AddAssign;
 
-        struct Counter { n: u32 }
+        struct Counter {
+            n: u32,
+        }
 
         impl AddAssign<u32> for Counter {
             fn add_assign(&mut self, other: u32) {
@@ -287,7 +291,10 @@ fn wide_pointer_comparison_includes_metadata() {
             let two = slice_from_raw_parts(base, 2);
             let also_three = slice_from_raw_parts(base, 3);
 
-            println!("{}", three as *const u8 as usize == two as *const u8 as usize);
+            println!(
+                "{}",
+                three as *const u8 as usize == two as *const u8 as usize
+            );
             println!("{}", three == two);
             println!("{}", three == also_three);
             println!("{}", two < three);
@@ -350,7 +357,9 @@ fn operators_through_supertrait_bounds() {
             fn get(self) -> u32;
         }
         impl Int for u32 {
-            fn get(self) -> u32 { self }
+            fn get(self) -> u32 {
+                self
+            }
         }
         trait Float {
             type Int: Int;
@@ -358,7 +367,9 @@ fn operators_through_supertrait_bounds() {
         }
         impl Float for f32 {
             type Int = u32;
-            fn bits(self) -> u32 { 6 }
+            fn bits(self) -> u32 {
+                6
+            }
         }
         fn param<T: Int>(x: T, mask: T) -> u32 {
             ((x & mask) << 1).get()

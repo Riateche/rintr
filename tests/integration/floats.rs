@@ -93,7 +93,10 @@ fn float_sign_operations() {
             println!("{}", 1.0f64.copysign(negative));
             println!("{}", core::f64::math::trunc(negative));
             println!("{}", core::f64::math::ceil(negative));
-            println!("{}", core::intrinsics::copysignf32(2.5, f32::from_bits(0x80000000)));
+            println!(
+                "{}",
+                core::intrinsics::copysignf32(2.5, f32::from_bits(0x80000000))
+            );
         }
         "#,
         "
@@ -336,7 +339,10 @@ fn float_to_int_unchecked() {
                 println!("{}", float_to_int_unchecked::<f32, u8>(200.5));
                 println!("{}", float_to_int_unchecked::<f64, i8>(127.9));
                 println!("{}", float_to_int_unchecked::<f64, u64>(0.5));
-                println!("{}", float_to_int_unchecked::<f64, i8>(f64::from_bits(0xBFF8000000000000)));
+                println!(
+                    "{}",
+                    float_to_int_unchecked::<f64, i8>(f64::from_bits(0xBFF8000000000000))
+                );
                 println!("{}", float_to_int_unchecked::<f64, i128>(1e30));
             }
         }
@@ -361,7 +367,8 @@ fn fdiv_fast_with_a_non_finite_result() {
             println!("{}", unsafe { core::intrinsics::fdiv_fast(1.0f64, 0.0) });
         }
         "#,
-        rustc: skip("undefined behavior"),
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
         @r#"
     Error: undefined behavior: non-finite result in `fdiv_fast`
        ╭─[ main.rs:3:29 ]
@@ -381,19 +388,22 @@ fn float_to_int_unchecked_with_nan() {
         #![feature(core_intrinsics)]
         fn main() {
             let nan = f64::from_bits(0x7FF8000000000000);
-            println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i32>(nan) });
+            println!("{}", unsafe {
+                core::intrinsics::float_to_int_unchecked::<f64, i32>(nan)
+            });
         }
         "#,
-        rustc: skip("undefined behavior"),
-        @r#"
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
+        @"
     Error: undefined behavior: `float_to_int_unchecked` called with NaN
-       ╭─[ main.rs:4:29 ]
+       ╭─[ main.rs:5:9 ]
        │
-     4 │     println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i32>(nan) });
-       │                             ────────────────────────────┬────────────────────────────
-       │                                                         ╰────────────────────────────── undefined behavior
+     5 │         core::intrinsics::float_to_int_unchecked::<f64, i32>(nan)
+       │         ────────────────────────────┬────────────────────────────
+       │                                     ╰────────────────────────────── undefined behavior
     ───╯
-    "#
+    "
     );
 }
 
@@ -403,19 +413,22 @@ fn float_to_int_unchecked_out_of_range() {
         r#"
         #![feature(core_intrinsics)]
         fn main() {
-            println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0) });
+            println!("{}", unsafe {
+                core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0)
+            });
         }
         "#,
-        rustc: skip("undefined behavior"),
-        @r#"
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
+        @"
     Error: undefined behavior: `float_to_int_unchecked` called with 300, which does not fit
-       ╭─[ main.rs:3:29 ]
+       ╭─[ main.rs:4:9 ]
        │
-     3 │     println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0) });
-       │                             ─────────────────────────────┬────────────────────────────
-       │                                                          ╰────────────────────────────── undefined behavior
+     4 │         core::intrinsics::float_to_int_unchecked::<f64, u8>(300.0)
+       │         ─────────────────────────────┬────────────────────────────
+       │                                      ╰────────────────────────────── undefined behavior
     ───╯
-    "#
+    "
     );
 }
 
@@ -427,18 +440,21 @@ fn float_to_int_unchecked_at_the_boundary() {
         r#"
         #![feature(core_intrinsics)]
         fn main() {
-            println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0) });
+            println!("{}", unsafe {
+                core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0)
+            });
         }
         "#,
-        rustc: skip("undefined behavior"),
-        @r#"
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
+        @"
     Error: undefined behavior: `float_to_int_unchecked` called with 128, which does not fit
-       ╭─[ main.rs:3:29 ]
+       ╭─[ main.rs:4:9 ]
        │
-     3 │     println!("{}", unsafe { core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0) });
-       │                             ─────────────────────────────┬────────────────────────────
-       │                                                          ╰────────────────────────────── undefined behavior
+     4 │         core::intrinsics::float_to_int_unchecked::<f64, i8>(128.0)
+       │         ─────────────────────────────┬────────────────────────────
+       │                                      ╰────────────────────────────── undefined behavior
     ───╯
-    "#
+    "
     );
 }

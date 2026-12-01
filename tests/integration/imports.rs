@@ -99,8 +99,7 @@ fn invalid_recursive_import() {
             pub use super::foo::something;
         }
 
-        fn main() {
-        }
+        fn main() {}
         "#,
         rustc: "unresolved import `super::foo::something`",
         @"
@@ -176,7 +175,7 @@ fn underscore_import_brings_trait_into_scope() {
                 a.foo();
             }
             "#,
-            Expect::errors(&["no method named `foo` found"]),
+            Expect::compile_error(&["no method named `foo` found"]),
         ),
         @"
         There should be an error
@@ -234,8 +233,7 @@ fn complex_import() {
 fn import_type_and_value_same_name() {
     assert_output(
         r#"
-        mod mod1 {
-        }
+        mod mod1 {}
         mod mod2 {
             pub fn mod1() {}
         }
@@ -287,10 +285,9 @@ fn value_and_type_import_conflicts_with_other_in_submodule() {
             }
         }
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "the name `a` is defined multiple times",
+        rustc: fail,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:23 ]
@@ -326,7 +323,7 @@ fn value_and_type_import_conflicts_with_other() {
             a();
         }
         "#,
-        rustc: "the name `a` is defined multiple times",
+        rustc: fail,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:8 ]
@@ -401,17 +398,17 @@ fn import_final_self_rename() {
 fn import_self() {
     assert_error!(
         r#"
+        #[rustfmt::skip]
         use self;
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "imports need to be explicitly named",
+        rustc: fail,
         @"
     Error: imports need to be explicitly named
-       ╭─[ main.rs:1:5 ]
+       ╭─[ main.rs:2:5 ]
        │
-     1 │ use self;
+     2 │ use self;
        │     ──┬─
        │       ╰─── unnamed import
     ───╯
@@ -425,10 +422,9 @@ fn import_group_self() {
         r#"
         use {self};
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "imports need to be explicitly named",
+        rustc: fail,
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:6 ]
@@ -447,8 +443,7 @@ fn import_colon_crate() {
         r#"
         use ::crate;
 
-        fn main() {
-        }
+        fn main() {}
         "#,
         rustc: "`crate` in paths can only be used in start position",
         @"
@@ -469,8 +464,7 @@ fn import_colon_self() {
         r#"
         use ::self;
 
-        fn main() {
-        }
+        fn main() {}
         "#,
         rustc: "extern prelude cannot be imported",
         @"
@@ -491,8 +485,7 @@ fn import_colon_group_self() {
         r#"
         use ::{self};
 
-        fn main() {
-        }
+        fn main() {}
         "#,
         rustc: "extern prelude cannot be imported",
         @"
@@ -513,10 +506,9 @@ fn import_colon_group_self_rename() {
         r#"
         use ::{self as x};
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "extern prelude cannot be imported",
+        rustc: fail,
         @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
@@ -535,10 +527,9 @@ fn import_colon_group_self_underscore() {
         r#"
         use ::{self as _};
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "extern prelude cannot be imported",
+        rustc: fail,
         @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
@@ -557,10 +548,9 @@ fn import_colon_start() {
         r#"
         use ::*;
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "cannot glob-import all possible crates",
+        rustc: fail,
         @"
     Error: cannot glob-import all possible crates
        ╭─[ main.rs:1:7 ]
@@ -577,20 +567,19 @@ fn import_colon_start() {
 fn import_module_self_no_group() {
     assert_error!(
         r#"
+        #[rustfmt::skip]
         use foo::self;
 
         mod foo {}
 
-        fn main() {
-
-        }
+        fn main() {}
         "#,
         rustc: "`self` imports are only allowed within a { } list",
         @"
     Error: imports need to be explicitly named
-       ╭─[ main.rs:1:10 ]
+       ╭─[ main.rs:2:10 ]
        │
-     1 │ use foo::self;
+     2 │ use foo::self;
        │          ──┬─
        │            ╰─── unnamed import
     ───╯

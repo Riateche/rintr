@@ -19,7 +19,7 @@ fn pub_nightly_macro_imported_with_use() {
         r#"
         #![feature(decl_macro)]
         mod m {
-            pub macro foo { () => {} }
+            pub macro foo() {}
         }
         use m::foo;
         fn main() {
@@ -38,7 +38,7 @@ fn pub_nightly_macro_re_exported_with_pub_use() {
         r#"
         #![feature(decl_macro)]
         mod m {
-            pub macro foo { () => {} }
+            pub macro foo() {}
         }
         mod n {
             pub use crate::m::foo;
@@ -60,7 +60,7 @@ fn pub_nightly_macro_imported_with_pub_crate_use() {
         r#"
         #![feature(decl_macro)]
         mod m {
-            pub macro foo { () => {} }
+            pub macro foo() {}
         }
         mod n {
             pub(crate) use crate::m::foo;
@@ -83,7 +83,7 @@ fn private_nightly_macro_not_importable_from_outside() {
         r#"
         #![feature(decl_macro)]
         mod m {
-            macro foo { () => {} }
+            macro foo() {}
         }
         use m::foo;
         fn main() {}
@@ -109,7 +109,7 @@ fn private_use_of_nightly_macro_not_visible_from_other_modules() {
         r#"
         #![feature(decl_macro)]
         mod m {
-            pub macro foo { () => {} }
+            pub macro foo() {}
         }
         mod n {
             use crate::m::foo;
@@ -148,7 +148,9 @@ fn macro_rules_with_macro_export_visible_at_crate_root() {
         r#"
         mod m {
             #[macro_export]
-            macro_rules! foo { () => {} }
+            macro_rules! foo {
+                () => {};
+            }
         }
         mod n {
             use crate::foo;
@@ -170,7 +172,9 @@ fn macro_rules_with_macro_export_imported_in_another_module() {
         r#"
         mod definition {
             #[macro_export]
-            macro_rules! shared { () => {} }
+            macro_rules! shared {
+                () => {};
+            }
         }
         mod importer {
             use crate::shared;
@@ -190,7 +194,9 @@ fn macro_rules_with_macro_export_can_be_re_exported() {
         r#"
         mod m {
             #[macro_export]
-            macro_rules! foo { () => {} }
+            macro_rules! foo {
+                () => {};
+            }
         }
         mod n {
             pub use crate::foo;
@@ -211,7 +217,9 @@ fn macro_rules_without_macro_export_not_importable_from_outside() {
     assert_error!(
         r#"
         mod m {
-            macro_rules! foo { () => {} }
+            macro_rules! foo {
+                () => {};
+            }
         }
         use m::foo;
         fn main() {}
@@ -219,9 +227,9 @@ fn macro_rules_without_macro_export_not_importable_from_outside() {
         rustc: "unresolved import `m::foo`",
         @"
     Error: cannot find `foo` in `crate::m`
-       ╭─[ main.rs:4:8 ]
+       ╭─[ main.rs:6:8 ]
        │
-     4 │ use m::foo;
+     6 │ use m::foo;
        │        ─┬─
        │         ╰─── not found
     ───╯
@@ -237,7 +245,9 @@ fn macro_rules_with_macro_export_not_importable_via_defining_module() {
         r#"
         mod m {
             #[macro_export]
-            macro_rules! foo { () => {} }
+            macro_rules! foo {
+                () => {};
+            }
         }
         use m::foo;
         fn main() {}
@@ -245,9 +255,9 @@ fn macro_rules_with_macro_export_not_importable_via_defining_module() {
         rustc: "unresolved import `m::foo`",
         @"
     Error: cannot find `foo` in `crate::m`
-       ╭─[ main.rs:5:8 ]
+       ╭─[ main.rs:7:8 ]
        │
-     5 │ use m::foo;
+     7 │ use m::foo;
        │        ─┬─
        │         ╰─── not found
     ───╯
@@ -262,7 +272,9 @@ fn macro_rules_import() {
         r#"
         mod m {
             #[macro_export]
-            macro_rules! foo { () => {} }
+            macro_rules! foo {
+                () => {};
+            }
         }
         mod n {
             use crate::foo;
@@ -283,7 +295,9 @@ fn macro_rules_self_import_does_not_conflict() {
         r#"
         mod m {
             #[macro_export]
-            macro_rules! foo { () => {} }
+            macro_rules! foo {
+                () => {};
+            }
             pub use crate::foo;
         }
         fn main() {

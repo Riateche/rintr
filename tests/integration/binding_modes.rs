@@ -224,8 +224,15 @@ fn nested_patterns_behind_reference() {
             let c: &i32 = c;
             println!("{} {} {}", a, b, c);
 
-            let s = S { pair: (4, 5), flag: Some(true) };
-            let S { pair: (x, y), flag: Some(f) } = &s else {
+            let s = S {
+                pair: (4, 5),
+                flag: Some(true),
+            };
+            let S {
+                pair: (x, y),
+                flag: Some(f),
+            } = &s
+            else {
                 return;
             };
             let f: &bool = f;
@@ -285,7 +292,12 @@ fn literal_pattern_matches_reference() {
         }
         fn main() {
             println!("{} {} {}", name(&0), name(&1), name(&9));
-            println!("{} {} {}", both(&(1, true)), both(&(1, false)), both(&(2, true)));
+            println!(
+                "{} {} {}",
+                both(&(1, true)),
+                both(&(1, false)),
+                both(&(2, true))
+            );
         }
         "#,
         "
@@ -317,7 +329,12 @@ fn slice_pattern_matches_slice_reference() {
         }
         fn main() {
             let mut a = [1, 2, 3];
-            println!("{} {} {}", describe(&a[..0]), describe(&a[..1]), describe(&a));
+            println!(
+                "{} {} {}",
+                describe(&a[..0]),
+                describe(&a[..1]),
+                describe(&a)
+            );
             bump(&mut a);
             println!("{} {} {}", a[0], a[1], a[2]);
             let [x, y, z] = &a;

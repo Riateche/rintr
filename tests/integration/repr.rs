@@ -17,7 +17,7 @@ fn align_must_be_a_power_of_two() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "invalid `repr(align)` attribute: not a power of two",
+        rustc: fail,
         @"
     Error: invalid `repr(align)` attribute: not a power of two
        ╭─[ main.rs:1:14 ]
@@ -41,7 +41,7 @@ fn align_must_not_be_too_large() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "invalid `repr(align)` attribute: larger than 2^29",
+        rustc: fail,
         @"
     Error: invalid `repr(align)` attribute: larger than 2^29
        ╭─[ main.rs:1:14 ]
@@ -65,7 +65,7 @@ fn align_needs_an_argument() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "invalid `repr(align)` attribute: `align` needs an argument",
+        rustc: fail,
         @"
     Error: invalid `repr(align)` attribute: `align` needs an argument
        ╭─[ main.rs:1:8 ]
@@ -89,7 +89,7 @@ fn align_and_packed_conflict() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "type has conflicting packed and align representation hints",
+        rustc: fail,
         @"
     Error: type has conflicting packed and align representation hints
        ╭─[ main.rs:1:18 ]
@@ -116,7 +116,7 @@ fn packed_and_align_conflict() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "type has conflicting packed and align representation hints",
+        rustc: fail,
         @"
     Error: type has conflicting packed and align representation hints
        ╭─[ main.rs:2:8 ]
@@ -193,7 +193,7 @@ fn packed_on_an_enum() {
             println!("{}", core::mem::size_of::<E>());
         }
         "#,
-        rustc: "attribute should be applied to a struct or union",
+        rustc: fail,
         @"
     Error: attribute should be applied to a struct or union
        ╭─[ main.rs:1:8 ]
@@ -217,7 +217,7 @@ fn transparent_cannot_be_combined_with_another_hint() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "transparent struct cannot have other repr hints",
+        rustc: fail,
         @"
     Error: transparent struct cannot have other repr hints
        ╭─[ main.rs:1:11 ]
@@ -241,7 +241,7 @@ fn transparent_cannot_be_combined_with_align() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "transparent struct cannot have other repr hints",
+        rustc: fail,
         @"
     Error: transparent struct cannot have other repr hints
        ╭─[ main.rs:1:21 ]
@@ -267,7 +267,7 @@ fn conflicting_integer_hints() {
             println!("{}", core::mem::size_of::<E>());
         }
         "#,
-        rustc: "conflicting representation hints",
+        rustc: fail,
         @"
     Error: conflicting representation hints
        ╭─[ main.rs:1:12 ]
@@ -292,7 +292,7 @@ fn conflicting_kind_hints() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: "conflicting representation hints",
+        rustc: fail,
         @"
     Error: conflicting representation hints
        ╭─[ main.rs:2:11 ]
@@ -319,7 +319,7 @@ fn repr_simd_is_unsupported() {
             let _s = S([1, 2, 3, 4]);
         }
         "#,
-        rustc: accepts,
+        rustc: ok,
         @"
     Error: unsupported `#[repr(simd)]` type
        ╭─[ main.rs:6:9 ]
@@ -339,21 +339,39 @@ fn accepted_repr_attributes() {
     assert_output(
         r#"
         #[repr(C)]
-        struct C { a: u8, b: u32 }
+        struct C {
+            a: u8,
+            b: u32,
+        }
         #[repr(Rust)]
-        struct Rust { a: u8, b: u32 }
+        struct Rust {
+            a: u8,
+            b: u32,
+        }
         #[repr(transparent)]
         struct Transparent(u32);
         #[repr(packed)]
-        struct Packed { a: u8, b: u32 }
+        struct Packed {
+            a: u8,
+            b: u32,
+        }
         #[repr(packed(2))]
-        struct PackedTwo { a: u8, b: u32 }
+        struct PackedTwo {
+            a: u8,
+            b: u32,
+        }
         #[repr(C, align(8))]
-        struct Overaligned { a: u8 }
+        struct Overaligned {
+            a: u8,
+        }
         #[repr(align(1))]
-        struct Underaligned { a: u32 }
+        struct Underaligned {
+            a: u32,
+        }
         #[repr(u8)]
-        enum Tagged { A = 7 }
+        enum Tagged {
+            A = 7,
+        }
 
         fn main() {
             println!("{}", C { a: 1, b: 2 }.b);

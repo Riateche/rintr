@@ -10,7 +10,10 @@ fn struct_initializer() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1, price: 2_u64 };
+            let car = Car {
+                speed: 1,
+                price: 2_u64,
+            };
             println!("{:?}", car);
         }
         "#,
@@ -57,17 +60,21 @@ fn struct_initializer_unknown_field() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1, price: 2_u64, wheels: 5 };
+            let car = Car {
+                speed: 1,
+                price: 2_u64,
+                wheels: 5,
+            };
         }
         "#,
-        rustc: "struct `Car` has no field named `wheels`",
+        rustc: fail,
         @"
     Error: struct `Car` has no field named `wheels`
-       ╭─[ main.rs:6:45 ]
+       ╭─[ main.rs:9:9 ]
        │
-     6 │     let car = Car { speed: 1, price: 2_u64, wheels: 5 };
-       │                                             ───┬──
-       │                                                ╰──── no such field
+     9 │         wheels: 5,
+       │         ───┬──
+       │            ╰──── no such field
     ───╯
     "
     );
@@ -132,7 +139,10 @@ fn struct_initializer_type_mismatch() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1, price: true };
+            let car = Car {
+                speed: 1,
+                price: true,
+            };
         }
         "#,
         rustc: [
@@ -141,11 +151,11 @@ fn struct_initializer_type_mismatch() {
         ],
         @"
     Error: type mismatch: expected `u64`, provided `bool`
-       ╭─[ main.rs:6:38 ]
+       ╭─[ main.rs:8:16 ]
        │
-     6 │     let car = Car { speed: 1, price: true };
-       │                                      ──┬─
-       │                                        ╰─── type mismatch
+     8 │         price: true,
+       │                ──┬─
+       │                  ╰─── type mismatch
     ───╯
     "
     );
@@ -167,7 +177,11 @@ fn struct_in_struct() {
         }
 
         fn main() {
-            let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
+            let car = Car {
+                speed: 1,
+                price: 2,
+                engine: Engine { horses: 3 },
+            };
             println!("{:?}", car);
         }
         "#,
@@ -191,7 +205,11 @@ fn struct_in_struct_reversed() {
         }
 
         fn main() {
-            let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
+            let car = Car {
+                speed: 1,
+                price: 2,
+                engine: Engine { horses: 3 },
+            };
             println!("{:?}", car);
         }
         "#,
@@ -220,7 +238,11 @@ fn struct_in_struct_module() {
         }
 
         fn main() {
-            let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
+            let car = Car {
+                speed: 1,
+                price: 2,
+                engine: Engine { horses: 3 },
+            };
             println!("{:?}", car);
         }
         "#,
@@ -237,7 +259,10 @@ fn struct_field_access() {
             price: u64,
         }
         fn main() {
-            let car = Car { speed: 1, price: 2_u64 };
+            let car = Car {
+                speed: 1,
+                price: 2_u64,
+            };
             println!("{}", car.speed);
             println!("{}", car.price);
         }
@@ -264,7 +289,10 @@ fn struct_field_access_by_ref() {
             }
         }
         fn main() {
-            let car = Car { speed: 1, price: 2_u64 };
+            let car = Car {
+                speed: 1,
+                price: 2_u64,
+            };
             car.f();
         }
         "#,
@@ -403,7 +431,7 @@ fn struct_initializer_duplicate_field() {
             let s = S { a: 1, a: 2, b: 3 };
         }
         "#,
-        rustc: "field `a` specified more than once",
+        rustc: fail,
         @"
     Error: field `a` specified more than once
        ╭─[ main.rs:7:23 ]
@@ -425,7 +453,7 @@ fn struct_initializer_duplicate_field_by_index() {
             let s = S { 0: 1, 0: 2, 1: 3 };
         }
         "#,
-        rustc: "field `0` specified more than once",
+        rustc: fail,
         @"
     Error: field `0` specified more than once
        ╭─[ main.rs:3:23 ]
@@ -486,7 +514,9 @@ fn self_value_requires_unit_or_tuple_struct() {
             a: u32,
         }
         impl S {
-            fn f() -> S { Self }
+            fn f() -> S {
+                Self
+            }
         }
         fn main() {
             let s = S::f();
@@ -496,11 +526,11 @@ fn self_value_requires_unit_or_tuple_struct() {
         rustc: "the `Self` constructor can only be used with tuple or unit structs",
         @"
     Error: expected value, provided struct `crate::S`
-       ╭─[ main.rs:5:19 ]
+       ╭─[ main.rs:6:9 ]
        │
-     5 │     fn f() -> S { Self }
-       │                   ──┬─
-       │                     ╰─── not a value
+     6 │         Self
+       │         ──┬─
+       │           ╰─── not a value
     ───╯
     "
     );
@@ -563,7 +593,9 @@ fn struct_literal_initializes_every_byte() {
 
         fn main() {
             println!("{}", core::mem::size_of::<S>());
-            let r = Raw { s: S { a: 1, b: 2 } };
+            let r = Raw {
+                s: S { a: 1, b: 2 },
+            };
             println!("{}", unsafe { r.bits });
         }
         "#,

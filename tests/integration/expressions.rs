@@ -9,11 +9,7 @@ fn if_expression() {
         r#"
         fn main() {
             let a = true;
-            let r = if a {
-                1
-            } else {
-                2
-            };
+            let r = if a { 1 } else { 2 };
             println!("{}", r);
         }
         "#,
@@ -27,11 +23,7 @@ fn if_expression2() {
         r#"
         fn main() {
             let a = false;
-            let r = if a {
-                1
-            } else {
-                2
-            };
+            let r = if a { 1 } else { 2 };
             println!("{}", r);
         }
         "#,
@@ -45,11 +37,7 @@ fn if_expression_condition_type_mismatch() {
         r#"
         fn main() {
             let a = 2;
-            let r = if a {
-                1
-            } else {
-                2
-            };
+            let r = if a { 1 } else { 2 };
             println!("{}", r);
         }
         "#,
@@ -61,7 +49,7 @@ fn if_expression_condition_type_mismatch() {
     Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:3:16 ]
        │
-     3 │     let r = if a {
+     3 │     let r = if a { 1 } else { 2 };
        │                ┬
        │                ╰── type mismatch
     ───╯
@@ -268,10 +256,9 @@ fn unnamed_const_forbidden_in_impl() {
             const _: () = assert!(2 == 2);
         }
 
-        fn main() {
-        }
+        fn main() {}
         "#,
-        rustc: "`const` items in this context need a name",
+        rustc: fail,
         @"
     Error: `const` items in this context need a name
        ╭─[ main.rs:3:11 ]
@@ -549,7 +536,9 @@ fn if_without_else_is_unit_either_way() {
     assert_output(
         r#"
         fn skip(x: Option<u32>) {
-            if let Some(y) = x && y > 5 {
+            if let Some(y) = x
+                && y > 5
+            {
                 println!("{}", y);
             }
         }

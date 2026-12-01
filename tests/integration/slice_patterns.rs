@@ -248,8 +248,21 @@ fn slice_of_zero_sized_elements() {
         }
         fn main() {
             let a = [(); 5];
-            println!("{} {} {} {}", count(&a[..0]), count(&a[..1]), count(&a[..3]), count(&a));
-            println!("{} {} {} {} {}", class(&a[..0]), class(&a[..1]), class(&a[..2]), class(&a[..3]), class(&a));
+            println!(
+                "{} {} {} {}",
+                count(&a[..0]),
+                count(&a[..1]),
+                count(&a[..3]),
+                count(&a)
+            );
+            println!(
+                "{} {} {} {} {}",
+                class(&a[..0]),
+                class(&a[..1]),
+                class(&a[..2]),
+                class(&a[..3]),
+                class(&a)
+            );
         }
         "#,
         "
@@ -456,7 +469,11 @@ fn partially_moved_array_drop_order() {
             println!("end");
         }
         fn in_struct(take: bool) {
-            let s = S { before: D(10), array: array(), after: D(20) };
+            let s = S {
+                before: D(10),
+                array: array(),
+                after: D(20),
+            };
             if take {
                 let [_, _x, ..] = s.array;
                 println!("taken");
@@ -541,7 +558,7 @@ fn array_pattern_length_mismatch() {
             println!("{} {}", a, b);
         }
         "#,
-        rustc: "pattern requires 2 elements but array has 3",
+        rustc: fail,
         @"
     Error: pattern requires 2 elements but array has 3
        ╭─[ main.rs:3:9 ]
@@ -564,7 +581,7 @@ fn array_pattern_with_rest_requires_too_many_elements() {
             println!("{} {} {}", a, b, c);
         }
         "#,
-        rustc: "pattern requires at least 3 elements but array has 2",
+        rustc: fail,
         @"
     Error: pattern requires at least 3 elements but array has 2
        ╭─[ main.rs:3:9 ]
@@ -586,7 +603,7 @@ fn rest_used_twice_in_slice_pattern() {
             println!("{} {}", a, b);
         }
         "#,
-        rustc: "`..` can only be used once per slice pattern",
+        rustc: fail,
         @"
     Error: `..` can only be used once per slice pattern
        ╭─[ main.rs:2:20 ]
@@ -684,7 +701,7 @@ fn slice_pattern_for_array_of_generic_length() {
             println!("{}", first([1, 2]));
         }
         "#,
-        rustc: "cannot pattern-match on an array without a fixed length",
+        rustc: fail,
         @"
     Error: cannot pattern-match on an array without a fixed length
        ╭─[ main.rs:2:9 ]

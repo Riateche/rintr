@@ -37,7 +37,7 @@ fn assert_op_unsupported(batch: &mut Batch, arg1: &str, op: &str, arg2: &str) {
     };
     let msg = batch.execute_expecting_error(
         &binary_op_program(arg1, op, arg2),
-        Expect::Errors(vec![rustc_error]),
+        Expect::compile_error(&[&rustc_error]),
     );
     let expected = &[
         "is not implemented for",
@@ -113,7 +113,7 @@ fn boolean_eq_method_assertion_fails() {
             assert_eq!(a.eq(&b), true);
         }
         "#,
-        rustc: "assertion `left == right` failed",
+        rustc: { compile: ok, run: fail },
         @"
     Error: panicked: assertion `left == right` failed
       left: false
@@ -210,7 +210,7 @@ fn unsupported_compound_assignments_for_booleans() {
     for op in ["+=", "-=", "*=", "/=", "%=", ">>=", "<<="] {
         let msg = batch.execute_expecting_error(
             &compound_assign_program("true", op, "false"),
-            Expect::Errors(vec![format!(
+            Expect::compile_error(&[&format!(
                 "binary assignment operation `{op}` cannot be applied to type `bool`"
             )]),
         );

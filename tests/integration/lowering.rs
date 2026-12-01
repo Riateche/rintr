@@ -36,7 +36,9 @@ fn lifts_operands_and_binds_locals() {
 fn nested_calls_become_one_statement_each() {
     assert_body!(
         r#"
-        fn add(a: u32, b: u32) -> u32 { a + b }
+        fn add(a: u32, b: u32) -> u32 {
+            a + b
+        }
 
         fn nested(a: u32) -> u32 {
             add(add(a, a), add(a, a))
@@ -349,7 +351,9 @@ fn passing_a_mutable_reference_reborrows_it() {
 fn short_circuit_becomes_an_if() {
     assert_body!(
         r#"
-        fn side_effect() -> bool { true }
+        fn side_effect() -> bool {
+            true
+        }
 
         fn both(a: bool) -> bool {
             a && side_effect()
@@ -409,7 +413,11 @@ fn nested_blocks_shadow_names() {
 fn struct_literal_reorders_fields_and_expands_rest() {
     assert_body!(
         r#"
-        struct S { a: u32, b: u32, c: u32 }
+        struct S {
+            a: u32,
+            b: u32,
+            c: u32,
+        }
 
         fn build(base: S) -> S {
             S { b: 1u32, ..base }
@@ -439,7 +447,10 @@ fn struct_literal_reorders_fields_and_expands_rest() {
 fn field_access_is_a_projection() {
     assert_body!(
         r#"
-        struct S { a: u32, b: u32 }
+        struct S {
+            a: u32,
+            b: u32,
+        }
 
         fn read(s: S) -> u32 {
             s.b
@@ -467,7 +478,10 @@ fn partial_move_gives_the_moved_field_a_flag() {
     assert_body!(
         r#"
         struct S(u32);
-        struct P { a: S, b: S }
+        struct P {
+            a: S,
+            b: S,
+        }
 
         fn take(s: S) {}
 
@@ -498,7 +512,10 @@ fn partial_move_gives_the_moved_field_a_flag() {
 fn copy_field_is_still_listed_as_a_flag() {
     assert_body!(
         r#"
-        struct P { a: u32, b: u32 }
+        struct P {
+            a: u32,
+            b: u32,
+        }
 
         fn take(v: u32) {}
 
@@ -529,7 +546,10 @@ fn copy_field_is_still_listed_as_a_flag() {
 fn match_with_a_guard() {
     assert_body!(
         r#"
-        enum E { A, B }
+        enum E {
+            A,
+            B,
+        }
 
         fn classify(e: E, flag: bool) -> u32 {
             match e {
@@ -567,10 +587,14 @@ fn match_with_a_guard() {
 fn method_calls_and_references() {
     assert_body!(
         r#"
-        struct S { a: u32 }
+        struct S {
+            a: u32,
+        }
 
         impl S {
-            fn get(&self) -> u32 { self.a }
+            fn get(&self) -> u32 {
+                self.a
+            }
         }
 
         fn call(s: S) -> u32 {
@@ -1365,14 +1389,13 @@ fn a_cast_lowers_to_the_action_analysis_chose() {
 fn if_let() {
     assert_body!(
         r#"
-        enum E { A(u32), B }
+        enum E {
+            A(u32),
+            B,
+        }
 
         fn get(e: E) -> u32 {
-            if let E::A(inner) = e {
-                inner
-            } else {
-                7u32
-            }
+            if let E::A(inner) = e { inner } else { 7u32 }
         }
 
         fn main() {}
@@ -1409,7 +1432,11 @@ fn if_let_with_a_temporary_runs_else_after_the_frame() {
             None
         }
         fn get() -> u32 {
-            if let Some(inner) = make() { inner } else { 7u32 }
+            if let Some(inner) = make() {
+                inner
+            } else {
+                7u32
+            }
         }
         fn main() {}
         "#,
@@ -1452,7 +1479,14 @@ fn let_chain() {
     assert_body!(
         r#"
         fn get(a: Option<u32>, b: Option<u32>, c: bool) -> u32 {
-            let v = if let Some(x) = a && c && let Some(y) = b { y } else { 7u32 };
+            let v = if let Some(x) = a
+                && c
+                && let Some(y) = b
+            {
+                y
+            } else {
+                7u32
+            };
             v
         }
         fn main() {}
@@ -1501,7 +1535,9 @@ fn let_chain_without_else() {
     assert_body!(
         r#"
         fn get(a: Option<u32>, c: bool) {
-            if let Some(x) = a && c {
+            if let Some(x) = a
+                && c
+            {
                 let y = x;
             }
         }

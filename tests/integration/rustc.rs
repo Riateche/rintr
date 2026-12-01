@@ -11,6 +11,9 @@
 //! being built, and `stats.txt`, which counts the cargo runs of the last test run and the
 //! results it took from the cache instead.
 //!
+//! The same job checks that every program is formatted as `rustfmt` formats it, unless it
+//! cannot be parsed.
+//!
 //! Set `RINTR_TEST_RUSTC=0` to turn this off.
 
 use {
@@ -19,6 +22,7 @@ use {
         collections::BTreeMap,
         fmt::Write as _,
         hash::{DefaultHasher, Hash, Hasher},
+        io::Write as _,
         path::{Path, PathBuf},
         process::{Command, Stdio},
         sync::{
@@ -32,11 +36,11 @@ use {
 /// The toolchain for programs that declare `#![feature(..)]`. Everything else is built with
 /// the stable toolchain the repository pins.
 ///
-/// CI installs the same one: keep `.github/workflows/ci.yml` in sync.
-pub const NIGHTLY_TOOLCHAIN: &str = "nightly-2026-06-06";
+/// CI installs the one this file names.
+pub const NIGHTLY_TOOLCHAIN: &str = include_str!("nightly-toolchain").trim_ascii();
 
 /// Bumped whenever a change to this module makes cached results stale.
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 
 /// Name of the binary of a single-program project. Its source is `main.rs` at the project
 /// root, so the paths `rustc` reports are the ones rintr does.
@@ -51,36 +55,112 @@ pub fn enabled() -> bool {
 /// What `rustc` is expected to make of a program rintr rejects.
 #[derive(Debug, Clone)]
 pub enum Expect {
-    /// It fails as well, at compile time or when run. Each of these texts is contained in a
-    /// message or a label of the compiler's errors, or in the stderr of the failed run.
-    Errors(Vec<String>),
-    /// It builds and runs successfully: the error is a limitation of rintr.
-    Accepts,
-    /// It only has to compile the program, which is not run, for the given reason: the
-    /// program has undefined behaviour, or fails on a limit only the interpreter has.
-    Skip(#[allow(dead_code, reason = "explains the test to its reader")] &'static str),
+    /// It rejects the program as well.
+    CompileError(Texts),
+    /// It compiles the program.
+    Compiles(RunExpect),
+}
+
+/// What is expected of the run of a program `rustc` compiles.
+#[derive(Debug, Clone)]
+pub enum RunExpect {
+    /// The program is not run: it has undefined behaviour, or fails on a limit only the
+    /// interpreter has.
+    Skip,
+    /// It succeeds: the error is a limitation of rintr. Each of these texts is contained in
+    /// what the program prints.
+    Ok(Vec<String>),
+    /// It fails.
+    Fail(Texts),
+}
+
+/// How a failure of `rustc`, or of the program it built, is recognized.
+#[derive(Debug, Clone)]
+pub enum Texts {
+    /// By the main message of the error rintr fails with: a compiler error has exactly that
+    /// message, or the failed program prints it.
+    SameAsRintr,
+    /// Each of these texts is contained in a message or a label of the compiler's errors,
+    /// or in what the failed program prints.
+    Contains(Vec<String>),
+}
+
+fn owned(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|text| (*text).to_owned()).collect()
 }
 
 impl Expect {
-    pub fn errors(texts: &[&str]) -> Self {
-        Self::Errors(texts.iter().map(|text| (*text).to_owned()).collect())
+    /// `rustc` rejects the program, and its errors contain each of `texts`.
+    pub fn compile_error(texts: &[&str]) -> Self {
+        Self::CompileError(Texts::Contains(owned(texts)))
+    }
+
+    /// `rustc` rejects the program with the message rintr does.
+    pub fn compile_fail() -> Self {
+        Self::CompileError(Texts::SameAsRintr)
+    }
+
+    /// The program builds and runs successfully, and prints each of `texts`.
+    pub fn ok(texts: &[&str]) -> Self {
+        Self::Compiles(RunExpect::Ok(owned(texts)))
+    }
+
+    /// The program builds, and is not run.
+    pub fn run_skip() -> Self {
+        Self::Compiles(RunExpect::Skip)
+    }
+
+    /// The program builds and fails with the message rintr does.
+    pub fn run_fail() -> Self {
+        Self::Compiles(RunExpect::Fail(Texts::SameAsRintr))
+    }
+
+    /// The program builds and fails, and prints each of `texts`.
+    pub fn run_error(texts: &[&str]) -> Self {
+        Self::Compiles(RunExpect::Fail(Texts::Contains(owned(texts))))
     }
 }
 
 /// The `rustc: ..` argument of `assert_error!`, as an [`Expect`].
 #[macro_export]
 macro_rules! rustc_expect {
-    (accepts) => {
-        $crate::rustc::Expect::Accepts
+    (fail) => {
+        $crate::rustc::Expect::compile_fail()
     };
-    (skip($reason:literal)) => {
-        $crate::rustc::Expect::Skip($reason)
+    (ok) => {
+        $crate::rustc::Expect::ok(&[])
     };
+    ({ compile: ok, run: ok $(,)? }) => {
+        $crate::rustc::Expect::ok(&[])
+    };
+    ({ compile: ok, run: ok, run_output: $output:tt $(,)? }) => {
+        $crate::rustc::Expect::ok($crate::rustc_texts!($output))
+    };
+    ({ compile: ok, run: skip $(,)? }) => {
+        $crate::rustc::Expect::run_skip()
+    };
+    ({ compile: ok, run: fail $(,)? }) => {
+        $crate::rustc::Expect::run_fail()
+    };
+    ({ compile: ok, run: fail, run_output: $output:tt $(,)? }) => {
+        $crate::rustc::Expect::run_error($crate::rustc_texts!($output))
+    };
+    ({ compile: $compile:tt $(,)? }) => {
+        $crate::rustc_expect!($compile)
+    };
+    ($texts:tt) => {
+        $crate::rustc::Expect::compile_error($crate::rustc_texts!($texts))
+    };
+}
+
+/// One text or several, as a slice.
+#[macro_export]
+macro_rules! rustc_texts {
     ([$($text:literal),+ $(,)?]) => {
-        $crate::rustc::Expect::errors(&[$($text),+])
+        &[$($text),+]
     };
     ($text:literal) => {
-        $crate::rustc::Expect::errors(&[$text])
+        &[$text]
     };
 }
 
@@ -96,6 +176,8 @@ pub struct Project {
     pub test: bool,
     /// Run what was built. Otherwise the programs only have to compile.
     pub run: bool,
+    /// Build the programs. Otherwise only their formatting is checked.
+    pub build: bool,
 }
 
 impl Project {
@@ -106,6 +188,7 @@ impl Project {
             overflow_checks: false,
             test: false,
             run: true,
+            build: true,
         }
     }
 
@@ -120,8 +203,13 @@ impl Project {
 }
 
 /// What became of one binary of a [`Project`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BinResult {
+    /// The program as `rustfmt` formats it, if that is not how it is written. A source that
+    /// cannot be parsed is not checked.
+    pub misformatted: Option<Misformatted>,
+    /// Messages of the compiler's errors.
+    pub messages: Vec<String>,
     /// Messages and labels of the compiler's errors, notes and suggestions included.
     pub errors: Vec<String>,
     /// The errors as the compiler prints them.
@@ -132,13 +220,47 @@ pub struct BinResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Misformatted {
+    pub code: String,
+    pub formatted: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
     pub success: bool,
     pub stdout: String,
     pub stderr: String,
 }
 
+/// The first line of a rintr error, without the `Error: ` it starts with.
+fn main_message(rintr_error: &str) -> &str {
+    let line = rintr_error.lines().next().unwrap_or_default();
+    line.strip_prefix("Error: ").unwrap_or(line)
+}
+
+impl Run {
+    fn prints(&self, text: &str) -> bool {
+        self.stdout.contains(text) || self.stderr.contains(text)
+    }
+}
+
 impl BinResult {
+    /// The program has to be formatted as `rustfmt` formats it.
+    #[track_caller]
+    pub fn check_format(&self) {
+        if let Some(misformatted) = &self.misformatted {
+            panic!(
+                "the code is not formatted as rustfmt formats it\n\
+                ---[ Code ]---\n\
+                {}\n\
+                ---[ Formatted ]---\n\
+                {}\n\
+                ----------",
+                misformatted.code, misformatted.formatted
+            );
+        }
+    }
+
     fn succeeded(&self) -> bool {
         self.run.as_ref().is_some_and(|run| run.success)
     }
@@ -174,6 +296,7 @@ impl BinResult {
     /// The program has to build, run successfully and print `expected_stdout`.
     #[track_caller]
     pub fn check_output(&self, code: &str, expected_stdout: &str) {
+        self.check_format();
         let matches = self
             .run
             .as_ref()
@@ -196,6 +319,7 @@ impl BinResult {
     /// The program has to pass or fail, without regard to what it prints.
     #[track_caller]
     pub fn check_success(&self, code: &str, expected: bool) {
+        self.check_format();
         if self.succeeded() != expected {
             panic!(
                 "rustc disagrees: expected success = {expected}\n\
@@ -213,53 +337,98 @@ impl BinResult {
     /// `expect` says.
     #[track_caller]
     pub fn check_expect(&self, code: &str, expect: &Expect, rintr_error: &str) {
+        self.check_format();
+        let main_message = main_message(rintr_error);
         let problem = match expect {
-            Expect::Skip(_) => {
+            Expect::CompileError(texts) => {
                 if self.built {
-                    return;
-                }
-                "expected rustc to compile the program".to_owned()
-            }
-            Expect::Accepts => {
-                if self.succeeded() {
-                    return;
-                }
-                "expected rustc to accept the program".to_owned()
-            }
-            Expect::Errors(texts) => {
-                if self.succeeded() {
-                    "expected rustc to reject the program, or the program to fail".to_owned()
+                    Some("expected rustc to reject the program".to_owned())
                 } else {
-                    let stderr;
-                    let haystacks = if let Some(run) = &self.run {
-                        stderr = [run.stderr.clone()];
-                        &stderr[..]
-                    } else {
-                        &self.errors[..]
-                    };
-                    let missing = texts
-                        .iter()
-                        .filter(|text| !haystacks.iter().any(|haystack| haystack.contains(*text)))
-                        .collect::<Vec<_>>();
-                    if missing.is_empty() {
-                        return;
+                    match texts {
+                        Texts::SameAsRintr => {
+                            let found = self.messages.iter().any(|message| message == main_message);
+                            (!found).then(|| {
+                                format!("rustc has no error with the message {main_message:?}")
+                            })
+                        }
+                        Texts::Contains(texts) => {
+                            let missing = texts
+                                .iter()
+                                .filter(|text| {
+                                    !self.errors.iter().any(|error| error.contains(*text))
+                                })
+                                .collect::<Vec<_>>();
+                            (!missing.is_empty())
+                                .then(|| format!("the errors of rustc do not contain {missing:?}"))
+                        }
                     }
-                    format!("rustc failed, but its errors do not contain {missing:?}")
                 }
             }
+            Expect::Compiles(run_expect) => self.check_run(run_expect, main_message),
         };
-        panic!(
-            "rustc disagrees: {problem}\n\
-            ---[ Code ]---\n\
-            {code}\n\
-            ---[ rintr ]---\n\
-            {rintr_error}\n\
-            ---[ rustc ]---\n\
-            {}\n\
-            ----------",
-            self.describe()
-        );
+        if let Some(problem) = problem {
+            panic!(
+                "rustc disagrees: {problem}\n\
+                ---[ Code ]---\n\
+                {code}\n\
+                ---[ rintr ]---\n\
+                {rintr_error}\n\
+                ---[ rustc ]---\n\
+                {}\n\
+                ----------",
+                self.describe()
+            );
+        }
     }
+
+    /// What is wrong with the run of the program, if anything.
+    fn check_run(&self, expect: &RunExpect, main_message: &str) -> Option<String> {
+        if !self.built {
+            return Some("expected rustc to compile the program".to_owned());
+        }
+        let missing = |run: &Run, texts: &[String]| {
+            let missing = texts
+                .iter()
+                .filter(|text| !run.prints(text))
+                .collect::<Vec<_>>();
+            (!missing.is_empty())
+                .then(|| format!("the output of the program does not contain {missing:?}"))
+        };
+        match expect {
+            RunExpect::Skip => None,
+            RunExpect::Ok(texts) => {
+                let run = self.run.as_ref().expect("the program was not run");
+                if run.success {
+                    missing(run, texts)
+                } else {
+                    Some("expected the program to succeed".to_owned())
+                }
+            }
+            RunExpect::Fail(texts) => {
+                let run = self.run.as_ref().expect("the program was not run");
+                if run.success {
+                    Some("expected the program to fail".to_owned())
+                } else {
+                    match texts {
+                        Texts::SameAsRintr => {
+                            let text = run_message(main_message);
+                            (!run.prints(text)).then(|| {
+                                format!("the output of the program does not contain {text:?}")
+                            })
+                        }
+                        Texts::Contains(texts) => missing(run, texts),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The message a program rintr reports as panicked is expected to print.
+fn run_message(main_message: &str) -> &str {
+    main_message
+        .strip_prefix("panicked: ")
+        .unwrap_or(main_message)
 }
 
 /// A [`Project`] being built and run in the background.
@@ -304,7 +473,7 @@ pub fn spawn(project: Project) -> Pending {
 /// Start building `project`, and running it unless `expect` says not to.
 pub fn spawn_expecting(project: Project, expect: &Expect) -> Pending {
     spawn(Project {
-        run: !matches!(expect, Expect::Skip(_)),
+        run: !matches!(expect, Expect::Compiles(RunExpect::Skip)),
         ..project
     })
 }
@@ -396,6 +565,8 @@ fn results(project: &Project) -> Vec<BinResult> {
 
     let mut hasher = DefaultHasher::new();
     CACHE_VERSION.hash(&mut hasher);
+    // The stable toolchain formats every program.
+    toolchain_version(None).hash(&mut hasher);
     toolchain_version(project.toolchain()).hash(&mut hasher);
     project.hash(&mut hasher);
     let hash = hasher.finish();
@@ -525,9 +696,64 @@ impl Diagnostic {
     }
 }
 
+/// `code` as `rustfmt` formats it, if that is not how it is written and it can be parsed.
+fn misformatted(code: &str, dir: &Path) -> Option<Misformatted> {
+    let mut command = tool("rustfmt", None);
+    command
+        .args(["--edition", "2024", "--emit", "stdout"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command.spawn().expect("failed to run rustfmt");
+    // It reads all of its input before it writes anything.
+    child
+        .stdin
+        .take()
+        .expect("missing stdin")
+        .write_all(code.as_bytes())
+        .expect("failed to write to rustfmt");
+    let output = child.wait_with_output().expect("failed to run rustfmt");
+    if !output.status.success() {
+        return None;
+    }
+    let formatted = String::from_utf8(output.stdout).expect("non-utf8 rustfmt output");
+    (formatted != code).then(|| Misformatted {
+        code: code.to_owned(),
+        formatted,
+    })
+}
+
 fn build_and_run(project: &Project, dir: &Path) -> Vec<BinResult> {
     write_project(project, dir);
+    thread::scope(|scope| {
+        let formatting = scope.spawn(|| {
+            let dep1 = project
+                .dep1
+                .as_ref()
+                .and_then(|code| misformatted(code, dir));
+            project
+                .bins
+                .iter()
+                .map(|code| misformatted(code, dir).or_else(|| dep1.clone()))
+                .collect::<Vec<_>>()
+        });
+        let mut results = if project.build {
+            build_and_run_bins(project, dir)
+        } else {
+            project.bins.iter().map(|_| BinResult::default()).collect()
+        };
+        let formatting = formatting
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        for (result, misformatted) in results.iter_mut().zip(formatting) {
+            result.misformatted = misformatted;
+        }
+        results
+    })
+}
 
+fn build_and_run_bins(project: &Project, dir: &Path) -> Vec<BinResult> {
     let mut command = tool("cargo", project.toolchain());
     if project.test {
         command.args(["test", "--no-run"]);
@@ -547,12 +773,7 @@ fn build_and_run(project: &Project, dir: &Path) -> Vec<BinResult> {
     let mut results = project
         .bins
         .iter()
-        .map(|_| BinResult {
-            errors: Vec::new(),
-            rendered: String::new(),
-            built: false,
-            run: None,
-        })
+        .map(|_| BinResult::default())
         .collect::<Vec<_>>();
     let index_of = |target: &Option<CargoTarget>| {
         let name = &target.as_ref()?.name;
@@ -584,6 +805,7 @@ fn build_and_run(project: &Project, dir: &Path) -> Vec<BinResult> {
                 0..results.len()
             };
             for result in &mut results[affected] {
+                result.messages.push(diagnostic.message.clone());
                 diagnostic.collect_texts(&mut result.errors);
                 result
                     .rendered

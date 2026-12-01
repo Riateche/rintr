@@ -128,7 +128,9 @@ fn u8_becomes_a_char() {
 fn a_cast_to_the_same_type_is_allowed() {
     assert_output(
         r#"
-        struct S { n: u32 }
+        struct S {
+            n: u32,
+        }
 
         fn main() {
             println!("{}", true as bool);
@@ -152,13 +154,25 @@ fn a_cast_to_the_same_type_is_allowed() {
 fn enum_becomes_its_discriminant() {
     assert_output(
         r#"
-        enum Counted { A, B, C }
+        enum Counted {
+            A,
+            B,
+            C,
+        }
         #[repr(u8)]
-        enum Tagged { A = 1, B = 200 }
-        enum Negative { A = -3, B }
+        enum Tagged {
+            A = 1,
+            B = 200,
+        }
+        enum Negative {
+            A = -3,
+            B,
+        }
         // A single variant with no `#[repr]` stores no discriminant bytes at all, so the
         // value comes from the declaration rather than from memory.
-        enum Only { Sole = 5 }
+        enum Only {
+            Sole = 5,
+        }
 
         fn main() {
             println!("{}", Counted::A as i32);
@@ -211,7 +225,10 @@ fn enum_in_a_binding_casts() {
     assert_output(
         r#"
         #[repr(u8)]
-        enum E { A = 1, B = 2 }
+        enum E {
+            A = 1,
+            B = 2,
+        }
 
         fn main() {
             let e = E::B;
@@ -320,7 +337,8 @@ fn invalid_pointer_dereference() {
             }
         }
         "#,
-        rustc: skip("undefined behavior"),
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
         @r#"
     Error: Memory::load_ref: pointer doesn't correspond to any live buffer
        ╭─[ main.rs:4:9 ]
@@ -819,7 +837,7 @@ fn cast_to_f16_is_unsupported() {
             println!("{}", 1u8 as f16);
         }
         "#,
-        rustc: accepts,
+        rustc: ok,
         @r#"
     Error: unsupported f16 type
        ╭─[ main.rs:3:24 ]

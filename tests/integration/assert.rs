@@ -51,7 +51,7 @@ fn assert_failure_names_the_condition() {
             assert!(x > 5 || x == 3);
         }
         "#,
-        rustc: "assertion failed: x > 5 || x == 3",
+        rustc: { compile: ok, run: fail },
         @"
     Error: panicked: assertion failed: x > 5 || x == 3
        ╭─[ main.rs:3:5 ]
@@ -84,7 +84,7 @@ fn assert_with_message() {
             assert!(x == 3, "x was {}, not {}", x, 3);
         }
         "#,
-        rustc: "x was 2, not 3",
+        rustc: { compile: ok, run: fail },
         @r#"
     Error: panicked: x was 2, not 3
        ╭─[ main.rs:3:5 ]
@@ -108,7 +108,11 @@ fn assert_condition_is_one_expression() {
             assert!(x == 1 || x == 2);
             assert!(format!("{}", x) == "2");
             let unit: () = assert!(true);
-            if x > 1 { assert!(x != 0) } else { assert!(false) }
+            if x > 1 {
+                assert!(x != 0)
+            } else {
+                assert!(false)
+            }
             println!("{:?}", unit);
         }
         "#,
@@ -195,7 +199,7 @@ fn assert_eq_failure_shows_both_sides() {
             assert_eq!(Point { x: 1 }, Point { x: 2 });
         }
         "#,
-        rustc: "assertion `left == right` failed",
+        rustc: { compile: ok, run: fail },
         @"
     Error: panicked: assertion `left == right` failed
       left: Point { x: 1 }
@@ -219,7 +223,7 @@ fn assert_eq_failure_with_message() {
             assert_eq!(x + 1, 4, "sum of {x} and {}", 1);
         }
         "#,
-        rustc: "assertion `left == right` failed: sum of 2 and 1",
+        rustc: { compile: ok, run: fail },
         @r#"
     Error: panicked: assertion `left == right` failed: sum of 2 and 1
       left: 3

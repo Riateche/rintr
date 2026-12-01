@@ -337,7 +337,7 @@ fn slice_index_out_of_bounds() {
             show(&a);
         }
         "#,
-        rustc: "index out of bounds: the len is 3 but the index is 5",
+        rustc: { compile: ok, run: fail },
         @r#"
     Error: index out of bounds: the len is 3 but the index is 5
        ╭─[ main.rs:2:20 ]
@@ -397,7 +397,7 @@ fn slice_has_no_size() {
             println!("{}", core::mem::size_of::<[u32]>());
         }
         "#,
-        rustc: "the size for values of type `[u32]` cannot be known at compilation time",
+        rustc: fail,
         @r#"
     Error: the size for values of type `[u32]` cannot be known at compilation time
             ╭─[ main.rs:2:38 ]

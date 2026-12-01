@@ -112,7 +112,7 @@ fn duplicate_function_definitions() {
         fn a() {}
         fn main() {}
         "#,
-        rustc: "the name `a` is defined multiple times",
+        rustc: fail,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:2:4 ]
@@ -136,7 +136,7 @@ fn duplicate_module_definitions() {
 
         mod foo {} // 2
         "#,
-        rustc: "the name `foo` is defined multiple times",
+        rustc: fail,
         @"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:3:5 ]
@@ -160,7 +160,7 @@ fn duplicate_module_and_enum_definitions() {
         mod foo {}
         enum foo {}
         "#,
-        rustc: "the name `foo` is defined multiple times",
+        rustc: fail,
         @"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:2:6 ]
@@ -256,9 +256,21 @@ fn scopes_inside_macro_arguments() {
         r#"
         fn main() {
             println!("{}", if true { 1 } else { 2 });
-            println!("{}", { let a = 3; a });
-            assert!(match 4 { 4 => true, _ => false });
-            assert_eq!({ let b = 5; b }, 5);
+            println!("{}", {
+                let a = 3;
+                a
+            });
+            assert!(match 4 {
+                4 => true,
+                _ => false,
+            });
+            assert_eq!(
+                {
+                    let b = 5;
+                    b
+                },
+                5
+            );
             println!("{}", 6);
         }
         "#,
@@ -278,7 +290,10 @@ fn const_initializers_share_the_enclosing_scope() {
     assert_output(
         r#"
         const A: u32 = { 1 };
-        const B: u32 = { let two = 2; two };
+        const B: u32 = {
+            let two = 2;
+            two
+        };
 
         fn main() {
             let first = { 10 };

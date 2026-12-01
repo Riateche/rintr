@@ -32,17 +32,18 @@ fn trait_impl() {
 fn trait_impl_not_in_scope() {
     assert_error!(
         r#"
-
         mod mod1 {
             pub trait Print {
                 fn print(self, x: u32);
             }
 
-            pub enum X { A, B }
+            pub enum X {
+                A,
+                B,
+            }
 
             impl Print for X {
-                fn print(self, x: u32) {
-                }
+                fn print(self, x: u32) {}
             }
         }
 
@@ -55,21 +56,21 @@ fn trait_impl_not_in_scope() {
         rustc: "no method named `print` found for enum `X` in the current scope",
         @"
     Error: no method `print` found for enum `crate::mod1::X` in the current scope
-        ╭─[ main.rs:18:18 ]
+        ╭─[ main.rs:19:10 ]
         │
-     18 │             X::A.print(2);
-        │                  ──┬──
-        │                    ╰──── unresolved name
+     19 │     X::A.print(2);
+        │          ──┬──
+        │            ╰──── unresolved name
         │
-        ├─[ main.rs:18:18 ]
+        ├─[ main.rs:19:10 ]
         │
-     10 │                 fn print(self, x: u32) {
-        │                    ──┬──
-        │                      ╰──── unavailable because trait `Print` is not in scope
-        │                      │
-        │                      ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&crate::mod1::X`
-        │                      │
-        │                      ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&mut crate::mod1::X`
+     12 │         fn print(self, x: u32) {}
+        │            ──┬──
+        │              ╰──── unavailable because trait `Print` is not in scope
+        │              │
+        │              ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&crate::mod1::X`
+        │              │
+        │              ╰──── method `print` from trait `crate::mod1::Print` is unavailable: this method can be called on a value of type `crate::mod1::X`, not `&mut crate::mod1::X`
     ────╯
     "
     );
@@ -81,7 +82,10 @@ fn trait_impl_in_scope_as_underscore() {
         r#"
         mod mod1 {
             #[derive(Debug)]
-            pub enum X { A, B }
+            pub enum X {
+                A,
+                B,
+            }
 
             pub trait Print {
                 fn print(self);
@@ -93,7 +97,7 @@ fn trait_impl_in_scope_as_underscore() {
                 }
             }
         }
-        use mod1::{X, Print as _};
+        use mod1::{Print as _, X};
 
         fn main() {
             X::A.print();
@@ -109,7 +113,10 @@ fn trait_impl_in_scope_as_underscore_reimport() {
         r#"
         mod mod1 {
             #[derive(Debug)]
-            pub enum X { A, B }
+            pub enum X {
+                A,
+                B,
+            }
 
             pub trait Print {
                 fn print(self);
@@ -181,8 +188,8 @@ fn trait_impl_in_scope_from_glob_import_of_underscore_import() {
         }
 
         mod mod2 {
-            pub use crate::mod1::*;
             pub use crate::mod1::A as _;
+            pub use crate::mod1::*;
         }
 
         use mod2::*;
@@ -330,8 +337,14 @@ fn custom_add_impl_dispatches_based_on_rhs_type() {
 fn missing_trait_impl() {
     assert_error!(
         r#"
-        enum X { A, B }
-        enum Y { C, D }
+        enum X {
+            A,
+            B,
+        }
+        enum Y {
+            C,
+            D,
+        }
 
         trait Print {
             fn print(self, x: T);
@@ -351,9 +364,9 @@ fn missing_trait_impl() {
         rustc: "no method named `print` found for enum `Y` in the current scope",
         @"
     Error: no method `print` found for enum `crate::Y` in the current scope
-        ╭─[ main.rs:16:10 ]
+        ╭─[ main.rs:22:10 ]
         │
-     16 │     Y::C.print(2);
+     22 │     Y::C.print(2);
         │          ──┬──
         │            ╰──── unresolved name
     ────╯
@@ -831,8 +844,7 @@ fn call_default_trait_fn() {
             }
         }
 
-        impl Tr for S {
-        }
+        impl Tr for S {}
 
         fn main() {
             S.f();
@@ -854,8 +866,7 @@ fn call_default_trait_associated_fn() {
             }
         }
 
-        impl Tr for S {
-        }
+        impl Tr for S {}
 
         fn main() {
             S::f();
@@ -1220,8 +1231,7 @@ fn self_type_in_trait_const_default() {
             const C: u32 = f::<Self>();
         }
         struct S;
-        impl Tr for S {
-        }
+        impl Tr for S {}
         fn main() {
             println!("{}", S::C);
         }
@@ -1340,7 +1350,9 @@ fn trait_with_two_associated_types() {
         impl Tr for S {
             type A = u32;
             type B = u64;
-            fn f(&self) -> u64 { 7 }
+            fn f(&self) -> u64 {
+                7
+            }
         }
         fn main() {
             println!("{}", S.f());
@@ -1360,8 +1372,12 @@ fn trait_with_two_generic_functions() {
         }
         struct S;
         impl Tr for S {
-            fn a<T>(x: T) -> T { x }
-            fn b<U>(x: U) -> U { x }
+            fn a<T>(x: T) -> T {
+                x
+            }
+            fn b<U>(x: U) -> U {
+                x
+            }
         }
         fn main() {
             println!("{}", S::a(1));
@@ -2444,7 +2460,9 @@ fn self_in_impl_associated_type() {
         }
         impl Make for S {
             type Output = Self;
-            fn make(x: u32) -> S { S(x) }
+            fn make(x: u32) -> S {
+                S(x)
+            }
         }
         fn main() {
             let s: <S as Make>::Output = S::make(4);
@@ -2469,8 +2487,12 @@ fn item_lookup_through_associated_type_bounds() {
             fn get(self) -> u32;
         }
         impl Bits for u32 {
-            fn zero() -> Self { 0 }
-            fn get(self) -> u32 { self + 7 }
+            fn zero() -> Self {
+                0
+            }
+            fn get(self) -> u32 {
+                self + 7
+            }
         }
         trait Wide: Bits {}
         impl Wide for u32 {}
@@ -2481,21 +2503,36 @@ fn item_lookup_through_associated_type_bounds() {
         }
         impl Float for f32 {
             type Int = u32;
-            fn bits(self) -> u32 { 1 }
+            fn bits(self) -> u32 {
+                1
+            }
         }
 
         trait FloatExt: Float {
-            fn zero_bits() -> u32 { Self::Int::zero().get() }
-            fn own_bits(self) -> u32 where Self: Sized { self.bits().get() }
+            fn zero_bits() -> u32 {
+                Self::Int::zero().get()
+            }
+            fn own_bits(self) -> u32
+            where
+                Self: Sized,
+            {
+                self.bits().get()
+            }
         }
         impl FloatExt for f32 {}
 
-        fn generic<F: Float>(f: F) -> u32 { F::Int::zero().get() + f.bits().get() }
-        fn qualified<F: Float>() -> u32 { <F::Int as Bits>::zero().get() }
+        fn generic<F: Float>(f: F) -> u32 {
+            F::Int::zero().get() + f.bits().get()
+        }
+        fn qualified<F: Float>() -> u32 {
+            <F::Int as Bits>::zero().get()
+        }
 
         struct W<F>(F);
         impl<F: Float> W<F> {
-            fn bits(self) -> u32 { self.0.bits().get() }
+            fn bits(self) -> u32 {
+                self.0.bits().get()
+            }
         }
 
         fn main() {
@@ -2703,7 +2740,9 @@ fn trait_const_without_default_through_bounds() {
         }
         impl Int for u32 {
             const ZERO: Self = 7;
-            fn get(self) -> u32 { self }
+            fn get(self) -> u32 {
+                self
+            }
         }
         trait Float {
             type Int: Int;
@@ -2712,11 +2751,17 @@ fn trait_const_without_default_through_bounds() {
             type Int = u32;
         }
         trait FloatExt: Float {
-            fn zero_bits() -> u32 { Self::Int::ZERO.get() }
+            fn zero_bits() -> u32 {
+                Self::Int::ZERO.get()
+            }
         }
         impl FloatExt for f32 {}
-        fn param<T: Int>() -> u32 { T::ZERO.get() }
-        fn qualified<F: Float>() -> u32 { <F::Int as Int>::ZERO.get() }
+        fn param<T: Int>() -> u32 {
+            T::ZERO.get()
+        }
+        fn qualified<F: Float>() -> u32 {
+            <F::Int as Int>::ZERO.get()
+        }
         fn main() {
             println!("{}", param::<u32>());
             println!("{}", f32::zero_bits());
@@ -2746,17 +2791,25 @@ fn impl_projection_is_not_another_instances_bound() {
         }
         impl Or for u32 {
             type Output = u32;
-            fn or(self, rhs: u32) -> u32 { self | rhs }
+            fn or(self, rhs: u32) -> u32 {
+                self | rhs
+            }
         }
         #[derive(Clone, Copy)]
         struct W<T>(T);
         impl<T: Copy> W<T> {
-            fn new(x: T) -> Self { W(x) }
-            fn get(self) -> T { self.0 }
+            fn new(x: T) -> Self {
+                W(x)
+            }
+            fn get(self) -> T {
+                self.0
+            }
         }
         impl<T: Copy + Or<Output = T>> Or<W<T>> for T {
             type Output = W<T>;
-            fn or(self, rhs: W<T>) -> Self::Output { W::new(Or::<T>::or(self, rhs.get())) }
+            fn or(self, rhs: W<T>) -> Self::Output {
+                W::new(Or::<T>::or(self, rhs.get()))
+            }
         }
         fn main() {
             println!("{}", Or::<W<u32>>::or(1u32, W(2u32)).get());

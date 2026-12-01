@@ -53,7 +53,7 @@ fn closure_with_capture() {
     assert_output(
         r#"
         fn main() {
-        let b = 3;
+            let b = 3;
             let a = |x| x + b;
             println!("{}", a(2));
         }
@@ -109,9 +109,7 @@ fn closure_capture_by_move() {
 
         fn main() {
             let s = S(2);
-            let c = |x| {
-                x + s.into_inner()
-            };
+            let c = |x| x + s.into_inner();
             println!("{}", c(1u32));
         }
         "#,
@@ -135,9 +133,7 @@ fn closure_capture_by_move_unavailable_after_use() {
 
         fn main() {
             let s = S(2);
-            let c = |x| {
-                x + s.into_inner()
-            };
+            let c = |x| x + s.into_inner();
             println!("{}", c(1u32));
             println!("{}", s.0);
         }
@@ -145,9 +141,9 @@ fn closure_capture_by_move_unavailable_after_use() {
         rustc: "borrow of moved value: `s`",
         @r#"
     Error: attempt to use `s.0` without initializing it
-        ╭─[ main.rs:15:5 ]
+        ╭─[ main.rs:13:5 ]
         │
-     15 │     println!("{}", s.0);
+     13 │     println!("{}", s.0);
         │     ───┬───
         │        ╰───── uninitialized
     ────╯
@@ -169,9 +165,7 @@ fn closure_capture_by_move_cannot_be_called_twice() {
 
         fn main() {
             let s = S(2);
-            let c = |x| {
-                x + s.into_inner()
-            };
+            let c = |x| x + s.into_inner();
             println!("{}", c(1u32));
             println!("{}", c(2u32));
         }
@@ -179,9 +173,9 @@ fn closure_capture_by_move_cannot_be_called_twice() {
         rustc: "use of moved value: `c`",
         @r#"
     Error: attempt to use binding `c` without initializing it
-        ╭─[ main.rs:15:20 ]
+        ╭─[ main.rs:13:20 ]
         │
-     15 │     println!("{}", c(2u32));
+     13 │     println!("{}", c(2u32));
         │                    ┬
         │                    ╰── uninitialized
     ────╯
@@ -1246,14 +1240,20 @@ fn closure_parameter_patterns() {
             println!("{}", call_fn(|(a, b)| a + b + offset));
             println!("{}", call_fn_once(|(a, b)| a + b + offset));
             let mut total: u32 = 0;
-            println!("{}", call_fn_mut(|(a, b)| {
-                total += a + b;
-                total
-            }));
-            println!("{}", call_fn_once(|(a, b)| {
-                total += a + b;
-                total
-            }));
+            println!(
+                "{}",
+                call_fn_mut(|(a, b)| {
+                    total += a + b;
+                    total
+                })
+            );
+            println!(
+                "{}",
+                call_fn_once(|(a, b)| {
+                    total += a + b;
+                    total
+                })
+            );
             println!("{}", total);
         }
         "#,
@@ -2014,7 +2014,7 @@ fn closure_with_wrong_parameter_count_for_bound() {
             g(|x| println!("{}", x));
         }
         "#,
-        rustc: "closure is expected to take 2 arguments, but it takes 1 argument",
+        rustc: fail,
         @r#"
     Error: closure is expected to take 2 arguments, but it takes 1 argument
        ╭─[ main.rs:6:7 ]

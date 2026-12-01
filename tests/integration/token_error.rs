@@ -8,7 +8,7 @@ fn token_error() {
     assert_snapshot!(execute_expecting_error(
     r#"
     fn main}{
-    "#, Expect::errors(&["unexpected closing delimiter: `}`"])),
+    "#, Expect::compile_error(&["unexpected closing delimiter: `}`"])),
 
     @r#"
     Error: syntax error
@@ -28,7 +28,7 @@ fn token_error_non_ascii() {
     assert_snapshot!(execute_expecting_error(
     r#"
     fn "main✌🏿"}{
-    "#, Expect::errors(&["unexpected closing delimiter: `}`"])),
+    "#, Expect::compile_error(&["unexpected closing delimiter: `}`"])),
 
     @r#"
     Error: syntax error

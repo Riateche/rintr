@@ -21,13 +21,12 @@ fn matching_on_enum() {
                 E::B(v) => {
                     println!("{}", 2);
                     println!("{}", v);
-                },
+                }
                 E::C { f } => {
                     println!("{}", 3);
                     println!("{}", f);
                 }
             }
-
         }
 
         fn main() {
@@ -217,8 +216,22 @@ fn range_pattern_forms() {
             }
         }
         fn main() {
-            println!("{} {} {} {} {}", inclusive(0), inclusive(2), inclusive(3), inclusive(4), inclusive(100));
-            println!("{} {} {} {} {}", exclusive(0), exclusive(1), exclusive(2), exclusive(3), exclusive(4));
+            println!(
+                "{} {} {} {} {}",
+                inclusive(0),
+                inclusive(2),
+                inclusive(3),
+                inclusive(4),
+                inclusive(100)
+            );
+            println!(
+                "{} {} {} {} {}",
+                exclusive(0),
+                exclusive(1),
+                exclusive(2),
+                exclusive(3),
+                exclusive(4)
+            );
             println!("{} {} {}", from(2), from(3), from(u32::MAX));
             println!("{} {} {} {} {}", to(0), to(1), to(2), to(3), to(4));
         }
@@ -255,9 +268,21 @@ fn range_pattern_order_is_by_value() {
         }
         fn main() {
             println!("{} {} {} {}", signed(-5), signed(-3), signed(-1), signed(0));
-            println!("{} {} {} {}", signed(1), signed(256), signed(299), signed(300));
+            println!(
+                "{} {} {} {}",
+                signed(1),
+                signed(256),
+                signed(299),
+                signed(300)
+            );
             println!("{} {}", signed(-6), signed(i32::MIN));
-            println!("{} {} {} {}", float(-1.5), float(0.0), float(0.75), float(-2.0));
+            println!(
+                "{} {} {} {}",
+                float(-1.5),
+                float(0.0),
+                float(0.75),
+                float(-2.0)
+            );
         }
         "#,
         "
@@ -289,7 +314,14 @@ fn range_pattern_char_and_byte() {
             }
         }
         fn main() {
-            println!("{} {} {} {} {}", kind('q'), kind('Q'), kind('7'), kind('é'), kind(' '));
+            println!(
+                "{} {} {} {} {}",
+                kind('q'),
+                kind('Q'),
+                kind('7'),
+                kind('é'),
+                kind(' ')
+            );
             println!("{} {}", is_digit(b'5'), is_digit(b'x'));
         }
         "#,
@@ -325,7 +357,14 @@ fn range_pattern_const_bounds() {
         }
         fn main() {
             println!("{} {} {} {}", len(0x7f), len(0x80), len(0x7ff), len(0x800));
-            println!("{} {} {} {} {}", band(0), band(9), band(10), band(200), band(255));
+            println!(
+                "{} {} {} {} {}",
+                band(0),
+                band(9),
+                band(10),
+                band(200),
+                band(255)
+            );
         }
         "#,
         "
@@ -348,8 +387,18 @@ fn range_pattern_inside_other_patterns() {
             }
         }
         fn main() {
-            println!("{} {} {}", f(Some((3, 0))), f(Some((3, 2))), f(Some((6, 0))));
-            println!("{} {} {}", f(Some((15, 9))), f(Some((35, 9))), f(Some((25, 9))));
+            println!(
+                "{} {} {}",
+                f(Some((3, 0))),
+                f(Some((3, 2))),
+                f(Some((6, 0)))
+            );
+            println!(
+                "{} {} {}",
+                f(Some((15, 9))),
+                f(Some((35, 9))),
+                f(Some((25, 9)))
+            );
             println!("{}", f(None));
             let value = 7_u32;
             let reference = &value;
@@ -402,7 +451,9 @@ fn range_pattern_type_mismatch() {
 fn range_pattern_bound_must_be_a_constant() {
     assert_error!(
         r#"
-        fn limit() -> u32 { 5 }
+        fn limit() -> u32 {
+            5
+        }
         fn main() {
             match 1_u32 {
                 0..limit => println!("{}", 10),
@@ -413,9 +464,9 @@ fn range_pattern_bound_must_be_a_constant() {
         rustc: "only `char` and numeric types are allowed in range patterns",
         @r#"
     Error: expected a literal or a constant as a range pattern bound
-       ╭─[ main.rs:4:12 ]
+       ╭─[ main.rs:6:12 ]
        │
-     4 │         0..limit => println!("{}", 10),
+     6 │         0..limit => println!("{}", 10),
        │            ──┬──
        │              ╰──── not a valid range bound
     ───╯
@@ -522,7 +573,11 @@ fn or_pattern_literals() {
 fn or_pattern_variants() {
     assert_output(
         r#"
-        enum E { A, B, C }
+        enum E {
+            A,
+            B,
+            C,
+        }
         fn f(e: E) {
             match e {
                 E::A | E::B => println!("{}", 1),
@@ -651,7 +706,10 @@ fn match_guard_falls_through_to_later_arm() {
 fn match_guard_reads_binding_from_pattern() {
     assert_output(
         r#"
-        enum E { A(i32), B }
+        enum E {
+            A(i32),
+            B,
+        }
         fn f(e: E) {
             match e {
                 E::A(v) if v > 10 => println!("{}", v),
@@ -679,9 +737,17 @@ fn match_guard_reads_binding_from_pattern() {
 fn struct_pattern_binds_field_at_nonzero_offset() {
     assert_output(
         r#"
-        struct P { x: u8, y: u32, z: u64 }
+        struct P {
+            x: u8,
+            y: u32,
+            z: u64,
+        }
         fn main() {
-            let p = P { x: 1_u8, y: 2_u32, z: 3_u64 };
+            let p = P {
+                x: 1_u8,
+                y: 2_u32,
+                z: 3_u64,
+            };
             let P { x, y, z } = p;
             println!("{}", x);
             println!("{}", y);
@@ -700,9 +766,17 @@ fn struct_pattern_binds_field_at_nonzero_offset() {
 fn struct_pattern_with_rest() {
     assert_output(
         r#"
-        struct P { x: u8, y: u32, z: u64 }
+        struct P {
+            x: u8,
+            y: u32,
+            z: u64,
+        }
         fn main() {
-            let p = P { x: 1_u8, y: 2_u32, z: 3_u64 };
+            let p = P {
+                x: 1_u8,
+                y: 2_u32,
+                z: 3_u64,
+            };
             let P { z, .. } = p;
             println!("{}", z);
         }
@@ -736,7 +810,10 @@ fn tuple_struct_pattern_binds_field_at_nonzero_offset() {
 fn tuple_variant_pattern_binds_field_at_nonzero_offset() {
     assert_output(
         r#"
-        enum E { V(u8, u32, u64), W }
+        enum E {
+            V(u8, u32, u64),
+            W,
+        }
         fn f(e: E) {
             match e {
                 E::V(a, b, c) => {
@@ -765,7 +842,10 @@ fn tuple_variant_pattern_binds_field_at_nonzero_offset() {
 fn struct_variant_pattern_binds_field_at_nonzero_offset() {
     assert_output(
         r#"
-        enum E { V { a: u8, b: u32 }, W }
+        enum E {
+            V { a: u8, b: u32 },
+            W,
+        }
         fn f(e: E) {
             match e {
                 E::V { a, b } => {
@@ -811,7 +891,10 @@ fn struct_pattern_of_generic_type() {
             }
         }
         fn main() {
-            let Pair { first, second } = Pair { first: 1_u8, second: true };
+            let Pair { first, second } = Pair {
+                first: 1_u8,
+                second: true,
+            };
             println!("{} {}", first, second);
             println!("{}", count(&E::<()>::Count { count: 2 }));
             println!("{}", count(&E::Value { value: 'x' }));
@@ -833,9 +916,15 @@ fn struct_pattern_of_generic_type() {
 fn single_variant_enum_pattern() {
     assert_output(
         r#"
-        enum Tuple { V(u8, u32) }
-        enum Struct { V { a: u8, b: u32 } }
-        enum Unit { V }
+        enum Tuple {
+            V(u8, u32),
+        }
+        enum Struct {
+            V { a: u8, b: u32 },
+        }
+        enum Unit {
+            V,
+        }
         fn main() {
             let t = Tuple::V(1_u8, 2_u32);
             match t {
@@ -916,8 +1005,14 @@ fn refutable_tuple_pattern_compares_every_field() {
 fn nested_pattern() {
     assert_output(
         r#"
-        enum E { A(i32), B }
-        struct S { e: E, n: i32 }
+        enum E {
+            A(i32),
+            B,
+        }
+        struct S {
+            e: E,
+            n: i32,
+        }
         fn f(s: S) {
             match s {
                 S { e: E::A(v), n } => {
@@ -944,19 +1039,22 @@ fn nested_pattern() {
 fn field_bound_twice_in_pattern() {
     assert_error!(
         r#"
-        struct S { a: i32, b: i32 }
+        struct S {
+            a: i32,
+            b: i32,
+        }
         fn main() {
             let s = S { a: 1, b: 2 };
             let S { a, a } = s;
             println!("{}", a);
         }
         "#,
-        rustc: "field `a` bound multiple times in the pattern",
+        rustc: fail,
         @"
     Error: field `a` bound multiple times in the pattern
-       ╭─[ main.rs:4:16 ]
+       ╭─[ main.rs:7:16 ]
        │
-     4 │     let S { a, a } = s;
+     7 │     let S { a, a } = s;
        │                ┬
        │                ╰── multiple uses of the same field
     ───╯
@@ -968,7 +1066,9 @@ fn field_bound_twice_in_pattern() {
 fn tuple_variant_used_as_unit_pattern() {
     assert_error!(
         r#"
-        enum E { A(i32) }
+        enum E {
+            A(i32),
+        }
         fn main() {
             let e = E::A(1);
             match e {
@@ -979,9 +1079,9 @@ fn tuple_variant_used_as_unit_pattern() {
         rustc: "expected unit struct, unit variant or constant, found tuple variant `E::A`",
         @r#"
     Error: expected unit struct, unit variant or constant, found enum variant `A`
-       ╭─[ main.rs:5:9 ]
+       ╭─[ main.rs:7:9 ]
        │
-     5 │         E::A => println!("{}", 1),
+     7 │         E::A => println!("{}", 1),
        │         ──┬─
        │           ╰─── not a valid pattern
     ───╯
@@ -1053,11 +1153,7 @@ fn if_let() {
         }
 
         fn show(value: E) -> u32 {
-            if let E::A(inner) = value {
-                inner
-            } else {
-                100
-            }
+            if let E::A(inner) = value { inner } else { 100 }
         }
 
         fn main() {
@@ -1089,11 +1185,7 @@ fn nested_if_let() {
         r#"
         fn show(outer: Option<u32>, inner: Option<u32>) -> u32 {
             if let Some(a) = outer {
-                if let Some(b) = inner {
-                    a + b
-                } else {
-                    a
-                }
+                if let Some(b) = inner { a + b } else { a }
             } else {
                 0
             }
@@ -1161,7 +1253,9 @@ fn let_chain_without_else() {
             if !flag && let Some(x) = a {
                 println!("{}", x + 10);
             }
-            if let Some(x) = a && x > 10 {
+            if let Some(x) = a
+                && x > 10
+            {
                 println!("{}", x + 20);
             }
             println!("{}", 0);
@@ -1217,9 +1311,13 @@ fn let_chain_in_else_if() {
     assert_output(
         r#"
         fn show(a: Option<u32>, b: Option<u32>) -> u32 {
-            if let Some(x) = a && x > 5 {
+            if let Some(x) = a
+                && x > 5
+            {
                 1
-            } else if let Some(y) = b && y > 5 {
+            } else if let Some(y) = b
+                && y > 5
+            {
                 2
             } else {
                 3
@@ -1250,10 +1348,14 @@ fn let_chain_body_jumps_to_enclosing_loop() {
             loop {
                 i += 1;
                 let v = if i < 5 { Some(i) } else { None };
-                if let Some(x) = v && x % 2 == 0 {
+                if let Some(x) = v
+                    && x % 2 == 0
+                {
                     continue;
                 }
-                if i > 4 && let None = v {
+                if i > 4
+                    && let None = v
+                {
                     break;
                 }
                 println!("{}", i);
@@ -1279,7 +1381,7 @@ fn let_in_parentheses() {
             }
         }
         "#,
-        rustc: "expected expression, found `let` statement",
+        rustc: fail,
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:9 ]
@@ -1327,7 +1429,7 @@ fn let_as_a_value() {
             let b = let Some(x) = a;
         }
         "#,
-        rustc: "expected expression, found `let` statement",
+        rustc: fail,
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:13 ]
@@ -1349,21 +1451,27 @@ fn let_in_match_guard() {
             let a = Some(1u32);
             let b = Some(2u32);
             match a {
-                Some(x) if let Some(y) = b && x < y => println!("{}", x + y),
+                Some(x)
+                    if let Some(y) = b
+                        && x < y =>
+                {
+                    println!("{}", x + y)
+                }
                 _ => println!("{}", 0),
             }
         }
         "#,
-        rustc: accepts,
-        @r#"
+        rustc: ok,
+        @"
     Error: unsupported `let` in a match guard
-       ╭─[ main.rs:5:20 ]
+       ╭─[ main.rs:6:16 ]
        │
-     5 │         Some(x) if let Some(y) = b && x < y => println!("{}", x + y),
-       │                    ────────────┬───────────
-       │                                ╰───────────── unsupported
+     6 │ ╭─▶             if let Some(y) = b
+     7 │ ├─▶                 && x < y =>
+       │ │
+       │ ╰───────────────────────────────── unsupported
     ───╯
-    "#
+    "
     );
 }
 
@@ -1376,14 +1484,26 @@ fn match_guard_containing_block() {
         fn main() {
             let x = 5;
             let r = match x {
-                n if { let doubled = n * 2; doubled > 8 } => n,
+                n if {
+                    let doubled = n * 2;
+                    doubled > 8
+                } =>
+                {
+                    n
+                }
                 _ => 0,
             };
             println!("{}", r);
 
             let y = 1;
             let s = match y {
-                n if { let doubled = n * 2; doubled > 8 } => n,
+                n if {
+                    let doubled = n * 2;
+                    doubled > 8
+                } =>
+                {
+                    n
+                }
                 _ => 0,
             };
             println!("{}", s);
@@ -1402,9 +1522,16 @@ fn match_guard_containing_block() {
 fn ref_binding() {
     assert_output(
         r#"
-        struct D { x: u32 }
-        enum E { A, B(D) }
-        fn take(d: &D) -> u32 { d.x }
+        struct D {
+            x: u32,
+        }
+        enum E {
+            A,
+            B(D),
+        }
+        fn take(d: &D) -> u32 {
+            d.x
+        }
         fn main() {
             let e = E::B(D { x: 7 });
             let r = match e {
@@ -1435,7 +1562,9 @@ fn ref_binding() {
 fn ref_mut_binding() {
     assert_output(
         r#"
-        struct D { x: u32 }
+        struct D {
+            x: u32,
+        }
         fn main() {
             let mut o = Some(D { x: 1 });
             if let Some(ref mut d) = o {
@@ -1460,14 +1589,19 @@ fn ref_mut_binding() {
 fn ref_binding_in_arguments_and_subpatterns() {
     assert_output(
         r#"
-        struct D { x: u32 }
+        struct D {
+            x: u32,
+        }
         fn get(ref d: D) -> u32 {
             let r: &D = d;
             r.x
         }
         fn main() {
             println!("{}", get(D { x: 1 }));
-            let f = |ref d: D| -> u32 { let r: &D = d; r.x };
+            let f = |ref d: D| -> u32 {
+                let r: &D = d;
+                r.x
+            };
             println!("{}", f(D { x: 2 }));
             let o = Some(D { x: 3 });
             if let ref whole @ Some(_) = o {

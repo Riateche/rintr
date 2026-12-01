@@ -219,7 +219,7 @@ fn leading_colon_unknown_crate() {
                 ::dep2::fn1();
             }
             "#,
-            Expect::errors(&["could not find `dep2` in the list of imported crates"]),
+            Expect::compile_error(&["could not find `dep2` in the list of imported crates"]),
         ), @"
     Error: could not find `dep2` in the list of imported crates
        ╭─[ main.rs:2:7 ]
@@ -246,7 +246,7 @@ fn dependency_has_separate_scope() {
                 fn1();
             }
             "#,
-            Expect::errors(&["cannot find function `fn1` in this scope"]),
+            Expect::compile_error(&["cannot find function `fn1` in this scope"]),
         ), @"
     Error: cannot find `fn1` in current scope
        ╭─[ main.rs:2:5 ]
@@ -441,7 +441,7 @@ fn extern_crate_rename_in_module_not_visible_outside() {
                 r::fn1();
             }
             "#,
-            Expect::errors(&["cannot find module or crate `r` in this scope"]),
+            Expect::compile_error(&["cannot find module or crate `r` in this scope"]),
         ),
         @"
         Error: cannot find `r` in current scope
@@ -525,7 +525,7 @@ fn extern_crate_unknown_dependency_rejected() {
 
             fn main() {}
             "#,
-            Expect::errors(&["can't find crate for `nonexistent`"]),
+            Expect::compile_error(&["can't find crate for `nonexistent`"]),
         ),
         @"
         Error: could not find `nonexistent` in the list of imported crates
@@ -558,7 +558,7 @@ fn extern_crate_conflicts_with_module() {
 
             fn main() {}
             "#,
-            Expect::errors(&["the name `dep1` is defined multiple times"]),
+            Expect::compile_fail(),
         ),
         @"
     Error: the name `dep1` is defined multiple times
@@ -588,7 +588,7 @@ fn extern_crate_with_rename_conflicts_with_module() {
 
             fn main() {}
             "#,
-            Expect::errors(&["the name `x` is defined multiple times"]),
+            Expect::compile_fail(),
         ),
         @"
     Error: the name `x` is defined multiple times
@@ -618,7 +618,7 @@ fn extern_crate_conflicts_with_type() {
 
             fn main() {}
             "#,
-            Expect::errors(&["the name `dep1` is defined multiple times"]),
+            Expect::compile_fail(),
         ),
         @"
     Error: the name `dep1` is defined multiple times
@@ -648,7 +648,7 @@ fn extern_crate_with_rename_conflicts_with_type() {
 
             fn main() {}
             "#,
-            Expect::errors(&["the name `X` is defined multiple times"]),
+            Expect::compile_fail(),
         ),
         @"
     Error: the name `X` is defined multiple times
@@ -678,7 +678,7 @@ fn extern_crate_conflicts_with_another_extern_crate() {
 
             fn main() {}
             "#,
-            Expect::errors(&["the name `dep1` is defined multiple times"]),
+            Expect::compile_fail(),
         ),
         @"
         Error: the name `dep1` is defined multiple times
@@ -708,7 +708,7 @@ fn extern_crate_with_rename_conflicts_with_another_extern_crate() {
 
             fn main() {}
             "#,
-            Expect::errors(&["the name `x` is defined multiple times"]),
+            Expect::compile_fail(),
         ),
         @"
         Error: the name `x` is defined multiple times
@@ -762,7 +762,7 @@ fn extern_crate_self_without_rename_rejected() {
 
             fn main() {}
             "#,
-            Expect::errors(&["`extern crate self;` requires renaming"]),
+            Expect::compile_fail(),
         ),
         @"
         Error: `extern crate self;` requires renaming
@@ -788,7 +788,7 @@ fn extern_crate_self_as_self_rejected() {
 
             fn main() {}
             "#,
-            Expect::errors(&["expected identifier, found keyword `self`"]),
+            Expect::compile_fail(),
         ),
         @"
         Error: expected identifier, found keyword `self`
@@ -814,7 +814,7 @@ fn extern_crate_self_as_crate_rejected() {
 
             fn main() {}
             "#,
-            Expect::errors(&["expected identifier, found keyword `crate`"]),
+            Expect::compile_fail(),
         ),
         @"
         Error: expected identifier, found keyword `crate`
@@ -843,7 +843,7 @@ fn dependency_cannot_access_main_crate() {
                 dep1::fn1();
             }
             "#,
-            Expect::errors(&["cannot find function `fn2` in this scope"]),
+            Expect::compile_error(&["cannot find function `fn2` in this scope"]),
         ), @"
     Error: cannot find `fn2` in current scope
        ╭─[ dep1/src/lib.rs:2:5 ]

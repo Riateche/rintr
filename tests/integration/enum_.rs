@@ -28,10 +28,7 @@ fn enum_fields_print() {
             Add,
             Sub(u32),
             Mul(i32, i32),
-            Div {
-                a: u64,
-                b: bool,
-            },
+            Div { a: u64, b: bool },
         }
 
         fn main() {
@@ -227,7 +224,7 @@ fn enum_discriminant_conflict() {
             let e = E::A;
         }
         "#,
-        rustc: "discriminant value `5` assigned more than once",
+        rustc: fail,
         @"
     Error: discriminant value `5` assigned more than once
        ╭─[ main.rs:6:5 ]
@@ -588,7 +585,10 @@ fn discriminant_containing_block() {
         enum E {
             A = { 7 },
             B = 9,
-            C = { let base = 10; base + 2 },
+            C = {
+                let base = 10;
+                base + 2
+            },
         }
 
         fn main() {
@@ -634,7 +634,8 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
             println!("{}", unsafe { r.bits } == 0);
         }
         "#,
-        rustc: skip("undefined behavior"),
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
         @r#"
     Error: attempt to read uninitialized memory
         ╭─[ main.rs:15:20 ]

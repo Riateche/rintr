@@ -5,14 +5,14 @@ fn try_desugared() {
     assert_output(
         r#"
         #![feature(try_trait_v2)]
-        use core::ops::{Try, ControlFlow, FromResidual};
+        use core::ops::{ControlFlow, FromResidual, Try};
 
         fn try_option_some() -> Option<u8> {
             let expr = Some(1u8);
             let value = match expr.branch() {
                 ControlFlow::Continue(value) => value,
                 ControlFlow::Break(residual) => {
-                    return FromResidual::<<Option<u8> as Try>::Residual>::from_residual(residual)
+                    return FromResidual::<<Option<u8> as Try>::Residual>::from_residual(residual);
                 }
             };
             Some(value)
@@ -23,7 +23,7 @@ fn try_desugared() {
             let value = match expr.branch() {
                 ControlFlow::Continue(value) => value,
                 ControlFlow::Break(residual) => {
-                    return FromResidual::<<Option<u8> as Try>::Residual>::from_residual(residual)
+                    return FromResidual::<<Option<u8> as Try>::Residual>::from_residual(residual);
                 }
             };
             Some(value)

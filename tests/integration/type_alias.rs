@@ -27,7 +27,9 @@ fn type_alias_generic() {
     assert_output(
         r#"
         #[derive(Debug)]
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A = S<u32>;
 
         fn main() {
@@ -161,7 +163,9 @@ fn type_alias_as_trait_impl_self_type() {
 fn type_alias_generic_params() {
     assert_output(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A<T> = S<T>;
 
         fn main() {
@@ -182,7 +186,10 @@ fn type_alias_generic_params() {
 fn type_alias_generic_params_reordered() {
     assert_output(
         r#"
-        struct Two<A, B> { a: A, b: B }
+        struct Two<A, B> {
+            a: A,
+            b: B,
+        }
         type Swapped<A, B> = Two<B, A>;
 
         fn main() {
@@ -202,7 +209,10 @@ fn type_alias_generic_params_reordered() {
 fn type_alias_generic_params_partially_applied() {
     assert_output(
         r#"
-        struct Two<A, B> { a: A, b: B }
+        struct Two<A, B> {
+            a: A,
+            b: B,
+        }
         type HalfApplied<B> = Two<u8, B>;
 
         fn main() {
@@ -222,7 +232,9 @@ fn type_alias_generic_params_partially_applied() {
 fn type_alias_generic_params_nested() {
     assert_output(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A<T> = S<T>;
         type Nested<T> = A<T>;
 
@@ -273,7 +285,9 @@ fn type_alias_const_generic_param() {
 fn type_alias_generic_param_default() {
     assert_output(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A<T = u32> = S<T>;
 
         fn main() {
@@ -294,7 +308,9 @@ fn type_alias_generic_param_default() {
 fn type_alias_generic_param_in_associated_function_call() {
     assert_output(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
 
         impl<T> S<T> {
             fn new(value: T) -> Self {
@@ -317,7 +333,9 @@ fn type_alias_generic_param_in_associated_function_call() {
 fn type_alias_generic_param_from_outer_param() {
     assert_output(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A<T> = S<T>;
 
         fn unwrap<T>(x: A<T>) -> T {
@@ -362,7 +380,9 @@ fn type_alias_generic_param_as_trait_impl_self_type() {
 fn type_alias_too_many_generic_arguments() {
     assert_error!(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A<T> = S<T>;
 
         fn main() {
@@ -372,9 +392,9 @@ fn type_alias_too_many_generic_arguments() {
         rustc: "type alias takes 1 generic argument but 2 generic arguments were supplied",
         @"
     Error: expected 1 parameter, provided 2
-       ╭─[ main.rs:5:14 ]
+       ╭─[ main.rs:7:14 ]
        │
-     5 │     let _a: A<u32, bool>;
+     7 │     let _a: A<u32, bool>;
        │              ─────┬─────
        │                   ╰─────── invalid number of generic arguments
     ───╯
@@ -386,19 +406,21 @@ fn type_alias_too_many_generic_arguments() {
 fn type_alias_missing_generic_arguments() {
     assert_error!(
         r#"
-        struct S<T> { value: T }
+        struct S<T> {
+            value: T,
+        }
         type A<T> = S<T>;
 
         fn main() {
             let _a: A;
         }
         "#,
-        rustc: "missing generics for type alias `A`",
+        rustc: fail,
         @"
     Error: missing generics for type alias `A`
-       ╭─[ main.rs:5:13 ]
+       ╭─[ main.rs:7:13 ]
        │
-     5 │     let _a: A;
+     7 │     let _a: A;
        │             ┬
        │             ╰── expected 1 generic argument
     ───╯

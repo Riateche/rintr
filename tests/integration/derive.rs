@@ -26,7 +26,13 @@ fn debug_for_structs() {
         }
 
         fn main() {
-            println!("{:?}", Named { speed: 1, fast: true });
+            println!(
+                "{:?}",
+                Named {
+                    speed: 1,
+                    fast: true
+                }
+            );
             println!("{:?}", Tuple(2, 'x'));
             println!("{:?}", Unit);
             println!("{:?}", EmptyNamed {});
@@ -101,15 +107,51 @@ fn debug_with_many_fields() {
         struct SixTuple(u8, u8, u8, u8, u8, u8);
         #[derive(Debug)]
         enum E {
-            Named { a: u8, b: u8, c: u8, d: u8, e: u8, f: u8 },
+            Named {
+                a: u8,
+                b: u8,
+                c: u8,
+                d: u8,
+                e: u8,
+                f: u8,
+            },
             Tuple(u8, u8, u8, u8, u8, u8),
         }
 
         fn main() {
-            println!("{:?}", Five { a: 1, b: 2, c: 3, d: 4, e: 5 });
-            println!("{:?}", Six { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 });
+            println!(
+                "{:?}",
+                Five {
+                    a: 1,
+                    b: 2,
+                    c: 3,
+                    d: 4,
+                    e: 5
+                }
+            );
+            println!(
+                "{:?}",
+                Six {
+                    a: 1,
+                    b: 2,
+                    c: 3,
+                    d: 4,
+                    e: 5,
+                    f: 6
+                }
+            );
             println!("{:?}", SixTuple(1, 2, 3, 4, 5, 6));
-            println!("{:?}", E::Named { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 });
+            println!(
+                "{:?}",
+                E::Named {
+                    a: 1,
+                    b: 2,
+                    c: 3,
+                    d: 4,
+                    e: 5,
+                    f: 6
+                }
+            );
             println!("{:?}", E::Tuple(1, 2, 3, 4, 5, 6));
         }
         "#,
@@ -186,7 +228,13 @@ fn debug_for_generic_types() {
         fn main() {
             println!("{:?}", Wrapper(1_u8));
             println!("{:?}", Wrapper(Wrapper(())));
-            println!("{:?}", Pair { first: &true, rest: [1_u32, 2] });
+            println!(
+                "{:?}",
+                Pair {
+                    first: &true,
+                    rest: [1_u32, 2]
+                }
+            );
             println!("{:?}", Choice::Value(1.5_f64));
             println!("{:?}", Choice::<u8>::Nothing);
         }
@@ -230,7 +278,13 @@ fn debug_with_associated_type_field() {
         fn main() {
             let holder: Holder<Marker2> = Holder((1, 2));
             println!("{:?}", holder);
-            println!("{:?}", Both { marker: Marker2, values: [(3, 4)] });
+            println!(
+                "{:?}",
+                Both {
+                    marker: Marker2,
+                    values: [(3, 4)]
+                }
+            );
         }
         "#,
         "
@@ -291,6 +345,7 @@ fn debug_among_other_derives() {
         r#"
         #[derive(Clone, core::fmt::Debug, Copy)]
         struct A(u8);
+        #[rustfmt::skip]
         #[derive(Clone)]
         #[derive(Debug)]
         struct B(u8);

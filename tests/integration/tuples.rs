@@ -173,7 +173,9 @@ fn tuple_field_assignment() {
 fn tuple_inside_struct() {
     assert_output(
         r#"
-        struct S { n: u8 }
+        struct S {
+            n: u8,
+        }
         fn main() {
             let t = (S { n: 1_u8 }, 2_u32);
             println!("{}", t.0.n);
