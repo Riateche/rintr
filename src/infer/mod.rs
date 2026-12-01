@@ -28,12 +28,9 @@
 //! equal only to themselves, so whoever builds the types has to allocate a variable for
 //! every `_` instead.
 
-// Nothing outside the unit tests uses this module until the single-pass checker is built
-// on top of it.
-#![allow(dead_code, unused_imports)]
-
 mod fold;
 mod fulfill;
+mod matcher;
 mod normalize;
 mod oracle;
 mod origin;
@@ -45,22 +42,18 @@ mod table;
 mod unify;
 
 pub use self::{
-    fold::{substitute, substitute_projection, substitute_trait},
+    fold::substitute,
     fulfill::{FulfillmentContext, FulfillmentError, FulfillmentErrorKind},
-    normalize::Normalized,
+    matcher::{Matcher, are_instances, is_instance},
     oracle::{BuiltinAnswer, BuiltinImpl, ImplHeader, ImplId, Oracle},
     origin::{ObligationCause, VarOrigin},
-    packages_oracle::{PackagesOracle, match_trait_impl, trait_impl_header},
+    packages_oracle::PackagesOracle,
     predicate::{
         BoundPredicate, Obligation, Predicate, ProjectionPredicate, TraitPredicate,
         bound_predicates,
     },
-    resolve::Unresolved,
-    select::{
-        CandidateSource, Confirmation, DEPTH_LIMIT, ImplMatch, Projected, Selection,
-        SelectionContext,
-    },
-    table::{InferTable, Snapshot, VarId, VarKind},
+    select::{Projected, Selection, SelectionContext},
+    table::{InferTable, VarId, VarKind},
     unify::UnifyError,
 };
 

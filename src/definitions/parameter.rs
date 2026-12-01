@@ -353,6 +353,7 @@ impl ParamMapping {
         self.consts.insert(from, to);
     }
 
+    #[allow(dead_code)]
     pub fn from_const_pairs(
         pairs: impl IntoIterator<Item = (ConstParameterValue, ConstParameterValue)>,
     ) -> Self {
@@ -362,6 +363,7 @@ impl ParamMapping {
         }
     }
 
+    #[allow(dead_code)]
     pub fn from_const_pair(from: ConstParameterValue, to: ConstParameterValue) -> Self {
         Self::from_const_pairs(once((from, to)))
     }
@@ -379,17 +381,9 @@ impl ParamMapping {
         &self.types
     }
 
-    pub fn types_mut(&mut self) -> &mut IndexMap<Type, Type> {
-        &mut self.types
-    }
-
     #[allow(dead_code)]
     pub fn consts(&self) -> &IndexMap<ConstParameterValue, ConstParameterValue> {
         &self.consts
-    }
-
-    pub fn consts_mut(&mut self) -> &mut IndexMap<ConstParameterValue, ConstParameterValue> {
-        &mut self.consts
     }
 
     pub fn has_param(&self, param: &Parameter) -> bool {

@@ -736,8 +736,7 @@ pub fn verify_bound(
         // A bare inference variable or parameter has no shape to search by, and a bound the
         // caller declared answers for whatever the parameter turns out to be, so in both
         // cases every impl of the trait is still a possible answer.
-        if !context.definitions.strict_bounds()
-            || type_.is_inference_variable()
+        if type_.is_inference_variable()
             || type_.is_parameter()
             || context
                 .knowns

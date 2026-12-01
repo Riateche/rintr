@@ -317,9 +317,7 @@ impl Checker<'_> {
     fn find_method(&mut self, type_: &Type, name: &Ident) -> Result<MethodDefinition> {
         let analysis = self.analysis();
         find_matching_method(
-            // Whether a candidate applies is decided here and not looked at again, so its
-            // bounds have to be decided as well.
-            analysis.definitions.with_strict_bounds(),
+            analysis.definitions,
             &analysis.scope_path,
             type_,
             name,
@@ -360,7 +358,7 @@ impl Checker<'_> {
             };
             let analysis = self.analysis();
             let method = find_matching_trait_method(
-                analysis.definitions.with_strict_bounds(),
+                analysis.definitions,
                 &analysis.scope_path,
                 &type_,
                 name,

@@ -34,7 +34,7 @@ pub use self::{
     binding::{Binding, BindingFrameKind, BindingFrames},
     closure::{ClosureKind, ResolvedClosure},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
-    context::{UnknownFactory, const_substitutions, type_substitutions},
+    context::UnknownFactory,
     expression::{CastAction, MacroKind, NumberSource, NumberTarget},
     fn_pointer::fn_pointer_redirect_fn,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},

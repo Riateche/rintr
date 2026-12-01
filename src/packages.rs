@@ -2,17 +2,18 @@ use {
     crate::{
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, STD_PACKAGE_ID, bail,
         definitions::{
-            Bound, Bounds, ConstParameter, ConstParameterValue, EnumItem, ImplItem,
-            ImplItemDefinition, ImplRef, InherentImpl, Knowns, MethodDefinition, ParamMapping,
-            Parameter, ParameterValue, Parameters, ResolvedTraitImpl, StructItem,
-            SubstitutionContext, TraitImpl, TraitImplItem, TraitInstance, TraitItem, TraitItemItem,
-            TraitItemItemKind, TraitPath, UnionItem, dyn_trait_impls,
+            Bound, Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl, Knowns,
+            MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
+            ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl, TraitImplItem,
+            TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath, UnionItem,
+            dyn_trait_impls,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{Memory, StackConfig},
         global_caches::{GlobalCaches, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
         infer::TraitPredicate,
+        infer::{Matcher, are_instances, is_instance},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         package::{Package, PackageCaches},
         package_config::PackageDependencyConfig,
@@ -21,10 +22,8 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scope_walker::ScopeWalker,
         scoped,
-        type_::{ClosureType, Type, TypeKey, TypeParameter, UnresolvedAssociatedType},
-        type_check::{
-            UnknownFactory, const_substitutions, insert_unknowns_mapping, type_substitutions,
-        },
+        type_::{ClosureType, Type, TypeKey, UnresolvedAssociatedType},
+        type_check::{UnknownFactory, insert_unknowns_mapping},
         vtable::{VtableLayout, vtable_layout},
         well_known::WELL_KNOWN,
     },
@@ -645,7 +644,10 @@ impl Packages {
                     query.error_level,
                 ))
                 .or_err_span(resolved_item.ident().span())?;
-            if type_substitutions(&item_self_or_receiver_type, &self_with_unknowns).is_some() {
+            if is_instance(
+                &ParameterValue::Type(self_with_unknowns),
+                &ParameterValue::Type(item_self_or_receiver_type.clone()),
+            ) {
                 // Item's self/receiver type is more narrow than requested.
                 // Example: requested method on `S<T>`, found method on `S<bool>`.
                 // In this case, we return found item as-is, so that the narrower type can
@@ -653,9 +655,13 @@ impl Packages {
                 return Ok(resolved_item);
             }
 
-            if let Some(mapping) =
-                type_substitutions(query.self_type, &item_self_or_receiver_type_with_unknowns)
-            {
+            let general = ParameterValue::Type(item_self_or_receiver_type_with_unknowns);
+            let mut matcher = Matcher::for_variables_of([&general]);
+            if matcher.matches_value(
+                &matcher.open_value(&general),
+                &query.self_type.clone().into(),
+            ) {
+                let mapping = matcher.solution();
                 // Requested self/receiver type is more narrow than on the found item.
                 // Example: requested method on `S<bool>`, found method on `S<T>`.
                 // In this case, we substitute params in the item to match the requested type.
@@ -1138,37 +1144,40 @@ impl Packages {
                 ));
             }
         }
-        let mut points: Vec<InferencePoint> = vec![
-            InferenceTypePoint {
-                expected: type_.clone(),
-                provided: trait_impl.type_().clone(),
-            }
-            .into(),
-        ];
-        if let TraitRequest::Instance(trait_) = trait_request {
-            for (expected, provided) in trait_
-                .params()
-                .iter()
-                .zip(trait_impl.trait_instance().params())
-            {
-                points.push(
-                    InferenceParamPoint {
-                        expected: expected.clone(),
-                        provided: provided.clone(),
-                    }
-                    .into(),
-                );
-            }
-        }
-        let mut mapping = infer_params(&points, error_level).map_err(|_err| {
+        let not_applicable = |reason: &str| {
             Error::new(
                 ErrorId::Internal,
                 &trait_impl.syn_item().impl_token,
-                "this `impl` is not applicable (cannot infer generic params)",
+                format!("this `impl` is not applicable ({reason})"),
                 "not applicable",
                 error_level,
             )
-        })?;
+        };
+        // What the parameters of the impl stand for is what makes its self type the type
+        // that is asked about, and its trait the one that is asked for.
+        let mut matcher = Matcher::for_params(trait_impl.generics().params());
+        let impl_type = matcher.open(trait_impl.type_());
+        if !matcher.matches(&impl_type, type_) {
+            bail!(not_applicable("it is for another type"));
+        }
+        if let TraitRequest::Instance(requested) = trait_request {
+            // The arguments of the trait can be associated types of what the self type
+            // settled, so they are worked out before they are compared.
+            let partial = matcher.partial_solution();
+            let impl_trait = trait_impl
+                .trait_instance()
+                .substitute_params(SubstitutionContext::new(ctx, &partial, knowns, error_level))?;
+            for (requested, provided) in requested.params().iter().zip(impl_trait.params()) {
+                // What is asked for can leave an argument open, and the impl then says
+                // what it is.
+                if !matcher.unify_value(requested, provided) {
+                    bail!(not_applicable(
+                        "it implements the trait with other arguments"
+                    ));
+                }
+            }
+        }
+        let mapping = matcher.solution();
         // Whether the candidate applies is decided from its self type and trait instance
         // alone, before the impl as a whole is substituted. Substituting it also substitutes
         // its items, and resolving an associated type in an item's signature asks for an impl
@@ -1213,39 +1222,20 @@ impl Packages {
         }
         // A parameter absent from both can still be pinned by an equality constraint:
         // `impl<'a, I: Iterator<Item = &'a T>, T: Clone> Iterator for Cloned<I>` names `T`
-        // nowhere else, and left unmapped, `<Cloned<I> as Iterator>::Item` would come out as
+        // nowhere else, and left open, `<Cloned<I> as Iterator>::Item` would come out as
         // that impl's own `T`. Done only now that the candidate is known to apply, for the
         // reason above: the projection asks for another impl.
-        //
-        // A parameter that does occur in either is settled, even when `mapping` has no entry
-        // for it: an identity match -- a call inside the impl, on its own `Vec<T, A>` -- adds
-        // nothing to it.
-        let settled: Vec<&Type> = trait_impl
-            .type_()
-            .all_inner_types()
-            .chain(
-                trait_impl
-                    .trait_instance()
-                    .params()
-                    .iter()
-                    .filter_map(|param| param.as_type())
-                    .flat_map(|type_| type_.all_inner_types()),
-            )
-            .collect();
-        apply_associated_type_bounds(
+        let mapping = equate_associated_type_bounds(
             ctx,
             trait_impl.generics(),
-            &settled,
-            &mut mapping,
+            matcher,
             knowns,
             error_level,
         )?;
-        // `infer_params` builds its points from the impl's self type and trait instance, plus
-        // the equality constraints that those settle, so a parameter absent from all of them
-        // cannot be in `mapping` at all. The self type and trait instance with `mapping`
-        // applied therefore pin it exactly -- and unlike the `TraitRequest` they were checked
-        // against, they do not distinguish a `Path` request from an `Instance` one that resolved
-        // to the same place.
+        // The self type and trait instance with `mapping` applied say exactly which
+        // instantiation this is -- and unlike the `TraitRequest` they were checked against,
+        // they do not distinguish a `Path` request from an `Instance` one that resolved to
+        // the same place.
         let substitution_context = SubstitutionContext::new(ctx, &mapping, knowns, error_level);
         // Verified before the cache is consulted, so a failure caused by the caller's knowns is
         // never stored under a key that does not mention them. Reading the impl's bounds out here
@@ -1305,7 +1295,6 @@ impl Packages {
         let key = TraitImplQuery {
             type_: type_.clone(),
             trait_: trait_.to_key(),
-            strict_bounds: ctx.strict_bounds(),
         };
         let (candidates, details) =
             ctx.global_caches
@@ -1910,9 +1899,6 @@ pub struct Definitions<'a> {
     pub stack_config: StackConfig,
     /// Definitions with their type arguments applied, memoized across all packages.
     pub global_caches: &'a GlobalCaches,
-    /// Whether a bound that cannot be decided counts as unsatisfied. See
-    /// [`Self::with_strict_bounds`].
-    strict_bounds: bool,
 }
 
 impl<'a> Definitions<'a> {
@@ -1927,21 +1913,7 @@ impl<'a> Definitions<'a> {
             memory,
             stack_config,
             global_caches,
-            strict_bounds: false,
         }
-    }
-
-    /// Produce a context object with `strict_bounds` flag enabled.
-    /// Use it for a speculative question -- "would this impl apply?" -- whose answer is
-    /// needed now and is not going to be revisited.
-    pub fn with_strict_bounds(mut self) -> Self {
-        self.strict_bounds = true;
-        self
-    }
-
-    /// Whether an undecidable bound counts as unsatisfied.
-    pub fn strict_bounds(&self) -> bool {
-        self.strict_bounds
     }
 
     fn packages(&self) -> &'a Packages {
@@ -2219,31 +2191,11 @@ impl<'a> TraitRequest<'a> {
     pub fn matches(self, instance: &TraitInstance) -> bool {
         match self {
             TraitRequest::Instance(trait_instance) => {
+                // What is asked for can leave an argument open.
                 trait_instance == instance
                     || trait_instance.trait_().trait_path() == instance.trait_().trait_path()
                         && trait_instance.params().len() == instance.params().len()
-                        && trait_instance
-                            .params()
-                            .iter()
-                            .zip(instance.params())
-                            .all(|param| match param {
-                                (
-                                    ParameterValue::Type(request_type),
-                                    ParameterValue::Type(found_type),
-                                ) => {
-                                    found_type == request_type
-                                        || type_substitutions(found_type, request_type).is_some()
-                                }
-                                (
-                                    ParameterValue::Const(request_value),
-                                    ParameterValue::Const(found_value),
-                                ) => {
-                                    found_value == request_value
-                                        || const_substitutions(found_value, request_value).is_some()
-                                }
-                                // Param kind mismatch
-                                _ => false,
-                            })
+                        && are_instances(trait_instance.params().iter().zip(instance.params()))
             }
 
             TraitRequest::Path(trait_path) => trait_path == instance.trait_().trait_path(),
@@ -2408,50 +2360,23 @@ enum EnclosingItem {
     Trait(Arc<syn::ItemTrait>),
 }
 
-#[derive(Debug, Clone)]
-pub struct InferenceTypePoint {
-    pub expected: Type,
-    pub provided: Type,
-}
-
-#[derive(Debug, Clone)]
-pub struct InferenceParamPoint {
-    pub expected: ParameterValue,
-    pub provided: ParameterValue,
-}
-
-#[derive(Debug, Clone, From)]
-pub enum InferencePoint {
-    Type(InferenceTypePoint),
-    Param(InferenceParamPoint),
-}
-
-/// Extend `mapping` with the parameters of `params` that only an equality constraint names,
-/// such as `T` in `I: Iterator<Item = &'a T>` once `I` is mapped. `settled` are the types
-/// already pinned some other way. A constraint whose projection cannot be resolved yet is
-/// skipped.
+/// Settle the parameters of `params` that `matcher` left open and that only an equality
+/// constraint names, such as `T` in `I: Iterator<Item = &'a T>` once `I` is settled, and
+/// return what every parameter stands for. A constraint whose projection cannot be
+/// worked out yet is skipped.
 ///
-/// With strict bounds, a constraint is also checked, and an error returned when it does not
-/// hold. That is decided here rather than with the rest of the bounds because it needs every
-/// parameter of `params` settled: what remains in the constraint is then the caller's, and
-/// rigid -- `<slice::Iter<T> as Iterator>::Item` is `&T`, which is not `T` for any `T`. The
+/// Once every parameter is settled, the constraints are also checked, and an error is
+/// returned for one that does not hold. That is decided here rather than with the rest of
+/// the bounds because what remains in the constraint is then the caller's, and rigid --
+/// `<slice::Iter<T> as Iterator>::Item` is `&T`, which is not `T` for any `T`. The
 /// ordinary verification only compares constraints that are fully concrete.
-fn apply_associated_type_bounds(
+fn equate_associated_type_bounds(
     ctx: Definitions<'_>,
     params: &Parameters,
-    settled: &[&Type],
-    mapping: &mut ParamMapping,
+    mut matcher: Matcher,
     knowns: &Knowns,
     error_level: ErrorLevel,
-) -> Result<()> {
-    let mut unmapped: Vec<Type> = params
-        .params()
-        .iter()
-        .filter(|param| !mapping.has_param(param))
-        .filter_map(|param| param.as_type())
-        .map(|param| Type::from(param.clone()))
-        .filter(|param| !settled.contains(&param))
-        .collect();
+) -> Result<ParamMapping> {
     let associated_type_bounds = || {
         params
             .bounds()
@@ -2478,32 +2403,20 @@ fn apply_associated_type_bounds(
             .filter(|resolved| !resolved.is_associated_type())
     };
     for (projection, value, _) in associated_type_bounds() {
-        if !value
-            .all_inner_types()
-            .any(|inner| unmapped.contains(inner))
-        {
+        if !matcher.is_open(value) {
             continue;
         }
-        let Some(resolved) = resolve(projection, mapping) else {
+        let Some(resolved) = resolve(projection, &matcher.solution()) else {
             continue;
         };
-        let point = InferenceTypePoint {
-            expected: resolved,
-            provided: value.clone(),
-        };
-        let Ok(inferred) = infer_params(&[point.into()], error_level) else {
-            continue;
-        };
-        for (from, to) in inferred.types() {
-            if let Some(index) = unmapped.iter().position(|param| param == from) {
-                unmapped.remove(index);
-                mapping.insert_type_mapping(from.clone(), to.clone());
-            }
-        }
+        let value = matcher.open(value);
+        // A constraint that cannot hold says nothing about the parameters.
+        matcher.unify(&value, &resolved);
     }
 
-    if !ctx.strict_bounds() || !unmapped.is_empty() {
-        return Ok(());
+    let mapping = matcher.solution();
+    if !matcher.is_solved() {
+        return Ok(mapping);
     }
     let undecided = |type_: &Type| {
         type_.has_unknowns()
@@ -2512,10 +2425,10 @@ fn apply_associated_type_bounds(
                 .any(|inner| inner.is_associated_type())
     };
     for (projection, value, span) in associated_type_bounds() {
-        let Some(resolved) = resolve(projection, mapping) else {
+        let Some(resolved) = resolve(projection, &mapping) else {
             continue;
         };
-        let ctx = SubstitutionContext::new(ctx, mapping, knowns, ErrorLevel::Minimal);
+        let ctx = SubstitutionContext::new(ctx, &mapping, knowns, ErrorLevel::Minimal);
         let Ok(value) = value.substitute_params(ctx) else {
             continue;
         };
@@ -2532,226 +2445,5 @@ fn apply_associated_type_bounds(
             error_level,
         ));
     }
-    Ok(())
-}
-
-pub fn infer_params(points: &[InferencePoint], error_level: ErrorLevel) -> Result<ParamMapping> {
-    tracing::trace!("infer_generic_params: {points:?}");
-    let mut inferred = ParamMapping::new();
-    for point in points {
-        match point {
-            InferencePoint::Type(point) => {
-                infer_params_from_type_point(
-                    &point.expected,
-                    &point.provided,
-                    &mut inferred,
-                    error_level,
-                )?;
-            }
-            InferencePoint::Param(point) => {
-                infer_params_from_param_point(
-                    &point.expected,
-                    &point.provided,
-                    &mut inferred,
-                    error_level,
-                )?;
-            }
-        }
-    }
-    tracing::trace!("infer_generic_params inferred: {inferred:?}");
-    Ok(inferred)
-}
-
-fn infer_params_from_param_point(
-    expected: &ParameterValue,
-    provided: &ParameterValue,
-    out: &mut ParamMapping,
-    error_level: ErrorLevel,
-) -> Result<()> {
-    if expected == provided {
-        return Ok(());
-    }
-    match (expected, provided) {
-        (ParameterValue::Type(expected), ParameterValue::Type(provided)) => {
-            infer_params_from_type_point(expected, provided, out, error_level)
-        }
-        (ParameterValue::Const(_), ParameterValue::Type(_))
-        | (ParameterValue::Type(_), ParameterValue::Const(_)) => {
-            bail!(Error::new_spanless(
-                ErrorId::TypeMismatch,
-                "parameter kind mismatch",
-                error_level,
-            ));
-        }
-        (ParameterValue::Const(expected), ParameterValue::Const(provided)) => {
-            match (expected, provided) {
-                (
-                    ConstParameterValue::Integer(expected),
-                    ConstParameterValue::Integer(provided),
-                ) => {
-                    bail!(Error::new_spanless(
-                        ErrorId::TypeMismatch,
-                        format!(
-                            "const parameter mismatch: expected `{}`, provided `{}`",
-                            expected, provided
-                        ),
-                        error_level,
-                    ));
-                }
-                (_, ConstParameterValue::Param(provided)) => {
-                    infer_params_from_const_param_and_other(provided, expected, out, error_level)
-                }
-                (ConstParameterValue::Param(expected), _) => {
-                    infer_params_from_const_param_and_other(expected, provided, out, error_level)
-                }
-                _ => Ok(()),
-            }
-        }
-    }
-}
-
-fn infer_params_from_type_point(
-    expected: &Type,
-    provided: &Type,
-    out: &mut ParamMapping,
-    error_level: ErrorLevel,
-) -> Result<()> {
-    if expected == provided {
-        return Ok(());
-    }
-
-    match (expected, provided) {
-        (expected, Type::Parameter(provided_param)) => {
-            infer_params_from_type_param_and_other(provided_param, expected, out, error_level)?;
-        }
-        (Type::Parameter(expected_param), provided) => {
-            infer_params_from_type_param_and_other(expected_param, provided, out, error_level)?;
-        }
-        (Type::Tuple(expected), Type::Tuple(provided)) => {
-            if expected.fields().len() == provided.fields().len() {
-                for (expected, provided) in expected.fields().iter().zip(provided.fields()) {
-                    infer_params_from_type_point(expected, provided, out, error_level)?;
-                }
-            }
-        }
-        (Type::Slice(expected), Type::Slice(provided)) => {
-            infer_params_from_type_point(expected.item(), provided.item(), out, error_level)?;
-        }
-        (Type::Ref(expected), Type::Ref(provided))
-            if expected.is_mutable() == provided.is_mutable() =>
-        {
-            infer_params_from_type_point(expected.target(), provided.target(), out, error_level)?;
-        }
-        (Type::Pointer(expected), Type::Pointer(provided))
-            if expected.is_mutable() == provided.is_mutable() =>
-        {
-            infer_params_from_type_point(expected.target(), provided.target(), out, error_level)?;
-        }
-        (Type::Array(expected), Type::Array(provided)) => {
-            infer_params_from_type_point(expected.item(), provided.item(), out, error_level)?;
-            infer_params_from_param_point(
-                &ParameterValue::Const(expected.length().clone()),
-                &ParameterValue::Const(provided.length().clone()),
-                out,
-                error_level,
-            )?;
-        }
-        (Type::Enum(expected), Type::Enum(provided)) => {
-            if expected.enum_scope_path() == provided.enum_scope_path()
-                && expected.params().len() == provided.params().len()
-            {
-                for (expected, provided) in expected.params().iter().zip(provided.params()) {
-                    infer_params_from_param_point(expected, provided, out, error_level)?;
-                }
-            }
-        }
-        (Type::Struct(expected), Type::Struct(provided)) => {
-            if expected.struct_scope_path() == provided.struct_scope_path()
-                && expected.params().len() == provided.params().len()
-            {
-                for (expected, provided) in expected.params().iter().zip(provided.params()) {
-                    infer_params_from_param_point(expected, provided, out, error_level)?;
-                }
-            }
-        }
-        (Type::Union(expected), Type::Union(provided)) => {
-            if expected.union_scope_path() == provided.union_scope_path()
-                && expected.params().len() == provided.params().len()
-            {
-                for (expected, provided) in expected.params().iter().zip(provided.params()) {
-                    infer_params_from_param_point(expected, provided, out, error_level)?;
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn infer_params_from_type_param_and_other(
-    param: &TypeParameter,
-    other: &Type,
-    out: &mut ParamMapping,
-    error_level: ErrorLevel,
-) -> Result<()> {
-    match out.types_mut().entry(Type::Parameter(param.clone())) {
-        indexmap::map::Entry::Vacant(entry) => {
-            entry.insert(other.clone());
-        }
-        indexmap::map::Entry::Occupied(mut entry) => {
-            // A plain inference variable is the least amount of information, and a concrete
-            // type takes precedence over it rather than conflicting with it.
-            //
-            // A parameter does not take precedence over an inference variable. Otherwise,
-            // it would admit `impl<F: FnPtr> Ord for F` as a candidate
-            // for every `Self`, its bound deferred for as long as `F` is not a type.
-            if entry.get() != other {
-                if other.is_inference_variable() && !entry.get().has_params() {
-                    // The answer already here stands.
-                } else if entry.get().is_inference_variable() && !other.has_params() {
-                    entry.insert(other.clone());
-                } else {
-                    bail!(Error::new_spanless(
-                        ErrorId::TypeMismatch,
-                        format!(
-                            "type mismatch: expected `{}`, provided `{}`",
-                            entry.get(),
-                            other
-                        ),
-                        error_level,
-                    ));
-                }
-            }
-        }
-    }
-
-    Ok(())
-}
-
-fn infer_params_from_const_param_and_other(
-    param: &ConstParameter,
-    other: &ConstParameterValue,
-    out: &mut ParamMapping,
-    error_level: ErrorLevel,
-) -> Result<()> {
-    match out.consts_mut().entry(param.clone().into()) {
-        indexmap::map::Entry::Vacant(entry) => {
-            entry.insert(other.clone());
-        }
-        indexmap::map::Entry::Occupied(entry) => {
-            if entry.get() != other {
-                bail!(Error::new_spanless(
-                    ErrorId::TypeMismatch,
-                    format!(
-                        "const parameter mismatch: expected `{}`, provided `{}`",
-                        entry.get(),
-                        other
-                    ),
-                    error_level,
-                ));
-            }
-        }
-    }
-
-    Ok(())
+    Ok(mapping)
 }
