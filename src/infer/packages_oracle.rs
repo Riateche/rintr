@@ -4,8 +4,8 @@ use {
         definitions::{Knowns, ParameterValue, TraitImpl, TraitInstance, dyn_trait_impls},
         error::ErrorLevel,
         infer::{
-            BuiltinAnswer, BuiltinImpl, ImplHeader, ImplId, ImplMatch, InferTable, ObligationCause,
-            Oracle, Predicate, TraitPredicate, bound_predicates, substitute,
+            BuiltinAnswer, BuiltinImpl, ImplHeader, ImplId, Oracle, Predicate, TraitPredicate,
+            bound_predicates, substitute,
         },
         packages::Definitions,
         type_::{ClosureType, FnType, StructType, TupleType, Type},
@@ -38,37 +38,6 @@ pub fn trait_impl_header(
         trait_: trait_impl.trait_instance().clone(),
         bounds,
     })
-}
-
-/// Whether `trait_impl` can be the implementation `goal` asks for, going by its trait and
-/// its self type and leaving its bounds aside.
-///
-/// When it can, the inference variables in `goal` are resolved as far as the impl
-/// determines them. When it cannot, `table` is left as it was.
-pub fn match_trait_impl(
-    table: &mut InferTable,
-    trait_impl: &TraitImpl,
-    goal: &TraitPredicate,
-    cause: &ObligationCause,
-) -> Option<ImplMatch> {
-    let header = ImplHeader {
-        id: ImplId(0),
-        params: trait_impl.params().to_vec(),
-        self_type: trait_impl.self_type().clone(),
-        trait_: trait_impl.trait_instance().clone(),
-        bounds: Vec::new(),
-    };
-    let snapshot = table.snapshot();
-    match table.match_impl(&header, goal, cause, 0) {
-        Ok(matched) => {
-            table.commit(snapshot);
-            Some(matched)
-        }
-        Err(_) => {
-            table.rollback_to(snapshot);
-            None
-        }
-    }
 }
 
 /// The loaded packages, as trait selection sees them from one place in the code.
@@ -392,8 +361,8 @@ mod tests {
             ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, Interpreter, PackageConfig, PackageId, ScopePath,
             execution::StackConfig,
             infer::{
-                FulfillmentContext, FulfillmentError, FulfillmentErrorKind, Obligation,
-                ProjectionPredicate, SelectionContext, VarOrigin,
+                FulfillmentContext, FulfillmentError, FulfillmentErrorKind, InferTable, Obligation,
+                ObligationCause, ProjectionPredicate, SelectionContext, VarOrigin,
             },
             path_resolver::{PathContext, ResolutionContext},
             scope_path::ScopePathComponent,
@@ -574,22 +543,6 @@ mod tests {
         b.holds();
         let arg = tr.params()[0].as_type().unwrap().clone();
         b.assert_type(&arg, "u8");
-        let goal = TraitPredicate {
-            self_type: b.type_("S"),
-            trait_: b.trait_("Tr<_>", &Type::UNIT),
-        };
-        let candidates = definitions.candidate_trait_impls(&goal).unwrap();
-        let [candidate] = &candidates[..] else {
-            panic!("{candidates:#?}");
-        };
-        assert!(match_trait_impl(&mut b.table, candidate, &goal, &cause()).is_some());
-        let arg = goal.trait_.params()[0].as_type().unwrap().clone();
-        b.assert_type(&arg, "u8");
-        let other = TraitPredicate {
-            self_type: b.type_("S"),
-            trait_: b.trait_("Tr<bool>", &Type::UNIT),
-        };
-        assert!(match_trait_impl(&mut b.table, candidate, &other, &cause()).is_none());
 
         // What the language implements.
         let mut b = body(&root, &no_knowns);

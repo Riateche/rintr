@@ -15,6 +15,12 @@ use {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct VarId(u64);
 
+impl VarId {
+    pub fn id(self) -> u64 {
+        self.0
+    }
+}
+
 impl From<UnknownType> for VarId {
     fn from(value: UnknownType) -> Self {
         Self(value.id())
@@ -124,8 +130,13 @@ impl Default for InferTable {
 
 impl InferTable {
     pub fn new() -> Self {
+        Self::with_factory(UnknownFactory::new())
+    }
+
+    /// A table that takes the ids of its variables from `factory`.
+    pub fn with_factory(factory: UnknownFactory) -> Self {
         Self {
-            factory: UnknownFactory::new(),
+            factory,
             vars: IndexMap::new(),
             projections: HashMap::new(),
             undo_log: Vec::new(),
@@ -275,11 +286,6 @@ impl InferTable {
 
     fn register(&mut self, var: VarId, kind: VarKind, origin: VarOrigin) {
         self.vars.insert(var, VarInfo::new(kind, origin));
-    }
-
-    /// `None` for a variable the table has not seen.
-    pub fn kind(&self, var: VarId) -> Option<VarKind> {
-        self.vars.get(&var).map(|info| info.kind)
     }
 
     /// `None` for a variable the table has not seen.
@@ -465,15 +471,6 @@ impl InferTable {
             self.undo_log.clear();
         }
     }
-
-    /// Run `f` and then undo everything it did to the table. This is how a question such
-    /// as "could these two types be the same?" is asked without committing to the answer.
-    pub fn probe<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        let snapshot = self.snapshot();
-        let result = f(self);
-        self.rollback_to(snapshot);
-        result
-    }
 }
 
 /// Makes a variable of every `_` that is not one.
@@ -619,15 +616,6 @@ mod tests {
         table.rollback_to(outer);
         assert_eq!(table.resolve(&a), a);
         assert_eq!(table.resolve(&b), b);
-    }
-
-    #[test]
-    fn probe_leaves_no_trace() {
-        let mut table = InferTable::new();
-        let a = table.fresh_type(origin());
-        let unified = table.probe(|table| table.unify(&a, &Type::U8).is_ok());
-        assert!(unified);
-        assert_eq!(table.resolve(&a), a);
     }
 
     #[test]

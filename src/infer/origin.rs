@@ -28,9 +28,6 @@ pub enum VarOrigin {
     ClosureParam { span: Span },
     /// The return type of a closure that does not declare one.
     ClosureReturn { span: Span },
-    /// The type of the right operand of an operator, which the operator's trait is generic
-    /// over.
-    OperatorRhs { operator_span: Span },
     /// The value of an associated type that cannot be worked out until more is known.
     AssociatedType {
         /// The projection, as written in an error message: `<T as Iterator>::Item`.
@@ -61,7 +58,6 @@ impl VarOrigin {
             | VarOrigin::Diverging { span } => Some(span.clone()),
             VarOrigin::GenericParam { use_span, .. } => Some(use_span.clone()),
             VarOrigin::LetBinding { ident } => Some(ident.span().clone()),
-            VarOrigin::OperatorRhs { operator_span } => Some(operator_span.clone()),
             VarOrigin::Tainted | VarOrigin::Unspecified => None,
         }
     }
@@ -78,9 +74,6 @@ impl VarOrigin {
             VarOrigin::LetBinding { ident } => format!("the type of `{ident}`"),
             VarOrigin::ClosureParam { .. } => "the type of this closure parameter".into(),
             VarOrigin::ClosureReturn { .. } => "the return type of this closure".into(),
-            VarOrigin::OperatorRhs { .. } => {
-                "the type of the right operand of this operator".into()
-            }
             VarOrigin::AssociatedType { projection, .. } => {
                 format!("the associated type `{projection}`")
             }
@@ -111,7 +104,9 @@ pub enum ObligationCause {
     Operator { span: Span },
     /// A bound declared by an item that is used at `use_span`.
     ItemBound {
-        /// The item, as an error message names it: "function `f`".
+        /// The item, as an error message names it: "function `f`". No message names it
+        /// yet.
+        #[allow(dead_code)]
         item: String,
         /// The bound, where the item declares it.
         bound_span: Span,

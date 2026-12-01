@@ -46,8 +46,8 @@ pub struct Confirmation {
 /// Where a trait implementation comes from.
 #[derive(Debug)]
 pub enum CandidateSource {
-    /// A predicate that holds by assumption: the one at `index` in [`Oracle::env`].
-    Env { index: usize },
+    /// A predicate that holds by assumption: one of [`Oracle::env`].
+    Env,
     /// The language.
     Builtin(BuiltinImpl),
     /// An `impl` block.
@@ -354,7 +354,7 @@ impl<'a> SelectionContext<'a> {
                 self.table.unify(&goal.self_type, &assumed.self_type)?;
                 self.table.unify_trait(&goal.trait_, &assumed.trait_)?;
                 Ok(Matched {
-                    source: CandidateSource::Env { index: *index },
+                    source: CandidateSource::Env,
                     mapping: ParamMapping::new(),
                     obligations: Vec::new(),
                 })
@@ -387,7 +387,7 @@ impl<'a> SelectionContext<'a> {
     fn confirm(&mut self, matched: Matched, cause: &ObligationCause, depth: usize) -> Confirmation {
         let mut nested = matched.obligations;
         match &matched.source {
-            CandidateSource::Env { .. } => {}
+            CandidateSource::Env => {}
             CandidateSource::Builtin(impl_) => {
                 for predicate in &impl_.nested {
                     let predicate = self.table.normalize_predicate(predicate, cause, depth + 1);
@@ -448,7 +448,7 @@ impl<'a> SelectionContext<'a> {
             (Some(_), _) => None,
         };
         let defined = match &source {
-            None | Some(CandidateSource::Env { .. }) => assumed,
+            None | Some(CandidateSource::Env) => assumed,
             Some(CandidateSource::Builtin(impl_)) => impl_
                 .bindings
                 .iter()

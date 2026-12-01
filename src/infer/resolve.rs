@@ -156,10 +156,7 @@ mod tests {
         let mut table = InferTable::new();
         let length = table.fresh_const(origin());
         let array: Type = ArrayType::new(Type::U8, length.clone()).into();
-        let Err(Unresolved { var }) = table.fully_resolve(&array) else {
-            panic!("the length is unresolved");
-        };
-        assert_eq!(table.kind(var), Some(VarKind::Const));
+        assert!(table.fully_resolve(&array).is_err());
 
         table
             .unify_const(&length, &ConstParameterValue::from_usize(4))

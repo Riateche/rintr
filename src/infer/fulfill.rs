@@ -545,7 +545,7 @@ mod tests {
         let Selection::One(confirmation) = selection else {
             panic!("{selection:?}");
         };
-        let crate::infer::CandidateSource::Impl {
+        let crate::infer::select::CandidateSource::Impl {
             header,
             alternatives,
             ..

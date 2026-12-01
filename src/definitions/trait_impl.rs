@@ -12,10 +12,9 @@ use {
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         global_caches::TraitImplInstantiation,
+        infer::Matcher,
         namespace::NamespaceKind,
-        packages::{
-            Definitions, InferenceParamPoint, InferencePoint, InferenceTypePoint, infer_params,
-        },
+        packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
         scoped,
@@ -1109,39 +1108,28 @@ impl ResolvedTraitImpl {
     /// `Sized`, which is how `impl<W: Write> SpecWriteFmt for &mut W` specializes
     /// `impl<W: Write + ?Sized> SpecWriteFmt for &mut W`.
     pub fn specializes(&self, other: &Self, context: Definitions<'_>) -> bool {
-        let mut points: Vec<InferencePoint> = vec![
-            InferenceTypePoint {
-                expected: self.0.type_.clone(),
-                provided: other.0.type_.clone(),
-            }
-            .into(),
-        ];
-        for (expected, provided) in self
+        // `other` applies wherever `self` does when its header can be instantiated to the
+        // header of `self`, which is left as it is.
+        let mut matcher = Matcher::for_params(other.0.params.params());
+        if !matcher.matches(&matcher.open(&other.0.type_), &self.0.type_) {
+            return false;
+        }
+        for (general, specific) in other
             .0
             .trait_instance
             .params()
             .iter()
-            .zip(other.0.trait_instance.params())
+            .zip(self.0.trait_instance.params())
         {
-            points.push(
-                InferenceParamPoint {
-                    expected: expected.clone(),
-                    provided: provided.clone(),
-                }
-                .into(),
-            );
+            if !matcher.matches_value(&matcher.open_value(general), specific) {
+                return false;
+            }
         }
-        let Ok(mapping) = infer_params(&points, ErrorLevel::Minimal) else {
-            return false;
-        };
-        let substitution = SubstitutionContext::new(
-            context.with_strict_bounds(),
-            &mapping,
-            &self.0.knowns,
-            ErrorLevel::Minimal,
-        );
-        // `infer_params` maps parameters on either side, so the instantiation has to be
-        // checked to really produce `self`'s header.
+        let mapping = matcher.solution();
+        let substitution =
+            SubstitutionContext::new(context, &mapping, &self.0.knowns, ErrorLevel::Minimal);
+        // Instantiating also works out the associated types in the header, so the result
+        // is compared once more.
         if other.0.type_.substitute_params(substitution).ok().as_ref() != Some(&self.0.type_)
             || other
                 .0
