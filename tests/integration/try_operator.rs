@@ -29,8 +29,8 @@ fn try_desugared() {
         }
 
         fn main() {
-            println_old!("{}", try_option_some());
-            println_old!("{}", try_option_none());
+            println!("{:?}", try_option_some());
+            println!("{:?}", try_option_none());
         }
         "#,
         "
@@ -55,8 +55,8 @@ fn try_on_option() {
         }
 
         fn main() {
-            println_old!("{}", try_option_some());
-            println_old!("{}", try_option_none());
+            println!("{:?}", try_option_some());
+            println!("{:?}", try_option_none());
         }
         "#,
         "
@@ -81,8 +81,8 @@ fn try_on_result() {
         }
 
         fn main() {
-            println_old!("{}", try_result_ok());
-            println_old!("{}", try_result_err());
+            println!("{:?}", try_result_ok());
+            println!("{:?}", try_result_err());
         }
         "#,
         "
@@ -107,8 +107,8 @@ fn try_on_inferred_local() {
         }
 
         fn main() {
-            println_old!("{}", outer(true));
-            println_old!("{}", outer(false));
+            println!("{:?}", outer(true));
+            println!("{:?}", outer(false));
         }
         "#,
         "
@@ -193,9 +193,9 @@ fn try_alongside_written_match() {
         }
 
         fn main() {
-            println_old!("{}", classify(Some(3)));
-            println_old!("{}", classify(Some(0)));
-            println_old!("{}", classify(None));
+            println!("{:?}", classify(Some(3)));
+            println!("{:?}", classify(Some(0)));
+            println!("{:?}", classify(None));
         }
         "#,
         "

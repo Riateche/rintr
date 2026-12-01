@@ -185,7 +185,7 @@ fn check_unary(type_: &str, op: &str, a: &str, expected: &str) {
         r#"
         fn main() {{
             let a = {a}_{type_};
-            println_old!("{{}}", {op}a);
+            println!("{{}}", {op}a);
         }}
         "#
     );

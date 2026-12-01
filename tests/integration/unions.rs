@@ -24,9 +24,9 @@ fn union_type_punning() {
 
         fn main() {
             let b = Bits { i: 1069547520 };
-            println_old!("{}", unsafe { b.f });
+            println!("{}", unsafe { b.f });
             let c = Bits { f: 1.5 };
-            println_old!("{}", unsafe { c.i });
+            println!("{}", unsafe { c.i });
         }
         "#,
         "
@@ -47,7 +47,7 @@ fn union_punning_between_signed_and_unsigned() {
 
         fn main() {
             let s = S { a: 4294967295 };
-            println_old!("{}", unsafe { s.b });
+            println!("{}", unsafe { s.b });
         }
         "#,
         "-1",
@@ -67,16 +67,16 @@ fn reading_past_the_written_union_field_is_uninitialized() {
 
         fn main() {
             let w = Wide { a: 1 };
-            println_old!("{}", unsafe { w.b });
+            println!("{}", unsafe { w.b } == 0);
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-       ╭─[ main.rs:8:24 ]
+       ╭─[ main.rs:8:20 ]
        │
-     8 │     println_old!("{}", unsafe { w.b });
-       │                        ───────┬──────
-       │                               ╰──────── uninitialized
+     8 │     println!("{}", unsafe { w.b } == 0);
+       │                    ───────┬──────
+       │                           ╰──────── uninitialized
     ───╯
     "#
     );
@@ -124,17 +124,17 @@ fn union_inside_a_struct_keeps_its_uninitialized_bytes() {
 
         fn main() {
             let t = Tagged { wide: Wide { a: 1 }, tag: 2 };
-            println_old!("{}", t.tag);
-            println_old!("{}", unsafe { t.wide.b });
+            println!("{}", t.tag);
+            println!("{}", unsafe { t.wide.b } == 0);
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:14:24 ]
+        ╭─[ main.rs:14:20 ]
         │
-     14 │     println_old!("{}", unsafe { t.wide.b });
-        │                        ─────────┬─────────
-        │                                 ╰─────────── uninitialized
+     14 │     println!("{}", unsafe { t.wide.b } == 0);
+        │                    ─────────┬─────────
+        │                             ╰─────────── uninitialized
     ────╯
     "#
     );
@@ -384,12 +384,12 @@ fn union_pattern_binds_one_field() {
             let b = Bits { i: 1069547520 };
             unsafe {
                 let Bits { f } = b;
-                println_old!("{}", f);
+                println!("{}", f);
                 match b {
-                    Bits { i } => println_old!("{}", i),
+                    Bits { i } => println!("{}", i),
                 }
                 let Bits { i: raw } = b;
-                println_old!("{}", raw);
+                println!("{}", raw);
             }
         }
         "#,
@@ -474,8 +474,8 @@ fn union_nested_in_a_struct() {
 
         fn main() {
             let t = Tagged { bits: Bits { f: 1.5 }, tag: 1 };
-            println_old!("{}", unsafe { t.bits.f });
-            println_old!("{}", t.tag);
+            println!("{}", unsafe { t.bits.f });
+            println!("{}", t.tag);
         }
         "#,
         "
@@ -503,39 +503,10 @@ fn union_as_argument_and_return() {
         }
 
         fn main() {
-            println_old!("{}", as_float(make(1069547520)));
+            println!("{}", as_float(make(1069547520)));
         }
         "#,
         "1.5",
-    );
-}
-
-/// Rust gives a union no `Display` or `Debug`. rintr prints a placeholder rather than
-/// erroring, so a struct holding a union stays printable; it never guesses which field is
-/// live.
-#[test]
-fn union_displays_as_a_placeholder() {
-    assert_output(
-        r#"
-        union Bits {
-            i: u32,
-            f: f32,
-        }
-
-        struct Tagged {
-            bits: Bits,
-            tag: u8,
-        }
-
-        fn main() {
-            println_old!("{}", Bits { i: 1 });
-            println_old!("{}", Tagged { bits: Bits { i: 1 }, tag: 2 });
-        }
-        "#,
-        "
-        Bits { .. }
-        Tagged { bits: Bits { .. }, tag: 2 }
-        ",
     );
 }
 

@@ -193,16 +193,16 @@ fn tuple_has_no_such_field() {
         r#"
         fn main() {
             let t = (1_u32, 2_u64);
-            println_old!("{}", t.5);
+            println!("{}", t.5);
         }
         "#,
         @r#"
     Error: no field `5` on tuple `(u32, u64)`
-       ╭─[ main.rs:3:24 ]
+       ╭─[ main.rs:3:20 ]
        │
-     3 │     println_old!("{}", t.5);
-       │                        ┬
-       │                        ╰── unknown field
+     3 │     println!("{}", t.5);
+       │                    ┬
+       │                    ╰── unknown field
     ───╯
     "#
     );

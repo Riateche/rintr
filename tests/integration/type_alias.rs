@@ -4,14 +4,15 @@ use crate::{assert_error, runner::assert_output};
 fn type_alias_basic() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S(u32);
         type T = S;
 
         fn main() {
             let a: S = S(1);
             let b: T = S(2);
-            println_old!("{}", a);
-            println_old!("{}", b);
+            println!("{:?}", a);
+            println!("{:?}", b);
         }
         "#,
         "
@@ -25,12 +26,13 @@ fn type_alias_basic() {
 fn type_alias_generic() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S<T> { value: T }
         type A = S<u32>;
 
         fn main() {
             let a = A { value: 1 };
-            println_old!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         "

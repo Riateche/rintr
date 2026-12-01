@@ -995,16 +995,16 @@ fn private_field_not_accessible_outside_module() {
 
         fn main() {
             let s = m::make();
-            println_old!("{}", s.0);
+            println!("{}", s.0);
         }
         "#,
         @r#"
     Error: field `0` of struct `crate::m::S` is private
-        ╭─[ main.rs:11:24 ]
+        ╭─[ main.rs:11:20 ]
         │
-     11 │     println_old!("{}", s.0);
-        │                        ┬
-        │                        ╰── private field
+     11 │     println!("{}", s.0);
+        │                    ┬
+        │                    ╰── private field
     ────╯
     "#
     );

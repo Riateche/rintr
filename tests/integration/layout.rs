@@ -251,14 +251,14 @@ fn default_tag_is_the_narrowest_that_fits() {
         enum Negative { A = -1, B = 1 }
         enum NegativeWide { A = -200, B = 1 }
         fn main() {
-            println_old!("{}", core::mem::size_of::<Small>());
-            println_old!("{}", core::mem::size_of::<Edge>());
-            println_old!("{}", core::mem::size_of::<Over>());
-            println_old!("{}", core::mem::size_of::<Wide>());
-            println_old!("{}", core::mem::size_of::<Negative>());
-            println_old!("{}", core::mem::size_of::<NegativeWide>());
-            println_old!("{}", Negative::A as i32);
-            println_old!("{}", NegativeWide::A as i32);
+            println!("{}", core::mem::size_of::<Small>());
+            println!("{}", core::mem::size_of::<Edge>());
+            println!("{}", core::mem::size_of::<Over>());
+            println!("{}", core::mem::size_of::<Wide>());
+            println!("{}", core::mem::size_of::<Negative>());
+            println!("{}", core::mem::size_of::<NegativeWide>());
+            println!("{}", Negative::A as i32);
+            println!("{}", NegativeWide::A as i32);
         }
         "#,
         "
@@ -451,16 +451,16 @@ fn struct_padding_is_uninitialized() {
 
         fn main() {
             let r = Raw { s: S { a: 1, b: 2 } };
-            println_old!("{}", unsafe { r.bits });
+            println!("{}", unsafe { r.bits } == 0);
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:10:24 ]
+        ╭─[ main.rs:10:20 ]
         │
-     10 │     println_old!("{}", unsafe { r.bits });
-        │                        ────────┬────────
-        │                                ╰────────── uninitialized
+     10 │     println!("{}", unsafe { r.bits } == 0);
+        │                    ────────┬────────
+        │                            ╰────────── uninitialized
     ────╯
     "#
     );

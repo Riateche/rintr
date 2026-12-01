@@ -45,7 +45,7 @@ fn array_unsizes_with_as_cast() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &a as &[u32]);
+            println!("{:?}", &a as &[u32]);
         }
         "#,
         "[10, 20, 30]",
@@ -58,7 +58,7 @@ fn slice_argument_keeps_its_length() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -81,7 +81,7 @@ fn slice_reborrow() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn pass_on(s: &[u32]) {
@@ -102,11 +102,11 @@ fn mutable_slice() {
     assert_output(
         r#"
         fn show_mut(s: &mut [u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -127,7 +127,7 @@ fn empty_slice() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -143,13 +143,14 @@ fn empty_slice() {
 fn slice_of_structs() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct P {
             x: u32,
             y: u8,
         }
 
         fn show(s: &[P]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -166,7 +167,7 @@ fn slice_of_arrays() {
     assert_output(
         r#"
         fn show(s: &[[u8; 2]]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -184,7 +185,7 @@ fn raw_pointer_to_slice() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -269,7 +270,7 @@ fn index_slice_assignment() {
         fn main() {
             let mut a = [1u32, 2, 3];
             bump(&mut a);
-            println_old!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         "[9, 2, 7]",
@@ -360,7 +361,7 @@ fn array_element_assignment() {
             a[2] += 10;
             let i = 1;
             a[i] = a[0];
-            println_old!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         "[9, 9, 13]",
@@ -379,7 +380,7 @@ fn array_element_is_a_mutable_place() {
             *r = 9;
             let s = &mut a;
             s[1] = 8;
-            println_old!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         "[9, 8, 3]",
@@ -418,14 +419,15 @@ fn slice_has_no_size() {
 fn zero_sized_elements() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct U;
 
         fn show(s: &[()]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn show_u(s: &[U]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -454,11 +456,11 @@ fn array_coerces_to_slice_argument() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn show_mut(s: &mut [u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -486,7 +488,7 @@ fn slice_reference_is_copy() {
     assert_output(
         r#"
         fn show(s: &[u32]) {
-            println_old!("{}", s);
+            println!("{:?}", s);
         }
 
         fn main() {
@@ -511,10 +513,10 @@ fn let_ascription_unsizes() {
         fn main() {
             let a = [10u32, 20, 30];
             let s: &[u32] = &a;
-            println_old!("{}", s);
+            println!("{:?}", s);
             let mut b = [1u32, 2];
             let m: &mut [u32] = &mut b;
-            println_old!("{}", m);
+            println!("{:?}", m);
         }
         "#,
         "
@@ -533,7 +535,7 @@ fn array_reference_unsizes_to_slice_pointer() {
         r#"
         fn show(p: *const [u8]) {
             unsafe {
-                println_old!("{}", &*p);
+                println!("{:?}", &*p);
             }
         }
 
@@ -541,15 +543,15 @@ fn array_reference_unsizes_to_slice_pointer() {
             let mut a = [1u8, 2, 3];
             let w: *mut [u8] = &mut a;
             unsafe {
-                println_old!("{}", &*w);
+                println!("{:?}", &*w);
                 (*w)[0] = 9;
             }
-            println_old!("{}", a[0]);
-            println_old!("{}", w.is_null());
+            println!("{}", a[0]);
+            println!("{}", w.is_null());
 
             let c: *const [u8] = &a;
             unsafe {
-                println_old!("{}", &*c);
+                println!("{:?}", &*c);
             }
 
             // An argument is a coercion site too, from a reference and from a pointer.
@@ -561,8 +563,8 @@ fn array_reference_unsizes_to_slice_pointer() {
             let thin_to_wide: *mut [u8] = p;
             let weakened: *const [u8] = p;
             unsafe {
-                println_old!("{}", &*thin_to_wide);
-                println_old!("{}", &*weakened);
+                println!("{:?}", &*thin_to_wide);
+                println!("{:?}", &*weakened);
             }
         }
         "#,
@@ -685,16 +687,16 @@ fn array_as_slice_disallows_shared_to_mut() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &a as &mut [u32]);
+            println!("{:?}", &a as &mut [u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `&mut [u32]`
-       ╭─[ main.rs:3:27 ]
+       ╭─[ main.rs:3:25 ]
        │
-     3 │     println_old!("{}", &a as &mut [u32]);
-       │                           ─┬
-       │                            ╰── a shared reference cannot be cast to a mutable reference or pointer
+     3 │     println!("{:?}", &a as &mut [u32]);
+       │                         ─┬
+       │                          ╰── a shared reference cannot be cast to a mutable reference or pointer
     ───╯
     "#
     );
@@ -706,16 +708,16 @@ fn array_as_slice_disallows_shared_to_mut_ptr() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &a as *mut [u32]);
+            println!("{:?}", &a as *mut [u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `*mut [u32]`
-       ╭─[ main.rs:3:27 ]
+       ╭─[ main.rs:3:25 ]
        │
-     3 │     println_old!("{}", &a as *mut [u32]);
-       │                           ─┬
-       │                            ╰── a shared reference cannot be cast to a mutable reference or pointer
+     3 │     println!("{:?}", &a as *mut [u32]);
+       │                         ─┬
+       │                          ╰── a shared reference cannot be cast to a mutable reference or pointer
     ───╯
     "#
     );
@@ -727,16 +729,16 @@ fn array_as_slice_disallows_shared_ptr_to_mut() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &a as *const [u32; 3] as &mut [u32]);
+            println!("{:?}", &a as *const [u32; 3] as &mut [u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `*const [u32; 3]` to type `&mut [u32]`
-       ╭─[ main.rs:3:46 ]
+       ╭─[ main.rs:3:44 ]
        │
-     3 │     println_old!("{}", &a as *const [u32; 3] as &mut [u32]);
-       │                                              ─┬
-       │                                               ╰── a raw pointer cannot be cast to a reference; dereference it instead
+     3 │     println!("{:?}", &a as *const [u32; 3] as &mut [u32]);
+       │                                            ─┬
+       │                                             ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -748,16 +750,16 @@ fn array_as_slice_disallows_shared_ptr_to_mut_ptr() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &a as *const [u32; 3] as *mut [u32]);
+            println!("{:?}", &a as *const [u32; 3] as *mut [u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `*const [u32; 3]` to type `*mut [u32]`
-       ╭─[ main.rs:3:46 ]
+       ╭─[ main.rs:3:44 ]
        │
-     3 │     println_old!("{}", &a as *const [u32; 3] as *mut [u32]);
-       │                                              ─┬
-       │                                               ╰── cannot cast a thin pointer to a wide one: the element count has nowhere to come from
+     3 │     println!("{:?}", &a as *const [u32; 3] as *mut [u32]);
+       │                                            ─┬
+       │                                             ╰── cannot cast a thin pointer to a wide one: the element count has nowhere to come from
     ───╯
     "#
     );
@@ -769,16 +771,16 @@ fn array_as_slice_disallows_ptr_to_ref() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &a as *const [u32; 3] as &[u32]);
+            println!("{:?}", &a as *const [u32; 3] as &[u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `*const [u32; 3]` to type `&[u32]`
-       ╭─[ main.rs:3:46 ]
+       ╭─[ main.rs:3:44 ]
        │
-     3 │     println_old!("{}", &a as *const [u32; 3] as &[u32]);
-       │                                              ─┬
-       │                                               ╰── a raw pointer cannot be cast to a reference; dereference it instead
+     3 │     println!("{:?}", &a as *const [u32; 3] as &[u32]);
+       │                                            ─┬
+       │                                             ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -790,16 +792,16 @@ fn array_as_slice_disallows_ptr_mut_to_ref() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &mut a as *mut [u32; 3] as &[u32]);
+            println!("{:?}", &mut a as *mut [u32; 3] as &[u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `*mut [u32; 3]` to type `&[u32]`
-       ╭─[ main.rs:3:48 ]
+       ╭─[ main.rs:3:46 ]
        │
-     3 │     println_old!("{}", &mut a as *mut [u32; 3] as &[u32]);
-       │                                                ─┬
-       │                                                 ╰── a raw pointer cannot be cast to a reference; dereference it instead
+     3 │     println!("{:?}", &mut a as *mut [u32; 3] as &[u32]);
+       │                                              ─┬
+       │                                               ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -811,16 +813,16 @@ fn array_as_slice_disallows_ptr_mut_to_ref_mut() {
         r#"
         fn main() {
             let a = [10u32, 20, 30];
-            println_old!("{}", &mut a as *mut [u32; 3] as &mut [u32]);
+            println!("{:?}", &mut a as *mut [u32; 3] as &mut [u32]);
         }
         "#,
         @r#"
     Error: unable to cast from type `*mut [u32; 3]` to type `&mut [u32]`
-       ╭─[ main.rs:3:48 ]
+       ╭─[ main.rs:3:46 ]
        │
-     3 │     println_old!("{}", &mut a as *mut [u32; 3] as &mut [u32]);
-       │                                                ─┬
-       │                                                 ╰── a raw pointer cannot be cast to a reference; dereference it instead
+     3 │     println!("{:?}", &mut a as *mut [u32; 3] as &mut [u32]);
+       │                                              ─┬
+       │                                               ╰── a raw pointer cannot be cast to a reference; dereference it instead
     ───╯
     "#
     );
@@ -832,7 +834,7 @@ fn index_slice_directly() {
     assert_output(
         r#"
         fn show(s: &[i32]) {
-            println_old!("{}", (*s)[0]);
+            println!("{}", (*s)[0]);
         }
 
         fn bump(s: &mut [i32]) {
@@ -843,7 +845,7 @@ fn index_slice_directly() {
             let mut a = [1, 2, 3];
             show(&a);
             bump(&mut a);
-            println_old!("{}", a);
+            println!("{:?}", a);
         }
         "#,
         "

@@ -402,16 +402,16 @@ fn read_of_uninitialized_binding() {
         r#"
         fn main() {
             let x: u32;
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @r#"
     Error: attempt to use binding `x` without initializing it
-       ╭─[ main.rs:3:24 ]
+       ╭─[ main.rs:3:5 ]
        │
-     3 │     println_old!("{}", x);
-       │                        ┬
-       │                        ╰── uninitialized
+     3 │     println!("{}", x);
+       │     ───┬───
+       │        ╰───── uninitialized
     ───╯
     "#
     );
@@ -452,16 +452,16 @@ fn read_of_conditionally_initialized_binding() {
             if false {
                 x = 1;
             }
-            println_old!("{}", x);
+            println!("{}", x);
         }
         "#,
         @r#"
     Error: attempt to use binding `x` without initializing it
-       ╭─[ main.rs:6:24 ]
+       ╭─[ main.rs:6:5 ]
        │
-     6 │     println_old!("{}", x);
-       │                        ┬
-       │                        ╰── uninitialized
+     6 │     println!("{}", x);
+       │     ───┬───
+       │        ╰───── uninitialized
     ───╯
     "#
     );

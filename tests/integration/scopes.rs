@@ -80,6 +80,7 @@ fn modules() {
     assert_output(
         r#"
         mod hello {
+            #[derive(Debug)]
             pub enum World {
                 A,
                 B,
@@ -88,10 +89,10 @@ fn modules() {
 
         fn main() {
             let a = hello::World::A;
-            println_old!("{}", a);
+            println!("{:?}", a);
 
             let b = crate::hello::World::B;
-            println_old!("{}", b);
+            println!("{:?}", b);
         }
         "#,
         "

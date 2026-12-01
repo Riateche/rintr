@@ -83,7 +83,7 @@ fn negative_const_arg() {
     assert_output(
         r#"
         fn show<const N: i32>() {
-            println_old!("{}", N);
+            println!("{}", N);
         }
 
         fn main() {
@@ -119,14 +119,14 @@ fn char_const_param() {
     assert_output(
         r#"
         fn show<const C: char>() {
-            println_old!("{}", C);
+            println!("{}", C);
         }
 
         fn main() {
             show::<'x'>();
         }
         "#,
-        "'x'",
+        "x",
     );
 }
 
@@ -886,16 +886,16 @@ fn const_param_default_mismatch() {
         }
 
         fn main() {
-            println_old!("{}", take(S::<5>(1)));
+            println!("{}", take(S::<5>(1)));
         }
         "#,
         @r#"
     Error: type mismatch: expected `crate::S<4>`, provided `crate::S<5>`
-       ╭─[ main.rs:8:29 ]
+       ╭─[ main.rs:8:25 ]
        │
-     8 │     println_old!("{}", take(S::<5>(1)));
-       │                             ────┬────
-       │                                 ╰────── expected `4`, provided `5`
+     8 │     println!("{}", take(S::<5>(1)));
+       │                         ────┬────
+       │                             ╰────── expected `4`, provided `5`
     ───╯
     "#
     );
@@ -934,18 +934,18 @@ fn const_param_cannot_infer() {
         }
 
         fn main() {
-            println_old!("{}", show());
+            println!("{}", show());
         }
         "#,
         @r#"
     Error: type annotations needed: cannot infer generic parameter `N` of function `show`
-       ╭─[ main.rs:6:24 ]
+       ╭─[ main.rs:6:20 ]
        │
-     6 │     println_old!("{}", show());
-       │                        ──┬─
-       │                          ╰─── consider specifying the generic argument `N`
+     6 │     println!("{}", show());
+       │                    ──┬─
+       │                      ╰─── consider specifying the generic argument `N`
        │
-       ├─[ main.rs:6:24 ]
+       ├─[ main.rs:6:20 ]
        │
      1 │ fn show<const N: usize>() -> usize {
        │               ┬
@@ -1092,16 +1092,16 @@ fn method_turbofish_too_many_const_args() {
 
         fn main() {
             let s = S(0);
-            println_old!("{}", s.get::<1, 2>());
+            println!("{}", s.get::<1, 2>());
         }
         "#,
         @r#"
     Error: expected 1 parameter, provided 2
-        ╭─[ main.rs:11:29 ]
+        ╭─[ main.rs:11:25 ]
         │
-     11 │     println_old!("{}", s.get::<1, 2>());
-        │                             ────┬───
-        │                                 ╰───── invalid number of generic arguments
+     11 │     println!("{}", s.get::<1, 2>());
+        │                         ────┬───
+        │                             ╰───── invalid number of generic arguments
     ────╯
     "#
     );
@@ -1121,16 +1121,16 @@ fn method_turbofish_const_arg_for_type_param() {
 
         fn main() {
             let s = S(0);
-            println_old!("{}", s.get::<3>(5u32));
+            println!("{}", s.get::<3>(5u32));
         }
         "#,
         @r#"
     Error: expected a type parameter, provided const
-        ╭─[ main.rs:11:32 ]
+        ╭─[ main.rs:11:28 ]
         │
-     11 │     println_old!("{}", s.get::<3>(5u32));
-        │                                ┬
-        │                                ╰── parameter kind mismatch
+     11 │     println!("{}", s.get::<3>(5u32));
+        │                            ┬
+        │                            ╰── parameter kind mismatch
     ────╯
     "#
     );
@@ -1427,14 +1427,14 @@ fn const_arg_char_expression() {
         const C: char = 'x';
 
         fn show<const C: char>() {
-            println_old!("{}", C);
+            println!("{}", C);
         }
 
         fn main() {
             show::<{C}>();
         }
         "#,
-        "'x'",
+        "x",
     );
 }
 

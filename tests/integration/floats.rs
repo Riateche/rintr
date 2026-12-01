@@ -1,8 +1,8 @@
 //! Float operators, and the intrinsics reached through the `core` API that delegates to them.
 //!
 //! `core` writes each float operator in terms of itself (`fn neg(self) -> f64 { -self }`),
-//! so every one of them needs a built-in override to terminate. `println!` renders values
-//! `Debug`-style, which is why a whole float keeps its `.0`.
+//! so every one of them needs a built-in override to terminate. Values are printed with
+//! `{}`, which is why a whole float has no `.0`.
 //!
 //! The transcendental functions have no public wrapper in `core` -- `f64::exp` and friends
 //! live in `std`, which the interpreter does not load -- so those are called as intrinsics.
@@ -17,26 +17,26 @@ fn float_rounding_and_roots() {
         r#"
         use core::f64::math;
         fn main() {
-            println_old!("{}", math::sqrt(2.0));
-            println_old!("{}", math::floor(1.7));
-            println_old!("{}", math::ceil(1.2));
-            println_old!("{}", math::trunc(1.7));
-            println_old!("{}", math::round(1.5));
-            println_old!("{}", math::round_ties_even(2.5));
-            println_old!("{}", math::powi(2.0, 10));
-            println_old!("{}", math::mul_add(2.0, 3.0, 4.0));
-            println_old!("{}", core::f32::math::sqrt(2.0));
+            println!("{}", math::sqrt(2.0));
+            println!("{}", math::floor(1.7));
+            println!("{}", math::ceil(1.2));
+            println!("{}", math::trunc(1.7));
+            println!("{}", math::round(1.5));
+            println!("{}", math::round_ties_even(2.5));
+            println!("{}", math::powi(2.0, 10));
+            println!("{}", math::mul_add(2.0, 3.0, 4.0));
+            println!("{}", core::f32::math::sqrt(2.0));
         }
         "#,
         "
         1.4142135623730951
-        1.0
-        2.0
-        1.0
-        2.0
-        2.0
-        1024.0
-        10.0
+        1
+        2
+        1
+        2
+        2
+        1024
+        10
         1.4142135
         ",
     );
@@ -48,27 +48,27 @@ fn float_transcendentals() {
         r#"
         use core::intrinsics;
         fn main() {
-            println_old!("{}", intrinsics::expf64(0.0));
-            println_old!("{}", intrinsics::exp2f64(10.0));
-            println_old!("{}", intrinsics::logf64(1.0));
-            println_old!("{}", intrinsics::log2f64(8.0));
-            println_old!("{}", intrinsics::log10f64(1000.0));
-            println_old!("{}", intrinsics::sinf64(0.0));
-            println_old!("{}", intrinsics::cosf64(0.0));
-            println_old!("{}", intrinsics::powf64(2.0, 0.5));
-            println_old!("{}", intrinsics::exp2f32(4.0));
+            println!("{}", intrinsics::expf64(0.0));
+            println!("{}", intrinsics::exp2f64(10.0));
+            println!("{}", intrinsics::logf64(1.0));
+            println!("{}", intrinsics::log2f64(8.0));
+            println!("{}", intrinsics::log10f64(1000.0));
+            println!("{}", intrinsics::sinf64(0.0));
+            println!("{}", intrinsics::cosf64(0.0));
+            println!("{}", intrinsics::powf64(2.0, 0.5));
+            println!("{}", intrinsics::exp2f32(4.0));
         }
         "#,
         "
-        1.0
-        1024.0
-        0.0
-        3.0
-        3.0
-        0.0
-        1.0
+        1
+        1024
+        0
+        3
+        3
+        0
+        1
         1.4142135623730951
-        16.0
+        16
         ",
     );
 }
@@ -84,22 +84,22 @@ fn float_sign_operations() {
         r#"
         fn main() {
             let negative = -1.5f64;
-            println_old!("{}", negative);
-            println_old!("{}", negative.abs());
-            println_old!("{}", core::intrinsics::fabs(3.5f32));
-            println_old!("{}", 1.0f64.copysign(negative));
-            println_old!("{}", core::f64::math::trunc(negative));
-            println_old!("{}", core::f64::math::ceil(negative));
-            println_old!("{}", core::intrinsics::copysignf32(2.5, f32::from_bits(0x80000000)));
+            println!("{}", negative);
+            println!("{}", negative.abs());
+            println!("{}", core::intrinsics::fabs(3.5f32));
+            println!("{}", 1.0f64.copysign(negative));
+            println!("{}", core::f64::math::trunc(negative));
+            println!("{}", core::f64::math::ceil(negative));
+            println!("{}", core::intrinsics::copysignf32(2.5, f32::from_bits(0x80000000)));
         }
         "#,
         "
         -1.5
         1.5
         3.5
-        -1.0
-        -1.0
-        -1.0
+        -1
+        -1
+        -1
         -2.5
         ",
     );
@@ -110,20 +110,20 @@ fn float_arithmetic() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 1.5f64 + 2.25);
-            println_old!("{}", 1.5f64 - 2.0);
-            println_old!("{}", 1.5f64 * 2.0);
-            println_old!("{}", 3.0f64 / 2.0);
-            println_old!("{}", 7.5f64 % 2.0);
-            println_old!("{}", 1.5f32 + 2.25);
-            println_old!("{}", 3.0f32 / 2.0);
-            println_old!("{}", 7.5f32 % 2.0);
+            println!("{}", 1.5f64 + 2.25);
+            println!("{}", 1.5f64 - 2.0);
+            println!("{}", 1.5f64 * 2.0);
+            println!("{}", 3.0f64 / 2.0);
+            println!("{}", 7.5f64 % 2.0);
+            println!("{}", 1.5f32 + 2.25);
+            println!("{}", 3.0f32 / 2.0);
+            println!("{}", 7.5f32 % 2.0);
         }
         "#,
         "
         3.75
         -0.5
-        3.0
+        3
         1.5
         1.5
         3.75
@@ -138,18 +138,18 @@ fn float_negation() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", -1.5f64);
-            println_old!("{}", -(-1.5f64));
-            println_old!("{}", -2.5f32);
+            println!("{}", -1.5f64);
+            println!("{}", -(-1.5f64));
+            println!("{}", -2.5f32);
             let x = 4.0f64;
-            println_old!("{}", -x);
+            println!("{}", -x);
         }
         "#,
         "
         -1.5
         1.5
         -2.5
-        -4.0
+        -4
         ",
     );
 }
@@ -161,28 +161,28 @@ fn float_compound_assignment() {
         fn main() {
             let mut x = 1.5f64;
             x += 2.5;
-            println_old!("{}", x);
+            println!("{}", x);
             x -= 0.5;
-            println_old!("{}", x);
+            println!("{}", x);
             x *= 4.0;
-            println_old!("{}", x);
+            println!("{}", x);
             x /= 2.0;
-            println_old!("{}", x);
+            println!("{}", x);
             x %= 4.0;
-            println_old!("{}", x);
+            println!("{}", x);
 
             let mut y = 1.5f32;
             y += 2.5;
-            println_old!("{}", y);
+            println!("{}", y);
         }
         "#,
         "
-        4.0
+        4
         3.5
-        14.0
-        7.0
-        3.0
-        4.0
+        14
+        7
+        3
+        4
         ",
     );
 }
@@ -251,10 +251,10 @@ fn float_division_by_zero_is_infinite() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 1.0f64 / 0.0);
-            println_old!("{}", -1.0f64 / 0.0);
-            println_old!("{}", (0.0f64 / 0.0).is_nan());
-            println_old!("{}", 1.0f32 / 0.0);
+            println!("{}", 1.0f64 / 0.0);
+            println!("{}", -1.0f64 / 0.0);
+            println!("{}", (0.0f64 / 0.0).is_nan());
+            println!("{}", 1.0f32 / 0.0);
         }
         "#,
         "
@@ -274,17 +274,17 @@ fn float_min_and_max() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 1.5f64.min(2.0));
-            println_old!("{}", 1.5f64.max(2.0));
-            println_old!("{}", (-1.5f64).min(2.0));
-            println_old!("{}", 1.5f32.max(2.0));
+            println!("{}", 1.5f64.min(2.0));
+            println!("{}", 1.5f64.max(2.0));
+            println!("{}", (-1.5f64).min(2.0));
+            println!("{}", 1.5f32.max(2.0));
         }
         "#,
         "
         1.5
-        2.0
+        2
         -1.5
-        2.0
+        2
         ",
     );
 }
@@ -297,23 +297,23 @@ fn float_algebraic_and_fast_arithmetic() {
         r#"
         use core::intrinsics;
         fn main() {
-            println_old!("{}", intrinsics::fadd_algebraic(1.5f64, 2.5));
-            println_old!("{}", intrinsics::fsub_algebraic(1.5f64, 2.5));
-            println_old!("{}", intrinsics::fmul_algebraic(1.5f64, 2.0));
-            println_old!("{}", intrinsics::fdiv_algebraic(3.0f64, 2.0));
-            println_old!("{}", intrinsics::frem_algebraic(7.0f64, 2.0));
-            println_old!("{}", unsafe { intrinsics::fadd_fast(1.5f64, 2.5) });
-            println_old!("{}", unsafe { intrinsics::fmul_fast(1.5f32, 2.0) });
+            println!("{}", intrinsics::fadd_algebraic(1.5f64, 2.5));
+            println!("{}", intrinsics::fsub_algebraic(1.5f64, 2.5));
+            println!("{}", intrinsics::fmul_algebraic(1.5f64, 2.0));
+            println!("{}", intrinsics::fdiv_algebraic(3.0f64, 2.0));
+            println!("{}", intrinsics::frem_algebraic(7.0f64, 2.0));
+            println!("{}", unsafe { intrinsics::fadd_fast(1.5f64, 2.5) });
+            println!("{}", unsafe { intrinsics::fmul_fast(1.5f32, 2.0) });
         }
         "#,
         "
-        4.0
-        -1.0
-        3.0
+        4
+        -1
+        3
         1.5
-        1.0
-        4.0
-        3.0
+        1
+        4
+        3
         ",
     );
 }
@@ -327,12 +327,12 @@ fn float_to_int_unchecked() {
         use core::intrinsics::float_to_int_unchecked;
         fn main() {
             unsafe {
-                println_old!("{}", float_to_int_unchecked::<f64, i32>(1.9));
-                println_old!("{}", float_to_int_unchecked::<f32, u8>(200.5));
-                println_old!("{}", float_to_int_unchecked::<f64, i8>(127.9));
-                println_old!("{}", float_to_int_unchecked::<f64, u64>(0.5));
-                println_old!("{}", float_to_int_unchecked::<f64, i8>(f64::from_bits(0xBFF8000000000000)));
-                println_old!("{}", float_to_int_unchecked::<f64, i128>(1e30));
+                println!("{}", float_to_int_unchecked::<f64, i32>(1.9));
+                println!("{}", float_to_int_unchecked::<f32, u8>(200.5));
+                println!("{}", float_to_int_unchecked::<f64, i8>(127.9));
+                println!("{}", float_to_int_unchecked::<f64, u64>(0.5));
+                println!("{}", float_to_int_unchecked::<f64, i8>(f64::from_bits(0xBFF8000000000000)));
+                println!("{}", float_to_int_unchecked::<f64, i128>(1e30));
             }
         }
         "#,

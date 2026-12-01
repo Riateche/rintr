@@ -95,14 +95,14 @@ fn wrapping_and_saturating_arithmetic() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", i32::MAX.wrapping_add(1));
-            println_old!("{}", i32::MIN.wrapping_sub(1));
-            println_old!("{}", 0u8.wrapping_sub(1));
-            println_old!("{}", 16u8.wrapping_mul(16));
-            println_old!("{}", i32::MAX.saturating_add(1));
-            println_old!("{}", i32::MIN.saturating_sub(1));
-            println_old!("{}", 0u8.saturating_sub(1));
-            println_old!("{}", u128::MAX.wrapping_add(1));
+            println!("{}", i32::MAX.wrapping_add(1));
+            println!("{}", i32::MIN.wrapping_sub(1));
+            println!("{}", 0u8.wrapping_sub(1));
+            println!("{}", 16u8.wrapping_mul(16));
+            println!("{}", i32::MAX.saturating_add(1));
+            println!("{}", i32::MIN.saturating_sub(1));
+            println!("{}", 0u8.saturating_sub(1));
+            println!("{}", u128::MAX.wrapping_add(1));
         }
         "#,
         "
@@ -181,12 +181,12 @@ fn division_intrinsics() {
     assert_output(
         r#"
         fn main() {
-            println_old!("{}", 7u32.div_euclid(2));
-            println_old!("{}", (-7i32).div_euclid(2));
-            println_old!("{}", 7u32.rem_euclid(2));
-            println_old!("{}", unsafe { core::intrinsics::exact_div(12i32, 4) });
-            println_old!("{}", unsafe { core::intrinsics::unchecked_div(12u8, 5) });
-            println_old!("{}", unsafe { core::intrinsics::unchecked_rem(12u8, 5) });
+            println!("{}", 7u32.div_euclid(2));
+            println!("{}", (-7i32).div_euclid(2));
+            println!("{}", 7u32.rem_euclid(2));
+            println!("{}", unsafe { core::intrinsics::exact_div(12i32, 4) });
+            println!("{}", unsafe { core::intrinsics::unchecked_div(12u8, 5) });
+            println!("{}", unsafe { core::intrinsics::unchecked_rem(12u8, 5) });
         }
         "#,
         "
@@ -251,21 +251,21 @@ fn char_three_way_compare() {
             }
         }
         fn main() {
-            println_old!("{}", describe('a'.cmp(&'b')));
-            println_old!("{}", describe('b'.cmp(&'b')));
-            println_old!("{}", describe('c'.cmp(&'b')));
-            println_old!("{}", 'a'.max('b'));
-            println_old!("{}", 'a'.min('b'));
-            println_old!("{}", 'c'.clamp('a', 'b'));
+            println!("{}", describe('a'.cmp(&'b')));
+            println!("{}", describe('b'.cmp(&'b')));
+            println!("{}", describe('c'.cmp(&'b')));
+            println!("{}", 'a'.max('b'));
+            println!("{}", 'a'.min('b'));
+            println!("{}", 'c'.clamp('a', 'b'));
         }
         "#,
         "
         less
         equal
         greater
-        'b'
-        'a'
-        'b'
+        b
+        a
+        b
         ",
     );
 }
@@ -882,11 +882,11 @@ fn compare_bytes_orders_lexicographically() {
             let lower = [1u8, 2, 3];
             let higher = [1u8, 2, 4];
             unsafe {
-                println_old!("{}", compare_bytes(&lower[0], &higher[0], 3));
-                println_old!("{}", compare_bytes(&higher[0], &lower[0], 3));
-                println_old!("{}", compare_bytes(&lower[0], &lower[0], 3));
-                println_old!("{}", compare_bytes(&lower[0], &higher[0], 2));
-                println_old!("{}", compare_bytes(&lower[0], &higher[0], 0));
+                println!("{}", compare_bytes(&lower[0], &higher[0], 3));
+                println!("{}", compare_bytes(&higher[0], &lower[0], 3));
+                println!("{}", compare_bytes(&lower[0], &lower[0], 3));
+                println!("{}", compare_bytes(&lower[0], &higher[0], 2));
+                println!("{}", compare_bytes(&lower[0], &higher[0], 0));
             }
         }
         "#,
@@ -940,17 +940,17 @@ fn raw_eq_on_a_padded_struct_reads_its_padding() {
             let x = Pair { a: 1, b: 2 };
             let same = Pair { a: 1, b: 2 };
             unsafe {
-                println_old!("{}", core::intrinsics::raw_eq(&x, &same));
+                println!("{}", core::intrinsics::raw_eq(&x, &same));
             }
         }
         "#,
         @r#"
     Error: attempt to read uninitialized memory
-       ╭─[ main.rs:6:28 ]
+       ╭─[ main.rs:6:9 ]
        │
-     6 │         println_old!("{}", core::intrinsics::raw_eq(&x, &same));
-       │                            ─────────────────┬─────────────────
-       │                                             ╰─────────────────── uninitialized
+     6 │         println!("{}", core::intrinsics::raw_eq(&x, &same));
+       │         ───┬───
+       │            ╰───── uninitialized
     ───╯
     "#
     );
@@ -966,17 +966,17 @@ fn access_outside_any_allocation() {
         fn main() {
             let bogus = 1usize as *const u8;
             unsafe {
-                println_old!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
+                println!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
             }
         }
         "#,
         @r#"
     Error: undefined behavior: `compare_bytes` accessed 4 bytes at 0x1, which is not inside one allocation
-       ╭─[ main.rs:4:28 ]
+       ╭─[ main.rs:4:9 ]
        │
-     4 │         println_old!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
-       │                            ────────────────────────┬───────────────────────
-       │                                                    ╰───────────────────────── undefined behavior
+     4 │         println!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
+       │         ───┬───
+       │            ╰───── undefined behavior
     ───╯
     "#
     );
@@ -1023,11 +1023,11 @@ fn pointer_distance_in_elements() {
             let base = &values[0] as *const u32;
             unsafe {
                 let third = base.add(2);
-                println_old!("{}", ptr_offset_from(third, base));
-                println_old!("{}", ptr_offset_from(base, third));
-                println_old!("{}", ptr_offset_from(base, base));
-                println_old!("{}", ptr_offset_from_unsigned(third, base));
-                println_old!("{}", third.offset_from(base));
+                println!("{}", ptr_offset_from(third, base));
+                println!("{}", ptr_offset_from(base, third));
+                println!("{}", ptr_offset_from(base, base));
+                println!("{}", ptr_offset_from_unsigned(third, base));
+                println!("{}", third.offset_from(base));
             }
         }
         "#,
@@ -1052,17 +1052,17 @@ fn pointer_distance_that_is_not_a_whole_element() {
             let base = &values[0] as *const u32;
             unsafe {
                 let shifted = (base as *const u8).add(1) as *const u32;
-                println_old!("{}", core::intrinsics::ptr_offset_from(shifted, base));
+                println!("{}", core::intrinsics::ptr_offset_from(shifted, base));
             }
         }
         "#,
         @r#"
     Error: undefined behavior: the 1-byte distance given to `ptr_offset_from` is not a multiple of the 4-byte size of `u32`
-       ╭─[ main.rs:6:28 ]
+       ╭─[ main.rs:6:9 ]
        │
-     6 │         println_old!("{}", core::intrinsics::ptr_offset_from(shifted, base));
-       │                            ────────────────────────┬───────────────────────
-       │                                                    ╰───────────────────────── undefined behavior
+     6 │         println!("{}", core::intrinsics::ptr_offset_from(shifted, base));
+       │         ───┬───
+       │            ╰───── undefined behavior
     ───╯
     "#
     );
@@ -1077,17 +1077,17 @@ fn pointer_distance_before_the_base() {
             let base = &values[0] as *const u32;
             unsafe {
                 let third = base.add(2);
-                println_old!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
+                println!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
             }
         }
         "#,
         @r#"
     Error: undefined behavior: `ptr_offset_from_unsigned` was given a pointer before its base
-       ╭─[ main.rs:6:28 ]
+       ╭─[ main.rs:6:9 ]
        │
-     6 │         println_old!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
-       │                            ───────────────────────────┬───────────────────────────
-       │                                                       ╰───────────────────────────── undefined behavior
+     6 │         println!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
+       │         ───┬───
+       │            ╰───── undefined behavior
     ───╯
     "#
     );
@@ -1104,17 +1104,17 @@ fn pointer_distance_for_a_zero_sized_type() {
             let value = Nothing;
             let pointer = &value as *const Nothing;
             unsafe {
-                println_old!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
+                println!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
             }
         }
         "#,
         @r#"
     Error: undefined behavior: `ptr_offset_from` on the zero-sized type `crate::Nothing`
-       ╭─[ main.rs:6:28 ]
+       ╭─[ main.rs:6:9 ]
        │
-     6 │         println_old!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
-       │                            ─────────────────────────┬─────────────────────────
-       │                                                     ╰─────────────────────────── undefined behavior
+     6 │         println!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
+       │         ───┬───
+       │            ╰───── undefined behavior
     ───╯
     "#
     );

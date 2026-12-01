@@ -4,6 +4,7 @@ use crate::{assert_error, runner::assert_output};
 fn self_type_in_struct_impl() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S {
             value: u32,
         }
@@ -15,11 +16,11 @@ fn self_type_in_struct_impl() {
                 Self { value: 2 }
             }
             fn f3(&self, other: &Self) {
-                println_old!("{}", self);
-                println_old!("{}", other);
+                println!("{:?}", self);
+                println!("{:?}", other);
             }
             fn f4(self: &Self) {
-                println_old!("{}", self);
+                println!("{:?}", self);
             }
             fn f5() -> Self {
                 Self::C
@@ -30,14 +31,14 @@ fn self_type_in_struct_impl() {
             const E: S = Self { value: 44 };
         }
         fn main() {
-            println_old!("{}", S::f());
-            println_old!("{}", S::f2());
+            println!("{:?}", S::f());
+            println!("{:?}", S::f2());
             S { value: 3 }.f3(&S { value: 4 });
             S { value: 3 }.f4();
-            println_old!("{}", S::C);
-            println_old!("{}", S::D);
-            println_old!("{}", S::E);
-            println_old!("{}", S::f5());
+            println!("{:?}", S::C);
+            println!("{:?}", S::D);
+            println!("{:?}", S::E);
+            println!("{:?}", S::f5());
         }
         "#,
         r#"
@@ -58,6 +59,7 @@ fn self_type_in_struct_impl() {
 fn self_type_in_enum_impl() {
     assert_output(
         r#"
+        #[derive(Debug)]
         enum S {
             A(u32),
             B { v: bool },
@@ -78,22 +80,22 @@ fn self_type_in_enum_impl() {
             }
             fn f3(self) {
                 match self {
-                    Self::C => println_old!("{}", 1),
-                    _ => println_old!("{}", 0),
+                    Self::C => println!("{}", 1),
+                    _ => println!("{}", 0),
                 }
             }
 
             const D: Self = Self::C;
         }
         fn main() {
-            println_old!("{}", S::f());
-            println_old!("{}", S::f2a());
-            println_old!("{}", S::f2b());
-            println_old!("{}", S::f2c());
+            println!("{:?}", S::f());
+            println!("{:?}", S::f2a());
+            println!("{:?}", S::f2b());
+            println!("{:?}", S::f2c());
             S::A(2).f3();
             S::B { v: true }.f3();
             S::C.f3();
-            println_old!("{}", S::D);
+            println!("{:?}", S::D);
         }
         "#,
         r#"
@@ -195,6 +197,7 @@ fn self_type_not_allowed_in_visibility() {
 fn self_type_as_struct_value() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct S;
         impl S {
             const A: Self = Self;
@@ -203,8 +206,8 @@ fn self_type_as_struct_value() {
             }
         }
         fn main() {
-            println_old!("{}", S::A);
-            println_old!("{}", S::b());
+            println!("{:?}", S::A);
+            println!("{:?}", S::b());
         }
         "#,
         "

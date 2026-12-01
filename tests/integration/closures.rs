@@ -138,16 +138,16 @@ fn closure_capture_by_move_unavailable_after_use() {
             let c = |x| {
                 x + s.into_inner()
             };
-            println_old!("{}", c(1u32));
-            println_old!("{}", s.0);
+            println!("{}", c(1u32));
+            println!("{}", s.0);
         }
         "#, @r#"
     Error: attempt to use `s.0` without initializing it
-        ╭─[ main.rs:15:24 ]
+        ╭─[ main.rs:15:5 ]
         │
-     15 │     println_old!("{}", s.0);
-        │                        ─┬─
-        │                         ╰─── uninitialized
+     15 │     println!("{}", s.0);
+        │     ───┬───
+        │        ╰───── uninitialized
     ────╯
     "#);
 }
@@ -1708,16 +1708,16 @@ fn fn_bound_return_type_mismatch() {
         }
 
         fn main() {
-            println_old!("{}", g(|_x| true));
+            println!("{}", g(|_x| true));
         }
         "#,
         @r#"
     Error: type mismatch: expected `u32`, provided `bool`
-       ╭─[ main.rs:6:31 ]
+       ╭─[ main.rs:6:27 ]
        │
-     6 │     println_old!("{}", g(|_x| true));
-       │                               ──┬─
-       │                                 ╰─── type mismatch
+     6 │     println!("{}", g(|_x| true));
+       │                           ──┬─
+       │                             ╰─── type mismatch
     ───╯
     "#
     );

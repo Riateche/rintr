@@ -55,7 +55,8 @@ fn expand_format(arguments: &TokenStream, span: Span) -> TokenStream {
     }
 }
 
-/// `println!` expands to `core::__rintr::println(&format!(..))` until `std` support is added.
+/// `println!` expands to `core::__rintr::println(&alloc::fmt::format(format_args!(..)))`
+/// until `std` support is added.
 fn expand_println(macro_: &syn::Macro, span: Span) -> TokenStream {
     let arguments = if macro_.tokens.is_empty() {
         // `println!()` - just a newline.
@@ -63,9 +64,12 @@ fn expand_println(macro_: &syn::Macro, span: Span) -> TokenStream {
     } else {
         macro_.tokens.clone()
     };
-    let text = expand_format(&arguments, span.clone());
+    // Not `format!`, whose block would end the temporaries of the arguments before the
+    // line is printed: they live until the end of the statement, as with `std`'s `println!`.
     quote_spanned! { span =>
-        ::core::__rintr::println(&#text)
+        ::core::__rintr::println(
+            &::alloc::fmt::format(::alloc::__export::format_args!(#arguments))
+        )
     }
 }
 

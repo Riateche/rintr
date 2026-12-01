@@ -1,7 +1,5 @@
 //! `char`, byte, byte string and float literals: typing, storage, printing and pattern matching.
 //!
-//! `println!` renders values `Debug`-style, so a `char` prints with its quotes.
-//!
 //! Only the literals themselves are covered here. Arithmetic and comparison on the values
 //! live in [`crate::floats`] and [`crate::operators`].
 
@@ -13,10 +11,10 @@ fn char_literal() {
         r#"
         fn main() {
             let c = 'x';
-            println_old!("{}", c);
+            println!("{}", c);
         }
         "#,
-        "'x'",
+        "x",
     );
 }
 
@@ -26,10 +24,10 @@ fn char_annotated() {
         r#"
         fn main() {
             let c: char = 'q';
-            println_old!("{}", c);
+            println!("{}", c);
         }
         "#,
-        "'q'",
+        "q",
     );
 }
 
@@ -41,22 +39,22 @@ fn char_in_aggregates() {
         enum E { A(char), B }
         fn main() {
             let s = S { c: 'z', n: 4 };
-            println_old!("{}", s.c);
-            println_old!("{}", s.n);
+            println!("{}", s.c);
+            println!("{}", s.n);
             let t = ('a', 1);
-            println_old!("{}", t.0);
+            println!("{}", t.0);
             let e = E::A('q');
             match e {
-                E::A(c) => println_old!("{}", c),
-                E::B => println_old!("{}", 0),
+                E::A(c) => println!("{}", c),
+                E::B => println!("{}", 0),
             }
         }
         "#,
         "
-        'z'
+        z
         4
-        'a'
-        'q'
+        a
+        q
         ",
     );
 }
@@ -66,16 +64,17 @@ fn char_escape_literals() {
     assert_output(
         r#"
         fn f(c: char) {
-            println_old!("{}", c);
+            // Printed as a number: a line feed would not show up in the output.
+            println!("{}", c as u32);
         }
         fn main() {
             f('\n');
             f('\'');
         }
         "#,
-        r"
-        '\n'
-        '\''
+        "
+        10
+        39
         ",
     );
 }
@@ -193,9 +192,9 @@ fn float_literals() {
             let a = 1.5_f32;
             let b = 2.25_f64;
             let inferred = 3.5;
-            println_old!("{}", a);
-            println_old!("{}", b);
-            println_old!("{}", inferred);
+            println!("{}", a);
+            println!("{}", b);
+            println!("{}", inferred);
         }
         "#,
         "
@@ -213,8 +212,8 @@ fn float_annotated() {
         fn main() {
             let a: f32 = 1.5;
             let b: f64 = 2.25;
-            println_old!("{}", a);
-            println_old!("{}", b);
+            println!("{}", a);
+            println!("{}", b);
         }
         "#,
         "
@@ -231,10 +230,10 @@ fn float_in_aggregates() {
         struct S { f: f64, n: i32 }
         fn main() {
             let s = S { f: 1.25_f64, n: 2 };
-            println_old!("{}", s.f);
-            println_old!("{}", s.n);
+            println!("{}", s.f);
+            println!("{}", s.n);
             let t = (0.5_f32, 1_u8);
-            println_old!("{}", t);
+            println!("{:?}", t);
         }
         "#,
         "

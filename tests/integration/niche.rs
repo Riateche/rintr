@@ -324,20 +324,20 @@ fn match_on_niche() {
             }
         }
         fn main() {
-            println_old!("{}", describe(None));
-            println_old!("{}", describe(Some(None)));
-            println_old!("{}", describe(Some(Some(false))));
-            println_old!("{}", describe(Some(Some(true))));
+            println!("{}", describe(None));
+            println!("{}", describe(Some(None)));
+            println!("{}", describe(Some(Some(false))));
+            println!("{}", describe(Some(Some(true))));
             let x = 5u8;
             let reference: Option<&u8> = Some(&x);
             if let Some(value) = reference {
-                println_old!("{}", value);
+                println!("{}", value);
             }
             let reference: Option<&u8> = None;
-            println_old!("{}", reference.is_none());
+            println!("{}", reference.is_none());
             let character: Option<char> = Some('z');
-            println_old!("{}", character);
-            println_old!("{}", None::<char>);
+            println!("{:?}", character);
+            println!("{:?}", None::<char>);
         }
         "#,
         "
@@ -361,10 +361,10 @@ fn non_zero_new() {
         r#"
         use core::num::{NonZeroI32, NonZeroU32};
         fn main() {
-            println_old!("{}", NonZeroU32::new(0).is_none());
-            println_old!("{}", NonZeroU32::new(5).unwrap().get());
-            println_old!("{}", NonZeroI32::new(-1).unwrap().get());
-            println_old!("{}", core::mem::size_of::<Option<NonZeroU32>>());
+            println!("{}", NonZeroU32::new(0).is_none());
+            println!("{}", NonZeroU32::new(5).unwrap().get());
+            println!("{}", NonZeroI32::new(-1).unwrap().get());
+            println!("{}", core::mem::size_of::<Option<NonZeroU32>>());
         }
         "#,
         "

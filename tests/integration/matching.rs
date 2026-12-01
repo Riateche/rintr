@@ -739,6 +739,45 @@ fn struct_variant_pattern_binds_field_at_nonzero_offset() {
 
 // A single-variant enum with no `#[repr]` stores no discriminant bytes, so its patterns
 // take a different layout path than a multi-variant enum's.
+/// The type parameters of a generic type are for the matched value to say, also when the
+/// pattern names its fields.
+#[test]
+fn struct_pattern_of_generic_type() {
+    assert_output(
+        r#"
+        struct Pair<A, B> {
+            first: A,
+            second: B,
+        }
+        enum E<T> {
+            Value { value: T },
+            Count { count: u32 },
+        }
+        fn count<T>(e: &E<T>) -> u32 {
+            match e {
+                E::Value { .. } => 0,
+                E::Count { count } => *count,
+            }
+        }
+        fn main() {
+            let Pair { first, second } = Pair { first: 1_u8, second: true };
+            println!("{} {}", first, second);
+            println!("{}", count(&E::<()>::Count { count: 2 }));
+            println!("{}", count(&E::Value { value: 'x' }));
+            if let E::Value { value } = (E::Value { value: 7_i64 }) {
+                println!("{}", value);
+            }
+        }
+        "#,
+        "
+        1 true
+        2
+        0
+        7
+        ",
+    );
+}
+
 #[test]
 fn single_variant_enum_pattern() {
     assert_output(

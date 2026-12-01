@@ -4,13 +4,14 @@ use crate::{assert_error, runner::assert_output};
 fn struct_initializer() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct Car {
             speed: u32,
             price: u64,
         }
         fn main() {
             let car = Car { speed: 1, price: 2_u64 };
-            println_old!("{}", car);
+            println!("{:?}", car);
         }
         "#,
         "Car { speed: 1, price: 2 }",
@@ -21,10 +22,11 @@ fn struct_initializer() {
 fn struct_initializer_tuple() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct Car(u32, u64);
         fn main() {
             let car = Car(1, 2_u64);
-            println_old!("{}", car);
+            println!("{:?}", car);
         }
         "#,
         "Car(1, 2)",
@@ -35,10 +37,11 @@ fn struct_initializer_tuple() {
 fn struct_initializer_unit() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct Car;
         fn main() {
             let car = Car;
-            println_old!("{}", car);
+            println!("{:?}", car);
         }
         "#,
         "Car",
@@ -145,9 +148,11 @@ fn struct_initializer_type_mismatch() {
 fn struct_in_struct() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct Engine {
             horses: usize,
         }
+        #[derive(Debug)]
         struct Car {
             speed: u32,
             price: u64,
@@ -156,7 +161,7 @@ fn struct_in_struct() {
 
         fn main() {
             let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
-            println_old!("{}", car);
+            println!("{:?}", car);
         }
         "#,
         "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",
@@ -167,18 +172,20 @@ fn struct_in_struct() {
 fn struct_in_struct_reversed() {
     assert_output(
         r#"
+        #[derive(Debug)]
         struct Car {
             speed: u32,
             price: u64,
             engine: Engine,
         }
+        #[derive(Debug)]
         struct Engine {
             horses: usize,
         }
 
         fn main() {
             let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
-            println_old!("{}", car);
+            println!("{:?}", car);
         }
         "#,
         "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",
@@ -191,6 +198,7 @@ fn struct_in_struct_module() {
         r#"
         use mod1::Engine;
 
+        #[derive(Debug)]
         struct Car {
             speed: u32,
             price: u64,
@@ -198,6 +206,7 @@ fn struct_in_struct_module() {
         }
 
         mod mod1 {
+            #[derive(Debug)]
             pub struct Engine {
                 pub horses: usize,
             }
@@ -205,7 +214,7 @@ fn struct_in_struct_module() {
 
         fn main() {
             let car = Car { speed: 1, price: 2, engine: Engine { horses: 3 } };
-            println_old!("{}", car);
+            println!("{:?}", car);
         }
         "#,
         "Car { speed: 1, price: 2, engine: Engine { horses: 3 } }",

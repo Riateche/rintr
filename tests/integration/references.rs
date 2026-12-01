@@ -95,12 +95,12 @@ fn pointer_type_is_inferred() {
             let x = 5u32;
             let q = id(&x);
             unsafe {
-                println_old!("{}", *q);
+                println!("{}", *q);
             }
             let a = [1u32, 2, 3];
             let s = id(&a as &[u32] as *const [u32]);
             unsafe {
-                println_old!("{}", *s);
+                println!("{:?}", &*s);
             }
         }
         "#,
