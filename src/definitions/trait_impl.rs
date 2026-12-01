@@ -798,7 +798,12 @@ impl ResolvedTraitImpl {
         // resolving it any earlier asks for the impl that is being parsed.
         let knowns = match implied_bounds(context, self_type, trait_instance, &knowns, error_level)
         {
-            Ok(implied) => knowns.with(implied.without_unresolved_projections().into_knowns()),
+            // Like the header of the impl, these hold through an existing `impl`.
+            Ok(implied) => knowns.with(
+                implied
+                    .without_unresolved_projections()
+                    .into_looked_up_knowns(),
+            ),
             // The impl's own items are what matter here; a supertrait that cannot be worked
             // out just stays unknown, as it did before it was asked for at all.
             Err(error) => {

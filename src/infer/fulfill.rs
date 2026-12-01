@@ -3,9 +3,10 @@ use {
         Result,
         definitions::ParameterValue,
         infer::{
-            InferTable, Obligation, Predicate, Projected, Selection, SelectionContext, UnifyError,
-            select::DEPTH_LIMIT,
+            InferTable, Obligation, Predicate, Projected, Selection, SelectionContext,
+            TraitPredicate, UnifyError, select::DEPTH_LIMIT,
         },
+        type_::Type,
     },
     std::{collections::HashSet, mem},
 };
@@ -75,6 +76,10 @@ pub struct FulfillmentContext {
     /// again is not looked at again, which is also what ends a cycle of `impl`s that
     /// require each other.
     seen: HashSet<Predicate>,
+    /// The obligations for a closure to implement a trait that were found to hold. Which
+    /// of the `Fn` traits a closure implements is not known while the surrounding body is
+    /// checked, so these were taken to hold and are for the checker to verify.
+    closure_bounds: Vec<Obligation>,
 }
 
 impl FulfillmentContext {
@@ -101,6 +106,12 @@ impl FulfillmentContext {
         self.pending.iter().map(|pending| &pending.obligation)
     }
 
+    /// The obligations for a closure to implement a trait that were found to hold since
+    /// this was last asked.
+    pub fn take_closure_bounds(&mut self) -> Vec<Obligation> {
+        mem::take(&mut self.closure_bounds)
+    }
+
     /// Decide every obligation that can be decided with what the table knows, resolving
     /// inference variables wherever an obligation leaves a single possibility. Returns the
     /// obligations found not to hold. The ones that cannot be decided yet stay
@@ -125,6 +136,16 @@ impl FulfillmentContext {
                 match self.process_one(selection, &pending.obligation, &predicate)? {
                     Outcome::Done(nested) => {
                         progress = true;
+                        if let Predicate::Trait(TraitPredicate {
+                            self_type: Type::Closure(_),
+                            ..
+                        }) = &predicate
+                        {
+                            self.closure_bounds.push(Obligation {
+                                predicate,
+                                ..pending.obligation
+                            });
+                        }
                         self.register_all(nested);
                     }
                     Outcome::Ambiguous(variables) => {

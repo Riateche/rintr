@@ -1154,6 +1154,15 @@ impl Bounds {
         }
     }
 
+    /// These bounds as facts that hold for a reason that can be looked up, like the
+    /// header of an `impl`: none of them is [assumed](Knowns::assumes).
+    pub fn into_looked_up_knowns(self) -> Knowns {
+        Knowns {
+            assumed: Vec::new(),
+            bounds: self,
+        }
+    }
+
     pub fn to_knowns_with(&self, other: &Knowns) -> Knowns {
         self.clone().into_knowns().with(other.clone())
     }

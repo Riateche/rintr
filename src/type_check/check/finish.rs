@@ -1,13 +1,17 @@
 use {
     crate::{
-        Context, Error, ErrorId, Result,
-        definitions::{ParameterValue, Parameters, SubstitutionContext},
+        Context, Error, ErrorId, Result, ScopePath,
+        definitions::{ParamMapping, ParameterValue, Parameters, SubstitutionContext},
         error::WithErrSpan,
-        infer::{VarId, VarKind, VarOrigin},
-        type_::Type,
+        infer::{Predicate, VarId, VarKind, VarOrigin},
+        type_::{ClosureType, Type},
         type_check::{
             BlockOrExpression, FunctionBody, LocalId,
             check::{CoercionSite, Expectation, context::Checker},
+            closure::{
+                CaptureTypes, ClosureEnv, ClosureKind, ClosurePlan, closure_struct_type,
+                install_closures, plan_closure,
+            },
             const_::ConstBody,
             expression::{Expression, ExpressionKind},
             resolver::{FunctionOrConstBody, SynFnOrConst},
@@ -16,7 +20,7 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::{collections::HashSet, mem},
+    std::{cell::RefCell, collections::HashSet, mem},
 };
 
 /// A type in the checked tree that still mentions a variable nobody told the checker
@@ -79,8 +83,20 @@ impl Checker<'_> {
             return Err(self.combined_error());
         }
 
+        // The closures are made known before anything that mentions their types is
+        // written into the tree: a call that passes a closure verifies its bounds then.
+        let closure_types = self.closure_types();
+        let mapping = self.write_back_mapping(&closure_types)?;
+        let Some(plans) = self.plan_closures(&tree, &mapping)? else {
+            return Ok(Err(UNTRACKED_VARIABLE));
+        };
+        // Which of the `Fn` traits a closure implements could not be told before.
+        self.verify_closure_kinds(&plans)?;
+        if self.has_errors() {
+            return Err(self.combined_error());
+        }
+
         // From here on the tree mentions no variable of the table.
-        let mapping = self.table.resolution_mapping();
         let substitution = SubstitutionContext::new(
             self.definitions,
             &mapping,
@@ -104,6 +120,12 @@ impl Checker<'_> {
             return Ok(Err(UNTRACKED_VARIABLE));
         }
         self.resolve_casts(&mut tree)?;
+        install_closures(self.closure_env(), &mut tree, &plans, &|local| {
+            locals
+                .get(local)
+                .cloned()
+                .context(Self::ERROR_LEVEL, "unknown local")
+        })?;
 
         Ok(Ok(match (&self.input.syn_repr, tree) {
             (SynFnOrConst::Fn(syn_repr), BlockOrExpression::Block(block)) => {
@@ -150,6 +172,186 @@ impl Checker<'_> {
             let result = self.bind_place_operator(expression);
             self.report_unless_gave_up(result)
         })
+    }
+
+    fn closure_env(&self) -> ClosureEnv<'_> {
+        ClosureEnv {
+            definitions: self.definitions,
+            all_params: self.all_params,
+            knowns: &self.input.knowns,
+        }
+    }
+
+    /// The struct that the type of each closure of the body turns into.
+    fn closure_types(&self) -> ParamMapping {
+        let env = self.closure_env();
+        ParamMapping::from_type_pairs(self.closures.keys().map(|scope_path| {
+            (
+                ClosureType::new(scope_path.clone()).into(),
+                closure_struct_type(env, scope_path).into(),
+            )
+        }))
+    }
+
+    /// What rewrites a type of the checker into the type that is written into the tree:
+    /// every variable is replaced by what it was resolved to, and the type of a closure by
+    /// the struct the closure turns into.
+    fn write_back_mapping(&self, closure_types: &ParamMapping) -> Result<ParamMapping> {
+        let substitution = SubstitutionContext::new(
+            self.definitions,
+            closure_types,
+            &self.input.knowns,
+            Self::ERROR_LEVEL,
+        );
+        let mut mapping = self
+            .table
+            .resolution_mapping()
+            .substitute_params(substitution)?;
+        mapping.add_from(closure_types.clone());
+        Ok(mapping)
+    }
+
+    /// Work out what every closure in the body captures and which of the `Fn` traits it
+    /// implements. `mapping` is what tells the final types of the tree.
+    ///
+    /// Returns `None` if a type that this depends on mentions a variable the checker was
+    /// not told about.
+    fn plan_closures(
+        &self,
+        tree: &BlockOrExpression,
+        mapping: &ParamMapping,
+    ) -> Result<Option<IndexMap<ScopePath, ClosurePlan>>> {
+        let plans = RefCell::new(IndexMap::new());
+        let complete = self.plan_closures_in(tree.node(), mapping, &plans)?;
+        Ok(complete.then(|| plans.into_inner()))
+    }
+
+    fn plan_closures_in(
+        &self,
+        node: Node<'_>,
+        mapping: &ParamMapping,
+        plans: &RefCell<IndexMap<ScopePath, ClosurePlan>>,
+    ) -> Result<bool> {
+        let substitution = SubstitutionContext::new(
+            self.definitions,
+            mapping,
+            &self.input.knowns,
+            Self::ERROR_LEVEL,
+        );
+        let mut complete = true;
+        visit(node, &mut |node| {
+            let Node::Expression(expression) = node else {
+                return Ok(());
+            };
+            let ExpressionKind::Closure(closure) = &expression.kind else {
+                return Ok(());
+            };
+            if plans.borrow().contains_key(&closure.scope_path) {
+                return Ok(());
+            }
+            // The closures in a closure come first: what they capture, it captures. Among
+            // the others the order is the one they are written in, so that a closure that
+            // captures another finds it known.
+            complete &= self.plan_closures_in(Node::Expression(&closure.body), mapping, plans)?;
+            let signature = self
+                .closures
+                .get(&closure.scope_path)
+                .context(Self::ERROR_LEVEL, "closure that was not checked")?;
+            let argument_types = signature
+                .arguments
+                .iter()
+                .map(|type_| type_.substitute_params(substitution))
+                .collect::<Result<Vec<_>>>()
+                .or_err_span(&closure.spans.full)?;
+            let return_type = signature
+                .return_type
+                .substitute_params(substitution)
+                .or_err_span(&closure.spans.full)?;
+            let types = CaptureTypes {
+                resolve: &|type_| type_.substitute_params(substitution),
+                local_type: &|local| {
+                    self.locals
+                        .get(local)
+                        .context(Self::ERROR_LEVEL, "unknown local")?
+                        .substitute_params(substitution)
+                },
+                nested: &|scope_path| plans.borrow().get(scope_path).map(ClosurePlan::captures),
+            };
+            let plan = plan_closure(
+                self.closure_env(),
+                &types,
+                closure,
+                &argument_types,
+                &return_type,
+            )
+            .or_err_span(&closure.spans.full)?;
+            match plan {
+                Some(plan) => {
+                    plans.borrow_mut().insert(closure.scope_path.clone(), plan);
+                }
+                None => complete = false,
+            }
+            Ok(())
+        })?;
+        Ok(complete)
+    }
+
+    /// Report every closure that was used where one of the `Fn` traits is required and
+    /// that does not implement it.
+    fn verify_closure_kinds(&mut self, plans: &IndexMap<ScopePath, ClosurePlan>) -> Result<()> {
+        let mut reported = Vec::new();
+        for obligation in self.fulfillment.take_closure_bounds() {
+            let Predicate::Trait(predicate) = &obligation.predicate else {
+                continue;
+            };
+            let Type::Closure(closure) = &predicate.self_type else {
+                continue;
+            };
+            let Some(required) =
+                ClosureKind::from_trait_path(predicate.trait_.trait_().trait_path())
+            else {
+                continue;
+            };
+            let scope_path = closure.closure_scope_path();
+            let kind = plans
+                .get(scope_path)
+                .context(Self::ERROR_LEVEL, "closure without a plan")?
+                .kind();
+            if kind.implements(required) {
+                continue;
+            }
+            let key = (
+                scope_path.clone(),
+                required,
+                obligation.cause.span().byte_range(),
+            );
+            if reported.contains(&key) {
+                continue;
+            }
+            reported.push(key);
+            let closure_span = self
+                .closure_descriptor(scope_path)
+                .context(Self::ERROR_LEVEL, "missing registered closure")?
+                .spans
+                .arguments
+                .clone();
+            let (required, kind) = (required.trait_name(), kind.trait_name());
+            let mut error = Error::new(
+                ErrorId::TraitBoundNotSatisfied,
+                &closure_span,
+                format!(
+                    "expected a closure that implements the `{required}` trait, but this \
+                     closure only implements `{kind}`"
+                ),
+                format!("this closure implements `{kind}`, not `{required}`"),
+                Self::ERROR_LEVEL,
+            );
+            for bound_span in obligation.cause.bound_spans() {
+                error = error.with_detail(bound_span, "required by this bound");
+            }
+            self.report(error);
+        }
+        Ok(())
     }
 
     /// Let the casts say what nothing else did. Converting a value to a type that is not

@@ -9,6 +9,7 @@ use {
         break_::BreakExpression,
         call::CallExpression,
         cast::CastExpression,
+        check_closure::is_closure_expression,
         condition::{Condition, Subcondition},
         deref::MAX_AUTODEREF_STEPS,
         field_access::{FieldAccessExpression, FieldLookup, field_of},
@@ -139,7 +140,17 @@ impl Checker<'_> {
             ExpressionKind::Break(e) => self.check_break(e, &span),
             ExpressionKind::Call(e) => self.check_call(e, expected, &span),
             ExpressionKind::Cast(e) => self.check_cast(e),
-            ExpressionKind::Continue(_) => Ok(Type::Never),
+            ExpressionKind::Continue(e) => {
+                let label = e.label.clone().map(Label::from);
+                if !self.has_jump_target(label.as_ref(), true) {
+                    self.reject_jump_out_of_closure(
+                        "continue",
+                        ErrorId::ContinueOutsideLoop,
+                        &span,
+                    );
+                }
+                Ok(Type::Never)
+            }
             ExpressionKind::FieldAccess(e) => self.check_field_access(e, &span),
             ExpressionKind::Group(e) => self.check_expr(&mut e.inner, expected),
             ExpressionKind::Parenthesized(e) => self.check_expr(&mut e.inner, expected),
@@ -192,7 +203,7 @@ impl Checker<'_> {
                 bail!(Self::ERROR_LEVEL, "expression is checked before this point")
             }
             ExpressionKind::ForLoop(e) => self.check_for(e),
-            ExpressionKind::Closure(_) => self.not_migrated("closures"),
+            ExpressionKind::Closure(e) => self.check_closure(e, expected),
             ExpressionKind::Unsize(_) => self.not_migrated("unsizing"),
         }
     }
@@ -312,7 +323,12 @@ impl Checker<'_> {
                 }
                 self.check_call_with(e, 1, expected, span)
             }
-            Type::Closure(_) => self.not_migrated("calls of closures"),
+            Type::Closure(closure) => {
+                // The call is bound to the `Fn` trait the closure turns out to implement
+                // once the whole body has been checked.
+                let callee = self.closure_callee(closure)?;
+                self.check_call_arguments(e, &callee, 0, expected, span)
+            }
             Type::Struct(_) | Type::Ref(_) | Type::Dyn(_) | Type::AssociatedType(_) => {
                 self.not_migrated("calls through the `Fn` traits")
             }
@@ -392,43 +408,69 @@ impl Checker<'_> {
             self.table.rollback_to(snapshot);
             hints
         });
-        for (index, (argument, input)) in e.arguments.iter_mut().zip(inputs).enumerate() {
-            if index < prechecked {
-                self.coerce_checked_argument(argument, input)?;
-                continue;
-            }
-            let Some(hint) = hints.as_ref().map(|hints| &hints[index]) else {
-                let found = self.check_expr(argument, &Expectation::has_type(input))?;
-                let result = self.coerce(argument, &found, input, CoercionSite::Argument);
-                self.report_unless_gave_up(result)?;
-                continue;
-            };
-            // The argument is coerced to what is expected of it rather than to the declared
-            // type of the parameter, which may be less specific: `Some(b)` with a `b` that is
-            // a `&mut [u8]` is an `Option<&[u8]>` where one is expected. If that coercion
-            // does not apply, the hint was wrong and is dropped.
-            let found = self.check_expr(argument, &Expectation::has_type(hint))?;
-            let snapshot = self.table.snapshot();
-            let mut coerced = argument.clone();
-            let hinted = self
-                .coerce(&mut coerced, &found, hint, CoercionSite::Argument)
-                .and_then(|()| self.unify(input, hint, &argument.span));
-            if self.gave_up_on().is_some() {
-                return hinted.map(|()| Type::UNIT);
-            }
-            match hinted {
-                Ok(()) => {
-                    self.table.commit(snapshot);
-                    *argument = coerced;
+        // The closures among the arguments are checked after the other arguments: what
+        // those say about the generic parameters of the function is what tells the types
+        // of the parameters of a closure.
+        for closures in [false, true] {
+            for (index, (argument, input)) in e.arguments.iter_mut().zip(inputs).enumerate() {
+                if is_closure_expression(argument) != closures {
+                    continue;
                 }
-                Err(_) => {
-                    self.table.rollback_to(snapshot);
-                    let result = self.coerce(argument, &found, input, CoercionSite::Argument);
-                    self.report_unless_gave_up(result)?;
+                if index < prechecked {
+                    self.coerce_checked_argument(argument, input)?;
+                    continue;
                 }
+                let hint = hints.as_ref().map(|hints| &hints[index]);
+                self.check_call_argument(argument, input, hint)?;
             }
         }
         Ok(output.clone())
+    }
+
+    /// Check one argument of a call against `input`, the declared type of its parameter.
+    /// `hint` is what the type expected of the call says the parameter is.
+    fn check_call_argument(
+        &mut self,
+        argument: &mut Expression,
+        input: &Type,
+        hint: Option<&Type>,
+    ) -> Result<()> {
+        // What the arguments before this one said about the type of the parameter may
+        // only follow from a bound: in `a.eq(b)` it is the `impl` of `PartialEq` for the
+        // type of `a` that says what `b` is.
+        if self.table.resolve(input).has_unknowns() {
+            self.process_obligations()?;
+        }
+        let Some(hint) = hint else {
+            let found = self.check_expr(argument, &Expectation::has_type(input))?;
+            let result = self.coerce(argument, &found, input, CoercionSite::Argument);
+            return self.report_unless_gave_up(result);
+        };
+        // The argument is coerced to what is expected of it rather than to the declared
+        // type of the parameter, which may be less specific: `Some(b)` with a `b` that is
+        // a `&mut [u8]` is an `Option<&[u8]>` where one is expected. If that coercion
+        // does not apply, the hint was wrong and is dropped.
+        let found = self.check_expr(argument, &Expectation::has_type(hint))?;
+        let snapshot = self.table.snapshot();
+        let mut coerced = argument.clone();
+        let hinted = self
+            .coerce(&mut coerced, &found, hint, CoercionSite::Argument)
+            .and_then(|()| self.unify(input, hint, &argument.span));
+        if self.gave_up_on().is_some() {
+            return hinted;
+        }
+        match hinted {
+            Ok(()) => {
+                self.table.commit(snapshot);
+                *argument = coerced;
+            }
+            Err(_) => {
+                self.table.rollback_to(snapshot);
+                let result = self.coerce(argument, &found, input, CoercionSite::Argument);
+                self.report_unless_gave_up(result)?;
+            }
+        }
+        Ok(())
     }
 
     /// A `for` loop calls `IntoIterator::into_iter` on what it iterates over and then
@@ -782,6 +824,9 @@ impl Checker<'_> {
     fn check_break(&mut self, e: &mut BreakExpression, span: &Span) -> Result<Type> {
         let label = e.label.clone().map(Label::from);
         let Some(index) = self.break_target_index(label.as_ref()) else {
+            if !self.has_jump_target(label.as_ref(), false) {
+                self.reject_jump_out_of_closure("break", ErrorId::BreakOutsideLoop, span);
+            }
             if let Some(value) = &mut e.value {
                 self.check_expr(value, &Expectation::None)?;
             }

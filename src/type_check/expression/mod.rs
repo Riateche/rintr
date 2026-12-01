@@ -6,6 +6,7 @@ mod break_;
 mod call;
 mod cast;
 mod check;
+mod check_closure;
 mod check_dispatch;
 mod closure;
 mod condition;
