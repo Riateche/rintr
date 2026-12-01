@@ -1,14 +1,9 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector},
+        error::Result,
         scoped,
-        type_::Type,
-        type_check::{
-            context::AnalysisContext,
-            expression::Expression,
-            pattern::{BindingMode, Pattern},
-        },
+        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
 };
@@ -52,42 +47,6 @@ impl Condition {
             });
         }
         Ok(Self { items })
-    }
-
-    /// Resolve every item, in the same scope the condition was built in.
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, results: &mut ResultCollector) {
-        for item in &mut self.items {
-            match item {
-                Subcondition::Bool(expression) => results.add(expression.resolve(context)),
-                Subcondition::Let { scrutinee, pattern } => {
-                    results.add(scrutinee.resolve(context));
-                    results.add(pattern.resolve(context, Some(BindingMode::Move)));
-                    // The pattern matches the value, so it has the value's type. Unlike a
-                    // `let` statement, this is not a coercion site: a `let` coerces to its
-                    // type ascription, and a `let` in a condition cannot have one.
-                    results.add(context.equalize_types(
-                        &pattern.type_,
-                        &pattern.syn_repr.span(),
-                        &scrutinee.type_,
-                        Some(&scrutinee.span),
-                    ));
-                }
-            }
-        }
-    }
-
-    /// Require `Subcondition::Bool` expressions to have `bool` type.
-    pub fn equalize_bools(&self, context: &mut AnalysisContext<'_>, results: &mut ResultCollector) {
-        for item in &self.items {
-            if let Subcondition::Bool(expression) = item {
-                results.add(context.equalize_types(
-                    &expression.type_,
-                    &expression.span,
-                    &Type::BOOL,
-                    None,
-                ));
-            }
-        }
     }
 
     /// The condition as a plain expression, if it has no `let` in it.

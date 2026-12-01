@@ -8,12 +8,7 @@
 //! time until a reference is taken of it, and that is where the length is written.
 
 use {
-    crate::{
-        definitions::SubstitutionContext,
-        error::Result,
-        type_::Type,
-        type_check::{context::AnalysisContext, expression::Expression},
-    },
+    crate::{definitions::SubstitutionContext, error::Result, type_check::expression::Expression},
     serde::{Deserialize, Serialize},
 };
 
@@ -23,17 +18,6 @@ pub struct UnsizeExpression {
 }
 
 impl UnsizeExpression {
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.base.resolve(context)?;
-        // Only an array unsizes. Anything else is either not settled yet, in which case a
-        // later iteration will get here again, or a node this one should never have wrapped.
-        if let Type::Array(array) = &self.base.type_ {
-            let target = Type::new_slice(array.item().clone());
-            context.equalize_types(self_type, &self.base.span, &target, Some(&self.base.span))?;
-        }
-        Ok(())
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             base: Box::new(self.base.substitute_params(context)?),

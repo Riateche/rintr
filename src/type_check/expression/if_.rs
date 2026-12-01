@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         definitions::SubstitutionContext,
-        error::{ErrorLevel, Result, ResultCollector},
+        error::{ErrorLevel, Result},
         scope_path::ScopePath,
         scoped,
         type_::Type,
@@ -54,47 +54,6 @@ impl IfExpression {
             if_then_scope: if_then_scope.clone(),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        let mut new_context = context.enter_scope(&self.if_then_scope);
-        self.condition.resolve(&mut new_context, &mut results);
-        results.add(self.then.resolve(&mut new_context, None));
-        drop(new_context);
-        if let Some(else_) = &mut self.else_ {
-            results.add(else_.resolve(context));
-        }
-        if context.strength >= 1 {
-            self.condition.equalize_bools(context, &mut results);
-        }
-        let (then_last_expr_type, then_last_expr_span) = self.then.returned_expr_type();
-
-        if let Some(else_) = &self.else_ {
-            results.add(context.equalize_types(
-                &then_last_expr_type,
-                &then_last_expr_span,
-                self_type,
-                Some(&self.span),
-            ));
-            results.add(context.equalize_types(
-                &then_last_expr_type,
-                &then_last_expr_span,
-                &else_.type_,
-                Some(&else_.span),
-            ));
-        } else {
-            results.add(context.equalize_types(
-                &then_last_expr_type,
-                &then_last_expr_span,
-                &Type::UNIT,
-                None,
-            ));
-            // Without an else branch the expression itself is a unit value, whatever
-            // the branch does.
-            results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
-        }
-        results.into()
     }
 
     pub fn type_of_branches(&self) -> Type {

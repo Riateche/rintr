@@ -350,10 +350,6 @@ impl FieldDefinition {
         self.index
     }
 
-    pub fn span(&self) -> &Span {
-        &self.span
-    }
-
     pub fn valid_range(&self) -> Option<WrappingRange> {
         self.valid_range
     }

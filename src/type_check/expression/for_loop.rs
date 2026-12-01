@@ -3,15 +3,15 @@ use {
         Context, Result, bail,
         definitions::{SubstitutionContext, TraitPath},
         ensure,
-        error::{ErrorLevel, ResultCollector},
+        error::ErrorLevel,
         scope_path::ScopePath,
         scoped,
-        type_::{FnType, RefType, Type},
+        type_::Type,
         type_check::{
             block::Block,
-            context::{AnalysisContext, BreakTarget},
+            context::AnalysisContext,
             expression::{Expression, call::CallExpression},
-            pattern::{BindingMode, Pattern},
+            pattern::Pattern,
         },
         well_known::WELL_KNOWN,
     },
@@ -81,73 +81,6 @@ impl ForLoopExpression {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        results.add(self.iterable.resolve(context));
-        // Everything downstream reads the type `into_iter` returns, so once it cannot be
-        // bound they have nothing left to say that it has not said already.
-        let into_iter = self.into_iter.resolve(context);
-        if into_iter.is_ok() {
-            results.add(self.next.resolve(context));
-            results.add(self.equalize_iter_types(context));
-        }
-        results.add(into_iter);
-        // A `for` loop always produces `()`, so a `break` leaving it has no value to check
-        // against it.
-        let mut new_context = context.enter_break_target(
-            &self.scope,
-            BreakTarget::unit_loop(self.label.clone().map(Into::into)),
-        );
-        results.add(
-            self.pattern
-                .resolve(&mut new_context, Some(BindingMode::Move)),
-        );
-        results.add(self.body.resolve(&mut new_context, None));
-        drop(new_context);
-        let (last_expr_type, last_expr_span) = self.body.returned_expr_type();
-        results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
-        results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
-        results.into()
-    }
-
-    /// Feed each step of the protocol into the next.
-    ///
-    /// `into_iter` takes the iterable and hands back the iterator, `next` borrows that and
-    /// hands back the item. Equalizing the two signatures along that chain is what picks
-    /// both impls and what gives the pattern its type -- there is nothing else to infer
-    /// from, since the source names only the iterable.
-    fn equalize_iter_types(&self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        let error_level = context.error_level;
-        let into_iter = signature(&self.into_iter)?;
-        let next = signature(&self.next)?;
-        let [iterable_argument] = into_iter.arguments() else {
-            bail!(error_level, "`IntoIterator::into_iter` takes one argument");
-        };
-        let [receiver] = next.arguments() else {
-            bail!(error_level, "`Iterator::next` takes one argument");
-        };
-        let mut results = ResultCollector::new(error_level, &self.span);
-        results.add(context.equalize_types(
-            iterable_argument,
-            &self.iterable.span,
-            &self.iterable.type_,
-            Some(&self.iterable.span),
-        ));
-        results.add(context.equalize_types(
-            receiver,
-            &self.iterable.span,
-            &RefType::new(into_iter.return_type().clone(), true).into(),
-            None,
-        ));
-        results.add(context.equalize_types(
-            &self.pattern.type_,
-            &self.pattern.syn_repr.span(),
-            item_type(next.return_type(), error_level)?,
-            Some(&self.iterable.span),
-        ));
-        results.into()
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             iterable: Box::new(self.iterable.substitute_params(context)?),
@@ -160,14 +93,6 @@ impl ForLoopExpression {
             span: self.span.clone(),
         })
     }
-}
-
-/// The signature of one of the bound callables.
-fn signature(callable: &Expression) -> Result<&FnType> {
-    callable.type_.as_fn().context(
-        ErrorLevel::Detailed,
-        "`for` loop callable is not a function",
-    )
 }
 
 /// The trait method a `for` loop dispatches to, as a callable whose impl is left to

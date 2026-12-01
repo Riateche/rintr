@@ -1,31 +1,21 @@
-//! Dereferencing through `Deref` and `DerefMut` implementations.
-//!
-//! One `*` in the source becomes two nodes here: the call to `deref`, and a real
-//! reference dereference of the `&Target` it returned. That second one is the only
-//! kind anything downstream ever sees -- lowering turns it into a
-//! [`Projection::Deref`](crate::execution::Projection), and execution follows an
-//! address, exactly as it does for a `&T` the user wrote themselves.
+//! The nodes of the adjustments the checker makes to an expression: dereferences that
+//! are not written in the source, reborrows, and coercions of references and pointers.
 
 use {
     crate::{
-        definitions::{MethodDefinition, TraitInstance},
-        error::{Context, ErrorLevel, Result},
-        packages::TraitRequest,
-        type_::{PointerType, RefType, Type, UnresolvedAssociatedType},
+        error::{ErrorLevel, Result},
+        type_::{PointerType, RefType, Type},
         type_check::{
             context::AnalysisContext,
             expression::{
                 Expression, ExpressionKind,
-                call::CallExpression,
                 cast::{CastAction, CastExpression, unsize_to_dyn},
                 unary::UnaryExpression,
                 unsize::UnsizeExpression,
             },
         },
-        well_known::WELL_KNOWN,
     },
     proc_macro2::Span,
-    syn::Ident,
 };
 
 /// How far a value may be dereferenced while looking for something on it.
@@ -33,273 +23,43 @@ use {
 /// It guards against a cyclic `impl Deref for A { type Target = A; }`.
 pub const MAX_AUTODEREF_STEPS: usize = 16;
 
-/// How one `*` step (or unsize) is performed.
-#[derive(Debug, Clone, PartialEq)]
-pub enum DerefKind {
-    /// `&T`, `&mut T` or `*const T`: the machine dereference, no trait involved.
-    Builtin,
-    /// `Box<T>`: also built in, follows the pointer it holds.
-    Box,
-    /// A `Deref`/`DerefMut` impl, or a `T: Deref` bound in a generic body.
-    Trait {
-        method: MethodDefinition,
-        mutable: bool,
-    },
-    /// `[T; N]` seen as `[T]`. Rust calls this an unsizing coercion and has no `Deref` for
-    /// it, but it sits in the same position every search through a type does, so it is
-    /// carried here rather than in a walker of its own.
-    Unsize,
-}
-
-/// Why a dereference or unsize is being looked up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DerefPurpose {
-    /// A `*` the user wrote. Only real dereferences count.
-    /// Unsize coercion is not allowed, so `*arr` stays an error.
-    Explicit,
-    /// Method probing, coercion, field and index lookup.
-    /// Both dereference and unsize coercions are allowed.
-    Auto,
-}
-
-/// One dereference step: how to take it, and what it yields.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DerefStep {
-    pub kind: DerefKind,
-    /// Type of `*expr` after this step.
-    pub target: Type,
-}
-
-/// The answer to "how is this type dereferenced?".
-///
-/// Only [`Self::Step`] is actionable; the rest are reasons there is nothing to do, kept
-/// apart because callers react to them differently. A missing impl is an error where the
-/// user wrote `*`, but merely the end of the chain when method resolution is walking it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum TypeDerefInfo {
-    /// The type still has inference variables; ask again on a later iteration.
-    Unknown,
-    /// No `Deref` impl. Whether that is an error is the caller's decision.
-    NoDeref,
-    /// `Deref` is implemented but `DerefMut` is not, and a mutable step was asked for.
-    NoDerefMut,
-    Step(DerefStep),
-}
-
-/// `Deref` or `DerefMut` with no arguments -- neither takes any besides `Self`.
-fn deref_trait(context: &AnalysisContext<'_>, mutable: bool) -> Result<TraitInstance> {
-    let path = if mutable {
-        &WELL_KNOWN.traits.deref_mut
-    } else {
-        &WELL_KNOWN.traits.deref
-    };
-    Ok(TraitInstance::new(
-        context.definitions.item_graph.trait_item(path)?.clone(),
-        Vec::new(),
-    ))
-}
-
-fn method_ident(mutable: bool, span: &Span) -> Ident {
-    Ident::new(if mutable { "deref_mut" } else { "deref" }, span.clone())
-}
-
-/// One dereference step for `type_`. `mutable` selects `DerefMut` over `Deref`.
-pub fn deref_lookup(
-    context: &mut AnalysisContext<'_>,
-    type_: &Type,
-    mutable: bool,
-    purpose: DerefPurpose,
-    span: &Span,
-) -> Result<TypeDerefInfo> {
-    // Built-in references never consult an impl. `core` does contain
-    // `impl<T: ?Sized> Deref for &T`, but its body (`fn deref(&self) -> &T { self }`) is
-    // only well-typed under deref coercion, so dispatching there would not terminate.
-    // Mutability is not checked here because nothing in the interpreter checks it yet:
-    // `*r = v` through a `&T` is already accepted.
-    let builtin_target = match type_ {
-        Type::Ref(type_) => Some(type_.target().clone()),
-        Type::Pointer(type_) => Some(type_.target().clone()),
-        _ => None,
-    };
-    if let Some(target) = builtin_target {
-        return Ok(TypeDerefInfo::Step(DerefStep {
-            kind: DerefKind::Builtin,
-            target,
-        }));
-    }
-    if let Some(target) = type_.box_target() {
-        return Ok(TypeDerefInfo::Step(DerefStep {
-            kind: DerefKind::Box,
-            target: target.clone(),
-        }));
-    }
-
-    if purpose == DerefPurpose::Auto
-        && let Type::Array(array) = type_
-    {
-        return Ok(TypeDerefInfo::Step(DerefStep {
-            kind: DerefKind::Unsize,
-            target: Type::new_slice(array.item().clone()),
-        }));
-    }
-
-    // Binding the call to whatever impl happens to match a half-inferred type would
-    // commit to it; wait for the type instead.
-    if type_.has_inference_variables() {
-        return Ok(TypeDerefInfo::Unknown);
-    }
-
-    let error_level = context.error_level;
-    let deref = deref_trait(context, false)?;
-    let wanted = if mutable {
-        deref_trait(context, true)?
-    } else {
-        deref.clone()
-    };
-
-    // A `T: Deref` bound proves the impl exists without there being one to look at: the
-    // method comes from the trait declaration, and `Target` stays associated until the
-    // body is instantiated.
-    let bounds = context.knowns.trait_impls(type_);
-    if bounds.contains(&deref) {
-        if !bounds.contains(&wanted) {
-            return Ok(TypeDerefInfo::NoDerefMut);
-        }
-        let method = wanted
-            .definition(context.definitions, context.knowns, error_level)?
-            .item(&method_ident(mutable, span))?
-            .as_method()
-            .context(error_level, "trait item is not a method")?
-            .clone();
-        return Ok(TypeDerefInfo::Step(DerefStep {
-            kind: DerefKind::Trait { method, mutable },
-            target: UnresolvedAssociatedType::new(
-                type_.clone(),
-                deref,
-                Ident::new("Target", span.clone()),
-            )
-            .into(),
-        }));
-    }
-
-    // Not being derefable is an ordinary outcome here, not a failure worth a message.
-    let Ok(deref_impl) = context.definitions.trait_impl(
-        type_,
-        TraitRequest::Instance(&deref),
-        context.knowns,
-        ErrorLevel::Minimal,
-    ) else {
-        return Ok(TypeDerefInfo::NoDeref);
-    };
-    // `Target` is declared on `Deref`, so it is read from the `Deref` impl even when the
-    // step itself goes through `DerefMut`.
-    let target = deref_impl
-        .item(&Ident::new("Target", span.clone()))?
-        .as_type()
-        .context(error_level, "`Deref::Target` is not an associated type")?
-        .type_()
-        .context(error_level, "missing `Target` type in `Deref` impl")?
-        .clone();
-
-    let wanted_impl = if mutable {
-        let Ok(impl_) = context.definitions.trait_impl(
-            type_,
-            TraitRequest::Instance(&wanted),
-            context.knowns,
-            ErrorLevel::Minimal,
-        ) else {
-            return Ok(TypeDerefInfo::NoDerefMut);
-        };
-        impl_
-    } else {
-        deref_impl
-    };
-    // Missing method here is an internal error because we validate the impl before
-    // adding it to `package.trait_impls`.
-    let method = wanted_impl.method(&method_ident(mutable, span))?.clone();
-
-    Ok(TypeDerefInfo::Step(DerefStep {
-        kind: DerefKind::Trait { method, mutable },
-        target,
-    }))
-}
-
-/// Construct an expression representing a dereferencing step.
-///
-/// For a built-in reference it returns `*base`. For a trait step it is
-/// `*Deref::deref(&base)`: the call, and then a dereference of what
-/// it returned.
-pub fn deref_step_to_expression(
-    context: &mut AnalysisContext<'_>,
+/// `*base`, a place of the type `target`, for a dereference that is not written in the
+/// source. One that goes through `Deref` rather than through a reference is bound to
+/// the trait's method when the body has been checked.
+pub fn deref_place(
     base: Expression,
-    step: &DerefStep,
+    target: Type,
     is_mutable_place: bool,
     span: &Span,
-) -> Result<Expression> {
-    // An array seen as a slice is the same place, so there is no `*` to append -- the node
-    // only changes what the place is called.
-    if let DerefKind::Unsize = step.kind {
-        let mut base = base;
-        if is_mutable_place {
-            base.mark_mutable_place();
-        }
-        return Ok(Expression {
-            type_: step.target.clone(),
-            span: base.span.clone(),
-            kind: ExpressionKind::Unsize(UnsizeExpression {
-                base: Box::new(base),
-            }),
-        });
-    }
-    let base = match &step.kind {
-        DerefKind::Builtin | DerefKind::Box => base,
-        DerefKind::Unsize => unreachable!("handled above"),
-        DerefKind::Trait { method, mutable } => {
-            let call = CallExpression::from_method(
-                method,
-                vec![Expression::new_reference(base, *mutable)],
-                span,
-                span,
-                span,
-                false,
-                None,
-                context,
-            )?;
-            Expression {
-                // Taken from the step rather than from the method's return type: under a
-                // `T: Deref` bound the declaration returns `&Self::Target`, and `Self` is
-                // not this type until the body is instantiated.
-                type_: RefType::new(step.target.clone(), *mutable).into(),
-                span: span.clone(),
-                kind: call.into(),
-            }
-        }
-    };
-    Ok(Expression {
-        type_: step.target.clone(),
+) -> Expression {
+    Expression {
+        type_: target,
         span: base.span.clone(),
         kind: ExpressionKind::Unary(UnaryExpression {
             base: Box::new(base),
             is_mutable_place,
-            // A compiler-inserted deref: the `*` is not in the source, so it takes the span
-            // of the expression it was inserted around.
+            // The `*` takes the span of the expression it was inserted around.
             op: syn::UnOp::Deref(syn::Token![*](span.clone())),
             span: span.clone(),
         }),
-    })
+    }
 }
 
-pub fn deref_steps_to_expression(
-    context: &mut AnalysisContext<'_>,
-    mut base: Expression,
-    steps: &[DerefStep],
-    is_mutable_place: bool,
-    span: &Span,
-) -> Result<Expression> {
-    for step in steps {
-        base = deref_step_to_expression(context, base.clone(), step, is_mutable_place, span)?;
+/// The array `base` seen as the slice `target`. Rust calls this an unsizing coercion and
+/// has no `Deref` for it, but it sits in the same position every search through a type
+/// does. It is the same place, so there is no `*`: the node only changes what the place
+/// is called.
+pub fn unsize_place(mut base: Expression, target: Type, is_mutable_place: bool) -> Expression {
+    if is_mutable_place {
+        base.mark_mutable_place();
     }
-    Ok(base)
+    Expression {
+        type_: target,
+        span: base.span.clone(),
+        kind: ExpressionKind::Unsize(UnsizeExpression {
+            base: Box::new(base),
+        }),
+    }
 }
 
 /// `x` -> `&mut *x`: the reborrow Rust inserts where a `&mut T` is passed on as a `&mut T`.
@@ -521,9 +281,9 @@ pub fn reference_to_pointer(base: &Expression, pointer: Type) -> Expression {
 
 /// Coerce `&S` to `&dyn Tr`, and the `&mut`, `*const` and `*mut` variants.
 ///
-/// Rust calls this an unsizing coercion, like `&[T; N]` to `&[T]` -- but that one is carried
-/// as a [`DerefKind::Unsize`] step, because every search that looks *through* a type wants it
-/// where a `Deref` step would be. Nothing looks through a trait object, so this one is only
+/// Rust calls this an unsizing coercion, like `&[T; N]` to `&[T]` -- but that one is a
+/// step of its own ([`unsize_place`]), because every search that looks *through* a type
+/// wants it where a `Deref` step would be. Nothing looks through a trait object, so this one is only
 /// ever applied at a coercion site, and it is a cast rather than a place: the vtable pointer
 /// has to be written somewhere.
 pub fn coerce_unsize_to_dyn(
@@ -531,9 +291,7 @@ pub fn coerce_unsize_to_dyn(
     base: &Expression,
     expected: &Type,
 ) -> Result<Option<Expression>> {
-    // Both sides have to be settled. Rewriting against a type still being inferred would
-    // commit to a cast a later iteration could contradict, and there would be no way back:
-    // the operand has already been replaced.
+    // Both sides have to be settled: whether the trait is implemented is decided here.
     if base.type_ == *expected
         || base.type_.has_inference_variables()
         || expected.has_inference_variables()
@@ -607,190 +365,4 @@ pub fn coerce_unsize_to_dyn(
             span: base.span.clone(),
         }),
     }))
-}
-
-/// Coerce `provided` from `&A` to `&B`, where `A` dereferences to `B`, or from `&mut A`
-/// to `&B`.
-///
-/// Returns the rewritten expression, or `None` when coercion to expected type is not possible.
-///
-/// For example, if trait-based deref is inferred, `coerce_deref` returns
-/// `Deref::deref(provided)` (or `DerefMut` if target reference is mutable).
-/// If coercion from `&&T` to `&T` is needed, it returns `*provided`.
-/// It can also apply multiple coercions in sequence.
-///
-/// A `&mut` reaching a `&` is first reborrowed as shared, `&*provided`, and any deref steps
-/// start from there: `&mut T` -> `&T` is that reborrow alone, and `&mut Vec<T>` -> `&[T]`
-/// hands `Deref::deref` the shared reference it takes.
-pub fn coerce_deref(
-    context: &mut AnalysisContext<'_>,
-    provided: &Expression,
-    expected: &Type,
-) -> Result<Option<Expression>> {
-    if provided.type_ == *expected {
-        return Ok(None);
-    }
-    let (Type::Ref(provided_ref), Type::Ref(expected_ref)) = (&provided.type_, expected) else {
-        return Ok(None);
-    };
-    // A shared reference never yields a mutable one.
-    if expected_ref.is_mutable() && !provided_ref.is_mutable() {
-        return Ok(None);
-    }
-    let weakens = provided_ref.is_mutable() && !expected_ref.is_mutable();
-    // Both sides have to be settled. Coercing against a type still being inferred would
-    // commit to a rewrite that a later iteration could contradict, and there would be no
-    // way back: the argument has already been replaced.
-    //
-    // The shared reborrow is the exception: whatever the pointees turn out to be, a `&mut`
-    // reaching a `&` goes through it first, so it can never be contradicted. It is still
-    // held back while the site waits for the types to settle -- the caller equalizes right
-    // after a coercion, which would pin the pointees together before a deref could be
-    // found -- unless the pointee is a literal still choosing its type, which never derefs:
-    // waiting would only let it fall back to `i32` first, and `f(&mut 1)` for
-    // `fn f(_: &u32)` needs the `u32`. `f(r)` for `fn f<T>(_: &T)` needs the reborrow too.
-    // Any deref still to come is found from the `&` it leaves, on a later round.
-    if provided.type_.has_inference_variables() || expected.has_inference_variables() {
-        let literal_pointee = matches!(
-            provided_ref.target(),
-            Type::Numeric(numeric) if numeric.is_unknown()
-        );
-        if weakens && (literal_pointee || !context.may_still_coerce(expected, &provided.type_)) {
-            return Ok(Some(shared_reborrow(provided, provided_ref)));
-        }
-        return Ok(None);
-    }
-    let mutable = expected_ref.is_mutable();
-
-    let span = provided.span.clone();
-    let mut steps = Vec::new();
-    let mut current_type = provided_ref.target().clone();
-    while current_type != *expected_ref.target() {
-        if steps.len() >= MAX_AUTODEREF_STEPS {
-            return Ok(None);
-        }
-        let TypeDerefInfo::Step(step) =
-            deref_lookup(context, &current_type, mutable, DerefPurpose::Auto, &span)?
-        else {
-            return Ok(None);
-        };
-        current_type = step.target.clone();
-        steps.push(step);
-    }
-    if steps.is_empty() {
-        // The pointees already agree, so the two types differ only in mutability.
-        return Ok(weakens.then(|| shared_reborrow(provided, provided_ref)));
-    }
-
-    let mut expression = if weakens {
-        shared_reborrow(provided, provided_ref)
-    } else {
-        provided.clone()
-    };
-    for step in &steps {
-        // Every step keeps the value behind a reference, so the type gained is `&Target`
-        // rather than the `Target` a `*` would produce.
-        let type_ = RefType::new(step.target.clone(), mutable).into();
-        // Every node this inserts is attributed to the expression being coerced: none of
-        // it is written in the source.
-        let span = expression.span.clone();
-        expression = match &step.kind {
-            // `&&T` -> `&T`: plain dereference.
-            DerefKind::Builtin => {
-                let Type::Ref(outer) = &expression.type_ else {
-                    return Ok(None);
-                };
-                // The reference found behind the outer one, as it is: `&mut T` for
-                // `&&mut T`, which a shared result reads through a reborrow.
-                let inner = outer.target().clone();
-                let deref = Expression {
-                    type_: inner.clone(),
-                    span: span.clone(),
-                    kind: ExpressionKind::Unary(UnaryExpression {
-                        base: Box::new(expression),
-                        is_mutable_place: mutable,
-                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
-                        span: span.clone(),
-                    }),
-                };
-                match &inner {
-                    Type::Ref(inner_ref) if inner_ref.is_mutable() && !mutable => {
-                        shared_reborrow(&deref, inner_ref)
-                    }
-                    _ => Expression { type_, ..deref },
-                }
-            }
-            // `&Box<T>` -> `&T`: `&**expression`, through the reference and then the box.
-            DerefKind::Box => {
-                let Type::Ref(outer) = &expression.type_ else {
-                    return Ok(None);
-                };
-                let box_ = Expression {
-                    type_: outer.target().clone(),
-                    span: span.clone(),
-                    kind: ExpressionKind::Unary(UnaryExpression {
-                        base: Box::new(expression),
-                        is_mutable_place: mutable,
-                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
-                        span: span.clone(),
-                    }),
-                };
-                let target = Expression {
-                    type_: step.target.clone(),
-                    span: span.clone(),
-                    kind: ExpressionKind::Unary(UnaryExpression {
-                        base: Box::new(box_),
-                        is_mutable_place: mutable,
-                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
-                        span: span.clone(),
-                    }),
-                };
-                Expression::new_reference(target, mutable)
-            }
-            DerefKind::Trait { method, .. } => {
-                let call = CallExpression::from_method(
-                    method,
-                    vec![expression],
-                    &span,
-                    &span,
-                    &span,
-                    false,
-                    None,
-                    context,
-                )?;
-                Expression {
-                    type_,
-                    span: span.clone(),
-                    kind: call.into(),
-                }
-            }
-            // `&[T; N]` -> `&[T]`. The deref reaches the array place, the unsize renames it
-            // to a slice, and the `&` is what writes the length into the new reference.
-            DerefKind::Unsize => {
-                let Type::Ref(reference) = &expression.type_ else {
-                    return Ok(None);
-                };
-                let array_type = reference.target().clone();
-                let deref = Expression {
-                    type_: array_type,
-                    span: span.clone(),
-                    kind: ExpressionKind::Unary(UnaryExpression {
-                        base: Box::new(expression),
-                        is_mutable_place: mutable,
-                        op: syn::UnOp::Deref(syn::Token![*](span.clone())),
-                        span: span.clone(),
-                    }),
-                };
-                let unsized_ = Expression {
-                    type_: step.target.clone(),
-                    span: span.clone(),
-                    kind: ExpressionKind::Unsize(UnsizeExpression {
-                        base: Box::new(deref),
-                    }),
-                };
-                Expression::new_reference(unsized_, mutable)
-            }
-        };
-    }
-    Ok(Some(expression))
 }

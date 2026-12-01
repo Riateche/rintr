@@ -9,8 +9,9 @@ use {
         type_::Type,
         type_check::{
             LocalId,
+            check::check_function_or_const,
             expression::{Expression, ExpressionKind},
-            resolver::{FunctionOrConstBody, ScopedBody, resolve_function_or_const},
+            resolver::{FunctionOrConstBody, ScopedBody},
             visit::{Node, visit},
         },
     },
@@ -47,7 +48,7 @@ impl ConstBody {
     }
 
     pub fn parse(context: Definitions<'_>, input: &ConstAnalysisInput) -> Result<ConstBody> {
-        let output = resolve_function_or_const(
+        let output = check_function_or_const(
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),
@@ -201,17 +202,6 @@ impl SynConst {
             SynConst::Trait(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Static(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Discriminant(item) => Cow::Borrowed(item.ident.span()),
-            SynConst::Anonymous(expr) => expr.span(),
-        }
-    }
-
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynConst::Regular(item) => item.span(),
-            SynConst::Impl(item) => item.span(),
-            SynConst::Trait(item) => item.span(),
-            SynConst::Static(item) => item.span(),
-            SynConst::Discriminant(item) => item.span(),
             SynConst::Anonymous(expr) => expr.span(),
         }
     }

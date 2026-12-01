@@ -2,9 +2,8 @@ use {
     crate::{
         bail,
         definitions::{StructDefinition, SubstitutionContext},
-        error::{Result, ResultCollector, WithErrSpan},
+        error::{Result, WithErrSpan},
         scoped,
-        type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
         well_known::WELL_KNOWN,
     },
@@ -75,45 +74,6 @@ impl RangeExpression {
             definition,
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        let definition = results.add_value(
-            self.definition
-                .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.span),
-        );
-        for limit in [&mut self.start, &mut self.end].into_iter().flatten() {
-            results.add(limit.resolve(context));
-        }
-        if let Some(definition) = definition {
-            self.definition = definition;
-            results.add(context.equalize_types(
-                &Type::Struct(self.definition.as_type()),
-                &self.span,
-                self_type,
-                None,
-            ));
-            for (name, limit) in self.limits() {
-                let field = results.add_value(
-                    self.definition
-                        .fields()
-                        .field_index(&field_member(name))
-                        .and_then(|index| self.definition.fields().field_at_index(index))
-                        .or_err_span(&limit.span),
-                );
-                if let Some(field) = field {
-                    results.add(context.equalize_types(
-                        &limit.type_,
-                        &limit.span,
-                        field.type_(),
-                        None,
-                    ));
-                }
-            }
-        }
-        results.into()
     }
 
     /// Each bound that was written, with the name of the field that holds it.

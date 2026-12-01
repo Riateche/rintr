@@ -42,13 +42,13 @@ use {
         Context, bail,
         definitions::{Knowns, StructOrVariantDefinition, SubstitutionContext},
         ensure,
-        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         packages::Definitions,
         type_::{Type, load_pointee},
         type_check::{
             LocalId,
-            context::{AnalysisContext, MAX_STRENGTH},
+            context::AnalysisContext,
             pattern::{new_binding::SynPatIdent, struct_or_variant::PatternField},
             visit::{Node, NodeMut, visit, visit_mut},
         },
@@ -310,80 +310,6 @@ impl Pattern {
             is_copy: false,
             syn_repr: Arc::new(syn_repr).into(),
         })
-    }
-
-    /// `mode` is the default binding mode at this pattern, used when it's not specified
-    /// explicitly in the pattern. `None` while that is not decided, which is while some enclosing
-    /// pattern doesn't know yet whether it matches a reference.
-    pub fn resolve(
-        &mut self,
-        context: &mut AnalysisContext<'_>,
-        mode: Option<BindingMode>,
-    ) -> Result<()> {
-        let substitution = context.substitution(context.current_type_substitutions);
-        self.type_ = self
-            .type_
-            .substitute_params(substitution)
-            .or_err_span(&self.syn_repr.span())?;
-        self.peeled_type = self
-            .peeled_type
-            .substitute_params(substitution)
-            .or_err_span(&self.syn_repr.span())?;
-
-        // What the pattern itself is matched against, and the mode below it.
-        let (self_type, mode) = if self.kind.peels_references() {
-            match self.peel_references(context) {
-                Some((peeled_steps, peeled_type)) => {
-                    let mode = mode.map(|mode| {
-                        peeled_steps
-                            .iter()
-                            .fold(mode, |mode, is_mutable| mode.behind_reference(*is_mutable))
-                    });
-                    self.peeled_steps = peeled_steps;
-                    self.peeled_type = peeled_type;
-                    (&self.peeled_type, mode)
-                }
-                None => (&self.peeled_type, None),
-            }
-        } else {
-            (&self.type_, mode)
-        };
-
-        match &mut self.kind {
-            PatternKind::Const(pattern) => pattern.resolve(context, self_type),
-            PatternKind::StructOrVariant(pattern) => pattern.resolve(context, self_type, mode),
-            PatternKind::NewBinding(pattern) => pattern.resolve(context, self_type, mode),
-            PatternKind::Literal(pattern) => pattern.resolve(context, self_type),
-            PatternKind::Or(pattern) => pattern.resolve(context, self_type, mode),
-            PatternKind::Parenthesized(pattern) => pattern.resolve(context, self_type, mode),
-            PatternKind::Range(pattern) => {
-                bail!(unsupported(&pattern.syn_repr, "range", context.error_level))
-            }
-            PatternKind::Reference(pattern) => pattern.resolve(context, self_type),
-            PatternKind::Rest(_pattern) => Ok(()),
-            PatternKind::Slice(pattern) => pattern.resolve(context, self_type, mode),
-            PatternKind::Tuple(pattern) => pattern.resolve(context, self_type, mode),
-            PatternKind::Wild(_pattern) => Ok(()),
-        }
-    }
-
-    /// The references a peeling pattern follows before it matches, and the type under them.
-    ///
-    /// `None` while that type is not known: it may yet turn out to be one more reference.
-    /// The wait ends when the resolver is about to give up, the same way it does for a
-    /// [coercion](AnalysisContext::may_still_coerce): a type that is still unknown then is
-    /// only ever going to come from the pattern itself, as in
-    /// `let (a, b) = Default::default()`.
-    fn peel_references(&self, context: &AnalysisContext<'_>) -> Option<(Vec<bool>, Type)> {
-        let mut peeled = Vec::new();
-        let mut type_ = &self.type_;
-        while let Type::Ref(reference) = type_ {
-            peeled.push(reference.is_mutable());
-            type_ = reference.target();
-        }
-        let is_known = !is_undetermined(type_);
-        let is_giving_up = context.strength >= MAX_STRENGTH || context.ensure_full_resolution;
-        (is_known || is_giving_up).then(|| (peeled, type_.clone()))
     }
 
     /// Try to match `value`, adding every binding the pattern introduces to the current

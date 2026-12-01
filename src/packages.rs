@@ -1145,16 +1145,12 @@ impl Packages {
             }
             .into(),
         ];
-        let is_partial = trait_request.is_partial();
-        if let TraitRequest::Instance(trait_) | TraitRequest::Partial(trait_) = trait_request {
+        if let TraitRequest::Instance(trait_) = trait_request {
             for (expected, provided) in trait_
                 .params()
                 .iter()
                 .zip(trait_impl.trait_instance().params())
             {
-                if is_partial && expected.as_type().is_some_and(Type::is_inference_variable) {
-                    continue;
-                }
                 points.push(
                     InferenceParamPoint {
                         expected: expected.clone(),
@@ -1421,7 +1417,7 @@ impl Packages {
         mut error_details: Option<&mut Vec<ErrorDetail>>,
     ) -> Result<Vec<ResolvedTraitImpl>> {
         let trait_args = match trait_ {
-            TraitRequest::Instance(instance) | TraitRequest::Partial(instance) => instance.params(),
+            TraitRequest::Instance(instance) => instance.params(),
             TraitRequest::Path(_) => &[],
         };
         let package_ids = self.packages_with_impls(type_, trait_.trait_path(), trait_args);
@@ -1585,18 +1581,6 @@ impl Packages {
             .map(|v| &v[..])
             .unwrap_or(&[])
             .iter())
-    }
-
-    fn all_trait_impls<'a>(&'a self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
-        let key = TypeKey::of(type_);
-        self.0.values().flat_map(move |package| {
-            package
-                .trait_impls()
-                .get(&key)
-                .map(|v| &v[..])
-                .unwrap_or(&[])
-                .iter()
-        })
     }
 
     pub fn struct_item(&self, struct_scope_path: &ScopePath) -> Result<&StructItem> {
@@ -2059,10 +2043,6 @@ impl<'a> Definitions<'a> {
         self.packages().trait_impls_for_type(package_id, type_)
     }
 
-    pub fn all_trait_impls(&self, type_: &Type) -> impl Iterator<Item = &'a TraitImpl> {
-        self.packages().all_trait_impls(type_)
-    }
-
     pub fn is_copy(&self, type_: &Type, knowns: &Knowns) -> bool {
         // There is no `impl Copy` for tuples in core source, so we have to hardcode it.
         if let Type::Tuple(type_) = type_ {
@@ -2215,10 +2195,6 @@ pub struct AssociatedItemQuery<'a> {
 pub enum TraitRequest<'a> {
     #[from]
     Instance(&'a TraitInstance),
-    /// Like `Instance`, but a bare inference variable among the arguments
-    /// matches whatever the impl puts there, instead of having to agree with what the
-    /// impl's self type already fixed. For inferring those arguments from the impls.
-    Partial(&'a TraitInstance),
     #[from]
     Path(&'a TraitPath),
 }
@@ -2229,25 +2205,20 @@ impl<'a> TraitRequest<'a> {
             TraitRequest::Instance(trait_instance) => {
                 TraitRequestKey::Instance(trait_instance.clone())
             }
-            TraitRequest::Partial(trait_instance) => {
-                TraitRequestKey::Partial(trait_instance.clone())
-            }
             TraitRequest::Path(trait_path) => TraitRequestKey::Path(trait_path.clone()),
         }
     }
 
     fn trait_path(self) -> &'a TraitPath {
         match self {
-            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
-                trait_instance.trait_().trait_path()
-            }
+            TraitRequest::Instance(trait_instance) => trait_instance.trait_().trait_path(),
             TraitRequest::Path(trait_path) => trait_path,
         }
     }
 
     pub fn matches(self, instance: &TraitInstance) -> bool {
         match self {
-            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
+            TraitRequest::Instance(trait_instance) => {
                 trait_instance == instance
                     || trait_instance.trait_().trait_path() == instance.trait_().trait_path()
                         && trait_instance.params().len() == instance.params().len()
@@ -2281,26 +2252,16 @@ impl<'a> TraitRequest<'a> {
 
     fn description_for_error(&self) -> String {
         match self {
-            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
-                trait_instance.description_for_error()
-            }
+            TraitRequest::Instance(trait_instance) => trait_instance.description_for_error(),
             TraitRequest::Path(trait_path) => format!("trait `{}`", trait_path),
         }
-    }
-
-    /// Returns `true` if the trait request is [`Partial`].
-    ///
-    /// [`Partial`]: TraitRequest::Partial
-    #[must_use]
-    pub fn is_partial(&self) -> bool {
-        matches!(self, Self::Partial(..))
     }
 }
 
 impl Display for TraitRequest<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TraitRequest::Instance(trait_instance) | TraitRequest::Partial(trait_instance) => {
+            TraitRequest::Instance(trait_instance) => {
                 write!(f, "{}", trait_instance)
             }
             TraitRequest::Path(trait_path) => write!(f, "{}", trait_path),

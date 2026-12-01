@@ -1,7 +1,7 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
-        definitions::{ParamMapping, ParameterValue, Parameters},
+        definitions::{ParameterValue, Parameters},
         error::ErrorDetail,
         infer::{
             FulfillmentContext, FulfillmentError, FulfillmentErrorKind, InferTable, Obligation,
@@ -12,7 +12,7 @@ use {
         type_check::{
             BindingFrames, LocalId,
             check::coerce::CoerceMany,
-            context::{AnalysisContext, BreakTarget, Closure, MAX_STRENGTH},
+            context::{AnalysisContext, Closure},
             label::Label,
             resolver::AnalysisInput,
         },
@@ -58,30 +58,22 @@ pub struct ClosureSignature {
     pub return_type: Type,
 }
 
-/// What the helpers of the fixpoint loop need to be handed in an [`AnalysisContext`]. The
-/// checker has no use for any of it, and it goes away with the loop.
-pub(super) struct LegacyState {
+/// What an [`AnalysisContext`] refers to that the checker does not keep for itself: the
+/// state of building the tree.
+pub(super) struct AnalysisState {
     pub binding_frames: BindingFrames,
-    pub break_targets: Vec<BreakTarget>,
-    pub current_type_substitutions: ParamMapping,
-    pub new_type_substitutions: ParamMapping,
     pub details: Vec<ErrorDetail>,
     pub closures: IndexMap<ScopePath, Closure>,
     pub generated_scopes: u32,
-    pub had_progress: bool,
 }
 
-impl LegacyState {
+impl AnalysisState {
     pub fn new() -> Self {
         Self {
             binding_frames: BindingFrames::new(),
-            break_targets: Vec::new(),
-            current_type_substitutions: ParamMapping::new(),
-            new_type_substitutions: ParamMapping::new(),
             details: Vec::new(),
             closures: IndexMap::new(),
             generated_scopes: 0,
-            had_progress: false,
         }
     }
 }
@@ -118,7 +110,7 @@ pub struct Checker<'a> {
     /// its trait is implemented.
     pub operator: Option<Span>,
     errors: Vec<Reported>,
-    pub(super) legacy: LegacyState,
+    pub(super) analysis: AnalysisState,
 }
 
 impl<'a> Checker<'a> {
@@ -128,7 +120,7 @@ impl<'a> Checker<'a> {
         all_params: &'a Parameters,
         table: InferTable,
         locals: IndexMap<LocalId, Type>,
-        legacy: LegacyState,
+        analysis: AnalysisState,
     ) -> Self {
         Self {
             definitions,
@@ -148,7 +140,7 @@ impl<'a> Checker<'a> {
             irrefutable_let: false,
             operator: None,
             errors: Vec::new(),
-            legacy,
+            analysis,
         }
     }
 
@@ -230,43 +222,30 @@ impl<'a> Checker<'a> {
         result
     }
 
-    /// An [`AnalysisContext`] for a helper of the fixpoint loop that is still in use.
-    ///
-    /// It is set up as the last round of the loop is, the one in which nothing waits for a
-    /// later round any more.
-    pub fn legacy(&mut self) -> AnalysisContext<'_> {
+    /// An [`AnalysisContext`] for building the tree and for the helpers that take one.
+    pub fn analysis(&mut self) -> AnalysisContext<'_> {
         AnalysisContext {
             definitions: self.definitions,
             syn_repr: &self.input.syn_repr,
             type_: &self.input.type_,
             all_params: self.all_params,
             knowns: &self.input.knowns,
-            binding_frames: &mut self.legacy.binding_frames,
-            closure_return_type: None,
-            break_targets: &mut self.legacy.break_targets,
-            break_target_min_index: 0,
-            strength: MAX_STRENGTH,
-            had_progress: &mut self.legacy.had_progress,
-            defer_numeric_fallback: false,
+            binding_frames: &mut self.analysis.binding_frames,
             unknown_factory: self.table.factory(),
-            current_type_substitutions: &mut self.legacy.current_type_substitutions,
-            new_type_substitutions: &mut self.legacy.new_type_substitutions,
-            details: &mut self.legacy.details,
+            details: &mut self.analysis.details,
             locals: &mut self.locals,
-            closures: &mut self.legacy.closures,
+            closures: &mut self.analysis.closures,
             pop_frame_on_drop: false,
-            pop_break_target_on_drop: false,
-            ensure_full_resolution: false,
             error_level: Self::ERROR_LEVEL,
             scope_path: self.scope_path.clone(),
-            generated_scopes: &mut self.legacy.generated_scopes,
+            generated_scopes: &mut self.analysis.generated_scopes,
         }
     }
 
     /// What the tree builder recorded about the closure at `scope_path`: the types that
     /// are written on it, and a variable for each that is not.
     pub fn closure_descriptor(&self, scope_path: &ScopePath) -> Option<&Closure> {
-        self.legacy.closures.get(scope_path)
+        self.analysis.closures.get(scope_path)
     }
 
     /// A new variable for the type of the expression at `span`.

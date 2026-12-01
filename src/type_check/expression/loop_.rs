@@ -1,14 +1,10 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector},
+        error::Result,
         scope_path::ScopePath,
         scoped,
-        type_::Type,
-        type_check::{
-            block::Block,
-            context::{AnalysisContext, BreakTarget},
-        },
+        type_check::{block::Block, context::AnalysisContext},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -39,21 +35,6 @@ impl LoopExpression {
             label: label.cloned(),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        // `break x` is the only way a `loop` produces a value.
-        // Every `break` inside checks itself against the target pushed here.
-        let mut new_context = context.enter_break_target(
-            &self.scope,
-            BreakTarget::loop_(self.label.clone().map(Into::into), self_type.clone()),
-        );
-        results.add(self.body.resolve(&mut new_context, None));
-        drop(new_context);
-        let (last_expr_type, last_expr_span) = self.body.returned_expr_type();
-        results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

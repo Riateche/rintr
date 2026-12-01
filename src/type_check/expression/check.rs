@@ -312,7 +312,7 @@ impl Checker<'_> {
                 // A value of a generic type is called through the `Fn` trait that its
                 // bounds name: `f(a)` is `Fn::call(&f, a)`.
                 e.callable.type_ = callee.clone();
-                e.promote_generic_fn_call(&mut self.legacy())?;
+                e.promote_generic_fn_call(&mut self.analysis())?;
                 if !matches!(e.callable.kind, ExpressionKind::FunctionPointer(_)) {
                     return self.not_a_function(&callee, &e.callable.span);
                 }
@@ -979,7 +979,7 @@ impl Checker<'_> {
         if let Some(hint) = expected.only_has_type(&self.table) {
             self.try_unify(&hint, &struct_type);
         }
-        let fields_result = e.check_fields(&self.legacy());
+        let fields_result = e.check_fields(&self.analysis());
         self.report_error(fields_result);
         for field in &mut e.fields {
             let Some(definition) = field_definition(e.definition.fields(), &field.member) else {
@@ -1132,7 +1132,7 @@ impl Checker<'_> {
 
         let mut base = (*e.base).clone();
         for step in &steps {
-            base = self.apply_autoderef_step(base, step, e.is_mutable_place, &e.base_span)?;
+            base = self.apply_autoderef_step(base, step, e.is_mutable_place, &e.base_span);
         }
         *e.base = base;
         e.kind = Some(kind);

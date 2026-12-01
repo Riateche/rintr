@@ -3,15 +3,14 @@ use {
         definitions::SubstitutionContext,
         error::Result,
         execution::{ExecutionContext, MemoryRef, Place},
-        type_::{RefType, Type},
+        type_::Type,
         type_check::{
             context::AnalysisContext,
-            pattern::{BindingMode, Pattern, dereference},
+            pattern::{Pattern, dereference},
         },
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -29,15 +28,6 @@ impl ReferencePattern {
             inner: Box::new(Pattern::new((*syn_repr.pat).clone(), context)?),
             syn_repr: Arc::new(syn_repr),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        // `&p` is where matching by reference stops: `p` gets the referent itself, and a
-        // binding in it takes its value.
-        self.inner.resolve(context, Some(BindingMode::Move))?;
-        let expected_type: Type =
-            RefType::new(self.inner.type_.clone(), self.syn_repr.mutability.is_some()).into();
-        context.equalize_types(&expected_type, &self.syn_repr.span(), self_type, None)
     }
 
     pub fn match_value(

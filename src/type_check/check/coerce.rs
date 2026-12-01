@@ -6,8 +6,8 @@ use {
         type_check::{
             check::{context::Checker, expectation::Expectation},
             expression::{
-                Expression, ExpressionKind, coerce_deref, coerce_pointer, coerce_unsize_to_dyn,
-                mutable_reborrow, reference_to_pointer, shared_reborrow, unsize_array_reference,
+                Expression, ExpressionKind, coerce_pointer, coerce_unsize_to_dyn, mutable_reborrow,
+                reference_to_pointer, shared_reborrow, unsize_array_reference,
             },
         },
     },
@@ -112,7 +112,7 @@ impl Checker<'_> {
                     return self.unify(&target_full, &coerced_type, &span);
                 }
                 if !found_full.has_inference_variables() && !target_full.has_inference_variables() {
-                    let coerced = coerce_unsize_to_dyn(&mut self.legacy(), expr, &target_full)?;
+                    let coerced = coerce_unsize_to_dyn(&mut self.analysis(), expr, &target_full)?;
                     if let Some(coerced) = coerced {
                         *expr = coerced;
                         return Ok(());
@@ -168,35 +168,24 @@ impl Checker<'_> {
 
         let found_full = self.table.resolve(found);
         let target_full = self.table.resolve(target);
-        if found_full.has_inference_variables() || target_full.has_inference_variables() {
-            // The helpers of the fixpoint loop, which are used below, need both types
-            // settled.
-            expr.type_ = found_full.clone();
-            if self.coerce_through_deref(expr, found_ref, target_ref)? {
+        expr.type_ = found_full.clone();
+        if self.coerce_through_deref(expr, found_ref, target_ref)? {
+            return Ok(());
+        }
+        if !found_full.has_inference_variables() && !target_full.has_inference_variables() {
+            let coerced = coerce_unsize_to_dyn(&mut self.analysis(), expr, &target_full)?;
+            if let Some(coerced) = coerced {
+                *expr = coerced;
                 return Ok(());
             }
-            return Err(self.mismatch(&target_full, &found_full, &span));
         }
-        expr.type_ = found_full.clone();
-        let mut legacy = self.legacy();
-        let coerced = match coerce_deref(&mut legacy, expr, &target_full)? {
-            Some(coerced) => Some(coerced),
-            None => coerce_unsize_to_dyn(&mut legacy, expr, &target_full)?,
-        };
-        drop(legacy);
-        match coerced {
-            Some(coerced) => {
-                *expr = coerced;
-                Ok(())
-            }
-            None => Err(self.mismatch_with_notes(&target_full, &found_full, &span)),
-        }
+        Err(self.mismatch_with_notes(&target_full, &found_full, &span))
     }
 
-    /// [`Self::mismatch`], with what the helpers of the fixpoint loop noted about why no
+    /// [`Self::mismatch`], with what was noted about why no
     /// coercion applies: the trait a type would have to implement to become a trait object.
     fn mismatch_with_notes(&mut self, expected: &Type, found: &Type, span: &Span) -> Error {
-        let notes = mem::take(&mut self.legacy.details);
+        let notes = mem::take(&mut self.analysis.details);
         self.mismatch(expected, found, span).with_details(&notes)
     }
 

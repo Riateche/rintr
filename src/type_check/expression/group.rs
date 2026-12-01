@@ -1,9 +1,8 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector},
+        error::Result,
         scoped,
-        type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
     proc_macro2::Span,
@@ -26,13 +25,6 @@ impl GroupExpression {
             inner: Box::new(Expression::new(inner, context)?),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        results.add(self.inner.resolve(context));
-        results.add(context.equalize_types(self_type, &self.span, &self.inner.type_, None));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

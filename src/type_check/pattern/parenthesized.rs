@@ -2,15 +2,10 @@ use {
     crate::{
         definitions::SubstitutionContext,
         error::Result,
-        type_::Type,
-        type_check::{
-            context::AnalysisContext,
-            pattern::{BindingMode, Pattern},
-        },
+        type_check::{context::AnalysisContext, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -27,16 +22,6 @@ impl ParenthesizedPattern {
             inner: Box::new(Pattern::new((*syn_repr.pat).clone(), context)?),
             syn_repr: Arc::new(syn_repr),
         })
-    }
-
-    pub fn resolve(
-        &mut self,
-        context: &mut AnalysisContext<'_>,
-        self_type: &Type,
-        mode: Option<BindingMode>,
-    ) -> Result<()> {
-        self.inner.resolve(context, mode)?;
-        context.equalize_types(&self.inner.type_, &self.syn_repr.span(), self_type, None)
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
