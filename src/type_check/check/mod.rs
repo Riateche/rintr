@@ -9,9 +9,9 @@
 //! the check ([`Checker`]), what is expected of an expression ([`Expectation`]), coercions,
 //! and what happens once the whole body has been seen.
 //!
-//! It is replacing the fixpoint loop in [`resolver`](super::resolver) one construct at a
-//! time. Everything here that speaks of modes, of constructs not migrated yet and of the
-//! helpers of the loop is scaffolding for that transition and goes away with the loop.
+//! It replaces the fixpoint loop in [`resolver`](super::resolver), which is still there
+//! for comparison. The tree is still built by the code the loop used, and some of its
+//! helpers are still called from here: what speaks of "legacy" state exists for them.
 
 mod coerce;
 mod context;
@@ -42,64 +42,18 @@ use {
     std::sync::OnceLock,
 };
 
-/// Which implementation analyses a body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CheckerMode {
-    /// Only the fixpoint loop.
-    Old,
-    /// The single-pass checker, with the fixpoint loop taking over any body that contains a
-    /// construct the checker does not handle yet.
-    NewWithFallback,
-    /// Only the single-pass checker: a construct it does not handle yet is an error.
-    NewOnly,
+/// Whether the `RINTR_CHECKER` environment variable asks for the fixpoint loop, which is
+/// kept for comparison until it is deleted.
+pub fn uses_fixpoint_loop() -> bool {
+    static OLD: OnceLock<bool> = OnceLock::new();
+    *OLD.get_or_init(|| std::env::var("RINTR_CHECKER").as_deref() == Ok("old"))
 }
 
-/// The mode selected by the `RINTR_CHECKER` environment variable: `old`, `new` or
-/// `fallback`. Without it, the mode is [`CheckerMode::NewWithFallback`].
-pub fn checker_mode() -> CheckerMode {
-    static MODE: OnceLock<CheckerMode> = OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("RINTR_CHECKER").as_deref() {
-        Ok("old") => CheckerMode::Old,
-        Ok("new") => CheckerMode::NewOnly,
-        _ => CheckerMode::NewWithFallback,
-    })
-}
-
-/// The body contains a construct the single-pass checker does not handle yet. Carries a
-/// description of that construct.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotYetMigrated(pub &'static str);
-
-/// Say on stderr which checker analysed a body, and what made the single-pass checker
-/// give up on it if it did. This is how the constructs still to be migrated are counted:
-/// set the `RINTR_CHECKER_STATS` environment variable and tally the lines.
-fn record_outcome(outcome: Option<&'static str>) {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    if *ENABLED.get_or_init(|| std::env::var_os("RINTR_CHECKER_STATS").is_some()) {
-        match outcome {
-            None => eprintln!("checker: checked"),
-            Some(construct) => eprintln!("checker: fallback: {construct}"),
-        }
-    }
-}
-
-/// Analyse a body with the single-pass checker.
-///
-/// The outer error is a genuine error in the analysed code. The inner one only says that
-/// this checker cannot analyse the body yet.
+/// Analyse a body: infer every type in it and bind every call.
 pub fn check_function_or_const(
     definitions: Definitions<'_>,
     input: &AnalysisInput,
-) -> Result<Result<FunctionOrConstBody, NotYetMigrated>> {
-    let result = check(definitions, input)?;
-    record_outcome(result.as_ref().err().copied());
-    Ok(result.map_err(NotYetMigrated))
-}
-
-fn check(
-    definitions: Definitions<'_>,
-    input: &AnalysisInput,
-) -> Result<Result<FunctionOrConstBody, &'static str>> {
+) -> Result<FunctionOrConstBody> {
     ensure_not_instantiated(input)?;
     let all_params = all_params(input);
     let mut checker = Checker::new(
@@ -126,15 +80,6 @@ fn check(
     checker.legacy.binding_frames.pop_frame()?;
 
     let result = checker.check_body(&mut tree);
-    if let Some(construct) = checker.gave_up_on() {
-        return Ok(Err(construct));
-    }
-    if let Err(error) = result {
-        checker.report(error);
-    }
-    let result = checker.finish(tree);
-    if let Some(construct) = checker.gave_up_on() {
-        return Ok(Err(construct));
-    }
-    result
+    checker.report_error(result);
+    checker.finish(tree)
 }

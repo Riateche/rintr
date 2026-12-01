@@ -176,7 +176,7 @@ impl Pattern {
                 }
                 Ok(())
             }
-            PatternKind::Slice(_) => checker.not_migrated("slice patterns"),
+            PatternKind::Slice(pattern) => pattern.check(checker, &matched, mode),
         }
     }
 }

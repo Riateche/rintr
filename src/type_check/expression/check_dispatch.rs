@@ -38,6 +38,25 @@ use {
     syn::{BinOp, Ident, UnOp, spanned::Spanned},
 };
 
+/// Every type an unsuffixed integer literal could turn out to have, the default first.
+const INTEGER_TYPES: &[Type] = &[
+    Type::I32,
+    Type::I8,
+    Type::I16,
+    Type::I64,
+    Type::I128,
+    Type::ISIZE,
+    Type::U8,
+    Type::U16,
+    Type::U32,
+    Type::U64,
+    Type::U128,
+    Type::USIZE,
+];
+
+/// Every type an unsuffixed float literal could turn out to have, the default first.
+const FLOAT_TYPES: &[Type] = &[Type::F64, Type::F16, Type::F32, Type::F128];
+
 /// What the operands of a binary operator have to do with one another when both are of
 /// types the language itself has the operator for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,6 +243,59 @@ impl Checker<'_> {
         }))
     }
 
+    /// Coerce the reference `expr`, of the type `found_ref`, to `target_ref` by looking
+    /// through what it refers to until that fits: `&&T` to `&T`, `&Vec<T>` to `&[T]`.
+    /// Returns whether it does at some point.
+    ///
+    /// The result is written as `&**expr`, with one `*` per step.
+    pub fn coerce_through_deref(
+        &mut self,
+        expr: &mut Expression,
+        found_ref: &RefType,
+        target_ref: &RefType,
+    ) -> Result<bool> {
+        let span = expr.span.clone();
+        let mutable = target_ref.is_mutable();
+        let mut current = self.resolve_if_possible(found_ref.target())?;
+        let mut steps = Vec::<AutoderefStep>::new();
+        loop {
+            let step = match &current {
+                // What a reference refers to is compared with what is needed whether or
+                // not anything is known about it.
+                Type::Ref(reference) => {
+                    let target = self.resolve_if_possible(reference.target())?;
+                    AutoderefStep {
+                        unsize: false,
+                        target: self.table.resolve(&target),
+                    }
+                }
+                Type::Unknown(_) => return Ok(false),
+                _ => match self.autoderef_step(&current, &span, "a coercion")? {
+                    Some(step) => step,
+                    None => return Ok(false),
+                },
+            };
+            current = step.target.clone();
+            steps.push(step);
+            if self.try_unify(target_ref.target(), &current) {
+                break;
+            }
+            if steps.len() >= MAX_AUTODEREF_STEPS {
+                return Ok(false);
+            }
+        }
+        let referent = AutoderefStep {
+            unsize: false,
+            target: self.table.resolve(found_ref.target()),
+        };
+        let mut place = self.apply_autoderef_step(expr.clone(), &referent, mutable, &span)?;
+        for step in &steps {
+            place = self.apply_autoderef_step(place, step, mutable, &span)?;
+        }
+        *expr = Expression::new_reference(place, mutable);
+        Ok(true)
+    }
+
     /// `base` after `step`. A dereference is written as a `*` whatever it goes through:
     /// the ones that go through `Deref` are bound when the body has been checked.
     pub(super) fn apply_autoderef_step(
@@ -242,6 +314,99 @@ impl Checker<'_> {
             target: step.target.clone(),
         };
         deref_step_to_expression(&mut self.legacy(), base, &step, is_mutable_place, span)
+    }
+
+    /// The method `name` of a value of type `type_`, as the lookup of the fixpoint loop
+    /// finds it.
+    fn find_method(&mut self, type_: &Type, name: &Ident) -> Result<MethodDefinition> {
+        let legacy = self.legacy();
+        find_matching_method(
+            // Whether a candidate applies is decided here and not looked at again, so its
+            // bounds have to be decided as well.
+            legacy.definitions.with_strict_bounds(),
+            &legacy.scope_path,
+            type_,
+            name,
+            legacy.knowns,
+            legacy.unknown_factory,
+            legacy.error_level,
+        )
+    }
+
+    /// The method `name` of a number whose type, `variable`, is not settled yet, taken by
+    /// value or through the reference `autoref` says. `lookup_type` is the variable behind
+    /// that reference.
+    ///
+    /// Only a method of a trait can be called on such a number: the call then goes to
+    /// whichever numeric type the rest of the body, or the default, picks. A method the
+    /// numeric types have of their own would need the type to be known here. So the
+    /// method is looked for on each type the number could have. The outer error is the
+    /// one to report; the inner one says that this step has no such method.
+    fn find_method_of_number(
+        &mut self,
+        variable: &Type,
+        lookup_type: &Type,
+        autoref: Option<bool>,
+        name: &Ident,
+    ) -> Result<Result<MethodDefinition>> {
+        let candidates: &[Type] = match variable {
+            Type::Numeric(NumericType::UnknownInteger(_)) => INTEGER_TYPES,
+            Type::Numeric(NumericType::UnknownFloat(_)) => FLOAT_TYPES,
+            _ => return Ok(self.find_method(lookup_type, name)),
+        };
+        let mut found = Vec::<MethodDefinition>::new();
+        for candidate in candidates {
+            let type_ = match autoref {
+                None => candidate.clone(),
+                Some(is_mutable) => RefType::new(candidate.clone(), is_mutable).into(),
+            };
+            let Ok(method) = self.find_method(&type_, name) else {
+                continue;
+            };
+            let Some(trait_) = method.as_function().trait_instance() else {
+                bail!(Error::new(
+                    ErrorId::CannotInferType,
+                    name,
+                    format!(
+                        "can't call method `{name}` on ambiguous numeric type `{}`",
+                        display_type(variable)
+                    ),
+                    format!(
+                        "you must specify a concrete type for this numeric value, like `{}`",
+                        candidates[0]
+                    ),
+                    Self::ERROR_LEVEL,
+                ));
+            };
+            let trait_path = trait_.trait_().trait_path().clone();
+            let is_new = found.iter().all(|other| {
+                other
+                    .as_function()
+                    .trait_instance()
+                    .is_none_or(|other| *other.trait_().trait_path() != trait_path)
+            });
+            if is_new {
+                found.push(method);
+            }
+        }
+        if found.len() > 1 {
+            let mut error = Error::new(
+                ErrorId::AmbiguousAssociatedItem,
+                name,
+                "multiple items with the same name are available",
+                "ambiguous name",
+                Self::ERROR_LEVEL,
+            );
+            for method in &found {
+                error = error.with_detail(method.ident(), "possible item here");
+            }
+            bail!(error);
+        }
+        match found.pop() {
+            Some(method) => Ok(Ok(method)),
+            // The lookup of the variable itself is what says that there is no such method.
+            None => Ok(self.find_method(lookup_type, name)),
+        }
     }
 
     /// A method call: the method is looked for on the type of the receiver, on references
@@ -263,9 +428,6 @@ impl Checker<'_> {
         // Which method it is can depend on more than the outermost layer of the type.
         self.process_obligations()?;
         let mut current = self.table.resolve(&receiver_type);
-        if current.is_inference_variable() {
-            return self.not_migrated("method calls on a number of a type that is not inferred");
-        }
 
         let mut steps = Vec::<AutoderefStep>::new();
         let mut error_details = Vec::new();
@@ -295,19 +457,11 @@ impl Checker<'_> {
                     .into(),
                     _ => self.table.erase_inner_closures(&candidate_type),
                 };
-                let legacy = self.legacy();
-                let method = find_matching_method(
-                    // Whether a candidate applies is decided here and not looked at again,
-                    // so its bounds have to be decided as well.
-                    legacy.definitions.with_strict_bounds(),
-                    &legacy.scope_path,
-                    &lookup_type,
-                    &e.method,
-                    legacy.knowns,
-                    legacy.unknown_factory,
-                    legacy.error_level,
-                );
-                drop(legacy);
+                let method = if current.is_inference_variable() {
+                    self.find_method_of_number(&current, &lookup_type, autoref, &e.method)?
+                } else {
+                    self.find_method(&lookup_type, &e.method)
+                };
                 match method {
                     Ok(method) => break 'probe Some((autoref, candidate_type, method)),
                     Err(error) => {
@@ -413,7 +567,7 @@ impl Checker<'_> {
         let callee = self.check_expr(&mut call.callable, &Expectation::None)?;
         let method_receiver_type = self.normalize(&method_receiver_type, &receiver_span);
         let result = self.unify(&method_receiver_type, &adjusted_type, &receiver_span);
-        self.report_unless_gave_up(result)?;
+        self.report_error(result);
         let type_ = self.check_call_arguments(&mut call, &callee, 1, expected, &span)?;
         expr.kind = call.into();
         Ok(type_)
@@ -476,7 +630,7 @@ impl Checker<'_> {
             is_assignment,
             &span,
         );
-        self.report_unless_gave_up(result)?;
+        self.report_error(result);
         Ok(output)
     }
 
@@ -573,7 +727,7 @@ impl Checker<'_> {
         };
         if is_builtin {
             let result = self.unify(&output, &operand_type, &span);
-            self.report_unless_gave_up(result)?;
+            self.report_error(result);
         }
         Ok(output)
     }
@@ -830,6 +984,7 @@ impl Checker<'_> {
     ) -> Result<()> {
         let found = argument.type_.clone();
         let result = self.coerce(argument, &found, input, CoercionSite::Argument);
-        self.report_unless_gave_up(result)
+        self.report_error(result);
+        Ok(())
     }
 }

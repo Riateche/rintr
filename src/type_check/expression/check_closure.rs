@@ -96,7 +96,7 @@ impl Checker<'_> {
         let result = self.in_scope(&scope, |this| -> Result<()> {
             for (pattern, type_) in e.arguments.iter_mut().zip(&arguments) {
                 let result = pattern.check(this, type_, BindingMode::Move);
-                this.report_unless_gave_up(result)?;
+                this.report_error(result);
             }
             this.check_coercible(&mut e.body, &return_type, CoercionSite::Other)
         });

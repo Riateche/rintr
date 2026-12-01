@@ -169,12 +169,13 @@ impl Checker<'_> {
         let found_full = self.table.resolve(found);
         let target_full = self.table.resolve(target);
         if found_full.has_inference_variables() || target_full.has_inference_variables() {
-            // Which `Deref` impls lie between the two types is looked up by the helpers
-            // of the fixpoint loop, and they need both types settled.
-            if found_target.is_unknown() || target_target.is_unknown() {
-                return Err(self.mismatch(&target_full, &found_full, &span));
+            // The helpers of the fixpoint loop, which are used below, need both types
+            // settled.
+            expr.type_ = found_full.clone();
+            if self.coerce_through_deref(expr, found_ref, target_ref)? {
+                return Ok(());
             }
-            return self.not_migrated("deref coercion between types that are not fully inferred");
+            return Err(self.mismatch(&target_full, &found_full, &span));
         }
         expr.type_ = found_full.clone();
         let mut legacy = self.legacy();
