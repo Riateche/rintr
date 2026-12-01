@@ -594,7 +594,10 @@ impl Checker<'_> {
             (Some(LocalInitValue::Argument(_)) | None, Some(ascription)) => ascription,
             (Some(LocalInitValue::Argument(_)) | None, None) => self.fresh_type(&pattern_span),
         };
+        let is_argument = matches!(local.init_value, Some(LocalInitValue::Argument(_)));
+        self.irrefutable_let = local.diverge.is_none() && !is_argument;
         let result = local.pattern.check(self, &matched, BindingMode::Move);
+        self.irrefutable_let = false;
         self.report_error(result);
         if let Some(diverge) = &mut local.diverge {
             // The `else` block runs instead of what follows the `let`, not before it.

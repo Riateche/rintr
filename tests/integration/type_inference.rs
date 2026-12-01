@@ -427,3 +427,30 @@ fn ambiguous_trait_method_on_unsuffixed_literal() {
     "#
     );
 }
+
+/// What the integer types have of their own is not looked at for an unsuffixed literal,
+/// so a trait method of the same name is the one that is called.
+#[test]
+fn trait_method_preferred_over_inherent_on_unsuffixed_literal() {
+    assert_output(
+        r#"
+        trait Pow {
+            fn pow(self, exponent: u32) -> Self;
+        }
+        impl Pow for i64 {
+            fn pow(self, _exponent: u32) -> i64 {
+                100
+            }
+        }
+
+        fn main() {
+            println!("{}", 2.pow(3));
+            println!("{}", 2i64.pow(3));
+        }
+        "#,
+        "
+        100
+        8
+        ",
+    );
+}

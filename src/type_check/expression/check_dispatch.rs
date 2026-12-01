@@ -20,12 +20,12 @@ use {
         unary::UnaryExpression,
     },
     crate::{
-        Context, Error, ErrorId, Result, bail,
+        Context, Error, ErrorId, ErrorLevel, Result, bail,
         definitions::{MethodDefinition, TraitInstance, TraitPath},
         error::{VecErrorDetailExt, WithErrSpan},
         infer::{ObligationCause, Predicate, Selection, SelectionContext, TraitPredicate},
         operators::{OperandMode, binary_op_to_trait, unary_op_to_trait},
-        packages::find_matching_method,
+        packages::{find_matching_method, find_matching_trait_method},
         type_::{NumericType, RefType, Type, UnresolvedAssociatedType},
         type_check::{
             check::{Checker, CoercionSite, Expectation, display, display_type},
@@ -338,10 +338,11 @@ impl Checker<'_> {
     /// that reference.
     ///
     /// Only a method of a trait can be called on such a number: the call then goes to
-    /// whichever numeric type the rest of the body, or the default, picks. A method the
-    /// numeric types have of their own would need the type to be known here. So the
-    /// method is looked for on each type the number could have. The outer error is the
-    /// one to report; the inner one says that this step has no such method.
+    /// whichever numeric type the rest of the body, or the default, picks. What the
+    /// numeric types have of their own is not looked at, since it would take the type to
+    /// say which of them it is. So the method is looked for among the trait methods of
+    /// each type the number could have. The outer error is the one to report; the inner
+    /// one says that this step has no such method.
     fn find_method_of_number(
         &mut self,
         variable: &Type,
@@ -354,39 +355,40 @@ impl Checker<'_> {
             Type::Numeric(NumericType::UnknownFloat(_)) => FLOAT_TYPES,
             _ => return Ok(self.find_method(lookup_type, name)),
         };
-        let mut found = Vec::<MethodDefinition>::new();
+        let mut found = Vec::<(TraitPath, MethodDefinition)>::new();
+        let mut not_found = None;
         for candidate in candidates {
             let type_ = match autoref {
                 None => candidate.clone(),
                 Some(is_mutable) => RefType::new(candidate.clone(), is_mutable).into(),
             };
-            let Ok(method) = self.find_method(&type_, name) else {
-                continue;
+            let legacy = self.legacy();
+            let method = find_matching_trait_method(
+                legacy.definitions.with_strict_bounds(),
+                &legacy.scope_path,
+                &type_,
+                name,
+                legacy.knowns,
+                legacy.unknown_factory,
+                ErrorLevel::Minimal,
+            );
+            drop(legacy);
+            let method = match method {
+                Ok(method) => method,
+                Err(error) => {
+                    not_found.get_or_insert(error);
+                    continue;
+                }
             };
-            let Some(trait_) = method.as_function().trait_instance() else {
-                bail!(Error::new(
-                    ErrorId::CannotInferType,
-                    name,
-                    format!(
-                        "can't call method `{name}` on ambiguous numeric type `{}`",
-                        display_type(variable)
-                    ),
-                    format!(
-                        "you must specify a concrete type for this numeric value, like `{}`",
-                        candidates[0]
-                    ),
-                    Self::ERROR_LEVEL,
-                ));
-            };
-            let trait_path = trait_.trait_().trait_path().clone();
-            let is_new = found.iter().all(|other| {
-                other
-                    .as_function()
-                    .trait_instance()
-                    .is_none_or(|other| *other.trait_().trait_path() != trait_path)
-            });
-            if is_new {
-                found.push(method);
+            let trait_path = method
+                .as_function()
+                .trait_instance()
+                .context(Self::ERROR_LEVEL, "method of a trait without the trait")?
+                .trait_()
+                .trait_path()
+                .clone();
+            if found.iter().all(|(other, _)| *other != trait_path) {
+                found.push((trait_path, method));
             }
         }
         if found.len() > 1 {
@@ -397,15 +399,20 @@ impl Checker<'_> {
                 "ambiguous name",
                 Self::ERROR_LEVEL,
             );
-            for method in &found {
+            for (_, method) in &found {
                 error = error.with_detail(method.ident(), "possible item here");
             }
             bail!(error);
         }
-        match found.pop() {
-            Some(method) => Ok(Ok(method)),
-            // The lookup of the variable itself is what says that there is no such method.
-            None => Ok(self.find_method(lookup_type, name)),
+        match (found.pop(), not_found) {
+            (Some((_, method)), _) => Ok(Ok(method)),
+            // What is wrong is said about the variable and not about one of the types it
+            // could be. That lookup is less exact, and what it finds does not count.
+            (None, Some(not_found)) => Ok(Err(self
+                .find_method(lookup_type, name)
+                .err()
+                .unwrap_or(not_found))),
+            (None, None) => bail!(Self::ERROR_LEVEL, "no type for a numeric variable"),
         }
     }
 
@@ -491,6 +498,31 @@ impl Checker<'_> {
             }
         };
         let Some((autoref, adjusted_type, method)) = found else {
+            let receiver_type = self.table.resolve(&receiver_type);
+            if let Type::Numeric(numeric) = &receiver_type
+                && numeric.is_unknown()
+            {
+                // No trait in scope has the method for a number, and what the numeric
+                // types have of their own depends on which of them this is.
+                let default = if numeric.is_unknown_integer() {
+                    &INTEGER_TYPES[0]
+                } else {
+                    &FLOAT_TYPES[0]
+                };
+                bail!(Error::new(
+                    ErrorId::CannotInferType,
+                    &e.method,
+                    format!(
+                        "can't call method `{}` on ambiguous numeric type `{}`",
+                        e.method,
+                        display_type(&receiver_type)
+                    ),
+                    format!(
+                        "you must specify a concrete type for this numeric value, like `{default}`"
+                    ),
+                    Self::ERROR_LEVEL,
+                ));
+            }
             return Err(Error::from_details(error_details));
         };
 

@@ -111,6 +111,9 @@ pub struct Checker<'a> {
     pub closures: IndexMap<ScopePath, ClosureSignature>,
     /// How many closures the code being checked is nested in.
     pub closure_depth: usize,
+    /// Whether the pattern being checked is that of a `let` without an `else`, which
+    /// always matches.
+    pub irrefutable_let: bool,
     /// Where the operator is whose call is being checked, for the obligation that says
     /// its trait is implemented.
     pub operator: Option<Span>,
@@ -142,6 +145,7 @@ impl<'a> Checker<'a> {
             deferred_casts: Vec::new(),
             closures: IndexMap::new(),
             closure_depth: 0,
+            irrefutable_let: false,
             operator: None,
             errors: Vec::new(),
             legacy,
