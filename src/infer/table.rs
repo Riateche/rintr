@@ -204,6 +204,15 @@ impl InferTable {
         .map_type(type_)
     }
 
+    /// `type_` with a new variable in place of every closure type inside it. The type of
+    /// a closure itself is left as it is.
+    pub fn erase_inner_closures(&mut self, type_: &Type) -> Type {
+        if type_.is_closure() || !type_.all_inner_types().any(Type::is_closure) {
+            return type_.clone();
+        }
+        EraseClosures { table: self }.map_type(type_)
+    }
+
     /// The variable that already stands for the associated type `projection`, if one was
     /// [recorded](Self::record_projection).
     pub(super) fn projection_variable(
@@ -485,6 +494,20 @@ impl TypeMap for ReplacePlaceholders<'_> {
         match value {
             ConstParameterValue::Infer => self.table.fresh_const(self.origin.clone()),
             _ => value.clone(),
+        }
+    }
+}
+
+/// Makes a variable of every closure type.
+struct EraseClosures<'a> {
+    table: &'a mut InferTable,
+}
+
+impl TypeMap for EraseClosures<'_> {
+    fn map_type(&mut self, type_: &Type) -> Type {
+        match type_ {
+            Type::Closure(_) => self.table.fresh_type(VarOrigin::Tainted),
+            _ => self.map_parts(type_),
         }
     }
 }

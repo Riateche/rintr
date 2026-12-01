@@ -284,13 +284,24 @@ impl Checker<'_> {
                     None => current.clone(),
                     Some(is_mutable) => RefType::new(current.clone(), is_mutable).into(),
                 };
+                // The lookup decides which method it is, and what the method requires is
+                // checked once it is known. The lookup cannot tell what a closure of this
+                // body implements, so it is not shown any, except as the receiver itself.
+                let lookup_type = match &candidate_type {
+                    Type::Ref(reference) => RefType::new(
+                        self.table.erase_inner_closures(reference.target()),
+                        reference.is_mutable(),
+                    )
+                    .into(),
+                    _ => self.table.erase_inner_closures(&candidate_type),
+                };
                 let legacy = self.legacy();
                 let method = find_matching_method(
                     // Whether a candidate applies is decided here and not looked at again,
                     // so its bounds have to be decided as well.
                     legacy.definitions.with_strict_bounds(),
                     &legacy.scope_path,
-                    &candidate_type,
+                    &lookup_type,
                     &e.method,
                     legacy.knowns,
                     legacy.unknown_factory,
@@ -344,6 +355,18 @@ impl Checker<'_> {
         }
 
         let method_ident = e.method.clone();
+        // The lookup hands back a method of a trait as it is for the type it looked at.
+        // Only which method it is is taken from that: the method is called as the trait
+        // declares it, and the `impl` the call goes to is left to inference, which knows
+        // more about the types than the lookup does.
+        let method = match method.as_function().trait_instance() {
+            Some(trait_) => self.trait_method(
+                trait_.trait_().trait_path(),
+                &method_ident.to_string(),
+                method_ident.span(),
+            )?,
+            None => method,
+        };
         let mut legacy = self.legacy();
         let mapping =
             legacy.insert_unknowns_mapping(method.as_function().impl_or_trait_params().context(

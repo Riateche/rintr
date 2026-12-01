@@ -307,22 +307,18 @@ fn fn_bound_doesnt_accept_fn_mut() {
         }
         "#,
         @"
-    Error: the trait bound `ClosureStruct(crate::main::Closure(0)): core::ops::function::Fn<(u32,)>` is not satisfied
-        ╭─[ main.rs:11:5 ]
+    Error: expected a closure that implements the `Fn` trait, but this closure only implements `FnMut`
+        ╭─[ main.rs:11:7 ]
         │
      11 │     g(|v| {
-        │     ┬
-        │     ╰── unsatisfied trait bound
+        │       ─┬─
+        │        ╰─── this closure implements `FnMut`, not `Fn`
         │
-        ├─[ main.rs:11:5 ]
+        ├─[ main.rs:11:7 ]
         │
       1 │ fn g<F: Fn(u32)>(f: F) {
         │         ───┬───
-        │            ╰───── trait bound introduced here
-        │
-     11 │     g(|v| {
-        │     ┬
-        │     ╰── trait `core::ops::function::Fn<(u32,)>` is not implemented for closure struct `crate::main::Closure(0)`
+        │            ╰───── required by this bound
     ────╯
     "
     );
@@ -352,23 +348,33 @@ fn fn_bound_doesnt_accept_fn_once() {
         }
         "#,
         @"
-    Error: the trait bound `ClosureStruct(crate::main::Closure(0)): core::ops::function::Fn<(u32,)>` is not satisfied
-        ╭─[ main.rs:13:5 ]
-        │
-     13 │     g(|v| {
-        │     ┬
-        │     ╰── unsatisfied trait bound
-        │
-        ├─[ main.rs:13:5 ]
-        │
-      1 │ fn g<F: Fn(u32)>(f: F) {
-        │         ───┬───
-        │            ╰───── trait bound introduced here
-        │
-     13 │     g(|v| {
-        │     ┬
-        │     ╰── trait `core::ops::function::Fn<(u32,)>` is not implemented for closure struct `crate::main::Closure(0)`
-    ────╯
+    Error: 2 errors encountered
+            ╭─[ main.rs:11:4 ]
+            │
+         11 │ fn main() {
+            │    ──┬─
+            │      ╰─── multiple errors
+            │
+         13 │     g(|v| {
+            │       ─┬─
+            │        ╰─── expected a closure that implements the `Fn` trait, but this closure only implements `FnOnce`
+            │
+            ├─[ main.rs:11:4 ]
+            │
+          1 │ fn g<F: Fn(u32)>(f: F) {
+            │         ───┬───
+            │            ╰───── required by this bound
+            │
+         13 │     g(|v| {
+            │       ─┬─
+            │        ╰─── expected a closure that implements the `FnMut` trait, but this closure only implements `FnOnce`
+            │
+            ├─[ core.rs:999:9 ]
+            │
+            │         pub const trait Fn<Args: Tuple>: [const] FnMut<Args> {
+            │                                          ─────────┬─────────
+            │                                                   ╰─────────── required by this bound
+    ────────╯
     "
     );
 }
@@ -397,22 +403,18 @@ fn fn_mut_bound_doesnt_accept_fn_once() {
         }
         "#,
         @"
-    Error: the trait bound `ClosureStruct(crate::main::Closure(0)): core::ops::function::FnMut<(u32,)>` is not satisfied
-        ╭─[ main.rs:13:5 ]
+    Error: expected a closure that implements the `FnMut` trait, but this closure only implements `FnOnce`
+        ╭─[ main.rs:13:7 ]
         │
      13 │     g(|v| {
-        │     ┬
-        │     ╰── unsatisfied trait bound
+        │       ─┬─
+        │        ╰─── this closure implements `FnOnce`, not `FnMut`
         │
-        ├─[ main.rs:13:5 ]
+        ├─[ main.rs:13:7 ]
         │
       1 │ fn g<F: FnMut(u32)>(f: F) {
         │         ─────┬────
-        │              ╰────── trait bound introduced here
-        │
-     13 │     g(|v| {
-        │     ┬
-        │     ╰── trait `core::ops::function::FnMut<(u32,)>` is not implemented for closure struct `crate::main::Closure(0)`
+        │              ╰────── required by this bound
     ────╯
     "
     );
@@ -1020,33 +1022,48 @@ fn fn_bound_called_with_too_many_arguments() {
     );
 }
 
-/// A closure the resolution loop cannot finish is reported against the closure.
+/// A closure whose body never produces a value returns `!`.
+#[test]
+fn closure_that_never_returns() {
+    assert_output(
+        r#"
+        fn main() {
+            let f = || loop {};
+            let _ = &f;
+            println!("done");
+        }
+        "#,
+        "
+        done
+        ",
+    );
+}
+
+/// Nothing says what the parameter of a closure that is never called is.
 #[test]
 fn closure_with_uninferable_types() {
     assert_error!(
         r#"
         fn main() {
-            let f = || loop {};
+            let f = |x| x;
             let _ = &f;
         }
         "#,
         @"
-    Error: cannot infer the types of this closure
+    Error: type annotations needed: cannot infer the return type of this closure
        ╭─[ main.rs:2:13 ]
        │
-     2 │     let f = || loop {};
-       │             ─────┬────
-       │                  ╰────── unknown type
+     2 │     let f = |x| x;
+       │             ──┬──
+       │               ╰──── cannot infer type
     ───╯
     "
     );
 }
 
-/// A wrong-arity call of a closure with parameters reports the inference failure it causes
-/// rather than the arity itself: the `let` fails before the call that would have given the
-/// parameter its type is reached.
+/// A wrong-arity call of a closure with parameters reports the arity, and not that the type
+/// of the parameter cannot be inferred.
 #[test]
-#[ignore = "reports `cannot infer type` for the parameter instead of the argument count"]
 fn closure_with_args_called_with_too_many_arguments() {
     assert_error!(
         r#"
@@ -1055,7 +1072,15 @@ fn closure_with_args_called_with_too_many_arguments() {
             println!("{}", a(1u32, 2u32));
         }
         "#,
-        @"invalid number of arguments: expected 1, provided 2"
+        @r#"
+    Error: invalid number of arguments: expected 1, provided 2
+       ╭─[ main.rs:3:20 ]
+       │
+     3 │     println!("{}", a(1u32, 2u32));
+       │                    ──────┬──────
+       │                          ╰──────── invalid number of arguments
+    ───╯
+    "#
     );
 }
 
@@ -1690,18 +1715,12 @@ fn fn_bound_return_type_mismatch() {
         }
         "#,
         @r#"
-    Error: type mismatch resolving `<ClosureStruct(crate::main::Closure(0)) as core::ops::function::FnOnce<(u32,)>>::Output == u32`
-       ╭─[ main.rs:6:24 ]
+    Error: type mismatch: expected `u32`, provided `bool`
+       ╭─[ main.rs:6:31 ]
        │
      6 │     println_old!("{}", g(|_x| true));
-       │                        ┬
-       │                        ╰── expected `u32`, found `bool`
-       │
-       ├─[ main.rs:6:24 ]
-       │
-     1 │ fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
-       │         ─┬
-       │          ╰── associated type bound introduced here
+       │                               ──┬─
+       │                                 ╰─── type mismatch
     ───╯
     "#
     );
@@ -1722,18 +1741,12 @@ fn fn_bound_without_return_type_rejects_non_unit() {
         }
         "#,
         @"
-    Error: type mismatch resolving `<ClosureStruct(crate::main::Closure(0)) as core::ops::function::FnOnce<(u32,)>>::Output == ()`
-       ╭─[ main.rs:6:5 ]
+    Error: type mismatch: expected `()`, provided `u32`
+       ╭─[ main.rs:6:12 ]
        │
      6 │     g(|_x| 1u32);
-       │     ┬
-       │     ╰── expected `()`, found `u32`
-       │
-       ├─[ main.rs:6:5 ]
-       │
-     1 │ fn g<F: Fn(u32)>(f: F) {
-       │         ─┬
-       │          ╰── associated type bound introduced here
+       │            ──┬─
+       │              ╰─── type mismatch
     ───╯
     "
     );
@@ -1819,5 +1832,201 @@ fn fn_pointer_through_fn_bounds() {
         4
         18
         ",
+    );
+}
+
+/// The closure is checked after the other arguments: the `5u8` is what says that `x` is a
+/// `u8`, which has to be known for the method call in the closure.
+#[test]
+fn closure_parameter_type_from_later_argument() {
+    assert_output(
+        r#"
+        fn apply<T, F: Fn(T) -> T>(f: F, x: T) -> T {
+            f(x)
+        }
+
+        fn main() {
+            println!("{}", apply(|x| x.wrapping_add(1), 5u8));
+        }
+        "#,
+        "
+        6
+        ",
+    );
+}
+
+/// A closure captures what the closures in it capture: by mutable reference, by a
+/// reference to a field that is only read, and by value.
+#[test]
+fn closure_captures_what_nested_closure_captures() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        fn main() {
+            let mut n = 0u32;
+            let mut outer = || {
+                let mut inner = || n += 1;
+                inner();
+                inner();
+            };
+            outer();
+            println!("{}", n);
+
+            let s = S(7);
+            let f = || {
+                let g = move || s.0 + 1;
+                g()
+            };
+            println!("{}", f());
+
+            let t = S(3);
+            let h = || {
+                let k = || t;
+                k().0
+            };
+            println!("{}", h());
+        }
+        "#,
+        "
+        2
+        8
+        3
+        ",
+    );
+}
+
+/// A branch that never produces a value says nothing about what the closure returns.
+#[test]
+fn closure_with_diverging_branch() {
+    assert_output(
+        r#"
+        fn main() {
+            let f = |x: Option<u32>| match x {
+                Some(v) => v,
+                None => loop {},
+            };
+            println!("{}", f(Some(3)));
+            let g = |x: u32| {
+                if x > 2 {
+                    return 7;
+                }
+                x
+            };
+            println!("{} {}", g(1), g(5));
+        }
+        "#,
+        "
+        3
+        1 7
+        ",
+    );
+}
+
+/// The bound of the method says what the closure is called with, and the type of the
+/// adapter that holds the closure is a receiver like any other.
+#[test]
+fn closures_in_iterator_chain() {
+    assert_output(
+        r#"
+        fn main() {
+            let v = [1u32, 2, 3];
+            println!("{:?}", v.iter().map(|x| x * 2).next());
+            let mut total = 0;
+            v.iter().for_each(|x| total += *x);
+            println!("{}", total);
+            println!("{:?}", v.iter().position(|x| *x == 2));
+        }
+        "#,
+        "
+        Some(2)
+        6
+        Some(1)
+        ",
+    );
+}
+
+/// The type of a closure parameter has to be known where a method is called on it. A call
+/// of the closure further down does not help.
+#[test]
+fn method_call_on_closure_parameter_of_unknown_type() {
+    assert_error!(
+        r#"
+        fn main() {
+            let f = |x| x.len();
+            println!("{}", f("abc"));
+        }
+        "#,
+        @"
+    Error: type annotations needed: the type must be known for a method call
+       ╭─[ main.rs:2:17 ]
+       │
+     2 │     let f = |x| x.len();
+       │              ┬  ┬
+       │              │  ╰── cannot infer type
+       │              │
+       │              ╰───── the type of `x` is not known
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn closure_with_wrong_parameter_count_for_bound() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32, u32)>(f: F) {
+            f(1, 2)
+        }
+
+        fn main() {
+            g(|x| println!("{}", x));
+        }
+        "#,
+        @r#"
+    Error: closure is expected to take 2 arguments, but it takes 1 argument
+       ╭─[ main.rs:6:7 ]
+       │
+     6 │     g(|x| println!("{}", x));
+       │       ─┬─
+       │        ╰─── invalid number of arguments
+       │
+       ├─[ main.rs:6:7 ]
+       │
+     1 │ fn g<F: Fn(u32, u32)>(f: F) {
+       │         ──────┬─────
+       │               ╰─────── required by this bound
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn closure_with_wrong_parameter_type_for_bound() {
+    assert_error!(
+        r#"
+        fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
+            f(1)
+        }
+
+        fn main() {
+            println!("{}", g(|x: u8| 1u32));
+        }
+        "#,
+        @r#"
+    Error: type mismatch in closure arguments: expected `|u32|`, found `|u8|`
+       ╭─[ main.rs:6:22 ]
+       │
+     6 │     println!("{}", g(|x: u8| 1u32));
+       │                      ───┬───
+       │                         ╰───── type mismatch
+       │
+       ├─[ main.rs:6:22 ]
+       │
+     1 │ fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
+       │         ───────┬──────
+       │                ╰──────── required by this bound
+    ───╯
+    "#
     );
 }

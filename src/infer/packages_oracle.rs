@@ -1,6 +1,6 @@
 use {
     crate::{
-        Context, Result,
+        Context, Result, ScopePath,
         definitions::{Knowns, ParameterValue, TraitImpl, TraitInstance, dyn_trait_impls},
         error::ErrorLevel,
         infer::{
@@ -80,6 +80,9 @@ pub struct PackagesOracle<'a> {
     error_level: ErrorLevel,
     /// The impls that were listed as candidates. The index of an impl is its [`ImplId`].
     impls: RefCell<IndexMap<TraitImpl, Arc<ImplHeader>>>,
+    /// The closures of the body that is being checked, with the types of their parameters
+    /// and of what they return.
+    closures: RefCell<IndexMap<ScopePath, (Vec<Type>, Type)>>,
 }
 
 impl<'a> PackagesOracle<'a> {
@@ -103,7 +106,17 @@ impl<'a> PackagesOracle<'a> {
                 .collect(),
             error_level,
             impls: RefCell::new(IndexMap::new()),
+            closures: RefCell::new(IndexMap::new()),
         }
+    }
+
+    /// Say what the closure at `scope_path`, which is in the body that is being checked,
+    /// is called with and what it returns. The types can mention inference variables of
+    /// that body.
+    pub fn register_closure(&self, scope_path: ScopePath, arguments: Vec<Type>, return_type: Type) {
+        self.closures
+            .borrow_mut()
+            .insert(scope_path, (arguments, return_type));
     }
 
     /// The impl that was listed as a candidate under `id`.
@@ -329,9 +342,22 @@ impl Oracle for PackagesOracle<'_> {
                         return self.callable_from_closure(goal, struct_);
                     }
                 }
-                // A closure of the body that is being checked. What it can be called with
-                // is for the checker of that body to say.
-                Type::Closure(_) => return Ok(BuiltinAnswer::Ambiguous),
+                // A closure of the body that is being checked. Which of these traits it
+                // implements depends on what it captures, which is not known before the
+                // whole body is checked. It is taken to implement them all: the bound is
+                // verified when the call that requires it is written into the tree.
+                Type::Closure(closure) => {
+                    let closures = self.closures.borrow();
+                    let Some((arguments, return_type)) = closures.get(closure.closure_scope_path())
+                    else {
+                        return Ok(BuiltinAnswer::Ambiguous);
+                    };
+                    return Ok(BuiltinAnswer::Holds(Self::callable(
+                        goal,
+                        arguments.clone(),
+                        return_type.clone(),
+                    )));
+                }
                 _ => {}
             }
         }

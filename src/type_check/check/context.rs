@@ -52,6 +52,12 @@ pub struct DeferredCast {
     pub destination: Type,
 }
 
+/// What a closure is called with and what it returns, in the types of the checker.
+pub struct ClosureSignature {
+    pub arguments: Vec<Type>,
+    pub return_type: Type,
+}
+
 /// What the helpers of the fixpoint loop need to be handed in an [`AnalysisContext`]. The
 /// checker has no use for any of it, and it goes away with the loop.
 pub(super) struct LegacyState {
@@ -101,6 +107,10 @@ pub struct Checker<'a> {
     /// The loops and labeled blocks around the code being checked, innermost last.
     pub break_targets: Vec<BreakScope>,
     pub deferred_casts: Vec<DeferredCast>,
+    /// The closures that were checked so far.
+    pub closures: IndexMap<ScopePath, ClosureSignature>,
+    /// How many closures the code being checked is nested in.
+    pub closure_depth: usize,
     /// Where the operator is whose call is being checked, for the obligation that says
     /// its trait is implemented.
     pub operator: Option<Span>,
@@ -133,6 +143,8 @@ impl<'a> Checker<'a> {
             return_type: None,
             break_targets: Vec::new(),
             deferred_casts: Vec::new(),
+            closures: IndexMap::new(),
+            closure_depth: 0,
             operator: None,
             not_migrated: None,
             errors: Vec::new(),
@@ -175,6 +187,11 @@ impl<'a> Checker<'a> {
         // one of its associated types that was asked for.
         let subject = |this: &Self, error: &FulfillmentError| {
             let predicate = this.table.resolve_predicate(&error.obligation.predicate);
+            // A closure that is not called the way a bound says is one thing that is
+            // wrong, whichever of the `Fn` traits was asked for.
+            if let Some((closure, _)) = this.closure_signature_mismatch(error) {
+                return format!("signature of {closure}");
+            }
             match (&error.kind, &predicate) {
                 (FulfillmentErrorKind::Unsatisfied, Predicate::Projection(predicate)) => {
                     predicate.trait_predicate().to_string()
@@ -260,6 +277,12 @@ impl<'a> Checker<'a> {
             scope_path: self.scope_path.clone(),
             generated_scopes: &mut self.legacy.generated_scopes,
         }
+    }
+
+    /// What the tree builder recorded about the closure at `scope_path`: the types that
+    /// are written on it, and a variable for each that is not.
+    pub fn closure_descriptor(&self, scope_path: &ScopePath) -> Option<&Closure> {
+        self.legacy.closures.get(scope_path)
     }
 
     /// A new variable for the type of the expression at `span`.
@@ -406,8 +429,100 @@ impl<'a> Checker<'a> {
         )
     }
 
+    /// If `error` is a closure not implementing one of the `Fn` traits because of what it
+    /// is called with, the closure and the types of the parameters that were asked for.
+    fn closure_signature_mismatch(
+        &self,
+        error: &FulfillmentError,
+    ) -> Option<(ScopePath, Vec<Type>)> {
+        if !matches!(error.kind, FulfillmentErrorKind::Unsatisfied) {
+            return None;
+        }
+        let predicate = match self.table.resolve_predicate(&error.obligation.predicate) {
+            Predicate::Trait(predicate) => predicate,
+            Predicate::Projection(predicate) => predicate.trait_predicate(),
+        };
+        let Type::Closure(closure) = &predicate.self_type else {
+            return None;
+        };
+        if !WELL_KNOWN
+            .traits
+            .all_fn_traits
+            .contains(predicate.trait_.trait_().trait_path())
+        {
+            return None;
+        }
+        let Type::Tuple(expected) = predicate.trait_.params().first()?.as_type()? else {
+            return None;
+        };
+        Some((
+            closure.closure_scope_path().clone(),
+            expected.fields().to_vec(),
+        ))
+    }
+
+    /// The error for a closure that is used where one with parameters of the types
+    /// `expected` is required.
+    fn closure_signature_error(&self, closure: &ScopePath, expected: &[Type]) -> Option<Error> {
+        let signature = self.closures.get(closure)?;
+        let span = &self.closure_descriptor(closure)?.spans.arguments;
+        let found: Vec<Type> = signature
+            .arguments
+            .iter()
+            .map(|type_| self.table.resolve(type_))
+            .collect();
+        let count = |count: usize| {
+            if count == 1 {
+                "1 argument".to_owned()
+            } else {
+                format!("{count} arguments")
+            }
+        };
+        let list = |types: &[Type]| {
+            types
+                .iter()
+                .map(display_type)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let error = if expected.len() == found.len() {
+            Error::new(
+                ErrorId::TypeMismatch,
+                span,
+                format!(
+                    "type mismatch in closure arguments: expected `|{}|`, found `|{}|`",
+                    list(expected),
+                    list(&found)
+                ),
+                "type mismatch",
+                Self::ERROR_LEVEL,
+            )
+        } else {
+            Error::new(
+                ErrorId::InvalidNumberOfArguments,
+                span,
+                format!(
+                    "closure is expected to take {}, but it takes {}",
+                    count(expected.len()),
+                    count(found.len())
+                ),
+                "invalid number of arguments",
+                Self::ERROR_LEVEL,
+            )
+        };
+        Some(error)
+    }
+
     fn fulfillment_error(&self, error: &FulfillmentError) -> Error {
         let cause = &error.obligation.cause;
+        if let Some((closure, expected)) = self.closure_signature_mismatch(error) {
+            if let Some(mut output) = self.closure_signature_error(&closure, &expected) {
+                for bound_span in cause.bound_spans() {
+                    output = output.with_detail(bound_span, "required by this bound");
+                }
+                return output;
+            }
+        }
         let predicate = self.table.resolve_predicate(&error.obligation.predicate);
         let trait_predicate = match &predicate {
             Predicate::Trait(predicate) => predicate.clone(),
