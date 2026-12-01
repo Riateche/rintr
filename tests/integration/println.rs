@@ -89,3 +89,31 @@ fn user_display_impl() {
         "(1, 2)",
     );
 }
+
+/// `{:?}` on a list goes through `DebugList::entries`, which is generic over what it
+/// iterates and hands each item on as a `&dyn Debug`.
+#[test]
+fn debug_of_lists() {
+    assert_output(
+        r#"
+        fn main() {
+            let a = [1_u32, 2, 3];
+            println!("{:?}", a);
+            println!("{:?}", &a[1..]);
+            println!("{:?}", [[1_u8, 2], [3, 4]]);
+            println!("{:?}", [(); 2]);
+            let empty: [bool; 0] = [];
+            println!("{:?}", empty);
+            println!("{:?}", (Some(&a[..1]), None::<u8>));
+        }
+        "#,
+        "
+        [1, 2, 3]
+        [2, 3]
+        [[1, 2], [3, 4]]
+        [(), ()]
+        []
+        (Some([1]), None)
+        ",
+    );
+}

@@ -1043,6 +1043,63 @@ fn raw_pointer_to_a_trait_object() {
     );
 }
 
+/// The type of `item` is still for a pending obligation to say when `&item` is passed on:
+/// it is `D`, which coerces to the trait object, rather than the trait object itself.
+#[test]
+fn coerces_an_iterator_item_to_a_trait_object() {
+    assert_output(
+        r#"
+        trait Print {
+            fn print(&self);
+        }
+
+        impl Print for u32 {
+            fn print(&self) {
+                println!("{}", *self);
+            }
+        }
+
+        impl<T: Print> Print for &T {
+            fn print(&self) {
+                (**self).print();
+            }
+        }
+
+        fn show(x: &dyn Print) {
+            x.print();
+        }
+
+        fn show_all<D, I>(items: I)
+        where
+            D: Print,
+            I: IntoIterator<Item = D>,
+        {
+            for item in items {
+                show(&item);
+                let x: &dyn Print = &item;
+                x.print();
+            }
+        }
+
+        fn main() {
+            let a = [1_u32, 2];
+            show_all(&a);
+            show_all(a.iter());
+        }
+        "#,
+        "
+        1
+        1
+        2
+        2
+        1
+        1
+        2
+        2
+        ",
+    );
+}
+
 /// Every coercion site reaches a trait object without an `as`: an argument, an ascribed
 /// `let`, and the expression a block hands back.
 #[test]

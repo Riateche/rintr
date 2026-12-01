@@ -139,6 +139,11 @@ impl Checker<'_> {
             return Err(self.mismatch(target, found, &span));
         }
         let weakens = found_ref.is_mutable() && !target_ref.is_mutable();
+        // What is referred to may need to be resolved using a pending obligation
+        // (e.g. the item of an iterator).
+        // Unifying first would make it whatever is asked for here, a trait
+        // object included, where it is a type that only coerces to that.
+        self.resolve_if_possible(found_ref.target())?;
         if self.try_unify(target_ref.target(), found_ref.target()) {
             if weakens {
                 *expr = shared_reborrow(expr, found_ref);

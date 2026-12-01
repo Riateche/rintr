@@ -448,7 +448,14 @@ impl<'a> SelectionContext<'a> {
             (Some(_), _) => None,
         };
         let defined = match &source {
-            None | Some(CandidateSource::Env) => assumed,
+            // What an assumed equality gives may be a projection that another one defines
+            // in turn: with `I: IntoIterator<Item = D>`, the item of `I::IntoIter` is
+            // `I::Item`, which is `D`.
+            None | Some(CandidateSource::Env) => assumed.map(|type_| {
+                let type_ = self.table.normalize(&type_, cause, depth + 1);
+                nested.extend(type_.obligations);
+                type_.value
+            }),
             Some(CandidateSource::Builtin(impl_)) => impl_
                 .bindings
                 .iter()

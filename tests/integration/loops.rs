@@ -1362,6 +1362,78 @@ fn for_loop_over_generic_iterator() {
     );
 }
 
+/// With an `IntoIterator` bound the item type is two steps away: the loop takes its item
+/// from `<I::IntoIter as Iterator>::Item`, which the trait says is `I::Item`, which the
+/// bound's equality constraint says is `u32`.
+#[test]
+fn for_loop_over_generic_into_iterator() {
+    assert_counter_output(
+        r#"
+        fn sum<I: IntoIterator<Item = u32>>(i: I) -> u32 {
+            let mut total = 0;
+            for x in i {
+                total += x;
+            }
+            total
+        }
+        fn sum_refs<'a, I>(i: I) -> u32
+        where
+            I: IntoIterator<Item = &'a u32>,
+        {
+            let mut total = 0;
+            for x in i {
+                total += *x;
+            }
+            total
+        }
+
+        println!("{}", sum(counter()));
+        let a = [10_u32, 20, 30];
+        println!("{}", sum_refs(&a));
+        println!("{}", sum_refs(a.iter()));
+        "#,
+        "
+        6
+        60
+        60
+        ",
+    );
+}
+
+/// The same two steps, ending at another type parameter rather than a concrete type: the
+/// item is `D`, so the bounds of `D` are what it can do.
+#[test]
+fn for_loop_over_generic_into_iterator_of_a_parameter() {
+    assert_counter_output(
+        r#"
+        trait Double {
+            fn double(&self) -> u32;
+        }
+        impl Double for u32 {
+            fn double(&self) -> u32 {
+                *self * 2
+            }
+        }
+        fn each<D, I>(i: I)
+        where
+            D: Double,
+            I: IntoIterator<Item = D>,
+        {
+            for x in i {
+                println!("{}", x.double());
+            }
+        }
+
+        each(counter());
+        "#,
+        "
+        2
+        4
+        6
+        ",
+    );
+}
+
 /// Iterating an adapter in a generic function: the item type comes from
 /// `<Enumerate<I> as Iterator>::Item`, a projection on a self type that contains a
 /// parameter, and the tuple pattern can only bind once that resolves.
