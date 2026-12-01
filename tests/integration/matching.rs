@@ -385,6 +385,7 @@ fn range_pattern_type_mismatch() {
             }
         }
         "#,
+        rustc: "mismatched types",
         @r#"
     Error: type mismatch: expected `u64`, provided `u32`
        ╭─[ main.rs:5:9 ]
@@ -409,6 +410,7 @@ fn range_pattern_bound_must_be_a_constant() {
             }
         }
         "#,
+        rustc: "only `char` and numeric types are allowed in range patterns",
         @r#"
     Error: expected a literal or a constant as a range pattern bound
        ╭─[ main.rs:4:12 ]
@@ -434,6 +436,7 @@ fn range_pattern_negative_bound_of_unsigned_type() {
             }
         }
         "#,
+        rustc: "the trait bound `u32: Neg` is not satisfied",
         @r#"
     Error: cannot apply unary operator `-` to type `u32`
        ╭─[ main.rs:3:9 ]
@@ -455,6 +458,7 @@ fn range_pattern_negative_bound_of_unsigned_type() {
             let y: u8 = x;
         }
         "#,
+        rustc: "the trait bound `u8: Neg` is not satisfied",
         @r#"
     Error: cannot apply unary operator `-` to type `u8`
        ╭─[ main.rs:4:11 ]
@@ -477,6 +481,7 @@ fn range_pattern_needs_an_ordered_type() {
             }
         }
         "#,
+        rustc: "only `char` and numeric types are allowed in range patterns",
         @r#"
     Error: type mismatch: expected `bool`, provided a range pattern
        ╭─[ main.rs:3:9 ]
@@ -946,6 +951,7 @@ fn field_bound_twice_in_pattern() {
             println!("{}", a);
         }
         "#,
+        rustc: "field `a` bound multiple times in the pattern",
         @"
     Error: field `a` bound multiple times in the pattern
        ╭─[ main.rs:4:16 ]
@@ -970,6 +976,7 @@ fn tuple_variant_used_as_unit_pattern() {
             }
         }
         "#,
+        rustc: "expected unit struct, unit variant or constant, found tuple variant `E::A`",
         @r#"
     Error: expected unit struct, unit variant or constant, found enum variant `A`
        ╭─[ main.rs:5:9 ]
@@ -994,6 +1001,10 @@ fn or_pattern_alternatives_must_have_one_type() {
             }
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected integer, found `bool`",
+        ],
         @r#"
     Error: type mismatch: expected `{integer}`, provided `bool`
        ╭─[ main.rs:4:13 ]
@@ -1019,6 +1030,7 @@ fn const_pattern_type_mismatch() {
             }
         }
         "#,
+        rustc: "mismatched types",
         @r#"
     Error: type mismatch: expected `u64`, provided `u32`
        ╭─[ main.rs:5:9 ]
@@ -1267,6 +1279,7 @@ fn let_in_parentheses() {
             }
         }
         "#,
+        rustc: "expected expression, found `let` statement",
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:9 ]
@@ -1291,6 +1304,7 @@ fn let_under_or() {
             }
         }
         "#,
+        rustc: "`||` operators are not supported in let chain conditions",
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:16 ]
@@ -1313,6 +1327,7 @@ fn let_as_a_value() {
             let b = let Some(x) = a;
         }
         "#,
+        rustc: "expected expression, found `let` statement",
         @"
     Error: expected expression, found `let` statement
        ╭─[ main.rs:3:13 ]
@@ -1339,6 +1354,7 @@ fn let_in_match_guard() {
             }
         }
         "#,
+        rustc: accepts,
         @r#"
     Error: unsupported `let` in a match guard
        ╭─[ main.rs:5:20 ]

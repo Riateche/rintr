@@ -84,6 +84,10 @@ fn generic_fn_two_same_args_type_mismatch() {
             println!("{}", equalness(1, true));
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected integer, found `bool`",
+        ],
         @r#"
     Error: type mismatch: expected `{integer}`, provided `bool`
         ╭─[ main.rs:10:33 ]
@@ -106,6 +110,10 @@ fn generic_fn_cannot_infer_type() {
             x();
         }
         "#,
+        rustc: [
+            "type annotations needed",
+            "cannot infer type of the type parameter `T` declared on the function `x`",
+        ],
         @"
     Error: type annotations needed: cannot infer generic parameter `T` of function `x`
        ╭─[ main.rs:4:5 ]
@@ -156,6 +164,7 @@ fn generic_fn_unsatisfied_bound() {
             x(S);
         }
         "#,
+        rustc: "the trait bound `S: Clone` is not satisfied",
         @"
     Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
        ╭─[ main.rs:4:5 ]
@@ -184,6 +193,7 @@ fn generic_fn_unsatisfied_bound_in_where() {
             x(S);
         }
         "#,
+        rustc: "the trait bound `S: Clone` is not satisfied",
         @"
     Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
        ╭─[ main.rs:4:5 ]
@@ -396,6 +406,7 @@ fn generic_method_unsatisfied_bound() {
             A.x(S);
         }
         "#,
+        rustc: "the trait bound `S: Tr` is not satisfied",
         @"
     Error: the trait bound `crate::S: crate::Tr` is not satisfied
         ╭─[ main.rs:13:5 ]
@@ -461,6 +472,7 @@ fn generic_method_unsatisfied_impl_bound() {
             A(S).x();
         }
         "#,
+        rustc: "the method `x` exists for struct `A<S>`, but its trait bounds were not satisfied",
         @"
     Error: the method `x` exists for struct `crate::A<crate::S>`, but its trait bounds were not satisfied
         ╭─[ main.rs:13:10 ]
@@ -556,6 +568,7 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
             A(S).f2();
         }
         "#,
+        rustc: "the method `f2` exists for struct `A<S>`, but its trait bounds were not satisfied",
         @"
     Error: the method `f2` exists for struct `crate::A<crate::S>`, but its trait bounds were not satisfied
         ╭─[ main.rs:21:10 ]
@@ -642,6 +655,7 @@ fn generic_method_unsatisfied_trait_bound_referencing_impl_param() {
             A(S).x(S);
         }
         "#,
+        rustc: "the trait bound `S: Tr` is not satisfied",
         @"
     Error: the method `x` exists for struct `crate::A<crate::S>`, but its trait bounds were not satisfied
         ╭─[ main.rs:16:10 ]
@@ -868,6 +882,7 @@ fn turbofish_on_self_type_not_allowed() {
             S(1).f();
         }
         "#,
+        rustc: "type arguments are not allowed on self constructor",
         @"
     Error: type arguments are not allowed on `Self` constructor
        ╭─[ main.rs:4:21 ]
@@ -876,7 +891,8 @@ fn turbofish_on_self_type_not_allowed() {
        │                     ───┬──
        │                        ╰──── not allowed on `Self` constructor
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
@@ -940,6 +956,10 @@ fn struct_default_generic_param_mismatch() {
             let x: S = S::new(1.5);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found floating-point number",
+        ],
         @"
     Error: type mismatch: expected `crate::S<u32>`, provided `crate::S<{float}>`
         ╭─[ main.rs:10:16 ]
@@ -1000,6 +1020,10 @@ fn struct_default_generic_param_cannot_infer_none() {
             println!("{:?}", S(None));
         }
         "#,
+        rustc: [
+            "type annotations needed",
+            "cannot infer type of the type parameter `T` declared on the struct `S`",
+        ],
         @r#"
     Error: type annotations needed: cannot infer generic parameter `T` of function `S`
        ╭─[ main.rs:5:22 ]
@@ -1035,6 +1059,10 @@ fn struct_default_generic_param_cannot_infer_new() {
             println!("{:?}", S::new());
         }
         "#,
+        rustc: [
+            "type annotations needed",
+            "cannot infer type of the type parameter `T` declared on the struct `S`",
+        ],
         @r#"
     Error: type annotations needed: cannot infer generic parameter `T` of function `new`
         ╭─[ main.rs:11:22 ]
@@ -1094,6 +1122,7 @@ fn generic_not_allowed_on_primitive() {
             let x: u32<i32> = 0;
         }
         "#,
+        rustc: "type arguments are not allowed on builtin type `u32`",
         @"
     Error: type arguments are not allowed on primitive type `u32`
        ╭─[ main.rs:2:15 ]
@@ -1117,6 +1146,7 @@ fn generic_not_allowed_on_module() {
             m::<u32>::f();
         }
         "#,
+        rustc: "type arguments are not allowed on module `m`",
         @"
     Error: type arguments are not allowed on module `crate::m`
        ╭─[ main.rs:5:6 ]
@@ -1138,6 +1168,7 @@ fn generic_not_allowed_on_crate() {
             crate::<u32>::f();
         }
         "#,
+        rustc: "type arguments are not allowed on module `main`",
         @"
     Error: expected identifier
        ╭─[ main.rs:3:12 ]
@@ -1159,6 +1190,7 @@ fn generic_not_allowed_on_self_module() {
             self::<u32>::f();
         }
         "#,
+        rustc: "type arguments are not allowed on module `main`",
         @"
     Error: expected identifier
        ╭─[ main.rs:3:11 ]
@@ -1182,6 +1214,7 @@ fn generic_not_allowed_on_self_value() {
             }
         }
         "#,
+        rustc: "type arguments are not allowed on local variable",
         @"
     Error: expected identifier
        ╭─[ main.rs:4:15 ]
@@ -1208,6 +1241,7 @@ fn generic_not_allowed_on_self_type() {
             S::f();
         }
         "#,
+        rustc: "type arguments are not allowed on self type",
         @"
     Error: cannot find `f` in `crate::S`
        ╭─[ main.rs:8:8 ]
@@ -1240,6 +1274,7 @@ fn struct_too_few_generics() {
             x();
         }
         "#,
+        rustc: "struct takes 2 generic arguments but 1 generic argument was supplied",
         @"
     Error: expected 2 parameters, provided 1
        ╭─[ main.rs:2:19 ]
@@ -1264,6 +1299,7 @@ fn struct_too_many_generics() {
             x();
         }
         "#,
+        rustc: "struct takes 1 generic argument but 2 generic arguments were supplied",
         @"
     Error: expected 1 parameter, provided 2
        ╭─[ main.rs:2:19 ]
@@ -1285,6 +1321,7 @@ fn fn_too_few_generics() {
             f::<u32>();
         }
         "#,
+        rustc: "function takes 2 generic arguments but 1 generic argument was supplied",
         @"
     Error: expected 2 parameters, provided 1
        ╭─[ main.rs:3:6 ]
@@ -1306,6 +1343,7 @@ fn fn_too_many_generics() {
             f::<u32, u32>();
         }
         "#,
+        rustc: "function takes 1 generic argument but 2 generic arguments were supplied",
         @"
     Error: expected 1 parameter, provided 2
        ╭─[ main.rs:3:6 ]
@@ -1330,6 +1368,7 @@ fn struct_missing_generics() {
             x();
         }
         "#,
+        rustc: "missing generics for struct `S`",
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:2:18 ]
@@ -1443,6 +1482,7 @@ fn generic_impl_conflicting_inference() {
             g(S(1_u32));
         }
         "#,
+        rustc: "the trait bound `S<u32>: Tr<bool>` is not satisfied",
         @"
     Error: the trait bound `crate::S<u32>: crate::Tr<bool>` is not satisfied
         ╭─[ main.rs:12:5 ]
@@ -1500,6 +1540,7 @@ fn struct_partially_defaulted_too_few_generics() {
             println!("{}", x().0);
         }
         "#,
+        rustc: "struct takes at least 1 generic argument but 0 generic arguments were supplied",
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:3:11 ]
@@ -1522,6 +1563,7 @@ fn struct_partially_defaulted_too_many_generics() {
             let s = S::<u8, u32, u64>(1, 2);
         }
         "#,
+        rustc: "struct takes at most 2 generic arguments but 3 generic arguments were supplied",
         @"
     Error: expected from 1 to 2 parameters, provided 3
        ╭─[ main.rs:4:14 ]
@@ -1610,6 +1652,7 @@ fn generic_method_turbofish_unsatisfied_bound() {
             println!("{}", s.get::<u32>());
         }
         "#,
+        rustc: "the trait bound `u32: Named` is not satisfied",
         @r#"
     Error: the trait bound `u32: crate::Named` is not satisfied
         ╭─[ main.rs:15:22 ]
@@ -1700,6 +1743,7 @@ fn generic_call_with_unsatisfied_bound_on_param() {
             f1(10);
         }
         "#,
+        rustc: "no method named `f2` found for struct `S<T>` in the current scope",
         @"
     Error: no method `f2` found for struct `crate::S<T>` in the current scope
        ╭─[ main.rs:8:14 ]
@@ -1766,6 +1810,7 @@ fn generic_call_with_unsatisfied_fn_bound_on_param() {
             f1(10);
         }
         "#,
+        rustc: "the trait bound `S<T>: Tr` is not satisfied",
         @"
     Error: the trait bound `crate::S<T>: crate::Tr` is not satisfied
         ╭─[ main.rs:8:5 ]
@@ -1931,6 +1976,7 @@ fn type_parameter_is_implicitly_sized() {
             }
         }
         "#,
+        rustc: "the size for values of type `[u32]` cannot be known at compilation time",
         @"
     Error: the size for values of type `[u32]` cannot be known at compilation time
        ╭─[ main.rs:7:13 ]
@@ -1986,6 +2032,7 @@ fn relaxed_bound_on_another_trait() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
+        rustc: "bound modifier `?` can only be applied to `Sized`",
         @"
     Error: bound modifier `?` can only be applied to `Sized`
        ╭─[ main.rs:1:10 ]
@@ -2015,6 +2062,7 @@ fn relaxed_bound_on_a_trait_named_sized() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
+        rustc: "bound modifier `?` can only be applied to `Sized`",
         @"
     Error: bound modifier `?` can only be applied to `Sized`
        ╭─[ main.rs:3:10 ]
@@ -2042,6 +2090,7 @@ fn relaxed_bound_on_a_struct_named_sized() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
+        rustc: "expected trait, found struct `Sized`",
         @"
     Error: expected trait, provided struct `crate::Sized`
        ╭─[ main.rs:3:11 ]
@@ -2188,6 +2237,7 @@ fn associated_type_equality_bound_mismatch() {
             println!("{}", show(&Cell));
         }
         "#,
+        rustc: "type mismatch resolving `<Cell as Carrier>::Item == u32`",
         @r#"
     Error: type mismatch resolving `<crate::Cell as crate::Carrier>::Item == u32`
         ╭─[ main.rs:21:20 ]
@@ -2221,6 +2271,7 @@ fn unknown_associated_type_binding() {
             show(&1u32);
         }
         "#,
+        rustc: "associated type `Nope` not found for `Carrier`",
         @"
     Error: associated type `Nope` not found in trait `crate::Carrier`
        ╭─[ main.rs:5:20 ]

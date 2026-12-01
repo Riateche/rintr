@@ -27,6 +27,8 @@ use crate::{assert_body, assert_error, runner::assert_output};
 fn escaped_braces_are_unescaped() {
     assert_output(
         r#"
+        extern crate alloc;
+
         fn main() {
             let string = alloc::fmt::format(format_args!("a{{b}}c"));
             println!("{}", string.len());
@@ -114,6 +116,7 @@ fn placeholder_builds_a_template() {
 fn a_placeholder_template_can_be_walked() {
     assert_output(
         r#"
+        #![feature(fmt_internals)]
         fn main() {
             let x: u32 = 1;
             println!("{}", format_args!("abc{}def", x).estimated_capacity());
@@ -263,6 +266,7 @@ fn placeholder_without_an_argument() {
             let _ = format_args!("{}");
         }
         "#,
+        rustc: "1 positional argument in format string, but no arguments were given",
         @r#"
     Error: this placeholder refers to an argument, but none were given
        ╭─[ main.rs:2:28 ]
@@ -283,6 +287,7 @@ fn argument_index_out_of_range() {
             let _ = format_args!("{2}", 1, 2);
         }
         "#,
+        rustc: "invalid reference to positional argument 2 (there are 2 arguments)",
         @r#"
     Error: this placeholder refers to argument 2, but only 2 arguments were given
        ╭─[ main.rs:2:28 ]
@@ -303,6 +308,7 @@ fn unused_argument() {
             let _ = format_args!("a", 1);
         }
         "#,
+        rustc: "argument never used",
         @r#"
     Error: argument is never used
        ╭─[ main.rs:2:31 ]
@@ -323,6 +329,7 @@ fn unterminated_brace() {
             let _ = format_args!("a{");
         }
         "#,
+        rustc: "invalid format string: expected `}` but string was terminated",
         @r#"
     Error: unterminated `{` in format string; a literal `{` is written `{{`
        ╭─[ main.rs:2:28 ]
@@ -343,6 +350,7 @@ fn unmatched_closing_brace() {
             let _ = format_args!("a}");
         }
         "#,
+        rustc: "invalid format string: unmatched `}` found",
         @r#"
     Error: unmatched `}` in format string; a literal `}` is written `}}`
        ╭─[ main.rs:2:28 ]
@@ -363,6 +371,7 @@ fn unknown_format_trait() {
             let _ = format_args!("{:q}", 1);
         }
         "#,
+        rustc: "unknown format trait `q`",
         @r#"
     Error: unknown format trait `q`
        ╭─[ main.rs:2:28 ]
@@ -383,6 +392,7 @@ fn positional_argument_after_a_named_one() {
             let _ = format_args!("{a}{}", a = 1, 2);
         }
         "#,
+        rustc: "positional arguments cannot follow named arguments",
         @r#"
     Error: positional arguments cannot follow named arguments, and `a` is named
        ╭─[ main.rs:2:42 ]
@@ -405,6 +415,7 @@ fn implicit_capture_of_a_name_that_does_not_exist() {
             let _ = format_args!("{missing}");
         }
         "#,
+        rustc: "cannot find value `missing` in this scope",
         @r#"
     Error: cannot find `missing` in current scope
        ╭─[ main.rs:2:28 ]
@@ -517,6 +528,7 @@ fn argument_formatted_two_ways_must_be_a_path() {
             let _ = format_args!("{0} {0:x}", 1 + 1);
         }
         "#,
+        rustc: accepts,
         @r#"
     Error: unsupported argument used by two placeholders that format it differently; bind it to a variable first
        ╭─[ main.rs:2:39 ]
@@ -535,6 +547,8 @@ fn argument_formatted_two_ways_must_be_a_path() {
 fn manual_debug_impl() {
     assert_output(
         r#"
+        extern crate alloc;
+
         struct X { a: u32, b: bool }
 
         impl core::fmt::Debug for X {

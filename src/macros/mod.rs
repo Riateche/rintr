@@ -9,6 +9,14 @@ use {
     quote::{ToTokens, quote_spanned},
 };
 
+/// The name our expansions use for the `alloc` crate, in place of the `$crate` the real
+/// `format!` is declared with.
+///
+/// `alloc` is only in the extern prelude of a crate that says `extern crate alloc;`, and
+/// `println!` has to work in the ones that do not. Path resolution takes this segment
+/// straight to the `alloc` dependency.
+pub const MACRO_ALLOC_CRATE: &str = "__rintr_alloc";
+
 pub fn expand_macros(ast: &mut syn::File) -> Result<()> {
     for item in &mut ast.items {
         expand_macros_in_item(item)?;
@@ -34,6 +42,10 @@ fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
     // `core::format_args` the one the assertions do.
     if (macro_.path.leading_colon.is_none() && name.ident == "format_args")
         || is_absolute_path(&macro_.path, &["alloc", "__export", "format_args"])
+        || is_absolute_path(
+            &macro_.path,
+            &[MACRO_ALLOC_CRATE, "__export", "format_args"],
+        )
         || is_absolute_path(&macro_.path, &["core", "format_args"])
     {
         return Ok(Some(format_args::expand(macro_, span)?));
@@ -54,12 +66,12 @@ fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
     Ok(None)
 }
 
-/// `alloc::format!`, as declared, with `$crate` as `::alloc`: the bundled `alloc` comes with
+/// `alloc::format!`, as declared, with `$crate` as [`MACRO_ALLOC_CRATE`]: the bundled `alloc` comes with
 /// its own invocations already expanded, so an invocation reaching us is never from inside it.
 fn expand_format(arguments: &TokenStream, span: Span) -> TokenStream {
     quote_spanned! { span =>
-        ::alloc::__export::must_use({
-            ::alloc::fmt::format(::alloc::__export::format_args!(#arguments))
+        ::__rintr_alloc::__export::must_use({
+            ::__rintr_alloc::fmt::format(::__rintr_alloc::__export::format_args!(#arguments))
         })
     }
 }
@@ -77,7 +89,7 @@ fn expand_println(macro_: &syn::Macro, span: Span) -> TokenStream {
     // line is printed: they live until the end of the statement, as with `std`'s `println!`.
     quote_spanned! { span =>
         ::core::__rintr::println(
-            &::alloc::fmt::format(::alloc::__export::format_args!(#arguments))
+            &::__rintr_alloc::fmt::format(::__rintr_alloc::__export::format_args!(#arguments))
         )
     }
 }

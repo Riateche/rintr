@@ -52,6 +52,7 @@ fn trait_impl_not_in_scope() {
             X::A.print(2);
         }
         "#,
+        rustc: "no method named `print` found for enum `X` in the current scope",
         @"
     Error: no method `print` found for enum `crate::mod1::X` in the current scope
         ╭─[ main.rs:18:18 ]
@@ -225,6 +226,7 @@ fn trait_glob_import_prevented_by_other_item_in_scope() {
             S.a();
         }
         "#,
+        rustc: "no method named `a` found for struct `mod1::S` in the current scope",
         @""
     );
 }
@@ -346,6 +348,7 @@ fn missing_trait_impl() {
             Y::C.print(2);
         }
         "#,
+        rustc: "no method named `print` found for enum `Y` in the current scope",
         @"
     Error: no method `print` found for enum `crate::Y` in the current scope
         ╭─[ main.rs:16:10 ]
@@ -381,6 +384,7 @@ fn trait_method_wrong_argument() {
             X::A.print(1);
         }
         "#,
+        rustc: "this method takes 0 arguments but 1 argument was supplied",
         @"
     Error: invalid number of arguments: expected 0, provided 1
         ╭─[ main.rs:17:5 ]
@@ -402,6 +406,7 @@ fn missing_add_impl() {
             S(1) + S(2);
         }
         "#,
+        rustc: "cannot add `S` to `S`",
         @"
     Error: cannot add `crate::S` to `crate::S`
        ╭─[ main.rs:3:10 ]
@@ -434,6 +439,10 @@ fn missing_add_impl_other_type() {
             S(1) + ();
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `S`, found `()`",
+        ],
         @"
     Error: type mismatch: expected `crate::S`, provided `()`
         ╭─[ main.rs:14:12 ]
@@ -520,6 +529,7 @@ fn qself_not_trait() {
             <A as B>::a();
         }
         "#,
+        rustc: "expected trait, found struct `B`",
         @"
     Error: expected trait, provided struct `crate::B`
        ╭─[ main.rs:4:11 ]
@@ -542,6 +552,7 @@ fn qself_not_type() {
             <B as A>::a();
         }
         "#,
+        rustc: "expected a type, found a trait",
         @"
     Error: expected type, provided trait `crate::B`
        ╭─[ main.rs:4:6 ]
@@ -566,6 +577,7 @@ fn qself_invalid_leading_colon() {
             <A as ::B>::a();
         }
         "#,
+        rustc: "cannot find crate `B` in the list of imported crates",
         @"
     Error: could not find `B` in the list of imported crates
        ╭─[ main.rs:6:13 ]
@@ -590,6 +602,7 @@ fn qself_invalid_method_name() {
             <A as B>::g();
         }
         "#,
+        rustc: "cannot find method or associated constant `g` in trait `B`",
         @"
     Error: cannot find `g` in trait `crate::B`
        ╭─[ main.rs:6:15 ]
@@ -614,6 +627,7 @@ fn qself_trait_not_implemented() {
             <A as B>::f();
         }
         "#,
+        rustc: "the trait bound `A: B` is not satisfied",
         @"
     Error: trait `crate::B` is not implemented for struct `crate::A`
        ╭─[ main.rs:6:5 ]
@@ -664,6 +678,7 @@ fn trait_const_missing_impl() {
             A::C;
         }
         "#,
+        rustc: "no associated function or constant named `C` found for struct `A` in the current scope",
         @"
     Error: cannot find `C` in `crate::A`
        ╭─[ main.rs:6:8 ]
@@ -688,6 +703,7 @@ fn trait_const_qself_missing_impl() {
             <A as B>::C;
         }
         "#,
+        rustc: "the trait bound `A: B` is not satisfied",
         @"
     Error: trait `crate::B` is not implemented for struct `crate::A`
        ╭─[ main.rs:6:5 ]
@@ -715,6 +731,7 @@ fn trait_const_is_not_method() {
             A.C();
         }
         "#,
+        rustc: "no method named `C` found for struct `A` in the current scope",
         @"
     Error: no method `C` found for struct `crate::A` in the current scope
        ╭─[ main.rs:9:7 ]
@@ -780,7 +797,7 @@ fn trait_default_argument_in_trait_scope() {
 
         struct S;
         impl mod1::Tr for S {
-            fn x(value: S) {
+            fn x(value: mod1::D) {
                 println!("{}", 1);
             }
         }
@@ -791,7 +808,7 @@ fn trait_default_argument_in_trait_scope() {
         }
 
         fn main() {
-            <S as mod1::Tr<mod1::D>>::x(S);
+            <S as mod1::Tr<mod1::D>>::x(mod1::D);
             <S as mod1::Tr<()>>::x(());
         }
         "#,
@@ -809,7 +826,7 @@ fn call_default_trait_fn() {
         struct S;
 
         trait Tr {
-            fn f(self) {
+            fn f(&self) {
                 println!("{}", 1);
             }
         }
@@ -935,12 +952,10 @@ fn trait_const_default_with_self_type() {
     assert_output(
         r#"
         trait BaseTr {
-            const fn value() -> u32 {
-                0
-            }
+            const VALUE: u32 = 0;
         }
         trait Tr: BaseTr {
-            const C: u32 = Self::value();
+            const C: u32 = Self::VALUE;
         }
         struct S1;
         impl S1 {
@@ -1136,6 +1151,7 @@ fn trait_blanket_impl_unsatisfied_bound() {
             println!("{}", S(3).f2());
         }
         "#,
+        rustc: "the method `f2` exists for struct `S`, but its trait bounds were not satisfied",
         @r#"
     Error: the method `f2` exists for struct `crate::S`, but its trait bounds were not satisfied
         ╭─[ main.rs:16:25 ]
@@ -1374,6 +1390,7 @@ fn associated_const_used_as_type() {
             let x: <S as Tr>::N = 1;
         }
         "#,
+        rustc: "expected associated type, found associated constant `Tr::N`",
         @"
     Error: cannot find `N` in trait `crate::Tr`
        ╭─[ main.rs:9:23 ]
@@ -1407,6 +1424,7 @@ fn associated_type_used_as_value() {
             let x = <S as Tr>::A;
         }
         "#,
+        rustc: "expected method or associated constant, found associated type `Tr::A`",
         @"
     Error: cannot find `A` in trait `crate::Tr`
        ╭─[ main.rs:9:24 ]
@@ -1481,7 +1499,7 @@ fn supertrait_associated_type_through_self() {
 
         struct S<T>(T);
 
-        impl<T> Base for S<T> {
+        impl<T: Copy> Base for S<T> {
             type Out = T;
 
             fn get(&self) -> T {
@@ -1489,7 +1507,7 @@ fn supertrait_associated_type_through_self() {
             }
         }
 
-        impl<T> Derived for S<T> {
+        impl<T: Copy> Derived for S<T> {
             fn twice(&self) -> Self::Out {
                 self.get()
             }
@@ -1676,6 +1694,7 @@ fn trait_default_method_own_type_param_unsatisfied_bound() {
             println!("{}", s.get::<u32>());
         }
         "#,
+        rustc: "the trait bound `u32: Named` is not satisfied",
         @r#"
     Error: the trait bound `u32: crate::Named` is not satisfied
         ╭─[ main.rs:17:22 ]
@@ -1785,6 +1804,7 @@ fn trait_alias_bound() {
 fn pointer_metadata_is_known_for_every_type() {
     assert_output(
         r#"
+        #![feature(ptr_metadata)]
         fn main() {
             let thin: <u32 as core::ptr::Pointee>::Metadata = ();
             let wide: <[u32] as core::ptr::Pointee>::Metadata = 3;
@@ -1986,6 +2006,7 @@ fn associated_function_with_no_matching_trait_impl() {
             println!("{}", S::from(true).0);
         }
         "#,
+        rustc: "the trait bound `S: From<bool>` is not satisfied",
         @r#"
     Error: the trait bound `crate::S: core::convert::From<bool>` is not satisfied
         ╭─[ main.rs:10:20 ]
@@ -2035,6 +2056,7 @@ fn associated_function_from_two_traits_is_ambiguous() {
             println!("{}", S::pick(1).0);
         }
         "#,
+        rustc: "multiple applicable items in scope",
         @r#"
     Error: cannot find `pick` in `crate::S`
         ╭─[ main.rs:24:23 ]
@@ -2233,6 +2255,8 @@ fn trait_default_methods_with_mutual_bounds_on_generic_impls() {
 fn trait_param_inferred_from_impl() {
     assert_output(
         r#"
+        #![feature(specialization)]
+        #![allow(incomplete_features)]
         struct V<T>(T);
         struct It<'a, T>(&'a T);
 
@@ -2286,6 +2310,8 @@ fn trait_param_inferred_from_impl() {
 fn overlapping_impls_choose_most_specific() {
     assert_output(
         r#"
+        #![feature(specialization)]
+        #![allow(incomplete_features)]
         struct V<T>(T);
         struct It<T>(T);
 
@@ -2560,6 +2586,7 @@ fn overlapping_impls_without_default_conflict() {
             println!("{}", call(&V(1_u32)));
         }
         "#,
+        rustc: "conflicting implementations of trait `Spec` for type `V<_>`",
         @"
     Error: conflicting implementations of trait `crate::Spec` for type `crate::V<u32>`
         ╭─[ main.rs:7:1 ]
@@ -2581,6 +2608,8 @@ fn overlapping_impls_without_default_conflict() {
 fn overlapping_impls_without_most_specific_conflict() {
     assert_error!(
         r#"
+        #![feature(specialization)]
+        #![allow(incomplete_features)]
         struct V<T>(T);
 
         trait Spec {
@@ -2607,15 +2636,16 @@ fn overlapping_impls_without_most_specific_conflict() {
             println!("{}", call(&V(1_u32)));
         }
         "#,
+        rustc: "conflicting implementations of trait `Spec` for type `V<_>`",
         @"
     Error: conflicting implementations of trait `crate::Spec` for type `crate::V<u32>`
-        ╭─[ main.rs:7:1 ]
+        ╭─[ main.rs:9:1 ]
         │
-      7 │ impl<T: Clone> Spec for V<T> {
+      9 │ impl<T: Clone> Spec for V<T> {
         │ ──┬─
         │   ╰─── matching implementation here
         │
-     13 │ impl<T: PartialEq> Spec for V<T> {
+     15 │ impl<T: PartialEq> Spec for V<T> {
         │ ──┬─
         │   ╰─── matching implementation here
     ────╯
@@ -2629,6 +2659,8 @@ fn overlapping_impls_without_most_specific_conflict() {
 fn sized_impl_specializes_unsized_one() {
     assert_output(
         r#"
+        #![feature(specialization)]
+        #![allow(incomplete_features)]
         trait Show {}
         impl Show for u32 {}
 
@@ -2699,25 +2731,35 @@ fn trait_const_without_default_through_bounds() {
     );
 }
 
-/// `Self::Output` in `impl BitOr<W<T>> for T` is this impl's, even though a bound states the
-/// `Output` of `T: BitOr<T>`: that is another instance of the trait.
+/// `Self::Output` in `impl Or<W<T>> for T` is this impl's, even though a bound states the
+/// `Output` of `T: Or<T>`: that is another instance of the trait.
+///
+/// The trait is a local stand-in for `BitOr`, which the orphan rules do not let anyone
+/// implement for a bare `T`.
 #[test]
 fn impl_projection_is_not_another_instances_bound() {
     assert_output(
         r#"
-        use core::ops::BitOr;
+        trait Or<Rhs = Self> {
+            type Output;
+            fn or(self, rhs: Rhs) -> Self::Output;
+        }
+        impl Or for u32 {
+            type Output = u32;
+            fn or(self, rhs: u32) -> u32 { self | rhs }
+        }
         #[derive(Clone, Copy)]
         struct W<T>(T);
         impl<T: Copy> W<T> {
             fn new(x: T) -> Self { W(x) }
             fn get(self) -> T { self.0 }
         }
-        impl<T: Copy + BitOr<Output = T>> BitOr<W<T>> for T {
+        impl<T: Copy + Or<Output = T>> Or<W<T>> for T {
             type Output = W<T>;
-            fn bitor(self, rhs: W<T>) -> Self::Output { W::new(self | rhs.get()) }
+            fn or(self, rhs: W<T>) -> Self::Output { W::new(Or::<T>::or(self, rhs.get())) }
         }
         fn main() {
-            println!("{}", (1u32 | W(2u32)).get());
+            println!("{}", Or::<W<u32>>::or(1u32, W(2u32)).get());
         }
         "#,
         "
@@ -2750,6 +2792,7 @@ fn method_from_two_traits_is_ambiguous() {
             let _x = S.go();
         }
         "#,
+        rustc: "multiple applicable items in scope",
         @"
     Error: multiple items with the same name are available
         ╭─[ main.rs:16:16 ]
@@ -2786,6 +2829,7 @@ fn unsatisfied_bound_is_reported_without_its_supertraits() {
             need(S);
         }
         "#,
+        rustc: "the trait bound `S: Copy` is not satisfied",
         @"
     Error: the trait bound `crate::S: core::marker::Copy` is not satisfied
        ╭─[ main.rs:6:5 ]
@@ -2829,6 +2873,7 @@ fn ambiguous_trait_impl_lists_candidates() {
             let _x = S.get();
         }
         "#,
+        rustc: "type annotations needed",
         @"
     Error: type annotations needed: cannot infer the type of `_x`
         ╭─[ main.rs:17:9 ]
@@ -2871,6 +2916,7 @@ fn by_value_method_through_reference() {
             let _x = s.consume();
         }
         "#,
+        rustc: "cannot move out of `*s` which is behind a shared reference",
         @"
     Error: cannot move out of a value of type `crate::S` to call method `consume`
         ╭─[ main.rs:10:16 ]

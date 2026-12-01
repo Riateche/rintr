@@ -55,7 +55,9 @@ fn run(cli: &Cli) -> Result<()> {
     let code = fs_err::read_to_string(&cli.file)
         .context(ErrorLevel::Detailed, "failed to read source file")?;
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
-    let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
+    let alloc_dependency_config = interpreter
+        .package_as_dependency_config(&ALLOC_PACKAGE_ID)?
+        .without_extern_prelude();
     interpreter.load_package(
         PackageConfig {
             package_id: DEFAULT_PACKAGE_ID.clone(),

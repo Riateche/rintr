@@ -795,6 +795,7 @@ dependencies = [
  "rintr-bundle",
  "scopeguard",
  "serde",
+ "serde_json",
  "serde_rc",
  "slug",
  "strum",

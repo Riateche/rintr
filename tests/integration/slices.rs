@@ -310,6 +310,7 @@ fn index_out_of_bounds() {
             println!("{}", a[5]);
         }
         "#,
+        rustc: "this operation will panic at runtime",
         @"
     Error: index out of bounds: the len is 3 but the index is 5
             ╭─[ core.rs:999:9 ]
@@ -336,6 +337,7 @@ fn slice_index_out_of_bounds() {
             show(&a);
         }
         "#,
+        rustc: "index out of bounds: the len is 3 but the index is 5",
         @r#"
     Error: index out of bounds: the len is 3 but the index is 5
        ╭─[ main.rs:2:20 ]
@@ -395,6 +397,7 @@ fn slice_has_no_size() {
             println!("{}", core::mem::size_of::<[u32]>());
         }
         "#,
+        rustc: "the size for values of type `[u32]` cannot be known at compilation time",
         @r#"
     Error: the size for values of type `[u32]` cannot be known at compilation time
             ╭─[ main.rs:2:38 ]
@@ -593,6 +596,10 @@ fn unsizing_to_a_pointer_does_not_grant_mutability() {
             println!("{}", 1);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `*mut [u8]`, provided `&[u8; 3]`
        ╭─[ main.rs:3:24 ]
@@ -618,6 +625,10 @@ fn const_slice_pointer_does_not_regain_mutability() {
             println!("{}", 1);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `*mut [u8]`, provided `*const [u8; 3]`
        ╭─[ main.rs:4:24 ]
@@ -643,6 +654,10 @@ fn unsizing_to_a_pointer_keeps_the_element_type() {
             println!("{}", 1);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `*const [u16]`, found `&[u8; 3]`",
+        ],
         @"
     Error: type mismatch: expected `*const [u16]`, provided `&[u8; 3]`
        ╭─[ main.rs:3:27 ]
@@ -669,6 +684,7 @@ fn explicit_deref_of_array_is_rejected() {
             println!("{}", x);
         }
         "#,
+        rustc: "type `[u32; 3]` cannot be dereferenced",
         @"
     Error: array `[u32; 3]` cannot be dereferenced
        ╭─[ main.rs:3:13 ]
@@ -690,6 +706,7 @@ fn array_as_slice_disallows_shared_to_mut() {
             println!("{:?}", &a as &mut [u32]);
         }
         "#,
+        rustc: "non-primitive cast: `&[u32; 3]` as `&mut [u32]`",
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `&mut [u32]`
        ╭─[ main.rs:3:25 ]
@@ -711,6 +728,7 @@ fn array_as_slice_disallows_shared_to_mut_ptr() {
             println!("{:?}", &a as *mut [u32]);
         }
         "#,
+        rustc: "casting `&[u32; 3]` as `*mut [u32]` is invalid",
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `*mut [u32]`
        ╭─[ main.rs:3:25 ]
@@ -732,6 +750,7 @@ fn array_as_slice_disallows_shared_ptr_to_mut() {
             println!("{:?}", &a as *const [u32; 3] as &mut [u32]);
         }
         "#,
+        rustc: "non-primitive cast: `*const [u32; 3]` as `&mut [u32]`",
         @r#"
     Error: unable to cast from type `*const [u32; 3]` to type `&mut [u32]`
        ╭─[ main.rs:3:44 ]
@@ -753,6 +772,7 @@ fn array_as_slice_disallows_shared_ptr_to_mut_ptr() {
             println!("{:?}", &a as *const [u32; 3] as *mut [u32]);
         }
         "#,
+        rustc: "cannot cast thin pointer `*const [u32; 3]` to wide pointer `*mut [u32]`",
         @r#"
     Error: unable to cast from type `*const [u32; 3]` to type `*mut [u32]`
        ╭─[ main.rs:3:44 ]
@@ -774,6 +794,7 @@ fn array_as_slice_disallows_ptr_to_ref() {
             println!("{:?}", &a as *const [u32; 3] as &[u32]);
         }
         "#,
+        rustc: "non-primitive cast: `*const [u32; 3]` as `&[u32]`",
         @r#"
     Error: unable to cast from type `*const [u32; 3]` to type `&[u32]`
        ╭─[ main.rs:3:44 ]
@@ -795,6 +816,7 @@ fn array_as_slice_disallows_ptr_mut_to_ref() {
             println!("{:?}", &mut a as *mut [u32; 3] as &[u32]);
         }
         "#,
+        rustc: "non-primitive cast: `*mut [u32; 3]` as `&[u32]`",
         @r#"
     Error: unable to cast from type `*mut [u32; 3]` to type `&[u32]`
        ╭─[ main.rs:3:46 ]
@@ -816,6 +838,7 @@ fn array_as_slice_disallows_ptr_mut_to_ref_mut() {
             println!("{:?}", &mut a as *mut [u32; 3] as &mut [u32]);
         }
         "#,
+        rustc: "non-primitive cast: `*mut [u32; 3]` as `&mut [u32]`",
         @r#"
     Error: unable to cast from type `*mut [u32; 3]` to type `&mut [u32]`
        ╭─[ main.rs:3:46 ]

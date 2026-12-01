@@ -140,6 +140,7 @@ fn disallows_unknown_type() {
             f();
         }
         "#,
+        rustc: "cannot find type `Unknown` in this scope",
         @"
     Error: cannot find `Unknown` in current scope
        ╭─[ main.rs:1:11 ]
@@ -163,6 +164,7 @@ fn disallows_unknown_type_in_module() {
             f();
         }
         "#,
+        rustc: "cannot find type `Unknown` in module `mod1`",
         @"
     Error: cannot find `Unknown` in `crate::mod1`
        ╭─[ main.rs:2:17 ]
@@ -185,6 +187,7 @@ fn disallows_type_as_function() {
             let a = X();
         }
         "#,
+        rustc: "expected function, tuple struct or tuple variant, found enum `X`",
         @"
     Error: cannot find `X` in current scope
        ╭─[ main.rs:3:13 ]
@@ -210,6 +213,7 @@ fn disallows_type_as_trait() {
             S.f();
         }
         "#,
+        rustc: "expected trait, found enum `X`",
         @"
     Error: no method `f` found for struct `crate::S` in the current scope
        ╭─[ main.rs:7:7 ]
@@ -243,6 +247,7 @@ fn disallows_module_as_trait() {
             S.f();
         }
         "#,
+        rustc: "expected trait, found module `mod1`",
         @"
     Error: no method `f` found for struct `crate::S` in the current scope
        ╭─[ main.rs:7:7 ]
@@ -274,6 +279,7 @@ fn disallows_module_as_type() {
             f();
         }
         "#,
+        rustc: "expected type, found module `mod1`",
         @"
     Error: expected type, provided module `crate::mod1`
        ╭─[ main.rs:2:11 ]
@@ -296,6 +302,7 @@ fn disallows_crate_as_type() {
             f();
         }
         "#,
+        rustc: "expected type, found module `crate`",
         @"
     Error: expected type, provided crate root module
        ╭─[ main.rs:1:11 ]
@@ -318,6 +325,7 @@ fn disallows_self_as_type() {
             f();
         }
         "#,
+        rustc: "expected type, found module `self`",
         @"
     Error: expected type, provided crate root module
        ╭─[ main.rs:1:11 ]
@@ -344,6 +352,7 @@ fn disallows_self_in_middle() {
             X {};
         }
         "#,
+        rustc: "`self` in paths can only be used in start position",
         @"
     Error: `self` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
@@ -370,6 +379,7 @@ fn disallows_super_in_middle() {
             X {};
         }
         "#,
+        rustc: "`super` in paths can only be used in start position",
         @"
     Error: `super` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
@@ -396,6 +406,7 @@ fn disallows_crate_in_middle() {
             X {};
         }
         "#,
+        rustc: "`crate` in paths can only be used in start position",
         @"
     Error: `crate` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
@@ -423,6 +434,7 @@ fn disallows_Self_in_middle() {
             X {};
         }
         "#,
+        rustc: "`Self` in paths can only be used in start position",
         @"
     Error: `Self` in paths can only be used in start position
        ╭─[ main.rs:5:14 ]
@@ -447,6 +459,7 @@ fn disallows_too_many_super() {
             X {};
         }
         "#,
+        rustc: "too many leading `super` keywords",
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:3:8 ]
@@ -473,6 +486,7 @@ fn disallows_too_many_super_in_mod() {
             mod1::X {};
         }
         "#,
+        rustc: "too many leading `super` keywords",
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:4:19 ]
@@ -499,6 +513,7 @@ fn disallows_too_many_super_after_self() {
             mod1::X {};
         }
         "#,
+        rustc: "too many leading `super` keywords",
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:4:25 ]
@@ -520,6 +535,7 @@ fn disallows_path_into_enum_variant() {
             X::A::C;
         }
         "#,
+        rustc: "cannot find module `A` in `X`",
         @"
     Error: cannot find `C` in enum variant `crate::X::A`
        ╭─[ main.rs:3:11 ]
@@ -583,6 +599,7 @@ fn primitive_type_is_not_a_value() {
             let x = u32;
         }
         "#,
+        rustc: "expected value, found builtin type `u32`",
         @"
     Error: cannot find `u32` in current scope
        ╭─[ main.rs:2:13 ]
@@ -603,6 +620,7 @@ fn lifetime_arguments_not_allowed() {
             let x: u32<'a> = 1;
         }
         "#,
+        rustc: "lifetime arguments are not allowed on builtin type `u32`",
         @"
     Error: lifetime arguments are not allowed on primitive type `u32`
        ╭─[ main.rs:2:15 ]
@@ -623,6 +641,7 @@ fn const_arguments_not_allowed() {
             let x: u32<3> = 1;
         }
         "#,
+        rustc: "const arguments are not allowed on builtin type `u32`",
         @"
     Error: const arguments are not allowed on primitive type `u32`
        ╭─[ main.rs:2:15 ]
@@ -643,6 +662,7 @@ fn associated_item_constraints_not_allowed() {
             let x: u32<Item = u32> = 1;
         }
         "#,
+        rustc: "associated item constraints are not allowed here",
         @"
     Error: associated item constraints are not allowed on primitive type `u32`
        ╭─[ main.rs:2:15 ]
@@ -666,6 +686,7 @@ fn lifetime_arguments_not_allowed_on_module() {
             let x: m::<'a>::X = m::X;
         }
         "#,
+        rustc: "lifetime arguments are not allowed on module `m`",
         @"
     Error: lifetime arguments are not allowed on module `crate::m`
        ╭─[ main.rs:5:13 ]

@@ -121,6 +121,7 @@ fn loop_break_in_condition_no_label() {
             println!("{}", 3);
         }
         "#,
+        rustc: "`break` or `continue` with no label in the condition of a `while` loop",
         @"
     Error: `break` with no label in the condition of a `while` loop
        ╭─[ main.rs:3:11 ]
@@ -217,6 +218,7 @@ fn loop_continue_in_condition_no_label() {
             println!("{}", 3);
         }
         "#,
+        rustc: "`break` or `continue` with no label in the condition of a `while` loop",
         @"
     Error: `continue` with no label in the condition of a `while` loop
        ╭─[ main.rs:3:11 ]
@@ -259,6 +261,7 @@ fn break_outside_loop() {
             break;
         }
         "#,
+        rustc: "`break` outside of a loop or labeled block",
         @"
     Error: `break` outside of a loop or labeled block
        ╭─[ main.rs:2:5 ]
@@ -279,6 +282,7 @@ fn continue_outside_loop() {
             continue;
         }
         "#,
+        rustc: "`continue` outside of a loop",
         @"
     Error: `continue` outside of a loop or labeled block
        ╭─[ main.rs:2:5 ]
@@ -306,6 +310,7 @@ fn loop_break_wrong_label_in_labeled_loop() {
             }
         }
         "#,
+        rustc: "use of undeclared label `'b`",
         @"
     Error: `break` outside of a loop or labeled block
        ╭─[ main.rs:5:13 ]
@@ -333,6 +338,7 @@ fn loop_break_wrong_label() {
             }
         }
         "#,
+        rustc: "use of undeclared label `'b`",
         @"
     Error: `break` outside of a loop or labeled block
        ╭─[ main.rs:5:13 ]
@@ -546,6 +552,7 @@ fn double_loop_break_wrong_label() {
             }
         }
         "#,
+        rustc: "use of undeclared label `'c`",
         @"
     Error: `break` outside of a loop or labeled block
        ╭─[ main.rs:7:17 ]
@@ -747,6 +754,10 @@ fn while_condition_type_mismatch() {
             }
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `bool`, found integer",
+        ],
         @"
     Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:2:11 ]
@@ -771,6 +782,10 @@ fn while_body_disallows_non_unit_value() {
             }
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `()`, found integer",
+        ],
         @"
     Error: type mismatch: expected `()`, provided `{integer}`
        ╭─[ main.rs:5:9 ]
@@ -794,6 +809,7 @@ fn while_break_with_value_not_allowed() {
             }
         }
         "#,
+        rustc: "`break` with value from a `while` loop",
         @"
     Error: this loop cannot produce a value
        ╭─[ main.rs:4:9 ]
@@ -851,6 +867,10 @@ fn loop_break_value_type_mismatch() {
             println!("{}", x);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:3:15 ]
@@ -878,6 +898,10 @@ fn loop_break_values_must_agree() {
             println!("{}", x);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `u64`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `u64`
        ╭─[ main.rs:6:15 ]
@@ -902,6 +926,10 @@ fn loop_break_without_value_is_unit() {
             println!("{}", x);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `()`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `()`
        ╭─[ main.rs:3:9 ]
@@ -931,6 +959,7 @@ fn while_inside_loop_break_with_value_not_allowed() {
             println!("{}", x);
         }
         "#,
+        rustc: "`break` with value from a `while` loop",
         @"
     Error: this loop cannot produce a value
        ╭─[ main.rs:5:13 ]
@@ -1028,6 +1057,10 @@ fn labeled_block_break_value_type_mismatch() {
             println!("{}", x);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:3:18 ]
@@ -1054,6 +1087,10 @@ fn labeled_block_break_values_must_agree() {
             println!("{}", x);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `u64`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `u64`
        ╭─[ main.rs:6:18 ]
@@ -1078,6 +1115,7 @@ fn unlabeled_break_inside_labeled_block() {
             }
         }
         "#,
+        rustc: "unlabeled `break` inside of a labeled block",
         @"
     Error: unlabeled `break` inside of a labeled block
        ╭─[ main.rs:3:9 ]
@@ -1102,6 +1140,7 @@ fn unlabeled_continue_inside_labeled_block() {
             }
         }
         "#,
+        rustc: "unlabeled `continue` inside of a labeled block",
         @"
     Error: unlabeled `continue` inside of a labeled block
        ╭─[ main.rs:4:13 ]
@@ -1125,6 +1164,7 @@ fn continue_pointing_to_labeled_block() {
             }
         }
         "#,
+        rustc: "`continue` pointing to a labeled block",
         @"
     Error: `continue` pointing to a labeled block
        ╭─[ main.rs:3:9 ]
@@ -1501,6 +1541,7 @@ fn for_loop_break_with_value_not_allowed() {
             }
         }
         "#,
+        rustc: "`break` with value from a `for` loop",
         @"
     Error: this loop cannot produce a value
         ╭─[ main.rs:13:9 ]
@@ -1533,6 +1574,10 @@ fn for_loop_body_disallows_non_unit_value() {
             }
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `()`, found integer",
+        ],
         @"
     Error: type mismatch: expected `()`, provided `{integer}`
         ╭─[ main.rs:13:9 ]
@@ -1569,6 +1614,7 @@ fn for_loop_pattern_type_mismatch() {
             }
         }
         "#,
+        rustc: "mismatched types",
         @"
     Error: type mismatch: expected `u32`, provided a tuple pattern
         ╭─[ main.rs:12:9 ]
@@ -1591,6 +1637,7 @@ fn for_loop_over_non_iterator() {
             }
         }
         "#,
+        rustc: "`{integer}` is not an iterator",
         @"
     Error: the trait bound `i32: core::iter::traits::iterator::Iterator` is not satisfied
        ╭─[ main.rs:2:14 ]

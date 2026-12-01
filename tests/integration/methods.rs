@@ -53,6 +53,7 @@ fn method_call_without_receiver() {
             println!("{}", S(1).foo(2));
         }
         "#,
+        rustc: "no method named `foo` found for struct `S` in the current scope",
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
        ╭─[ main.rs:9:25 ]
@@ -86,6 +87,7 @@ fn not_enough_arguments() {
             println!("{}", A::B.foo());
         }
         "#,
+        rustc: "this method takes 1 argument but 0 arguments were supplied",
         @r#"
     Error: invalid number of arguments: expected 1, provided 0
        ╭─[ main.rs:9:20 ]
@@ -113,6 +115,7 @@ fn fully_qualified_method_with_self_missing_arg() {
             println!("{}", S::foo(2));
         }
         "#,
+        rustc: "this function takes 2 arguments but 1 argument was supplied",
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
        ╭─[ main.rs:9:20 ]
@@ -138,6 +141,7 @@ fn missing_method() {
             x.func();
         }
         "#,
+        rustc: "no method named `func` found for enum `X` in the current scope",
         @"
     Error: no method `func` found for enum `crate::X` in the current scope
        ╭─[ main.rs:7:7 ]
@@ -167,6 +171,7 @@ fn method_without_self() {
             x.func();
         }
         "#,
+        rustc: "no method named `func` found for enum `X` in the current scope",
         @"
     Error: no method `func` found for enum `crate::X` in the current scope
         ╭─[ main.rs:11:7 ]
@@ -223,6 +228,7 @@ fn method_called_on_wrong_self_type() {
             T.f();
         }
         "#,
+        rustc: "no method named `f` found for struct `T` in the current scope",
         @"
     Error: no method `f` found for struct `crate::T` in the current scope
        ╭─[ main.rs:9:7 ]
@@ -250,6 +256,10 @@ fn method_called_via_qself_on_wrong_self_type() {
             S::f(&T);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `&S`, found `&T`",
+        ],
         @"
     Error: type mismatch: expected `&crate::S`, provided `&crate::T`
        ╭─[ main.rs:9:10 ]
@@ -334,6 +344,7 @@ fn method_call_failed_to_parse() {
             println!("{}", S(1).foo(2));
         }
         "#,
+        rustc: "no method named `foo` found for struct `S` in the current scope",
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
        ╭─[ main.rs:9:25 ]
@@ -390,6 +401,7 @@ fn method_call_failed_to_parse_over_cap() {
             println!("{}", S(1).foo());
         }
         "#,
+        rustc: "no method named `foo` found for struct `S` in the current scope",
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
         ╭─[ main.rs:28:25 ]
@@ -441,6 +453,7 @@ fn method_call_unrelated_failed_impl_not_shown() {
             println!("{}", S(1).foo());
         }
         "#,
+        rustc: "no method named `foo` found for struct `S` in the current scope",
         @r#"
     Error: no method `foo` found for struct `crate::S` in the current scope
         ╭─[ main.rs:10:25 ]
@@ -467,6 +480,7 @@ fn associated_const_from_failed_impl() {
             println!("{}", S::LIMIT);
         }
         "#,
+        rustc: "no associated function or constant named `LIMIT` found for struct `S` in the current scope",
         @r#"
     Error: cannot find `LIMIT` in `crate::S`
        ╭─[ main.rs:8:23 ]
@@ -502,6 +516,7 @@ fn associated_type_from_failed_impl() {
             println!("{}", x);
         }
         "#,
+        rustc: "ambiguous associated type",
         @"
     Error: cannot find `Item` in `crate::S`
             ╭─[ main.rs:8:15 ]

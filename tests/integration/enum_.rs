@@ -129,6 +129,7 @@ fn enum_const_is_not_method() {
             println!("{}", Operator::Add.X());
         }
         "#,
+        rustc: "no method named `X` found for enum `Operator` in the current scope",
         @r#"
     Error: no method `X` found for enum `crate::Operator` in the current scope
         ╭─[ main.rs:11:34 ]
@@ -195,6 +196,10 @@ fn enum_discriminant_type_mismatch() {
             let e = E::A;
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `isize`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `isize`, provided `bool`
        ╭─[ main.rs:2:9 ]
@@ -222,6 +227,7 @@ fn enum_discriminant_conflict() {
             let e = E::A;
         }
         "#,
+        rustc: "discriminant value `5` assigned more than once",
         @"
     Error: discriminant value `5` assigned more than once
        ╭─[ main.rs:6:5 ]
@@ -510,6 +516,7 @@ fn tuple_variant_wrong_field_count() {
             let e = E::V(1);
         }
         "#,
+        rustc: "this enum variant takes 2 arguments but 1 argument was supplied",
         @"
     Error: invalid number of arguments: expected 2, provided 1
        ╭─[ main.rs:5:13 ]
@@ -534,6 +541,7 @@ fn named_field_on_tuple_variant() {
             let e = E::V { x: 1 };
         }
         "#,
+        rustc: "variant `E::V` has no field named `x`",
         @"
     Error: expected unnamed fields for enum variant `Type(E)::V`, provided `x`
        ╭─[ main.rs:6:20 ]
@@ -558,6 +566,7 @@ fn unit_variant_with_field() {
             let e = E::V { x: 1 };
         }
         "#,
+        rustc: "variant `E::V` has no field named `x`",
         @"
     Error: enum variant `Type(E)::V` has no field named `x`
        ╭─[ main.rs:6:20 ]
@@ -608,6 +617,7 @@ fn discriminant_containing_block() {
 fn smaller_variant_leaves_its_padding_uninitialized() {
     assert_error!(
         r#"
+        #[derive(Clone, Copy)]
         #[repr(u64)]
         enum E {
             Small,
@@ -624,11 +634,12 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
             println!("{}", unsafe { r.bits } == 0);
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:14:20 ]
+        ╭─[ main.rs:15:20 ]
         │
-     14 │     println!("{}", unsafe { r.bits } == 0);
+     15 │     println!("{}", unsafe { r.bits } == 0);
         │                    ────────┬────────
         │                            ╰────────── uninitialized
     ────╯
@@ -640,6 +651,7 @@ fn smaller_variant_leaves_its_padding_uninitialized() {
 fn largest_variant_initializes_the_whole_enum() {
     assert_output(
         r#"
+        #[derive(Clone, Copy)]
         #[repr(u64)]
         enum E {
             Small,

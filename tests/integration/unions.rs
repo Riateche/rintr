@@ -70,6 +70,7 @@ fn reading_past_the_written_union_field_is_uninitialized() {
             println!("{}", unsafe { w.b } == 0);
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: attempt to read uninitialized memory
        ╭─[ main.rs:8:20 ]
@@ -128,6 +129,7 @@ fn union_inside_a_struct_keeps_its_uninitialized_bytes() {
             println!("{}", unsafe { t.wide.b } == 0);
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: attempt to read uninitialized memory
         ╭─[ main.rs:14:20 ]
@@ -248,6 +250,7 @@ fn generic_union_bound_is_checked() {
             println!("{}", core::mem::size_of::<U<NotCopy>>());
         }
         "#,
+        rustc: "the trait bound `NotCopy: Copy` is not satisfied",
         @"
     Error: the trait bound `crate::NotCopy: core::marker::Copy` is not satisfied
             ╭─[ core.rs:999:9 ]
@@ -435,6 +438,8 @@ fn union_drop_impl_runs() {
 fn union_fields_are_never_dropped() {
     assert_output(
         r#"
+        use core::mem::ManuallyDrop;
+
         struct S(u32);
 
         impl Drop for S {
@@ -444,13 +449,13 @@ fn union_fields_are_never_dropped() {
         }
 
         union U {
-            s: S,
+            s: ManuallyDrop<S>,
             n: u64,
         }
 
         fn main() {
-            let mut u = U { s: S(1) };
-            u.s = S(2);
+            let mut u = U { s: ManuallyDrop::new(S(1)) };
+            u.s = ManuallyDrop::new(S(2));
             println!("{}", 0);
         }
         "#,
@@ -520,6 +525,7 @@ fn empty_union_is_rejected() {
             println!("{}", core::mem::size_of::<U>());
         }
         "#,
+        rustc: "unions cannot have zero fields",
         @"
     Error: unions cannot have zero fields
        ╭─[ main.rs:1:7 ]
@@ -547,6 +553,7 @@ fn union_field_must_be_sized() {
             println!("{}", core::mem::size_of::<U>());
         }
         "#,
+        rustc: "the size for values of type `str` cannot be known at compilation time",
         @"
     Error: the size for values of primitive type `str` cannot be known at compilation time
             ╭─[ core.rs:999:9 ]
@@ -573,6 +580,7 @@ fn union_literal_with_two_fields() {
             println!("{}", 1);
         }
         "#,
+        rustc: "union expressions should have exactly one field",
         @"
     Error: union expressions should have exactly one field
        ╭─[ main.rs:7:13 ]
@@ -599,6 +607,7 @@ fn union_literal_with_no_fields() {
             println!("{}", 1);
         }
         "#,
+        rustc: "union expressions should have exactly one field",
         @"
     Error: union expressions should have exactly one field
        ╭─[ main.rs:7:13 ]
@@ -626,6 +635,7 @@ fn union_literal_with_rest() {
             println!("{}", 1);
         }
         "#,
+        rustc: "functional record update syntax requires a struct",
         @"
     Error: functional record update syntax requires a struct
        ╭─[ main.rs:8:27 ]
@@ -652,6 +662,7 @@ fn union_literal_with_unknown_field() {
             println!("{}", 1);
         }
         "#,
+        rustc: "union `U` has no field named `z`",
         @"
     Error: union `U` has no field named `z`
        ╭─[ main.rs:7:17 ]
@@ -679,6 +690,7 @@ fn union_pattern_with_two_fields() {
             println!("{}", 1);
         }
         "#,
+        rustc: "union patterns should have exactly one field",
         @"
     Error: union patterns should have exactly one field
        ╭─[ main.rs:8:9 ]
@@ -706,6 +718,7 @@ fn union_pattern_with_rest() {
             println!("{}", 1);
         }
         "#,
+        rustc: "`..` cannot be used in union patterns",
         @"
     Error: `..` cannot be used in union patterns
        ╭─[ main.rs:8:9 ]
@@ -733,6 +746,7 @@ fn union_pattern_with_unknown_field() {
             println!("{}", 1);
         }
         "#,
+        rustc: "union `U` does not have a field named `z`",
         @"
     Error: union `U` has no field `z`
        ╭─[ main.rs:8:13 ]

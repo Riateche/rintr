@@ -20,6 +20,7 @@ fn stack_space_exhausted() {
             stack_size: 4096,
             ..ExecutionLimits::default()
         },
+        rustc: skip("rintr-exclusive"),
         @"
     Error: stack overflow
        ╭─[ main.rs:1:4 ]
@@ -50,6 +51,7 @@ fn max_call_depth_exceeded() {
             max_call_depth: 20,
             ..ExecutionLimits::default()
         },
+        rustc: skip("rintr-exclusive"),
         @"
     Error: stack overflow: maximum call depth (20) reached
        ╭─[ main.rs:1:4 ]

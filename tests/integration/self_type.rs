@@ -122,6 +122,7 @@ fn self_type_not_allowed_in_module() {
             a();
         }
         "#,
+        rustc: "cannot find type `Self` in this scope",
         @"
     Error: cannot find type `Self` in this scope
        ╭─[ main.rs:1:11 ]
@@ -148,6 +149,7 @@ fn self_type_not_allowed_in_import() {
             S::a();
         }
         "#,
+        rustc: "unresolved import `Self`",
         @"
     Error: expected one of: identifier, `self`, `super`, `crate`, `try`, `*`, curly braces
        ╭─[ main.rs:4:13 ]
@@ -173,6 +175,7 @@ fn self_type_not_allowed_in_visibility() {
             S::a();
         }
         "#,
+        rustc: "cannot find `Self` in this scope",
         @"
     Error: cannot find `a` in `crate::S`
        ╭─[ main.rs:7:8 ]
@@ -231,6 +234,7 @@ fn self_type_enum_not_allowed_as_value() {
             S::a();
         }
         "#,
+        rustc: "the `Self` constructor can only be used with tuple or unit structs",
         @"
     Error: expected value, provided enum `crate::S`
        ╭─[ main.rs:4:9 ]
@@ -257,6 +261,7 @@ fn self_type_struct_not_allowed_as_value() {
             S::a();
         }
         "#,
+        rustc: "the `Self` constructor can only be used with tuple or unit structs",
         @"
     Error: expected value, provided struct `crate::S`
        ╭─[ main.rs:4:9 ]

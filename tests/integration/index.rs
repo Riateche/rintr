@@ -596,6 +596,7 @@ fn index_without_index_impl() {
             println!("{}", s[0]);
         }
         "#,
+        rustc: "cannot index into a value of type `S`",
         @r#"
     Error: struct `crate::S` cannot be indexed
        ╭─[ main.rs:7:21 ]
@@ -631,6 +632,7 @@ fn assign_to_index_without_index_mut_impl() {
             p[0] = 9;
         }
         "#,
+        rustc: "cannot assign to data in an index of `Pair`",
         @"
     Error: struct `crate::Pair` cannot be indexed as mutable
         ╭─[ main.rs:17:6 ]
@@ -666,6 +668,7 @@ fn compound_assign_to_index_without_index_mut_impl() {
             p[0] += 1;
         }
         "#,
+        rustc: "cannot assign to data in an index of `Pair`",
         @"
     Error: struct `crate::Pair` cannot be indexed as mutable
         ╭─[ main.rs:17:6 ]
@@ -701,6 +704,10 @@ fn index_with_wrong_index_type() {
             println!("{}", p[true]);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `usize`, found `bool`",
+        ],
         @r#"
     Error: struct `crate::Pair` cannot be indexed by `bool`
         ╭─[ main.rs:17:21 ]
@@ -753,6 +760,7 @@ fn mutable_index_through_deref_without_deref_mut() {
             h[0] = 9;
         }
         "#,
+        rustc: "cannot borrow data in dereference of `Holder` as mutable",
         @"
     Error: struct `crate::Holder` cannot be dereferenced as mutable
         ╭─[ main.rs:34:5 ]
@@ -807,6 +815,7 @@ fn array_indexed_by_unsupported_type() {
             let _x = a[true];
         }
         "#,
+        rustc: "the type `[u8]` cannot be indexed by `bool`",
         @"
     Error: array `[u8; 2]` cannot be indexed by `bool`
        ╭─[ main.rs:3:15 ]

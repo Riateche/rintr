@@ -187,6 +187,10 @@ fn deref_operator_is_single_step() {
             let _x: i32 = *outer;
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `i32`, found `Inner`",
+        ],
         @"
     Error: type mismatch: expected `i32`, provided `crate::Inner`
         ╭─[ main.rs:28:19 ]
@@ -246,6 +250,7 @@ fn missing_deref() {
             println!("{}", *true);
         }
         "#,
+        rustc: "type `bool` cannot be dereferenced",
         @r#"
     Error: primitive type `bool` cannot be dereferenced
        ╭─[ main.rs:2:20 ]
@@ -352,6 +357,7 @@ fn deref_only_type_in_mutable_position() {
             *b = 7;
         }
         "#,
+        rustc: "cannot assign to data in dereference of `MyBox`",
         @"
     Error: struct `crate::MyBox` cannot be dereferenced as mutable
         ╭─[ main.rs:16:5 ]
@@ -547,6 +553,7 @@ fn mutable_method_through_deref_without_deref_mut() {
             b.set(9);
         }
         "#,
+        rustc: "cannot borrow data in dereference of `MyBox` as mutable",
         @"
     Error: struct `crate::MyBox` cannot be dereferenced as mutable
         ╭─[ main.rs:26:5 ]
@@ -585,6 +592,7 @@ fn method_not_found_through_deref_chain() {
             b.nope();
         }
         "#,
+        rustc: "no method named `nope` found for struct `MyBox` in the current scope",
         @"
     Error: no method `nope` found for struct `crate::MyBox` in the current scope
         ╭─[ main.rs:20:7 ]
@@ -618,6 +626,7 @@ fn infinite_deref() {
             b.nope();
         }
         "#,
+        rustc: "no method named `nope` found for struct `MyBox` in the current scope",
         @"
     Error: no method `nope` found for struct `crate::MyBox` in the current scope
         ╭─[ main.rs:15:7 ]
@@ -783,6 +792,7 @@ fn missing_field_through_deref_chain() {
             println!("{}", b.nope);
         }
         "#,
+        rustc: "no field `nope` on type `MyBox`",
         @r#"
     Error: no field `nope` on struct `crate::MyBox`
         ╭─[ main.rs:20:20 ]
@@ -1019,6 +1029,10 @@ fn no_deref_coercion_without_impl() {
             show(&b);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `&i32`, found `&MyBox`",
+        ],
         @"
     Error: type mismatch: expected `&i32`, provided `&crate::MyBox`
         ╭─[ main.rs:11:10 ]
@@ -1063,6 +1077,10 @@ fn no_deref_coercion_from_shared_to_mutable() {
             bump(&b);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `&mut i32`, provided `&crate::MyBox`
         ╭─[ main.rs:26:10 ]
@@ -1098,6 +1116,8 @@ fn deref_coercion_for_plain_ref() {
 fn deref_coercion_of_partly_inferred_type() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
 
         fn count(items: &[u8]) -> usize {
@@ -1109,10 +1129,9 @@ fn deref_coercion_of_partly_inferred_type() {
             println!("{}", count(&items));
             items.push(1);
             println!("{}", count(&items));
-            println!("{}", count(&&[1, 2, 3]));
         }
         "#,
-        "0\n1\n3",
+        "0\n1",
     );
 }
 

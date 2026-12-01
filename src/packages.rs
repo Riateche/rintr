@@ -164,6 +164,7 @@ impl Packages {
         Ok(PackageDependencyConfig {
             package_id: package_id.clone(),
             digest,
+            in_extern_prelude: true,
         })
     }
 
@@ -1813,6 +1814,13 @@ impl<'a> ItemGraph<'a> {
 
     pub fn extern_prelude(&self, package_id: &PackageId) -> Result<&'a IndexMap<Ident, PackageId>> {
         self.0.extern_prelude(package_id)
+    }
+
+    pub fn dependencies(
+        &self,
+        package_id: &PackageId,
+    ) -> Result<&'a BTreeMap<String, PackageDependencyConfig>> {
+        self.0.dependencies(package_id)
     }
 
     pub fn struct_item(&self, struct_scope_path: &ScopePath) -> Result<&'a StructItem> {

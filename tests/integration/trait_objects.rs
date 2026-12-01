@@ -14,6 +14,7 @@ fn refuses_generic_method() {
             let _x: &dyn Tr;
         }
         "#,
+        rustc: "the trait `Tr` is not dyn compatible",
         @"
     Error: trait `crate::Tr` cannot be made into a trait object because of method `f`
        ╭─[ main.rs:6:14 ]
@@ -38,6 +39,7 @@ fn refuses_by_value_receiver() {
             let _x: &dyn Tr;
         }
         "#,
+        rustc: accepts,
         @"
     Error: trait `crate::Tr` cannot be made into a trait object because of method `f`
        ╭─[ main.rs:6:14 ]
@@ -62,6 +64,7 @@ fn refuses_sized_supertrait() {
             let _x: &dyn Tr;
         }
         "#,
+        rustc: "the trait `Tr` is not dyn compatible",
         @"
     Error: trait `crate::Tr` cannot be made into a trait object because of `Sized` as a supertrait
        ╭─[ main.rs:6:14 ]
@@ -87,6 +90,7 @@ fn refuses_associated_const() {
             let _x: &dyn Tr;
         }
         "#,
+        rustc: "the trait `Tr` is not dyn compatible",
         @"
     Error: trait `crate::Tr` cannot be made into a trait object because of associated const `N`
        ╭─[ main.rs:7:14 ]
@@ -112,6 +116,7 @@ fn refuses_unspecified_associated_type() {
             let _x: &dyn Tr;
         }
         "#,
+        rustc: "the value of the associated type `A` in `Tr` must be specified",
         @"
     Error: the value of the associated type `A` of trait `crate::Tr` must be specified, as in `dyn crate::Tr<A = ...>`
        ╭─[ main.rs:7:14 ]
@@ -156,6 +161,7 @@ fn refuses_binding_of_unknown_associated_type() {
             let _x: &dyn Tr<A = u8>;
         }
         "#,
+        rustc: "associated type `A` not found for `Tr`",
         @"
     Error: associated type `A` is not declared by trait `crate::Tr` or any of its supertraits
        ╭─[ main.rs:6:21 ]
@@ -184,6 +190,7 @@ fn refuses_two_principal_traits() {
             let _x: &(dyn A + B);
         }
         "#,
+        rustc: "only auto traits can be used as additional traits in a trait object",
         @"
     Error: only auto traits can be added to trait `crate::A`, but `crate::B` is not one
         ╭─[ main.rs:10:23 ]
@@ -211,6 +218,7 @@ fn refuses_unspecified_associated_type_in_supertrait() {
             let _x: &dyn Tr2;
         }
         "#,
+        rustc: "the value of the associated type `A` in `Tr` must be specified",
         @"
     Error: the value of the associated type `A` of trait `crate::Tr` must be specified, as in `dyn crate::Tr<A = ...>`
        ╭─[ main.rs:9:14 ]
@@ -259,6 +267,7 @@ fn refuses_unspecified_associated_type_in_supertrait_shadowed_by_other() {
             let _x: &dyn Tr2<A = u32>;
         }
         "#,
+        rustc: "the value of the associated type `A` in `Tr` must be specified",
         @"
     Error: the value of the associated type `A` of trait `crate::Tr` must be specified, as in `dyn crate::Tr<A = ...>`
         ╭─[ main.rs:10:14 ]
@@ -291,6 +300,7 @@ fn refuses_ambiguous_associated_type_between_supertraits() {
             let _x: &dyn Tr3<A = u32>;
         }
         "#,
+        rustc: "ambiguous associated type `A` in bounds of `Tr3`",
         @"
     Error: associated type `A` is declared by more than one supertrait of trait `crate::Tr3`
         ╭─[ main.rs:12:22 ]
@@ -420,6 +430,7 @@ fn refuses_trait_object_for_a_sized_parameter() {
             want::<dyn Tr>();
         }
         "#,
+        rustc: "the size for values of type `dyn Tr` cannot be known at compilation time",
         @"
     Error: the size for values of type `dyn crate::Tr` cannot be known at compilation time
         ╭─[ main.rs:10:9 ]
@@ -458,6 +469,7 @@ fn refuses_trait_object_for_an_unrelated_trait_bound() {
             want::<dyn Tr>();
         }
         "#,
+        rustc: "the trait bound `dyn Tr: Other` is not satisfied",
         @"
     Error: the trait bound `dyn crate::Tr: crate::Other` is not satisfied
         ╭─[ main.rs:14:9 ]
@@ -495,6 +507,7 @@ fn refuses_unsizing_a_type_that_does_not_implement_the_trait() {
             let _x = &s as &dyn Print;
         }
         "#,
+        rustc: "the trait bound `S: Print` is not satisfied",
         @"
     Error: the trait bound `crate::S: crate::Print` is not satisfied
        ╭─[ main.rs:9:17 ]
@@ -531,6 +544,7 @@ fn refuses_unsizing_an_already_unsized_source() {
             let _x = s as &dyn Print;
         }
         "#,
+        rustc: "the size for values of type `[u8]` cannot be known at compilation time",
         @"
     Error: unable to cast from type `&[u8]` to type `&dyn crate::Print`
         ╭─[ main.rs:12:16 ]
@@ -571,6 +585,7 @@ fn refuses_trait_upcasting() {
             let _b = a as &dyn Base;
         }
         "#,
+        rustc: accepts,
         @"
     Error: unsupported trait upcasting between trait objects
         ╭─[ main.rs:22:16 ]
@@ -604,6 +619,7 @@ fn refuses_unsizing_a_parameter_with_no_bound() {
             let _d = erase(&s);
         }
         "#,
+        rustc: "the trait bound `T: Print` is not satisfied",
         @"
     Error: the trait bound `T: crate::Print` is not satisfied
        ╭─[ main.rs:8:7 ]
@@ -1128,6 +1144,7 @@ fn refuses_unsizing_an_associated_type_that_may_be_unsized() {
             show(&1_u8);
         }
         "#,
+        rustc: "the size for values of type `<T as Source>::Out` cannot be known at compilation time",
         @"
     Error: type mismatch: expected `&dyn crate::Print`, provided `&<T as crate::Source>::Out`
         ╭─[ main.rs:18:30 ]
@@ -1337,6 +1354,10 @@ fn refuses_coercing_a_shared_reference_to_a_mutable_trait_object() {
             show(&s);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `&mut dyn crate::Print`, provided `&crate::S`
         ╭─[ main.rs:17:10 ]
@@ -1370,6 +1391,7 @@ fn refuses_coercing_a_type_that_does_not_implement_the_trait() {
             show(&s);
         }
         "#,
+        rustc: "the trait bound `S: Print` is not satisfied",
         @"
     Error: type mismatch: expected `&dyn crate::Print`, provided `&crate::S`
         ╭─[ main.rs:13:10 ]

@@ -3,6 +3,7 @@ use {
         assert_error,
         crates::execute_with_dependency_expecting_error,
         runner::{assert_output, execute_expecting_error},
+        rustc::Expect,
     },
     insta::assert_snapshot,
 };
@@ -16,6 +17,7 @@ fn invalid_visibility_pub_empty() {
             x();
         }
         "#,
+        rustc: "expected identifier, found `)`",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
@@ -37,6 +39,7 @@ fn invalid_visibility_no_in_regular_ident() {
             x();
         }
         "#,
+        rustc: "incorrect visibility restriction",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
@@ -59,6 +62,7 @@ fn invalid_visibility_no_in_regular_ident_existing_module_above() {
             x();
         }
         "#,
+        rustc: "incorrect visibility restriction",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:2:4 ]
@@ -81,6 +85,7 @@ fn invalid_visibility_no_in_regular_ident_existing_module_below() {
             x();
         }
         "#,
+        rustc: "incorrect visibility restriction",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
@@ -103,6 +108,7 @@ fn invalid_visibility_pub_Self() {
             x();
         }
         "#,
+        rustc: "incorrect visibility restriction",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
@@ -125,6 +131,7 @@ fn invalid_visibility_pub_in_struct() {
             x();
         }
         "#,
+        rustc: "relative paths are not supported in visibilities in 2018 edition or later",
         @"
     Error: expected module, provided struct `crate::A`
        ╭─[ main.rs:2:8 ]
@@ -146,6 +153,7 @@ fn invalid_visibility_pub_in_super() {
             x();
         }
         "#,
+        rustc: "too many leading `super` keywords",
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:1:8 ]
@@ -167,6 +175,7 @@ fn invalid_visibility_pub_super() {
             x();
         }
         "#,
+        rustc: "too many leading `super` keywords",
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:1:5 ]
@@ -189,6 +198,7 @@ fn invalid_visibility_pub_in_Self() {
             x();
         }
         "#,
+        rustc: "cannot find `Self` in this scope",
         @"
     Error: `Self` cannot be used in a visibility specifier
        ╭─[ main.rs:1:8 ]
@@ -210,6 +220,7 @@ fn invalid_visibility_pub_super_super() {
             x();
         }
         "#,
+        rustc: "incorrect visibility restriction",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:1:4 ]
@@ -235,6 +246,7 @@ fn invalid_visibility_pub_no_in_super_super() {
             a::b::x();
         }
         "#,
+        rustc: "incorrect visibility restriction",
         @"
     Error: expected one of: `fn`, `extern`, `use`, `static`, `const`, `unsafe`, `mod`, `type`, `struct`, `enum`, `union`, `impl`, `trait`, `auto`, `macro`
        ╭─[ main.rs:3:12 ]
@@ -319,7 +331,10 @@ fn private_not_available_outside_two_modules() {
         "#;
 
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[0])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[0]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -337,7 +352,10 @@ fn private_not_available_outside_two_modules() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[1])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[1]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -355,7 +373,10 @@ fn private_not_available_outside_two_modules() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[2])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[2]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -395,7 +416,10 @@ fn private_not_available_outside_module() {
     "#;
 
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[0])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[0]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:3:12 ]
@@ -411,7 +435,10 @@ fn private_not_available_outside_module() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[1])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[1]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:3:12 ]
@@ -427,7 +454,10 @@ fn private_not_available_outside_module() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[2])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[2]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:3:12 ]
@@ -462,7 +492,10 @@ fn private_not_importable_outside_module() {
     "#;
 
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[0])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[0]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:2:12 ]
@@ -474,7 +507,10 @@ fn private_not_importable_outside_module() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[1])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[1]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:2:12 ]
@@ -486,7 +522,10 @@ fn private_not_importable_outside_module() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[2])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[2]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:2:12 ]
@@ -517,7 +556,10 @@ fn private_not_importable_outside_two_modules() {
     "#;
 
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[0])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[0]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -529,7 +571,10 @@ fn private_not_importable_outside_two_modules() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[1])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[1]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -541,7 +586,10 @@ fn private_not_importable_outside_two_modules() {
     "
     );
     assert_snapshot!(
-        execute_expecting_error(&code.replace("$vis", PRIVATE_VISIBILITIES[2])),
+        execute_expecting_error(
+            &code.replace("$vis", PRIVATE_VISIBILITIES[2]),
+            Expect::errors(&["function `func` is private"]),
+        ),
         @"
     Error: cannot find `func` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -571,7 +619,12 @@ fn private_not_available_in_another_crate() {
             dep1::m::item();
         }
         "#;
-    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            dep,
+            main,
+            Expect::errors(&["function `item` is private"],
+        )), @"
     Error: cannot find `item` in `dep1::m`
        ╭─[ main.rs:2:14 ]
        │
@@ -647,7 +700,12 @@ fn pub_crate_not_available_in_another_crate() {
             dep1::m::item();
         }
         "#;
-    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            dep,
+            main,
+            Expect::errors(&["function `item` is private"],
+        )), @"
     Error: cannot find `item` in `dep1::m`
        ╭─[ main.rs:2:14 ]
        │
@@ -763,6 +821,7 @@ fn pub_super_on_impl_item_not_visible_above_super() {
             a::b::S.item();
         }
         "#,
+        rustc: "method `item` is private",
         @"
     Error: no method `item` found for struct `crate::a::b::S` in the current scope
         ╭─[ main.rs:12:13 ]
@@ -802,6 +861,7 @@ fn pub_super_not_visible_above_super() {
             a::b::item();
         }
         "#,
+        rustc: "function `item` is private",
         @"
     Error: cannot find `item` in `crate::a::b`
        ╭─[ main.rs:9:11 ]
@@ -836,7 +896,12 @@ fn pub_super_not_available_in_another_crate() {
             dep1::a::b::item();
         }
         "#;
-    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            dep,
+            main,
+            Expect::errors(&["function `item` is private"],
+        )), @"
     Error: cannot find `item` in `dep1::a::b`
        ╭─[ main.rs:2:17 ]
        │
@@ -928,6 +993,7 @@ fn pub_in_module_not_visible_above_module() {
             a::b::c::item();
         }
         "#,
+        rustc: "function `item` is private",
         @"
     Error: cannot find `item` in `crate::a::b::c`
         ╭─[ main.rs:11:14 ]
@@ -964,7 +1030,12 @@ fn pub_in_module_not_available_in_another_crate() {
             dep1::a::b::c::item();
         }
         "#;
-    assert_snapshot!(execute_with_dependency_expecting_error(dep, main), @"
+    assert_snapshot!(
+        execute_with_dependency_expecting_error(
+            dep,
+            main,
+            Expect::errors(&["function `item` is private"],
+        )), @"
     Error: cannot find `item` in `dep1::a::b::c`
        ╭─[ main.rs:2:20 ]
        │
@@ -998,6 +1069,7 @@ fn private_field_not_accessible_outside_module() {
             println!("{}", s.0);
         }
         "#,
+        rustc: "field `0` of struct `S` is private",
         @r#"
     Error: field `0` of struct `crate::m::S` is private
         ╭─[ main.rs:11:20 ]

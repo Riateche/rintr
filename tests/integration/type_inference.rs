@@ -237,6 +237,7 @@ fn let_else_must_diverge() {
             println!("{}", x);
         }
         "#,
+        rustc: "`else` clause of `let...else` does not diverge",
         @r#"
     Error: `else` clause of `let...else` does not diverge
        ╭─[ main.rs:3:26 ]
@@ -254,6 +255,8 @@ fn let_else_must_diverge() {
 fn comparison_of_different_types() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::string::String;
 
         fn main() {
@@ -314,6 +317,8 @@ fn literal_operand_with_reference() {
 fn method_on_partly_inferred_receiver() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
 
         fn main() {
@@ -366,6 +371,7 @@ fn inherent_method_on_unsuffixed_literal() {
             println!("{}", 2.pow(3));
         }
         "#,
+        rustc: "can't call method `pow` on ambiguous numeric type `{integer}`",
         @r#"
     Error: can't call method `pow` on ambiguous numeric type `{integer}`
        ╭─[ main.rs:2:22 ]
@@ -405,6 +411,7 @@ fn ambiguous_trait_method_on_unsuffixed_literal() {
             println!("{}", 1.go());
         }
         "#,
+        rustc: "multiple applicable items in scope",
         @r#"
     Error: multiple items with the same name are available
         ╭─[ main.rs:19:22 ]
@@ -473,6 +480,10 @@ fn mismatch_names_the_differing_part() {
             let _b: S<S<u8>> = id(a);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `S<S<u8>>`, found `S<S<bool>>`",
+        ],
         @"
     Error: type mismatch: expected `crate::S<crate::S<u8>>`, provided `crate::S<crate::S<bool>>`
        ╭─[ main.rs:9:24 ]

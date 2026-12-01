@@ -51,6 +51,7 @@ fn assert_failure_names_the_condition() {
             assert!(x > 5 || x == 3);
         }
         "#,
+        rustc: "assertion failed: x > 5 || x == 3",
         @"
     Error: panicked: assertion failed: x > 5 || x == 3
        ╭─[ main.rs:3:5 ]
@@ -83,6 +84,7 @@ fn assert_with_message() {
             assert!(x == 3, "x was {}, not {}", x, 3);
         }
         "#,
+        rustc: "x was 2, not 3",
         @r#"
     Error: panicked: x was 2, not 3
        ╭─[ main.rs:3:5 ]
@@ -122,6 +124,10 @@ fn assert_condition_must_be_bool() {
             assert!(1_u32);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `bool`, found `u32`",
+        ],
         @"
     Error: type mismatch: expected `bool`, provided `u32`
        ╭─[ main.rs:2:13 ]
@@ -189,6 +195,7 @@ fn assert_eq_failure_shows_both_sides() {
             assert_eq!(Point { x: 1 }, Point { x: 2 });
         }
         "#,
+        rustc: "assertion `left == right` failed",
         @"
     Error: panicked: assertion `left == right` failed
       left: Point { x: 1 }
@@ -212,6 +219,7 @@ fn assert_eq_failure_with_message() {
             assert_eq!(x + 1, 4, "sum of {x} and {}", 1);
         }
         "#,
+        rustc: "assertion `left == right` failed: sum of 2 and 1",
         @r#"
     Error: panicked: assertion `left == right` failed: sum of 2 and 1
       left: 3
@@ -242,6 +250,7 @@ fn assert_eq_operands_must_be_debug() {
             assert_eq!(Opaque, Opaque);
         }
         "#,
+        rustc: "`Opaque` doesn't implement `Debug`",
         @"
     Error: the trait bound `crate::Opaque: core::marker::FnPtr` is not satisfied
             ╭─[ main.rs:9:5 ]
@@ -274,6 +283,10 @@ fn assert_eq_operands_must_be_comparable() {
             assert_eq!(1_u32, true);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:2:5 ]
@@ -294,6 +307,7 @@ fn assert_arguments_must_parse() {
             assert_eq!(1_u32);
         }
         "#,
+        rustc: "unexpected end of macro invocation",
         @"
     Error: expected `,`
        ╭─[ main.rs:2:5 ]

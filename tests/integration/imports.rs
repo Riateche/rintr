@@ -3,6 +3,7 @@ use insta::assert_snapshot;
 use crate::{
     assert_error,
     runner::{assert_output, execute, execute_expecting_error, strip_code_block},
+    rustc::Expect,
 };
 
 #[test]
@@ -39,6 +40,7 @@ fn import_disallows_private() {
             bar(1);
         }
         "#,
+        rustc: "function `bar` is private",
         @"
     Error: cannot find `bar` in `crate::foo`
        ╭─[ main.rs:1:14 ]
@@ -57,7 +59,7 @@ fn import_as() {
         execute(
             r#"
             pub use foo as bar;
-            fn foo(value: u32) {
+            pub fn foo(value: u32) {
                 println!("{}", value);
             }
 
@@ -73,7 +75,7 @@ fn import_as() {
         execute(
             r#"
             pub use crate::foo as bar;
-            fn foo(value: u32) {
+            pub fn foo(value: u32) {
                 println!("{}", value);
             }
 
@@ -100,6 +102,7 @@ fn invalid_recursive_import() {
         fn main() {
         }
         "#,
+        rustc: "unresolved import `super::foo::something`",
         @"
     Error: 2 issues encountered during import resolution
        ╭─[ main.rs:2:25 ]
@@ -173,6 +176,7 @@ fn underscore_import_brings_trait_into_scope() {
                 a.foo();
             }
             "#,
+            Expect::errors(&["no method named `foo` found"]),
         ),
         @"
         There should be an error
@@ -286,6 +290,7 @@ fn value_and_type_import_conflicts_with_other_in_submodule() {
         fn main() {
         }
         "#,
+        rustc: "the name `a` is defined multiple times",
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:23 ]
@@ -321,6 +326,7 @@ fn value_and_type_import_conflicts_with_other() {
             a();
         }
         "#,
+        rustc: "the name `a` is defined multiple times",
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:6:8 ]
@@ -400,6 +406,7 @@ fn import_self() {
         fn main() {
         }
         "#,
+        rustc: "imports need to be explicitly named",
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:5 ]
@@ -421,6 +428,7 @@ fn import_group_self() {
         fn main() {
         }
         "#,
+        rustc: "imports need to be explicitly named",
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:6 ]
@@ -442,6 +450,7 @@ fn import_colon_crate() {
         fn main() {
         }
         "#,
+        rustc: "`crate` in paths can only be used in start position",
         @"
     Error: global paths cannot start with `crate`
        ╭─[ main.rs:1:7 ]
@@ -463,6 +472,7 @@ fn import_colon_self() {
         fn main() {
         }
         "#,
+        rustc: "extern prelude cannot be imported",
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:7 ]
@@ -484,6 +494,7 @@ fn import_colon_group_self() {
         fn main() {
         }
         "#,
+        rustc: "extern prelude cannot be imported",
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:8 ]
@@ -505,6 +516,7 @@ fn import_colon_group_self_rename() {
         fn main() {
         }
         "#,
+        rustc: "extern prelude cannot be imported",
         @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
@@ -526,6 +538,7 @@ fn import_colon_group_self_underscore() {
         fn main() {
         }
         "#,
+        rustc: "extern prelude cannot be imported",
         @"
     Error: extern prelude cannot be imported
        ╭─[ main.rs:1:8 ]
@@ -547,6 +560,7 @@ fn import_colon_start() {
         fn main() {
         }
         "#,
+        rustc: "cannot glob-import all possible crates",
         @"
     Error: cannot glob-import all possible crates
        ╭─[ main.rs:1:7 ]
@@ -571,6 +585,7 @@ fn import_module_self_no_group() {
 
         }
         "#,
+        rustc: "`self` imports are only allowed within a { } list",
         @"
     Error: imports need to be explicitly named
        ╭─[ main.rs:1:10 ]
@@ -595,6 +610,7 @@ fn import_as_crate() {
 
         }
         "#,
+        rustc: "expected identifier, found keyword `crate`",
         @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
@@ -619,6 +635,7 @@ fn import_as_self() {
 
         }
         "#,
+        rustc: "expected identifier, found keyword `self`",
         @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
@@ -644,6 +661,7 @@ fn import_as_Self() {
 
         }
         "#,
+        rustc: "expected identifier, found keyword `Self`",
         @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
@@ -668,6 +686,7 @@ fn import_as_super() {
 
         }
         "#,
+        rustc: "expected identifier, found keyword `super`",
         @"
     Error: expected identifier or underscore
        ╭─[ main.rs:1:12 ]
@@ -697,6 +716,7 @@ fn import_self_only_imports_type_namespace() {
             foo();
         }
         "#,
+        rustc: "expected function, found module `foo`",
         @"
     Error: cannot find `foo` in current scope
         ╭─[ main.rs:11:5 ]
@@ -794,6 +814,7 @@ fn ambiguous_glob_import() {
             x();
         }
         "#,
+        rustc: "`x` is ambiguous",
         @"
     Error: ambiguous glob import
         ╭─[ main.rs:14:5 ]
@@ -829,6 +850,7 @@ fn glob_import_unresolved_name() {
             y();
         }
         "#,
+        rustc: "cannot find function `y` in this scope",
         @"
     Error: cannot find `y` in current scope
        ╭─[ main.rs:8:5 ]
@@ -855,6 +877,7 @@ fn glob_import_disallows_rename() {
             y();
         }
         "#,
+        rustc: "expected `;`",
         @"
     Error: expected `;`
        ╭─[ main.rs:6:10 ]
@@ -879,6 +902,7 @@ fn disallows_self_glob_import() {
             use a::a::S;
         }
         "#,
+        rustc: "cannot glob-import a module into itself",
         @"
     Error: cannot glob-import a module into itself
        ╭─[ main.rs:2:9 ]
@@ -903,6 +927,7 @@ fn disallows_self_glob_import_through_absolute_name() {
             use a::a::S;
         }
         "#,
+        rustc: "cannot glob-import a module into itself",
         @"
     Error: cannot glob-import a module into itself
        ╭─[ main.rs:2:16 ]

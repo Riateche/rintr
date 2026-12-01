@@ -248,7 +248,7 @@ fn explicit_binding_modes_behind_reference() {
         r#"
         fn main() {
             let t = (1, 2, Some(3));
-            let (ref a, mut b, c @ Some(_)) = &t else {
+            let &(ref a, mut b, ref c @ Some(_)) = &t else {
                 return;
             };
             let a: &i32 = a;
@@ -454,7 +454,7 @@ fn reference_pattern_behind_reference() {
         fn main() {
             let x = 5;
             let t = (1, &x);
-            let (a, &b) = &t;
+            let &(ref a, &b) = &t;
             let a: &i32 = a;
             let b: i32 = b;
             println!("{} {}", a, b);
@@ -476,6 +476,7 @@ fn pattern_does_not_match_referent() {
             println!("{} {}", a, b);
         }
         "#,
+        rustc: "mismatched types",
         @"
     Error: type mismatch: expected `u32`, provided a tuple pattern
        ╭─[ main.rs:3:9 ]

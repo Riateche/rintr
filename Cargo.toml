@@ -41,6 +41,7 @@ mimalloc = "0.1.52"
 anyhow = "1.0.102"
 insta = { version = "1.47.2" }
 regex = "1.12.4"
+serde_json = "1.0.145"
 
 [profile.dev.package]
 insta.opt-level = 3
@@ -58,7 +59,9 @@ todo = "warn"
 
 [workspace]
 resolver = "2"
-members = [".", "bundle"]
+members = ["bundle"]
+# Cargo projects that the integration tests generate to validate themselves against rustc.
+exclude = ["target"]
 
 
 # Enable optimizations in dev mode for CPU-heavy dependencies.

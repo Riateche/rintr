@@ -141,7 +141,9 @@ fn closure_capture_by_move_unavailable_after_use() {
             println!("{}", c(1u32));
             println!("{}", s.0);
         }
-        "#, @r#"
+        "#,
+        rustc: "borrow of moved value: `s`",
+        @r#"
     Error: attempt to use `s.0` without initializing it
         ╭─[ main.rs:15:5 ]
         │
@@ -149,7 +151,8 @@ fn closure_capture_by_move_unavailable_after_use() {
         │     ───┬───
         │        ╰───── uninitialized
     ────╯
-    "#);
+    "#
+    );
 }
 
 #[test]
@@ -172,7 +175,9 @@ fn closure_capture_by_move_cannot_be_called_twice() {
             println!("{}", c(1u32));
             println!("{}", c(2u32));
         }
-        "#, @r#"
+        "#,
+        rustc: "use of moved value: `c`",
+        @r#"
     Error: attempt to use binding `c` without initializing it
         ╭─[ main.rs:15:20 ]
         │
@@ -180,7 +185,8 @@ fn closure_capture_by_move_cannot_be_called_twice() {
         │                    ┬
         │                    ╰── uninitialized
     ────╯
-    "#);
+    "#
+    );
 }
 
 #[test]
@@ -188,16 +194,14 @@ fn closure_mutates_capture() {
     assert_output(
         r#"
         fn main() {
-        let b = 3;
-            let a = |x| b += x;
+            let mut b = 3;
+            let mut a = |x| b += x;
             a(2);
-            println!("{}", b);
             a(3);
             println!("{}", b);
         }
         "#,
         "
-        5
         8
         ",
     );
@@ -231,7 +235,7 @@ fn closure_in_generic_fn_impl_fn() {
 fn closure_in_generic_fn_impl_fn_mut() {
     assert_output(
         r#"
-        fn g<F: FnMut(u32)>(f: F) {
+        fn g<F: FnMut(u32)>(mut f: F) {
             let mut i = 0;
             while i < 3 {
                 f(i);
@@ -306,6 +310,7 @@ fn fn_bound_doesnt_accept_fn_mut() {
             });
         }
         "#,
+        rustc: "cannot assign to `x`, as it is a captured variable in a `Fn` closure",
         @"
     Error: expected a closure that implements the `Fn` trait, but this closure only implements `FnMut`
         ╭─[ main.rs:11:7 ]
@@ -350,6 +355,7 @@ fn fn_bound_doesnt_accept_fn_once() {
             });
         }
         "#,
+        rustc: "cannot move out of `x`, a captured variable in an `Fn` closure",
         @"
     Error: expected a closure that implements the `Fn` trait, but this closure only implements `FnOnce`
         ╭─[ main.rs:13:7 ]
@@ -376,7 +382,7 @@ fn fn_bound_doesnt_accept_fn_once() {
 fn fn_mut_bound_doesnt_accept_fn_once() {
     assert_error!(
         r#"
-        fn g<F: FnMut(u32)>(f: F) {
+        fn g<F: FnMut(u32)>(mut f: F) {
             let mut i = 0;
             while i < 3 {
                 f(i);
@@ -395,6 +401,7 @@ fn fn_mut_bound_doesnt_accept_fn_once() {
             });
         }
         "#,
+        rustc: "cannot move out of `x`, a captured variable in an `FnMut` closure",
         @"
     Error: expected a closure that implements the `FnMut` trait, but this closure only implements `FnOnce`
         ╭─[ main.rs:13:7 ]
@@ -409,7 +416,7 @@ fn fn_mut_bound_doesnt_accept_fn_once() {
         │
         ├─[ main.rs:13:7 ]
         │
-      1 │ fn g<F: FnMut(u32)>(f: F) {
+      1 │ fn g<F: FnMut(u32)>(mut f: F) {
         │         ─────┬────
         │              ╰────── required by this bound in function `g`
     ────╯
@@ -826,6 +833,7 @@ fn closure_with_mutable_capture_is_not_copy() {
             g(a);
         }
         "#,
+        rustc: "use of moved value: `a`",
         @"
     Error: attempt to use binding `a` without initializing it
        ╭─[ main.rs:9:7 ]
@@ -855,6 +863,7 @@ fn break_inside_closure() {
             }
         }
         "#,
+        rustc: "`break` inside of a closure",
         @"
     Error: `break` in a closure cannot refer to a loop or block outside of the closure
        ╭─[ main.rs:5:13 ]
@@ -880,6 +889,7 @@ fn break_with_label_inside_closure() {
             }
         }
         "#,
+        rustc: "`break` inside of a closure",
         @"
     Error: `break` in a closure cannot refer to a loop or block outside of the closure
        ╭─[ main.rs:4:13 ]
@@ -907,6 +917,7 @@ fn continue_inside_closure() {
             }
         }
         "#,
+        rustc: "`continue` inside of a closure",
         @"
     Error: `continue` in a closure cannot refer to a loop or block outside of the closure
        ╭─[ main.rs:5:13 ]
@@ -935,6 +946,7 @@ fn break_inside_uncalled_closure() {
             println!("{}", v);
         }
         "#,
+        rustc: "`break` inside of a closure",
         @"
     Error: `break` in a closure cannot refer to a loop or block outside of the closure
        ╭─[ main.rs:4:13 ]
@@ -982,6 +994,7 @@ fn closure_called_with_too_many_arguments() {
             println!("{}", a(5u32));
         }
         "#,
+        rustc: "this function takes 0 arguments but 1 argument was supplied",
         @r#"
     Error: invalid number of arguments: expected 0, provided 1
        ╭─[ main.rs:3:20 ]
@@ -1007,6 +1020,7 @@ fn fn_bound_called_with_too_many_arguments() {
             g(|x| println!("{}", x));
         }
         "#,
+        rustc: "this function takes 1 argument but 2 arguments were supplied",
         @"
     Error: invalid number of arguments: expected 1, provided 2
        ╭─[ main.rs:2:5 ]
@@ -1046,6 +1060,7 @@ fn closure_with_uninferable_types() {
             let _ = &f;
         }
         "#,
+        rustc: "type annotations needed",
         @"
     Error: type annotations needed: cannot infer the return type of this closure
        ╭─[ main.rs:2:13 ]
@@ -1069,6 +1084,7 @@ fn closure_with_args_called_with_too_many_arguments() {
             println!("{}", a(1u32, 2u32));
         }
         "#,
+        rustc: "this function takes 1 argument but 2 arguments were supplied",
         @r#"
     Error: invalid number of arguments: expected 1, provided 2
        ╭─[ main.rs:3:20 ]
@@ -1163,6 +1179,10 @@ fn annotated_closure_rejects_wrong_argument() {
             println!("{}", a(1u8));
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `u8`",
+        ],
         @r#"
     Error: type mismatch: expected `u32`, provided `u8`
        ╭─[ main.rs:3:22 ]
@@ -1271,6 +1291,9 @@ fn closure_parameter_pattern_drop_order() {
             let captured = S(3);
             call_fn_once(move |(x, _), y| {
                 let _local = S(4);
+                // Naming the whole of `captured`, so that it is what the closure takes: with
+                // `captured.0` alone, only that field would be.
+                let captured = &captured;
                 println!("{}", x.0 * 100 + y.0 * 10 + captured.0);
             });
             println!("{}", 100);
@@ -1313,6 +1336,7 @@ fn parenthesized_arguments_on_other_trait() {
             println!("{}", g(S));
         }
         "#,
+        rustc: "parenthetical notation is only stable when used with `Fn`-family traits",
         @"
     Error: unsupported parenthesized arguments for anything but an `Fn` trait
         ╭─[ main.rs:13:9 ]
@@ -1449,6 +1473,7 @@ fn parenthesized_arguments_on_user_trait_named_fn() {
             g(S);
         }
         "#,
+        rustc: "parenthetical notation is only stable when used with `Fn`-family traits",
         @"
     Error: unsupported parenthesized arguments for anything but an `Fn` trait
        ╭─[ main.rs:7:9 ]
@@ -1711,6 +1736,10 @@ fn fn_bound_return_type_mismatch() {
             println!("{}", g(|_x| true));
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @r#"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:6:27 ]
@@ -1737,6 +1766,10 @@ fn fn_bound_without_return_type_rejects_non_unit() {
             g(|_x| 1u32);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `()`, found `u32`",
+        ],
         @"
     Error: type mismatch: expected `()`, provided `u32`
        ╭─[ main.rs:6:12 ]
@@ -1954,6 +1987,7 @@ fn method_call_on_closure_parameter_of_unknown_type() {
             println!("{}", f("abc"));
         }
         "#,
+        rustc: "type annotations needed",
         @"
     Error: type annotations needed: the type must be known for a method call
        ╭─[ main.rs:2:17 ]
@@ -1980,6 +2014,7 @@ fn closure_with_wrong_parameter_count_for_bound() {
             g(|x| println!("{}", x));
         }
         "#,
+        rustc: "closure is expected to take 2 arguments, but it takes 1 argument",
         @r#"
     Error: closure is expected to take 2 arguments, but it takes 1 argument
        ╭─[ main.rs:6:7 ]
@@ -2010,6 +2045,7 @@ fn closure_with_wrong_parameter_type_for_bound() {
             println!("{}", g(|x: u8| 1u32));
         }
         "#,
+        rustc: "type mismatch in closure arguments",
         @r#"
     Error: type mismatch in closure arguments: expected `|u32|`, found `|u8|`
        ╭─[ main.rs:6:22 ]
