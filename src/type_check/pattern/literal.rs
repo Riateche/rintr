@@ -1,14 +1,12 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Context, Result, WithErrSpan},
+        error::{Context, Result},
         execution::{ExecutionContext, MemoryRef},
-        type_::Type,
         type_check::{LocalId, context::AnalysisContext, literal::Literal},
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -32,16 +30,6 @@ impl LiteralPattern {
             syn_repr: Arc::new(syn_repr),
             value: None,
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.literal.type_ = self
-            .literal
-            .type_
-            .substitute_params(context.substitution(context.current_type_substitutions))
-            .or_err_span(&self.syn_repr.span())?;
-        // TODO: validate type after substitution
-        context.equalize_types(&self.literal.type_, &self.syn_repr.span(), self_type, None)
     }
 
     /// Whether the literal is a reference, like `"text"`, rather than a value, like `1`.

@@ -1,9 +1,7 @@
 use {
     crate::{
         definitions::{StructOrVariantDefinition, SubstitutionContext},
-        error::{Result, WithErrSpan},
-        type_::Type,
-        type_check::context::AnalysisContext,
+        error::Result,
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -16,15 +14,6 @@ pub struct UnitStructOrVariantValueExpression {
 }
 
 impl UnitStructOrVariantValueExpression {
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.definition = self
-            .definition
-            .substitute_params(context.substitution(context.current_type_substitutions))
-            .or_err_span(&self.span)?;
-
-        context.equalize_types(self_type, &self.span, &self.definition.as_type(), None)
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             definition: self.definition.substitute_params(context)?,

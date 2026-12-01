@@ -1,15 +1,10 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector},
+        error::Result,
         scope_path::ScopePath,
         scoped,
-        type_::Type,
-        type_check::{
-            block::Block,
-            context::{AnalysisContext, BreakTarget},
-            expression::condition::Condition,
-        },
+        type_check::{block::Block, context::AnalysisContext, expression::condition::Condition},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -50,25 +45,6 @@ impl WhileLoopExpression {
             while_span: while_span.clone(),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        // A `while` loop always produces `()`, so a `break` leaving it has no value to
-        // check against it.
-        let mut new_context = context.enter_break_target(
-            &self.scope,
-            BreakTarget::unit_loop(self.label.clone().map(Into::into)),
-        );
-        self.condition.resolve(&mut new_context, &mut results);
-        results.add(self.body.resolve(&mut new_context, None));
-        drop(new_context);
-        self.condition.equalize_bools(context, &mut results);
-        let (last_expr_type, last_expr_span) = self.body.returned_expr_type();
-        results.add(context.equalize_types(&last_expr_type, &last_expr_span, &Type::UNIT, None));
-        // A `while` loop always produces a unit value.
-        results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

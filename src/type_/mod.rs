@@ -616,14 +616,6 @@ impl Type {
         }
     }
 
-    pub fn as_closure(&self) -> Option<&ClosureType> {
-        if let Self::Closure(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
     #[must_use]
     pub fn is_associated_type(&self) -> bool {
         matches!(self, Self::AssociatedType(..))

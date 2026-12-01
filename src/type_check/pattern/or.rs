@@ -4,14 +4,10 @@ use {
         error::Result,
         execution::{ExecutionContext, MemoryRef, Place},
         type_::Type,
-        type_check::{
-            context::AnalysisContext,
-            pattern::{BindingMode, Pattern},
-        },
+        type_check::{context::AnalysisContext, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -33,24 +29,6 @@ impl OrPattern {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: Arc::new(syn_repr),
         })
-    }
-
-    pub fn resolve(
-        &mut self,
-        context: &mut AnalysisContext<'_>,
-        self_type: &Type,
-        mode: Option<BindingMode>,
-    ) -> Result<()> {
-        for case in &mut self.cases {
-            case.resolve(context, mode)?;
-            context.equalize_types(
-                &case.type_,
-                &case.syn_repr.span(),
-                self_type,
-                Some(&self.syn_repr.span()),
-            )?;
-        }
-        Ok(())
     }
 
     pub fn match_value(

@@ -1,15 +1,10 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector},
+        error::Result,
         scope_path::ScopePath,
         scoped,
-        type_::Type,
-        type_check::{
-            context::AnalysisContext,
-            expression::Expression,
-            pattern::{BindingMode, Pattern},
-        },
+        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -47,20 +42,6 @@ impl MatchArm {
             scope: node.scope.clone(),
             span: node.span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        let mut new_context = context.enter_scope(&self.scope);
-        results.add(
-            self.pattern
-                .resolve(&mut new_context, Some(BindingMode::Move)),
-        );
-        if let Some(guard) = &mut self.guard {
-            results.add(guard.resolve(&mut new_context));
-        }
-        results.add(self.body.resolve(&mut new_context));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
@@ -102,34 +83,6 @@ impl MatchExpression {
                 .collect::<Result<_>>()?,
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        results.add(self.base.resolve(context));
-        for arm in &mut self.arms {
-            results.add(arm.resolve(context));
-            results.add(context.equalize_types(
-                &arm.pattern.type_,
-                &arm.pattern.syn_repr.span(),
-                &self.base.type_,
-                Some(&self.base.span),
-            ));
-        }
-        let every_arm_diverges = self.arms.iter().all(|arm| arm.body.type_.is_never());
-        for arm in &self.arms {
-            // Do not assign `!` type to the match if the branch has `!` type.
-            // Otherwise, `!` would propagate to other non-diverging branches, which is incorrect.
-            if every_arm_diverges || !arm.body.type_.is_never() {
-                results.add(context.equalize_types(
-                    &arm.body.type_,
-                    &arm.body.span,
-                    self_type,
-                    Some(&self.span),
-                ));
-            }
-        }
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

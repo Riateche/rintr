@@ -1,5 +1,4 @@
 use crate::{
-    bail,
     error::{Context, ErrorLevel, Result},
     scope_path::ScopePath,
     type_check::LocalId,
@@ -126,16 +125,5 @@ impl BindingFrames {
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &BindingFrame> {
         self.0.iter()
-    }
-
-    pub fn close(&self) -> Result<()> {
-        if !self.0.is_empty() {
-            bail!(
-                ErrorLevel::Detailed,
-                "found leftover binding frames: {:?}",
-                self.0
-            );
-        }
-        Ok(())
     }
 }

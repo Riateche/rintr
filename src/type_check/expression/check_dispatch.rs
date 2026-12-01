@@ -16,7 +16,7 @@ use {
     super::{
         ExpressionKind,
         call::CallExpression,
-        deref::{DerefKind, DerefStep, MAX_AUTODEREF_STEPS, deref_step_to_expression},
+        deref::{MAX_AUTODEREF_STEPS, deref_place, unsize_place},
         unary::UnaryExpression,
     },
     crate::{
@@ -180,7 +180,7 @@ impl Checker<'_> {
             span,
             false,
             None,
-            &mut self.legacy(),
+            &mut self.analysis(),
         )?;
         let type_ = self.check_call_with(&mut call, prechecked, &Expectation::None, span);
         self.operator = None;
@@ -288,9 +288,9 @@ impl Checker<'_> {
             unsize: false,
             target: self.table.resolve(found_ref.target()),
         };
-        let mut place = self.apply_autoderef_step(expr.clone(), &referent, mutable, &span)?;
+        let mut place = self.apply_autoderef_step(expr.clone(), &referent, mutable, &span);
         for step in &steps {
-            place = self.apply_autoderef_step(place, step, mutable, &span)?;
+            place = self.apply_autoderef_step(place, step, mutable, &span);
         }
         *expr = Expression::new_reference(place, mutable);
         Ok(true)
@@ -299,37 +299,33 @@ impl Checker<'_> {
     /// `base` after `step`. A dereference is written as a `*` whatever it goes through:
     /// the ones that go through `Deref` are bound when the body has been checked.
     pub(super) fn apply_autoderef_step(
-        &mut self,
+        &self,
         base: Expression,
         step: &AutoderefStep,
         is_mutable_place: bool,
         span: &Span,
-    ) -> Result<Expression> {
-        let step = DerefStep {
-            kind: if step.unsize {
-                DerefKind::Unsize
-            } else {
-                DerefKind::Builtin
-            },
-            target: step.target.clone(),
-        };
-        deref_step_to_expression(&mut self.legacy(), base, &step, is_mutable_place, span)
+    ) -> Expression {
+        if step.unsize {
+            unsize_place(base, step.target.clone(), is_mutable_place)
+        } else {
+            deref_place(base, step.target.clone(), is_mutable_place, span)
+        }
     }
 
-    /// The method `name` of a value of type `type_`, as the lookup of the fixpoint loop
-    /// finds it.
+    /// The method `name` of a value of type `type_`, as the lookup of the packages finds
+    /// it.
     fn find_method(&mut self, type_: &Type, name: &Ident) -> Result<MethodDefinition> {
-        let legacy = self.legacy();
+        let analysis = self.analysis();
         find_matching_method(
             // Whether a candidate applies is decided here and not looked at again, so its
             // bounds have to be decided as well.
-            legacy.definitions.with_strict_bounds(),
-            &legacy.scope_path,
+            analysis.definitions.with_strict_bounds(),
+            &analysis.scope_path,
             type_,
             name,
-            legacy.knowns,
-            legacy.unknown_factory,
-            legacy.error_level,
+            analysis.knowns,
+            analysis.unknown_factory,
+            analysis.error_level,
         )
     }
 
@@ -362,17 +358,17 @@ impl Checker<'_> {
                 None => candidate.clone(),
                 Some(is_mutable) => RefType::new(candidate.clone(), is_mutable).into(),
             };
-            let legacy = self.legacy();
+            let analysis = self.analysis();
             let method = find_matching_trait_method(
-                legacy.definitions.with_strict_bounds(),
-                &legacy.scope_path,
+                analysis.definitions.with_strict_bounds(),
+                &analysis.scope_path,
                 &type_,
                 name,
-                legacy.knowns,
-                legacy.unknown_factory,
+                analysis.knowns,
+                analysis.unknown_factory,
                 ErrorLevel::Minimal,
             );
-            drop(legacy);
+            drop(analysis);
             let method = match method {
                 Ok(method) => method,
                 Err(error) => {
@@ -534,7 +530,7 @@ impl Checker<'_> {
             receiver.mark_mutable_place();
         }
         for step in &steps {
-            receiver = self.apply_autoderef_step(receiver, step, mutable, &receiver_span)?;
+            receiver = self.apply_autoderef_step(receiver, step, mutable, &receiver_span);
         }
         if let Some(is_mutable) = autoref {
             receiver = Expression::new_reference(receiver, is_mutable);
@@ -553,14 +549,14 @@ impl Checker<'_> {
             )?,
             None => method,
         };
-        let mut legacy = self.legacy();
+        let mut analysis = self.analysis();
         let mapping =
-            legacy.insert_unknowns_mapping(method.as_function().impl_or_trait_params().context(
+            analysis.insert_unknowns_mapping(method.as_function().impl_or_trait_params().context(
                 Self::ERROR_LEVEL,
                 "missing impl or trait generics for method",
             )?);
         let mut method = method
-            .substitute_params(legacy.substitution(&mapping))
+            .substitute_params(analysis.substitution(&mapping))
             .or_err_span(method_ident.span())?;
         if let Some(turbofish) = &e.turbofish {
             // `::<>`, or a turbofish with only lifetimes in it, says nothing.
@@ -571,9 +567,9 @@ impl Checker<'_> {
                 )
             });
             if has_arguments {
-                let mapping = e.explicit_param_mapping(&method, turbofish, &mut legacy)?;
+                let mapping = e.explicit_param_mapping(&method, turbofish, &mut analysis)?;
                 method = method
-                    .substitute_params(legacy.substitution(&mapping))
+                    .substitute_params(analysis.substitution(&mapping))
                     .or_err_span(method_ident.span())?;
             }
         }
@@ -589,9 +585,9 @@ impl Checker<'_> {
             &span,
             true,
             Some(&method_ident),
-            &mut legacy,
+            &mut analysis,
         )?;
-        drop(legacy);
+        drop(analysis);
 
         // The call is checked like any other. That is also what takes the variables the
         // method was instantiated with into the table, so it comes before anything is said
@@ -983,7 +979,7 @@ impl Checker<'_> {
             base.mark_mutable_place();
         }
         for step in &steps {
-            base = self.apply_autoderef_step(base, step, mutable, &base_span)?;
+            base = self.apply_autoderef_step(base, step, mutable, &base_span);
             // The dereference that was just written may be one through `Deref`.
             self.bind_place_operator(&mut base)?;
         }

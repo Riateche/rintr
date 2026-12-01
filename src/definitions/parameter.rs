@@ -306,11 +306,6 @@ impl ParamMapping {
         Self::default()
     }
 
-    pub fn clear(&mut self) {
-        self.types.clear();
-        self.consts.clear();
-    }
-
     pub fn from_param_pairs(pairs: impl IntoIterator<Item = (Parameter, ParameterValue)>) -> Self {
         let mut output = Self {
             types: IndexMap::new(),
@@ -374,24 +369,6 @@ impl ParamMapping {
     pub fn add_from(&mut self, other: ParamMapping) {
         self.types.extend(other.types);
         self.consts.extend(other.consts);
-    }
-
-    /// Moves the mappings of `other` here, returning whether that changed anything.
-    pub fn drain_from(&mut self, other: &mut ParamMapping) -> bool {
-        let mut changed = false;
-        for (from, to) in other.types.drain(..) {
-            changed |= self
-                .types
-                .insert(from, to.clone())
-                .is_none_or(|old| old != to);
-        }
-        for (from, to) in other.consts.drain(..) {
-            changed |= self
-                .consts
-                .insert(from, to.clone())
-                .is_none_or(|old| old != to);
-        }
-        changed
     }
 
     pub fn is_empty(&self) -> bool {

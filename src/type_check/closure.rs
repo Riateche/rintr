@@ -1,10 +1,10 @@
 use {
     super::{expression::ExpressionKind, local::LocalInitValue, statement::Statement},
     crate::{
-        Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
+        Context, ErrorLevel, Result, ScopePath, bail,
         definitions::{
-            EnclosingGenerics, FieldDefinition, FunctionDefinition, Knowns, ParamMapping,
-            Parameters, StructDefinition, TraitPath,
+            EnclosingGenerics, FieldDefinition, FunctionDefinition, Knowns, Parameters,
+            StructDefinition, TraitPath,
         },
         ensure,
         packages::Definitions,
@@ -12,7 +12,6 @@ use {
         type_check::{
             BlockOrExpression, CastAction, FunctionBody, LocalId,
             block::Block,
-            context::{AnalysisContext, MAX_STRENGTH},
             expression::{
                 CallExpression, CastExpression, ClosureExpression, Expression,
                 FieldAccessExpression, FieldAccessKind, FieldValue, FunctionPointerExpression,
@@ -138,8 +137,8 @@ pub struct ClosureEnv<'a> {
 pub type Capture = (LocalId, CaptureMode, Type);
 
 /// How the types of the body around a closure are read while its captures are worked
-/// out. The fixpoint loop reads them off the tree. The single-pass checker works the
-/// captures out before it writes what it inferred into the tree, so it looks them up.
+/// out. The checker works the captures out before it writes what it inferred into the
+/// tree, so they are looked up and not read off the tree.
 pub struct CaptureTypes<'a> {
     /// The type that a type written in the tree stands for.
     pub resolve: &'a dyn Fn(&Type) -> Result<Type>,
@@ -265,94 +264,6 @@ fn desugar_capture_usage(
     Ok(())
 }
 
-fn desugar_closure(context: &mut AnalysisContext<'_>, expr: &mut Expression) -> Result<()> {
-    let ExpressionKind::Closure(closure) = &mut expr.kind else {
-        return Ok(());
-    };
-    // The declared return type rather than the body's: a body that only diverges has type
-    // `!` while the closure returns whatever its `return` expressions hand back.
-    let closure_return_type = context
-        .closures
-        .get(&closure.scope_path)
-        .context(ErrorLevel::Detailed, "missing registered closure")?
-        .return_type
-        .clone();
-    // Desugaring runs after the body has resolved, so the descriptor is a pass behind what
-    // the resolve just worked out.
-    let closure_return_type = substituted_type(context, &closure_return_type)?;
-    if closure.arguments.iter().any(|arg| arg.type_.has_unknowns())
-        || closure.body.type_.has_unknowns()
-        || closure_return_type.has_unknowns()
-    {
-        return Ok(());
-    }
-
-    // The body has to be completely resolved before it is moved into the cache, because
-    // nothing resolves it again afterwards -- so this runs at the settings of the resolution
-    // loop's own final pass, which is what makes the promotions an operator or an index needs
-    // happen.
-    let body_result = {
-        let mut closure_context =
-            context.enter_closure_scope(&closure.scope_path, closure_return_type.clone());
-        closure_context.ensure_full_resolution = true;
-        closure_context.strength = MAX_STRENGTH;
-        closure.body.resolve(&mut closure_context)
-    };
-    if body_result.is_err() {
-        return Ok(());
-    }
-
-    // Desugar nested closures first.
-    desugar_closures_in_expr(context, &mut closure.body)?;
-
-    let env = ClosureEnv {
-        definitions: context.definitions,
-        all_params: context.all_params,
-        knowns: context.knowns,
-    };
-    let argument_types = closure
-        .arguments
-        .iter()
-        .map(|argument| argument.type_.clone())
-        .collect_vec();
-    let plan = {
-        let locals = &*context.locals;
-        let types = CaptureTypes {
-            resolve: &|type_| Ok(type_.clone()),
-            local_type: &|local| {
-                locals
-                    .get(local)
-                    .cloned()
-                    .context(ErrorLevel::Detailed, "unknown local")
-            },
-            nested: &|_| None,
-        };
-        plan_closure(env, &types, closure, &argument_types, &closure_return_type)?
-    };
-    let Some(plan) = plan else {
-        return Ok(());
-    };
-    let closure_type = ClosureType::new(closure.scope_path.clone());
-    let locals = &*context.locals;
-    install_closure(env, expr, &plan, &|local| {
-        locals
-            .get(local)
-            .cloned()
-            .context(ErrorLevel::Detailed, "unknown local ident")
-    })?;
-    *context.had_progress = true;
-    let mapping = ParamMapping::from_type_pair(closure_type.into(), plan.struct_type().into());
-    *context.current_type_substitutions = context
-        .current_type_substitutions
-        .substitute_params(context.substitution(&mapping))?;
-    *context.new_type_substitutions = context
-        .new_type_substitutions
-        .substitute_params(context.substitution(&mapping))?;
-    context.new_type_substitutions.add_from(mapping);
-
-    Ok(())
-}
-
 /// What a closure turns into: the struct that holds its captures and the functions that
 /// implement the `Fn` traits for it.
 pub struct ClosurePlan {
@@ -366,10 +277,6 @@ pub struct ClosurePlan {
 impl ClosurePlan {
     pub fn kind(&self) -> ClosureKind {
         self.resolved.kind
-    }
-
-    pub fn struct_type(&self) -> StructType {
-        self.resolved.struct_definition.as_type()
     }
 
     /// Each captured local with the way it is held and the type of the field that holds
@@ -800,49 +707,6 @@ fn create_closure_redirect_fn(
     Ok(fn_definition)
 }
 
-pub fn desugar_closures(
-    context: &mut AnalysisContext<'_>,
-    block_or_expr: &mut BlockOrExpression,
-) -> Result<()> {
-    desugar_closure_exprs(context, block_or_expr.node_mut())?;
-    promote_closure_calls(context, block_or_expr.node_mut())
-}
-
-/// Both passes over a single expression, used for a closure's body before it is moved out of
-/// the tree. See the call site in [`desugar_closure`].
-fn desugar_closures_in_expr(
-    context: &mut AnalysisContext<'_>,
-    expr: &mut Expression,
-) -> Result<()> {
-    desugar_closure_exprs(context, NodeMut::Expression(expr))?;
-    promote_closure_calls(context, NodeMut::Expression(expr))
-}
-
-/// Replace every closure expression with the constructor of its capture struct.
-fn desugar_closure_exprs(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -> Result<()> {
-    visit_mut(node, &mut |node| {
-        if let NodeMut::Expression(expr) = node {
-            desugar_closure(context, expr)
-        } else {
-            Ok(())
-        }
-    })
-}
-
-/// Replace closure callables with function pointer callables.
-fn promote_closure_calls(context: &mut AnalysisContext<'_>, node: NodeMut<'_>) -> Result<()> {
-    visit_mut(node, &mut |node| {
-        let NodeMut::Expression(expr) = node else {
-            return Ok(());
-        };
-        let ExpressionKind::Call(call) = &mut expr.kind else {
-            return Ok(());
-        };
-        let callable_type = substituted_type(context, &call.callable.type_)?;
-        promote_closure_call(context.definitions, call, &callable_type)
-    })
-}
-
 /// Replace every closure expression in `tree` by the constructor of the struct `plans`
 /// has for it, and every call of a closure by the call of the function it stands for. The
 /// types in the tree have to be final.
@@ -946,35 +810,6 @@ fn promote_closure_call(
     Ok(())
 }
 
-/// Report any closure the resolution loop never managed to desugar.
-///
-/// Lowering has nothing to say about one of these but that it should not be there, so the
-/// closure is named here instead, where its span is still at hand. Only worth calling once
-/// the loop has given up and nothing else failed -- otherwise whatever stopped the
-/// desugaring is already the error being reported.
-pub fn report_undesugared_closures(block_or_expr: &BlockOrExpression) -> Result<()> {
-    let mut result = Ok(());
-    visit(block_or_expr.node(), &mut |node| {
-        let Node::Expression(expr) = node else {
-            return Ok(());
-        };
-        let ExpressionKind::Closure(closure) = &expr.kind else {
-            return Ok(());
-        };
-        if result.is_ok() {
-            result = Err(Error::new(
-                ErrorId::CannotInferType,
-                &closure.spans.full,
-                "cannot infer the types of this closure",
-                "unknown type",
-                ErrorLevel::Detailed,
-            ));
-        }
-        Ok(())
-    })?;
-    result
-}
-
 /// The scope path of the closure `type_` denotes, in either of the two forms a closure type
 /// takes: [`Type::Closure`] before desugaring and the capture struct after it.
 fn closure_scope_path(type_: &Type) -> Option<&ScopePath> {
@@ -985,18 +820,6 @@ fn closure_scope_path(type_: &Type) -> Option<&ScopePath> {
         }
         _ => None,
     }
-}
-
-/// The type `type_` will hold once this iteration's substitutions are applied.
-///
-/// An expression's `type_` lags the inference state: a callable reading a local still carries
-/// the inference variable the closure type was equalized with, because the local itself only
-/// catches up at the start of the next iteration. Matching on the field as written would
-/// therefore miss every closure desugared during this iteration.
-fn substituted_type(context: &AnalysisContext<'_>, type_: &Type) -> Result<Type> {
-    let type_ =
-        type_.substitute_params(context.substitution(context.current_type_substitutions))?;
-    type_.substitute_params(context.substitution(context.new_type_substitutions))
 }
 
 #[derive(Debug, Default)]

@@ -9,9 +9,9 @@
 //! the check ([`Checker`]), what is expected of an expression ([`Expectation`]), coercions,
 //! and what happens once the whole body has been seen.
 //!
-//! It replaces the fixpoint loop in [`resolver`](super::resolver), which is still there
-//! for comparison. The tree is still built by the code the loop used, and some of its
-//! helpers are still called from here: what speaks of "legacy" state exists for them.
+//! The tree it checks is built first, by the `new` function of each kind of node, with an
+//! [`AnalysisContext`](super::context::AnalysisContext). Some helpers that build nodes or
+//! look items up take that context too, and [`Checker::analysis`] is what hands it to them.
 
 mod coerce;
 mod context;
@@ -25,7 +25,7 @@ pub use self::{
 };
 
 use {
-    self::context::LegacyState,
+    self::context::AnalysisState,
     crate::{
         Result,
         infer::InferTable,
@@ -39,15 +39,7 @@ use {
         },
     },
     indexmap::IndexMap,
-    std::sync::OnceLock,
 };
-
-/// Whether the `RINTR_CHECKER` environment variable asks for the fixpoint loop, which is
-/// kept for comparison until it is deleted.
-pub fn uses_fixpoint_loop() -> bool {
-    static OLD: OnceLock<bool> = OnceLock::new();
-    *OLD.get_or_init(|| std::env::var("RINTR_CHECKER").as_deref() == Ok("old"))
-}
 
 /// Analyse a body: infer every type in it and bind every call.
 pub fn check_function_or_const(
@@ -62,22 +54,21 @@ pub fn check_function_or_const(
         &all_params,
         InferTable::new(),
         IndexMap::new(),
-        LegacyState::new(),
+        AnalysisState::new(),
     );
 
-    // The tree is built the way the fixpoint loop builds it, which already puts a variable
-    // wherever a type is not written out. The table hands those variables out, so it knows
+    // Building the tree already puts a variable wherever a type is not written out. The table hands those variables out, so it knows
     // all of them.
     let frame_kind = match &input.syn_repr {
         SynFnOrConst::Fn(_) => BindingFrameKind::Function,
         SynFnOrConst::Const(_) => BindingFrameKind::Const,
     };
     checker
-        .legacy
+        .analysis
         .binding_frames
         .push_frame(frame_kind, input.scope_path.clone());
-    let mut tree = build_body(input, &mut checker.legacy())?;
-    checker.legacy.binding_frames.pop_frame()?;
+    let mut tree = build_body(input, &mut checker.analysis())?;
+    checker.analysis.binding_frames.pop_frame()?;
 
     let result = checker.check_body(&mut tree);
     checker.report_error(result);

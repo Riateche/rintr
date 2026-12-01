@@ -486,7 +486,7 @@ impl Checker<'_> {
     /// Decide what every cast in the body does, now that the types on both sides of it
     /// are known, and reject the ones that are not allowed.
     fn resolve_casts(&mut self, tree: &mut BlockOrExpression) -> Result<()> {
-        let mut context = self.legacy();
+        let mut context = self.analysis();
         visit_mut(tree.node_mut(), &mut |node| {
             if let NodeMut::Expression(Expression {
                 kind: ExpressionKind::Cast(cast),
@@ -495,7 +495,7 @@ impl Checker<'_> {
             {
                 // A cast that a coercion made knows what it does, but its operand is as
                 // the coercion found it.
-                cast.reborrow_mutable_operand(&mut context);
+                cast.reborrow_mutable_operand();
                 if cast.action.is_none() {
                     cast.resolve_action(&mut context)?;
                 }

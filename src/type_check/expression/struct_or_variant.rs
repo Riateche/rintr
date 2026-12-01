@@ -5,10 +5,9 @@ use {
             FieldDefinition, FieldsDefinitionKind, StructDefinitionKind,
             StructVariantOrUnionDefinition, SubstitutionContext,
         },
-        error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
+        error::{Error, ErrorId, Result, WithErrSpan},
         path_resolver::PathContext,
         scoped,
-        type_::Type,
         type_check::{
             context::AnalysisContext, expression::Expression, member_text,
             missing_fields_error_text,
@@ -107,69 +106,6 @@ impl StructOrVariantExpression {
             path_span: path.span().into_owned(),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        let definition = results.add_value(
-            self.definition
-                .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.span),
-        );
-
-        for field in &mut self.fields {
-            results.add(field.value.resolve(context));
-        }
-        if let Some(rest) = &mut self.rest {
-            results.add(rest.resolve(context));
-        }
-        if let Some(definition) = definition {
-            self.definition = definition;
-            results.add(context.equalize_types(
-                &self.definition.as_type(),
-                &self.span,
-                self_type,
-                None,
-            ));
-            results.add(self.check_fields(context));
-            for field in &mut self.fields {
-                let Some(field_definition) =
-                    field_definition(self.definition.fields(), &field.member)
-                else {
-                    // Already reported by `check_fields`.
-                    continue;
-                };
-                let expected = field_definition.type_();
-                // A reference given for a generic field would pin the parameter to it,
-                // while the type the value is expected to have may still settle the
-                // parameter to something the reference coerces to:
-                // `Wrapper { inner: buf }` where `Wrapper<&[u8]>` is expected and `buf` is
-                // a `&mut [u8]`. Give that a round to arrive. A value whose type is not
-                // visible yet may turn out to be such a reference.
-                if context.strength == 0
-                    && !context.ensure_full_resolution
-                    && expected.is_inference_variable()
-                    && (matches!(field.value.type_, Type::Unknown(_) | Type::Infer)
-                        || field.value.type_.is_ref()
-                        || field.value.type_.is_pointer())
-                {
-                    continue;
-                }
-                // A field initializer is a coercion site.
-                let may_still_coerce =
-                    results.add_value(context.coerce(&mut field.value, expected));
-                if may_still_coerce != Some(false) {
-                    continue;
-                }
-                results.add(context.equalize_types(
-                    &field.value.type_,
-                    &field.value.span,
-                    field_definition.type_(),
-                    Some(field_definition.span()),
-                ));
-            }
-        }
-        results.into()
     }
 
     /// Check that the initializer names each field of the definition exactly once, and

@@ -4,22 +4,12 @@ use {
             FieldDefinition, FieldsDefinitionKind, Knowns, StructDefinition, SubstitutionContext,
             UnionDefinition,
         },
-        error::{Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan},
+        error::{ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
         scoped,
         type_::{TupleType, Type},
-        type_check::{
-            context::AnalysisContext,
-            expression::{
-                Expression,
-                deref::{
-                    DerefPurpose, MAX_AUTODEREF_STEPS, TypeDerefInfo, deref_lookup,
-                    deref_steps_to_expression,
-                },
-            },
-            member_text,
-        },
+        type_check::{context::AnalysisContext, expression::Expression},
     },
     cadd::convert::IntoType,
     proc_macro2::Span,
@@ -82,130 +72,6 @@ impl FieldAccessExpression {
             base_span: base_span.clone(),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        results.add(self.base.resolve(context));
-
-        // Field access auto-dereferences: look past references, and through `Deref`
-        // impls, until a type turns up that has the field. The first matching
-        // field is selected.
-        //
-        // The steps are only collected here, not applied: an access that resolves to
-        // nothing should leave the tree as it found it, and the error should name the
-        // type the user wrote rather than the deepest one tried.
-        //
-        // A field that is not visible from here is skipped:
-        // `b.0` on a `Box<(u32, u32)>` reaches the tuple, not the box's own field `0`.
-        let span = self.base_span.clone();
-        let mut steps = Vec::new();
-        let mut current = self.base.type_().clone();
-        let mut private_field_owner = None;
-        let found = loop {
-            let field = field_of(
-                context.definitions,
-                context.knowns,
-                context.error_level,
-                &context.scope_path,
-                &current,
-                &self.member,
-            )
-            .or_err_span(&self.base_span);
-            match field {
-                Ok(FieldLookup::Found(found)) => break Some(found),
-                Ok(FieldLookup::Private) => {
-                    private_field_owner.get_or_insert_with(|| current.clone());
-                }
-                Ok(FieldLookup::Missing) => {}
-                Err(err) => {
-                    results.add(Err(err));
-                    return results.into();
-                }
-            }
-            if steps.len() >= MAX_AUTODEREF_STEPS {
-                break None;
-            }
-            let step = results.add_value(deref_lookup(
-                context,
-                &current,
-                self.is_mutable_place,
-                DerefPurpose::Auto,
-                &span,
-            ));
-            match step {
-                Some(TypeDerefInfo::Step(step)) => {
-                    current = step.target.clone();
-                    steps.push(step);
-                }
-                // Autoderef reached a type that is still being inferred, as through the
-                // `&_` of a `ref` binding: the field may well be there, so wait for it.
-                Some(TypeDerefInfo::Unknown) if !context.ensure_full_resolution => {
-                    return results.into();
-                }
-                _ => break None,
-            }
-        };
-
-        let Some((kind, field_type)) = found else {
-            if let Some(type_) = private_field_owner {
-                results.add(Err(Error::new(
-                    ErrorId::UnresolvedName,
-                    &self.base_span,
-                    format!(
-                        "field `{}` of {} is private",
-                        member_text(&self.member),
-                        type_.description_for_error(),
-                    ),
-                    "private field",
-                    context.error_level,
-                )));
-                return results.into();
-            }
-            match self.base.type_() {
-                // Nothing to say yet: the base is still being inferred.
-                Type::Unknown(_) => {}
-                Type::Struct(_) | Type::Union(_) | Type::Tuple(_) => {
-                    results.add(Err(Error::new(
-                        ErrorId::UnresolvedName,
-                        &self.base_span,
-                        format!(
-                            "no field `{}` on {}",
-                            member_text(&self.member),
-                            self.base.type_().description_for_error(),
-                        ),
-                        "unknown field",
-                        context.error_level,
-                    )));
-                }
-                type_ => {
-                    results.add(Err(Error::new(
-                        ErrorId::ExpectedStruct,
-                        &self.base_span,
-                        format!("{} doesn't have fields", type_.description_for_error()),
-                        "invalid field access",
-                        context.error_level,
-                    )));
-                }
-            }
-            return results.into();
-        };
-
-        let new_base = deref_steps_to_expression(
-            context,
-            (*self.base).clone(),
-            &steps,
-            self.is_mutable_place,
-            &self.base_span,
-        );
-        let Some(new_base) = results.add_value(new_base) else {
-            return results.into();
-        };
-
-        *self.base = new_base;
-        self.kind = Some(kind);
-        results.add(context.equalize_types(self_type, &self.span, &field_type, None));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

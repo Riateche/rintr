@@ -1,14 +1,10 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, WithErrSpan},
+        error::Result,
         scoped,
         type_::Type,
-        type_check::{
-            context::AnalysisContext,
-            expression::{Expression, coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
-            pattern::{BindingMode, Pattern},
-        },
+        type_check::{context::AnalysisContext, expression::Expression, pattern::Pattern},
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -70,63 +66,6 @@ impl Local {
             diverge,
             span: node.span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        if let Some(type_ascription) = &mut self.type_ascription {
-            *type_ascription = type_ascription
-                .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.span)?;
-        }
-        if let Some(LocalInitValue::Expression(init_value)) = &mut self.init_value {
-            init_value.resolve(context)?;
-        }
-        self.pattern.resolve(context, Some(BindingMode::Move))?;
-        // A `let` with a type is a coercion site, like an argument position: the ascription
-        // is what the initializer has to reach, and it may need a `Deref` or an unsize to
-        // get there.
-        let mut initializer_may_still_coerce = false;
-        if let Some(type_ascription) = self.type_ascription.clone()
-            && let Some(LocalInitValue::Expression(init_value)) = &self.init_value
-        {
-            // Binding the pattern to the initializer's type while a coercion could still
-            // change it would commit to the wrong one, and there is no way back. The
-            // ascription is still applied below -- it is the type the binding really has.
-            initializer_may_still_coerce =
-                context.may_still_coerce(&type_ascription, &init_value.type_);
-            if !initializer_may_still_coerce
-                && let Some(coerced) = coerce_deref(context, init_value, &type_ascription)?
-                    .or(coerce_unsize_to_dyn(context, init_value, &type_ascription)?)
-                    .or(coerce_pointer(init_value, &type_ascription)?)
-            {
-                self.init_value = Some(LocalInitValue::Expression(coerced));
-                *context.had_progress = true;
-            }
-        }
-        if let Some(LocalInitValue::Expression(init_value)) = &self.init_value
-            && !initializer_may_still_coerce
-        {
-            context.equalize_types(
-                &self.pattern.type_,
-                &self.pattern.syn_repr.span(),
-                init_value.type_(),
-                Some(&init_value.span),
-            )?;
-        }
-        if let Some(type_ascription) = &self.type_ascription {
-            // TODO: fetch type ascription span
-            context.equalize_types(
-                &self.pattern.type_,
-                &self.pattern.syn_repr.span(),
-                type_ascription,
-                None,
-            )?;
-        }
-        if let Some(diverge) = &mut self.diverge {
-            diverge.resolve(context)?;
-            // TODO: enforce that it diverges
-        }
-        Ok(())
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

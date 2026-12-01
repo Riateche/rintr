@@ -1,17 +1,13 @@
 use {
     crate::{
         definitions::{ConstDefinition, SubstitutionContext},
-        error::{Context, Result, WithErrSpan},
+        error::{Context, Result},
         execution::{ExecutionContext, MemoryRef},
-        type_::Type,
-        type_check::{LocalId, context::AnalysisContext},
+        type_check::LocalId,
     },
     derive_more::From,
-    proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::borrow::Cow,
     std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, From, Serialize, Deserialize)]
@@ -28,14 +24,7 @@ pub enum SynPatIdentOrPath {
     ),
 }
 
-impl SynPatIdentOrPath {
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynPatIdentOrPath::Ident(pat_ident) => pat_ident.span(),
-            SynPatIdentOrPath::Path(expr_path) => expr_path.span(),
-        }
-    }
-}
+impl SynPatIdentOrPath {}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstPattern {
@@ -50,19 +39,6 @@ pub struct ConstPattern {
 }
 
 impl ConstPattern {
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        self.const_definition = self
-            .const_definition
-            .substitute_params(context.substitution(context.current_type_substitutions))
-            .or_err_span(&self.syn_repr.span())?;
-        context.equalize_types(
-            self.const_definition.type_(),
-            &self.syn_repr.span(),
-            self_type,
-            None,
-        )
-    }
-
     /// TODO: compare field by field instead of byte for byte.
     ///
     /// A whole-value comparison reads every byte, so a const of a type with padding -- a

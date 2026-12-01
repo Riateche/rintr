@@ -5,8 +5,7 @@ use {
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::{RefType, Type},
         type_check::{
-            Binding, LocalId,
-            context::AnalysisContext,
+            LocalId,
             pattern::{BindingMode, Pattern},
         },
     },
@@ -141,37 +140,6 @@ impl NewBindingPattern {
 }
 
 impl NewBindingPattern {
-    pub fn resolve(
-        &mut self,
-        context: &mut AnalysisContext<'_>,
-        self_type: &Type,
-        mode: Option<BindingMode>,
-    ) -> Result<()> {
-        let frame = context.binding_frames.last_mut()?;
-        frame.add_binding(Binding::new(self.local_id.clone()));
-        // Whether the local is the value or a reference to it is not known before the
-        // mode is, so its type waits for that.
-        self.mode = self.mode_under(mode);
-        if self.mode.is_some() {
-            let type_ = context.local_type(&self.local_id)?;
-            let expected_type = self.local_type(self_type);
-            context.equalize_types(&type_, &self.syn_repr.span(), &expected_type, None)?;
-        }
-        // `n @ subpattern` matches the same value the binding takes, so the subpattern has
-        // the same type. Without this, a literal in the subpattern never gets one and an
-        // unsuffixed `n @ 2` fails lowering with an unresolved inference variable.
-        if let Some(subpattern) = &mut self.subpattern {
-            subpattern.resolve(context, mode)?;
-            context.equalize_types(
-                &subpattern.type_,
-                &subpattern.syn_repr.span(),
-                self_type,
-                None,
-            )?;
-        }
-        Ok(())
-    }
-
     pub fn match_value(
         &self,
         self_type: &Type,

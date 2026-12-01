@@ -9,7 +9,8 @@ use {
         type_check::{
             LocalId,
             block::Block,
-            resolver::{AnalysisInput, FunctionOrConstBody, ScopedBody, resolve_function_or_const},
+            check::check_function_or_const,
+            resolver::{AnalysisInput, FunctionOrConstBody, ScopedBody},
         },
     },
     derive_more::From,
@@ -157,15 +158,6 @@ impl SynFn {
         Cow::Borrowed(sig.ident.span())
     }
 
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynFn::Regular(item) => item.span(),
-            SynFn::Associated(item) => item.span(),
-            SynFn::TraitDefault(item) => item.span(),
-            SynFn::Closure(item) => Cow::Borrowed(&item.full),
-        }
-    }
-
     /// Returns `true` if the syn fn is [`TraitDefault`].
     ///
     /// [`TraitDefault`]: SynFn::TraitDefault
@@ -221,7 +213,7 @@ impl FunctionBody {
     }
 
     pub fn parse(context: Definitions<'_>, input: &FunctionAnalysisInput) -> Result<Self> {
-        let output = resolve_function_or_const(
+        let output = check_function_or_const(
             context,
             &AnalysisInput {
                 syn_repr: input.syn_repr.clone().into(),

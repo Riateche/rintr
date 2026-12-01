@@ -47,7 +47,7 @@ pub use self::{
     cast::{CastAction, NumberSource, NumberTarget},
     closure::ClosureExpression,
     condition::{Condition, Subcondition},
-    deref::{coerce_deref, coerce_pointer, coerce_unsize_to_dyn},
+    deref::{coerce_pointer, coerce_unsize_to_dyn},
     field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
     local_binding_value::LocalBindingValueExpression,
@@ -79,10 +79,10 @@ use {
     crate::{
         ErrorId, bail,
         definitions::SubstitutionContext,
-        error::{Error, Result, ResultCollector, WithErrSpan, unsupported},
+        error::{Error, Result, unsupported},
         scoped,
         type_::{RefType, Type},
-        type_check::{context::AnalysisContext, label::Label},
+        type_check::context::AnalysisContext,
     },
     derive_more::From,
     proc_macro2::Span,
@@ -398,125 +398,8 @@ impl Expression {
         }
     }
 
-    /// Whether this expression leaves the construct it is in no matter what, by its shape
-    /// alone.
-    ///
-    /// Its type is `Never`, but only once the inference that says so has run, and a block's
-    /// type depends on knowing which of its statements diverge before then.
-    pub fn always_diverges(&self) -> bool {
-        matches!(
-            self.kind,
-            ExpressionKind::Return(_) | ExpressionKind::Break(_) | ExpressionKind::Continue(_)
-        )
-    }
-
     pub fn type_(&self) -> &Type {
         &self.type_
-    }
-
-    fn promote(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        match &self.kind {
-            ExpressionKind::Binary(expression) => {
-                if let Some(output) = expression.promote(context)? {
-                    self.kind = output.into();
-                    *context.had_progress = true;
-                }
-            }
-            ExpressionKind::Unary(expression) => {
-                // Unlike the others, a deref does not promote to a bare call: it becomes
-                // a dereference *of* one, so the kind arrives already built.
-                if let Some(output) = expression.promote(context)? {
-                    self.kind = output;
-                    *context.had_progress = true;
-                }
-            }
-            ExpressionKind::Index(expression) => {
-                // Like a deref, an index does not promote to a bare call: it becomes
-                // a dereference *of* one, so the kind arrives already built.
-                if let Some(output) = expression.promote(context)? {
-                    self.kind = output;
-                    *context.had_progress = true;
-                }
-            }
-            ExpressionKind::MethodCall(expression) => {
-                if let Some(output) = expression.promote(context)? {
-                    self.kind = output.into();
-                    *context.had_progress = true;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        if context.strength >= 2 {
-            results.add(self.promote(context));
-        }
-        let substituted_type = results.add_value(
-            self.type_
-                .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.span),
-        );
-        let Some(type_) = substituted_type else {
-            // Resolving against a type we failed to substitute would only produce
-            // follow-up errors about types that were never meant to be compared.
-            return results.into();
-        };
-        self.type_ = type_;
-
-        let result = match &mut self.kind {
-            ExpressionKind::Array(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Assign(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Block(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Break(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Call(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Cast(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Closure(e) => e.resolve(context, &self.type_),
-            // TODO: verify label
-            ExpressionKind::Continue(e) => context.reject_jump_out_of_closure(
-                "continue",
-                ErrorId::ContinueOutsideLoop,
-                e.label.clone().map(Label::from).as_ref(),
-                &e.span,
-            ),
-            ExpressionKind::FieldAccess(e) => e.resolve(context, &self.type_),
-            ExpressionKind::ForLoop(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Group(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Loop(e) => e.resolve(context, &self.type_),
-            ExpressionKind::If(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Literal(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Macro(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Match(e) => e.resolve(context, &self.type_),
-            ExpressionKind::FunctionPointer(e) => e.resolve(context, &self.type_),
-            ExpressionKind::LocalBindingValue(e) => e.resolve(context, &self.type_),
-            ExpressionKind::UnitStructOrVariantValue(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Const(e) => e.resolve(context, &self.type_),
-            ExpressionKind::ConstParameter(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Static(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Parenthesized(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Range(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Repeat(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Reference(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Return(e) => e.resolve(context, &self.type_),
-            ExpressionKind::StructOrVariant(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Tuple(e) => e.resolve(context, &self.type_),
-            ExpressionKind::WhileLoop(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Binary(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Unary(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Unsize(e) => e.resolve(context, &self.type_),
-            ExpressionKind::Index(e) => e.resolve(context, &self.type_),
-            ExpressionKind::MethodCall(e) => e.resolve(context, &self.type_),
-        };
-        results.add(result);
-        // Resolving the kind above is what brings the operand types up to date with the
-        // current substitutions, so this is the first point in the pass where promotion
-        // can see them. Any error was already reported by the attempt before the
-        // resolve, and this one only matters when it succeeds.
-        let _ = self.promote(context);
-
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

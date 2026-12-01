@@ -87,16 +87,6 @@ impl SlicePattern {
         }
     }
 
-    /// The patterns that each match one element: everything but the rest element.
-    fn items(&self) -> impl Iterator<Item = &Pattern> + Clone {
-        let rest_index = self.rest_index;
-        self.elements
-            .iter()
-            .enumerate()
-            .filter(move |(index, _)| Some(*index) != rest_index)
-            .map(|(_, element)| element)
-    }
-
     /// How many elements the pattern asks for: exactly this many without a rest element, at
     /// least this many with one.
     fn item_count(&self) -> usize {
@@ -149,7 +139,7 @@ impl SlicePattern {
                         error_level,
                     ));
                 }
-                // A length that is not inferred yet is left to a later pass.
+                // A length that is not inferred yet is for the caller to settle.
                 let Some(length) = array.length_value() else {
                     return Ok(());
                 };
@@ -198,8 +188,7 @@ impl SlicePattern {
                 }
                 Ok(())
             }
-            // Not known yet. A later pass sees the type of the matched value; if none does,
-            // whoever equalizes this pattern's type reports that it cannot be inferred.
+            // Not known yet, which is for the caller to report.
             _ => {
                 if is_undetermined(self_type) {
                     Ok(())
@@ -284,75 +273,6 @@ impl SlicePattern {
             } else {
                 element.check(checker, &item_type, mode)?;
             }
-        }
-        Ok(())
-    }
-
-    pub fn resolve(
-        &mut self,
-        context: &mut AnalysisContext<'_>,
-        self_type: &Type,
-        mode: Option<BindingMode>,
-    ) -> Result<()> {
-        self.check_matched_type(context.error_level, self_type, mode)?;
-        for element in &mut self.elements {
-            element.resolve(context, mode)?;
-        }
-        let span = self.syn_repr.span();
-
-        // Every item has the one item type, whether or not the matched type is known yet.
-        let mut items_iter = self.items();
-        if let Some(first) = items_iter.next() {
-            for item in items_iter {
-                context.equalize_types(
-                    &item.type_,
-                    &item.syn_repr.span(),
-                    &first.type_,
-                    Some(&first.syn_repr.span()),
-                )?;
-            }
-        }
-
-        let item_type = match self_type {
-            Type::Array(array) => array.item(),
-            Type::Slice(slice) => slice.item(),
-            _ => return Ok(()),
-        };
-        for item in self.items() {
-            context.equalize_types(&item.type_, &item.syn_repr.span(), item_type, Some(&span))?;
-        }
-        match (self_type, self.rest()) {
-            // Without `..` the pattern says how long the array is.
-            (Type::Array(_), None) => {
-                let expected = ArrayType::new(
-                    item_type.clone(),
-                    ConstParameterValue::from_usize(self.item_count()),
-                );
-                context.equalize_types(&expected.into(), &span, self_type, None)?;
-            }
-            // What `..` stands for is an array too, shorter by the items around it.
-            (Type::Array(array), Some(rest)) => {
-                if let Some(rest_length) = array
-                    .length_value()
-                    .and_then(|length| length.checked_sub(self.item_count()))
-                {
-                    let rest_type = ArrayType::new(
-                        item_type.clone(),
-                        ConstParameterValue::from_usize(rest_length),
-                    );
-                    context.equalize_types(
-                        &rest.type_,
-                        &rest.syn_repr.span(),
-                        &rest_type.into(),
-                        None,
-                    )?;
-                }
-            }
-            // The rest of a slice is a slice.
-            (_, Some(rest)) => {
-                context.equalize_types(&rest.type_, &rest.syn_repr.span(), self_type, None)?;
-            }
-            (_, None) => {}
         }
         Ok(())
     }

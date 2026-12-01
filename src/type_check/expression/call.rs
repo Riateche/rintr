@@ -2,19 +2,14 @@ use {
     crate::{
         Context,
         definitions::{
-            Bound, Bounds, MethodDefinition, ParamMapping, ParameterValue, Requirement,
-            SubstitutionContext, TraitInstance,
+            Bound, MethodDefinition, ParamMapping, Requirement, SubstitutionContext, TraitInstance,
         },
-        error::{Error, ErrorId, Result, ResultCollector, WithErrSpan},
+        error::{Result, WithErrSpan},
         scoped,
-        type_::Type,
         type_check::{
             ClosureKind,
             context::AnalysisContext,
-            expression::{
-                Expression, ExpressionKind, FunctionPointerExpression,
-                deref::{coerce_deref, coerce_pointer, coerce_reborrow, coerce_unsize_to_dyn},
-            },
+            expression::{Expression, ExpressionKind, FunctionPointerExpression},
         },
         well_known::WELL_KNOWN,
     },
@@ -105,84 +100,6 @@ impl CallExpression {
             has_implicit_receiver,
             span: span.clone(),
         })
-    }
-
-    // Propagate argument types from callable's bounds to the closures and function
-    // pointers used as arguments.
-    fn propagate_fn_args_from_callable_bounds(
-        &mut self,
-        results: &mut ResultCollector,
-        context: &mut AnalysisContext<'_>,
-    ) -> Result<()> {
-        let ExpressionKind::FunctionPointer(callable) = &self.callable.kind else {
-            return Ok(());
-        };
-        if !self
-            .arguments
-            .iter()
-            .any(|arg| arg.type_.is_closure() || arg.type_.as_fn().is_some())
-        {
-            return Ok(());
-        }
-        for (type_, args_from_bound, bound_span) in
-            find_fn_bounds(callable.definition.params().bounds())
-        {
-            let Some(arg_index) = callable
-                .definition
-                .fn_type()
-                .arguments()
-                .iter()
-                .position(|arg| arg == type_)
-            else {
-                continue;
-            };
-            let Some(arg) = self.arguments.get(arg_index) else {
-                continue;
-            };
-            // A closure keeps its argument types in the registry, a function pointer
-            // carries them in its own type.
-            let (provided_args, provided_span, provided_description) = {
-                if let Some(arg_type) = arg.type_.as_closure()
-                    && let Some(closure) = context.closures.get(arg_type.closure_scope_path())
-                {
-                    (
-                        closure.arguments.clone(),
-                        closure.spans.or1_token.span.clone(),
-                        "closure",
-                    )
-                } else if let Some(fn_type) = arg.type_.as_fn() {
-                    (fn_type.arguments().to_vec(), arg.span.clone(), "function")
-                } else {
-                    continue;
-                }
-            };
-            if provided_args.len() == args_from_bound.len() {
-                for (provided_arg, arg_from_bound) in provided_args.iter().zip(args_from_bound) {
-                    // TODO: better spans
-                    results.add(context.equalize_types(
-                        provided_arg,
-                        &provided_span,
-                        arg_from_bound,
-                        Some(bound_span),
-                    ));
-                }
-            } else {
-                results.add(Err(Error::new(
-                    ErrorId::InvalidNumberOfArguments,
-                    &self.span,
-                    format!(
-                        "closure type mismatch: expected a function or closure \
-                                that accepts {} arguments, provided {} with {} arguments",
-                        args_from_bound.len(),
-                        provided_description,
-                        provided_args.len(),
-                    ),
-                    "invalid number of arguments",
-                    context.error_level,
-                )));
-            }
-        }
-        Ok(())
     }
 
     pub(super) fn promote_generic_fn_call(
@@ -310,154 +227,6 @@ impl CallExpression {
         Ok(())
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        for argument in &mut self.arguments {
-            results.add(argument.resolve(context));
-        }
-
-        // Once we fail to resolve the callable, its signature still holds unresolved
-        // parameters, and checking the arguments against those would only add
-        // follow-up errors about types nobody could have inferred.
-        let callable_result = self.callable.resolve(context);
-        let callable_resolved = callable_result.is_ok();
-        results.add(callable_result);
-
-        self.propagate_fn_args_from_callable_bounds(&mut results, context)?;
-        self.promote_generic_fn_call(context)?;
-        let callable_args_and_return_type = if !callable_resolved {
-            None
-        } else if let ExpressionKind::FunctionPointer(callable) = &self.callable.kind {
-            // A resolved function pointer already knows its signature, while
-            // `self.callable.type_` only catches up on the next iteration.
-            let fn_type = callable.definition.fn_type();
-            Some((fn_type.arguments().to_vec(), fn_type.return_type().clone()))
-        } else if let Type::Fn(fn_type) = &self.callable.type_ {
-            Some((fn_type.arguments().to_vec(), fn_type.return_type().clone()))
-        } else if let Type::Closure(closure_type) = &self.callable.type_ {
-            let closure = context
-                .closures
-                .get(closure_type.closure_scope_path())
-                .context(context.error_level, "unknown closure")?;
-            Some((closure.arguments.clone(), closure.return_type.clone()))
-        } else {
-            None
-        };
-
-        if let Some((expected_arguments, expected_return)) = callable_args_and_return_type {
-            if expected_arguments.len() != self.arguments.len() {
-                let argument_count_adjustment = if self.has_implicit_receiver { 1 } else { 0 };
-                results.add(Err(Error::new(
-                    ErrorId::InvalidNumberOfArguments,
-                    &self.span,
-                    format!(
-                        "invalid number of arguments: expected {}, provided {}",
-                        expected_arguments
-                            .len()
-                            .saturating_sub(argument_count_adjustment),
-                        self.arguments
-                            .len()
-                            .saturating_sub(argument_count_adjustment)
-                    ),
-                    "invalid number of arguments",
-                    context.error_level,
-                )));
-            } else {
-                // Pairing arguments up is only meaningful when the counts agree.
-                for (index, expected) in expected_arguments.iter().enumerate() {
-                    // Don't equalize argument type right away if there is a chance
-                    // to apply deref coercion.
-                    if context.strength == 0
-                        && !context.ensure_full_resolution
-                        && (expected.is_ref() || expected.is_pointer())
-                        && self.arguments[index].type_.has_inference_variables()
-                    {
-                        continue;
-                    }
-                    // A reference handed to a generic parameter would pin the parameter to
-                    // it, while what the call is expected to return may still settle the
-                    // parameter to something the reference coerces to: `Some(buf)` where
-                    // `Option<&[u8]>` is expected and `buf` is a `&mut [u8]`. Rust derives
-                    // the argument's expected type from the expected return type; give that
-                    // a round to arrive. An argument whose type is not visible yet may turn
-                    // out to be such a reference.
-                    if context.strength == 0
-                        && !context.ensure_full_resolution
-                        && expected.is_inference_variable()
-                        && expected_return.all_inner_types().any(|t| t == expected)
-                        && {
-                            let provided = &self.arguments[index].type_;
-                            matches!(provided, Type::Unknown(_) | Type::Infer)
-                                || provided.is_ref()
-                                || provided.is_pointer()
-                        }
-                    {
-                        continue;
-                    }
-                    // An argument position is a coercion site: `&Smart<T>` is accepted
-                    // where `&T` is wanted.
-                    let coerced = results
-                        .add_value(coerce_deref(context, &self.arguments[index], expected))
-                        .flatten();
-                    if let Some(coerced) = coerced {
-                        self.arguments[index] = coerced;
-                        *context.had_progress = true;
-                    }
-                    // `&S` coerces to `&dyn Tr`.
-                    let coerced = results
-                        .add_value(coerce_unsize_to_dyn(
-                            context,
-                            &self.arguments[index],
-                            expected,
-                        ))
-                        .flatten();
-                    if let Some(coerced) = coerced {
-                        self.arguments[index] = coerced;
-                        *context.had_progress = true;
-                    }
-                    // `&T` coerces to `*const T`.
-                    let coerced = results
-                        .add_value(coerce_pointer(&self.arguments[index], expected))
-                        .flatten();
-                    if let Some(coerced) = coerced {
-                        self.arguments[index] = coerced;
-                        *context.had_progress = true;
-                    }
-                    // Passing a `&mut` on reborrows it rather than moving it.
-                    if expected == &self.arguments[index].type_
-                        && let Some(coerced) = coerce_reborrow(&self.arguments[index])
-                    {
-                        self.arguments[index] = coerced;
-                        *context.had_progress = true;
-                    }
-                    let provided = &self.arguments[index];
-                    results.add(context.equalize_types(
-                        &provided.type_,
-                        &provided.span,
-                        expected,
-                        None,
-                    ));
-                }
-            }
-            results.add(context.equalize_types(
-                self_type,
-                &self.span,
-                &expected_return,
-                // TODO: fetch fn return type declaration span
-                None,
-            ));
-        } else if callable_resolved && !self.callable.type_.is_unknown() {
-            results.add(Err(Error::new(
-                ErrorId::ExpectedFunction,
-                &self.callable.span,
-                format!("expected function, found {}", self.callable.type_),
-                "not a function",
-                context.error_level,
-            )));
-        }
-        results.into()
-    }
-
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(Self {
             callable: Box::new(self.callable.substitute_params(context)?),
@@ -471,30 +240,4 @@ impl CallExpression {
             span: self.span.clone(),
         })
     }
-}
-
-fn find_fn_bounds(bounds: &Bounds) -> impl Iterator<Item = (&Type, &[Type], &Span)> {
-    bounds.items().iter().flat_map(move |bound| {
-        let Bound::Type {
-            type_,
-            requirements,
-            span,
-        } = bound
-        else {
-            return None;
-        };
-        requirements.iter().find_map(|requirement| {
-            let Requirement::Trait(requirement) = requirement;
-            if WELL_KNOWN
-                .traits
-                .all_fn_traits
-                .contains(requirement.trait_().trait_path())
-                && let Some(ParameterValue::Type(Type::Tuple(args))) = requirement.params().first()
-            {
-                Some((type_, args.fields(), span))
-            } else {
-                None
-            }
-        })
-    })
 }

@@ -3,7 +3,6 @@ use {
         definitions::{ConstParameter, ConstParameterValue, SubstitutionContext},
         error::Result,
         type_::Type,
-        type_check::context::AnalysisContext,
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
@@ -23,10 +22,6 @@ impl ConstParameterExpression {
             value: param.into(),
             span: span.clone(),
         }
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        context.equalize_types(&self.type_, &self.span, self_type, None)
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

@@ -1,9 +1,8 @@
 use {
     crate::{
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector},
+        error::Result,
         scoped,
-        type_::{PointerType, RefType, Type},
         type_check::{context::AnalysisContext, expression::Expression},
     },
     proc_macro2::Span,
@@ -38,18 +37,6 @@ impl ReferenceExpression {
             is_raw,
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        results.add(self.base.resolve(context));
-        let type_: Type = if self.is_raw {
-            PointerType::new(self.base.type_.clone(), self.is_mutable).into()
-        } else {
-            RefType::new(self.base.type_.clone(), self.is_mutable).into()
-        };
-        results.add(context.equalize_types(&type_, &self.span, self_type, None));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

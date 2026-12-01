@@ -17,9 +17,7 @@ use {
             ConstParameterValue, EnumVariantDiscriminantValue, Knowns, ParamMapping,
             SubstitutionContext, verify_bound,
         },
-        error::{
-            Error, ErrorId, ErrorLevel, Result, ResultCollector, WithErrSpan, unsupported_spanless,
-        },
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported_spanless},
         packages::Definitions,
         scoped,
         type_::{DynType, EnumType, FloatType, IntegerType, NumericType, RefType, Type},
@@ -216,70 +214,17 @@ impl CastExpression {
         })
     }
 
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        let destination_type = results.add_value(
-            self.destination_type
-                .substitute_params(context.substitution(context.current_type_substitutions))
-                .or_err_span(&self.span),
-        );
-
-        results.add(self.base.resolve(context));
-        if let Some(destination_type) = destination_type {
-            self.destination_type = destination_type;
-            results.add(context.equalize_types(
-                self_type,
-                &self.span,
-                &self.destination_type,
-                Some(&self.destination_type_span),
-            ));
-        }
-        results.add(self.infer_destination_from_source(context));
-        self.reborrow_mutable_operand(context);
-        results.add(self.resolve_action(context));
-        results.into()
-    }
-
     /// `r as *const T` with `r: &mut T` casts a fresh borrow of the referent, `&mut *r`,
     /// not `r` itself. A `&mut` is not `Copy`, so casting it directly would
     /// move it and leave `r` unusable afterwards. The same goes for the coercions that are
     /// rewritten into casts -- `&mut T` to `*const T`, `*mut T` or `&T`.
-    pub fn reborrow_mutable_operand(&mut self, context: &mut AnalysisContext<'_>) {
+    pub fn reborrow_mutable_operand(&mut self) {
         if !matches!(self.destination_type, Type::Pointer(_) | Type::Ref(_)) {
             return;
         }
         if let Some(reborrowed) = coerce_reborrow(&self.base) {
             *self.base = reborrowed;
-            *context.had_progress = true;
         }
-    }
-
-    /// Take the target pointee from the operand, for `x as *mut _` and similar cases.
-    ///
-    /// The expected type settles the inference variable wherever the cast's own result is
-    /// constrained, but a cast feeding another cast -- `self as *mut _ as *mut T` -- imposes
-    /// nothing on its operand. Rust arrives at the pointee the same way: it tries the
-    /// coercion `&mut T -> *mut T` before the cast rules, and that coercion pins the pointee
-    /// to the reference's target. Only a reference source counts, because a pointer source
-    /// would be a cast rather than a coercion and casting a pointer may change the pointee.
-    fn infer_destination_from_source(&self, context: &mut AnalysisContext<'_>) -> Result<()> {
-        let Type::Ref(source) = &self.base.type_ else {
-            return Ok(());
-        };
-        let Some(destination_target) = self.destination_type.pointee() else {
-            return Ok(());
-        };
-        if !destination_target.has_inference_variables() {
-            return Ok(());
-        }
-        let source_target = source.target().clone();
-        let destination_target = destination_target.clone();
-        context.equalize_types(
-            &source_target,
-            &self.base.span,
-            &destination_target,
-            Some(&self.destination_type_span),
-        )
     }
 
     /// Decide what the cast does, once there is enough type information to decide.
@@ -303,7 +248,6 @@ impl CastExpression {
         )
         .or_err_span(&self.as_span)?;
         self.action = Some(action);
-        *context.had_progress = true;
         Ok(())
     }
 
@@ -347,8 +291,8 @@ const NON_PRIMITIVE: &str = "an `as` expression can only be used to convert betw
 ///
 /// An inference variable obviously does not. Neither does an associated type that analysis
 /// has not projected yet: unlike a generic parameter, which stays a parameter and is
-/// substituted per call site, `<T as Tr>::Item` is expected to become a concrete type during
-/// this very fixpoint, and committing before it does would pick the wrong action.
+/// substituted per call site, `<T as Tr>::Item` is expected to become a concrete type while
+/// the body is checked, and committing before it does would pick the wrong action.
 fn is_settled(type_: &Type) -> bool {
     !type_.has_inference_variables()
         && !type_

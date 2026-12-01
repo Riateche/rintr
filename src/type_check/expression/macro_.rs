@@ -8,9 +8,8 @@ use {
     crate::{
         bail,
         definitions::SubstitutionContext,
-        error::{Result, ResultCollector, syntax_error, unsupported},
+        error::{Result, syntax_error, unsupported},
         scoped,
-        type_::Type,
         type_check::{context::AnalysisContext, expression::Expression},
     },
     proc_macro2::Span,
@@ -140,39 +139,6 @@ impl MacroExpression {
             syn_repr: syn_repr.clone(),
             span: span.clone(),
         })
-    }
-
-    pub fn resolve(&mut self, context: &mut AnalysisContext<'_>, self_type: &Type) -> Result<()> {
-        let mut results = ResultCollector::new(context.error_level, &self.span);
-        for argument in &mut self.arguments {
-            results.add(argument.resolve(context));
-        }
-        match self.kind {
-            // `println_old!` accepts anything that can be displayed.
-            MacroKind::PrintlnOld => {}
-            MacroKind::Assert => {
-                if let Some(condition) = self.arguments.first() {
-                    results.add(context.equalize_types(
-                        &condition.type_,
-                        &condition.span,
-                        &Type::BOOL,
-                        None,
-                    ));
-                }
-            }
-            MacroKind::AssertEq => {
-                if let [left, right] = self.arguments.as_slice() {
-                    results.add(context.equalize_types(
-                        &right.type_,
-                        &right.span,
-                        &left.type_,
-                        Some(&left.span),
-                    ));
-                }
-            }
-        }
-        results.add(context.equalize_types(self_type, &self.span, &Type::UNIT, None));
-        results.into()
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

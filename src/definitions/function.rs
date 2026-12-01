@@ -1011,10 +1011,6 @@ impl FunctionDefinition {
         mapping
     }
 
-    pub fn has_receiver_argument(&self) -> bool {
-        self.0.has_receiver_argument
-    }
-
     pub fn addr(&self) -> usize {
         Arc::as_ptr(&self.0).addr()
     }

@@ -1,18 +1,15 @@
 use {
     crate::{
-        Context, Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
-        definitions::{Bounds, Knowns, ParamMapping, Parameters, SubstitutionContext},
+        Context, ErrorLevel, Result, ScopePath, bail,
+        definitions::{Bounds, Knowns, Parameters},
         ensure,
-        error::{ResultCollector, WithErrSpan},
         packages::Definitions,
         scoped,
         type_::Type,
         type_check::{
-            Binding, BindingFrameKind, BindingFrames, Block, BlockOrExpression, FunctionBody,
-            LocalId, SynFn, UnknownFactory, check,
-            closure::{desugar_closures, report_undesugared_closures},
+            Binding, Block, BlockOrExpression, FunctionBody, LocalId, SynFn,
             const_::{ConstBody, SynConst},
-            context::{AnalysisContext, MAX_STRENGTH},
+            context::AnalysisContext,
             expression::Expression,
             local::{Local, LocalInitValue},
             pattern::Pattern,
@@ -20,11 +17,10 @@ use {
         },
     },
     derive_more::From,
-    indexmap::IndexMap,
     itertools::Itertools,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    std::{borrow::Cow, mem, sync::Arc},
+    std::{borrow::Cow, sync::Arc},
     syn::{Ident, spanned::Spanned},
 };
 
@@ -56,21 +52,6 @@ impl SynFnOrConst {
             SynFnOrConst::Const(item) => item.primary_span(),
         }
     }
-
-    pub fn as_fn(&self) -> Option<&SynFn> {
-        if let Self::Fn(v) = self {
-            Some(v)
-        } else {
-            None
-        }
-    }
-
-    pub fn span(&self) -> Cow<'_, Span> {
-        match self {
-            SynFnOrConst::Fn(item) => item.span(),
-            SynFnOrConst::Const(item) => item.span(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,172 +71,6 @@ pub struct AnalysisInput {
 pub enum FunctionOrConstBody {
     Function(FunctionBody),
     Const(ConstBody),
-}
-
-const MAX_ITERATIONS: usize = 64;
-
-/// Analyse a body: infer every type in it and bind every call.
-pub fn resolve_function_or_const(
-    definitions: Definitions<'_>,
-    input: &AnalysisInput,
-) -> Result<FunctionOrConstBody> {
-    if check::uses_fixpoint_loop() {
-        return resolve_with_fixpoint_loop(definitions, input);
-    }
-    check::check_function_or_const(definitions, input)
-}
-
-fn resolve_with_fixpoint_loop(
-    definitions: Definitions<'_>,
-    input: &AnalysisInput,
-) -> Result<FunctionOrConstBody> {
-    let mut had_progress = false;
-    let mut unknown_factory = UnknownFactory::new();
-    let mut binding_frames = BindingFrames::new();
-    let mut break_targets = Vec::new();
-    let frame_kind = match &input.syn_repr {
-        SynFnOrConst::Fn(_) => BindingFrameKind::Function,
-        SynFnOrConst::Const(_) => BindingFrameKind::Const,
-    };
-    binding_frames.push_frame(frame_kind, input.scope_path.clone());
-    ensure_not_instantiated(input)?;
-    let mut generated_scopes = 0;
-    let mut current_type_substitutions = ParamMapping::new();
-    let mut new_type_substitutions = ParamMapping::new();
-    let mut locals = IndexMap::new();
-    let mut closures = IndexMap::new();
-    let mut details = Vec::new();
-    let all_params = all_params(input);
-
-    let mut context = AnalysisContext {
-        definitions,
-        syn_repr: &input.syn_repr,
-        type_: &input.type_,
-        binding_frames: &mut binding_frames,
-        closure_return_type: None,
-        break_targets: &mut break_targets,
-        break_target_min_index: 0,
-        all_params: &all_params,
-        knowns: &input.knowns,
-        strength: 0,
-        pop_frame_on_drop: true,
-        pop_break_target_on_drop: false,
-        ensure_full_resolution: false,
-        current_type_substitutions: &mut current_type_substitutions,
-        new_type_substitutions: &mut new_type_substitutions,
-        details: &mut details,
-        locals: &mut locals,
-        closures: &mut closures,
-        scope_path: input.scope_path.clone(),
-        generated_scopes: &mut generated_scopes,
-        had_progress: &mut had_progress,
-        defer_numeric_fallback: false,
-        unknown_factory: &mut unknown_factory,
-        // Building the expression tree below happens once and its errors are reported
-        // directly, so it needs full detail. The resolution loop lowers this to
-        // `Minimal` for its iterations.
-        error_level: ErrorLevel::Detailed,
-    };
-
-    let mut block_or_expr = build_body(input, &mut context)?;
-
-    for iteration in 1..=MAX_ITERATIONS {
-        *context.had_progress = false;
-
-        // Failures are expected while iterating towards a fixpoint, and all but the last
-        // one are discarded, so don't pay for messages we'll never show.
-        context.error_level = ErrorLevel::Minimal;
-        let result = resolve_locals_and_block(&mut block_or_expr, &mut context);
-
-        if result.is_ok() {
-            context.current_type_substitutions.clear();
-            if !context.new_type_substitutions.is_empty() {
-                *context.had_progress = true;
-                tracing::trace!("result: {result:?}");
-                tracing::trace!("-------------------\nblock: {block_or_expr:#?}");
-                tracing::trace!(
-                    "new_type_substitutions: {:?}",
-                    context.new_type_substitutions
-                );
-            }
-            mem::swap(
-                context.current_type_substitutions,
-                context.new_type_substitutions,
-            );
-        } else if context
-            .current_type_substitutions
-            .drain_from(context.new_type_substitutions)
-        {
-            // A failed pass still learns types, and the passes after it must get to use
-            // them at every strength: otherwise the strength climbs past the numeric
-            // fallback while the types it needs are still arriving.
-            *context.had_progress = true;
-        }
-
-        if *context.had_progress {
-            context.strength = 0;
-        } else if context.strength == MAX_STRENGTH || iteration == MAX_ITERATIONS {
-            context.ensure_full_resolution = true;
-            // This error is the one that gets reported, so resolve once more to
-            // collect the diagnostics we skipped above. Substitutions are only
-            // updated on success, so the state is exactly what it was for the failed
-            // run and this must fail the same way.
-            context.error_level = ErrorLevel::Detailed;
-            let result = resolve_locals_and_block(&mut block_or_expr, &mut context);
-            if iteration == MAX_ITERATIONS {
-                match result {
-                    Ok(_) => bail!(Error::new(
-                        ErrorId::BodyResolverMaxIterationsExceeded,
-                        &context.syn_repr.span(),
-                        format!("unable to resolve types after {MAX_ITERATIONS} iterations"),
-                        "succeeded only on the last iteration",
-                        ErrorLevel::Detailed
-                    )),
-                    Err(err) => bail!(err.with_detail(
-                        &context.syn_repr.span(),
-                        format!("unable to resolve types after {MAX_ITERATIONS} iterations"),
-                    )),
-                }
-            } else {
-                result?;
-            }
-            break;
-        } else {
-            context.strength += 1;
-        }
-    }
-
-    tracing::trace!("resolved: {block_or_expr:#?}");
-    drop(context);
-    binding_frames.close()?;
-
-    match &input.syn_repr {
-        SynFnOrConst::Fn(syn_repr) => {
-            let BlockOrExpression::Block(block) = block_or_expr else {
-                bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
-            };
-            let return_type = input
-                .type_
-                .as_fn()
-                .context(ErrorLevel::Detailed, "function type must be fn")?
-                .return_type()
-                .clone();
-            Ok(FunctionBody::new(
-                locals,
-                return_type,
-                block,
-                input.knowns.clone(),
-                syn_repr.clone(),
-            )
-            .into())
-        }
-        SynFnOrConst::Const(syn_repr) => {
-            let BlockOrExpression::Expression(expression) = block_or_expr else {
-                bail!(ErrorLevel::Detailed, "block_or_expr kind mismatch");
-            };
-            Ok(ConstBody::new(locals, expression, input.knowns.clone(), syn_repr.clone()).into())
-        }
-    }
 }
 
 /// A body is analysed as it was declared, with none of its generic parameters set.
@@ -372,72 +187,6 @@ pub(super) fn build_body(
         }
         ScopedBody::Const(body) => Expression::new(body, context)?.into(),
     })
-}
-
-fn resolve_locals_and_block(
-    block: &mut BlockOrExpression,
-    context: &mut AnalysisContext<'_>,
-) -> Result<()> {
-    let mut results = ResultCollector::new(context.error_level, &context.syn_repr.primary_span());
-    let substitution_context = SubstitutionContext::new(
-        context.definitions,
-        context.current_type_substitutions,
-        context.knowns,
-        ErrorLevel::Detailed,
-    );
-    for (ident, local) in &mut *context.locals {
-        if let Some(new_local) = results.add_value(
-            local
-                .substitute_params(substitution_context)
-                .or_err_span(&ident.0.span()),
-        ) {
-            *local = new_local;
-        }
-    }
-    for closure in context.closures.values_mut() {
-        if let Some(new_closure) = results.add_value(
-            closure
-                .substitute_params(substitution_context)
-                .or_err_span(&closure.spans.full),
-        ) {
-            *closure = new_closure;
-        }
-    }
-    let r = match block {
-        BlockOrExpression::Block(block) => block.resolve(
-            context,
-            Some((
-                context
-                    .type_
-                    .as_fn()
-                    .context(ErrorLevel::Detailed, "function type must be fn")?
-                    .return_type(),
-                &context
-                    .syn_repr
-                    .as_fn()
-                    .context(ErrorLevel::Detailed, "function repr must be fn")?
-                    .return_type_span(),
-            )),
-        ),
-        BlockOrExpression::Expression(expression) => {
-            let result = expression.resolve(context);
-            // A const's declared type is the type its body has to produce. Without this
-            // nothing would ever compare the two.
-            let declared_type = context.type_.clone();
-            let (body_type, body_span) = (expression.type_.clone(), expression.span.clone());
-            results.add(result);
-            context.equalize_types(&body_type, &body_span, &declared_type, None)
-        }
-    };
-    results.add(r);
-    results.add(desugar_closures(context, block));
-    // `ensure_full_resolution` means the loop has given up, so no later pass will desugar
-    // what is left. Reporting it only when nothing else failed: a closure stays undesugared
-    // because of something, and that something is the error already being reported.
-    if context.ensure_full_resolution && !results.has_errors() {
-        results.add(report_undesugared_closures(block));
-    }
-    results.into()
 }
 
 pub fn create_self_local(

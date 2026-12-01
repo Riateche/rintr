@@ -1,19 +1,13 @@
 use {
     crate::{
-        bail,
         definitions::SubstitutionContext,
-        ensure,
         error::{Context, ErrorLevel, Result},
         execution::{ExecutionContext, MemoryRef, Place, Projection},
-        type_::{TupleType, Type},
-        type_check::{
-            context::AnalysisContext,
-            pattern::{BindingMode, Pattern, is_undetermined, pattern_form_mismatch},
-        },
+        type_::Type,
+        type_check::{context::AnalysisContext, pattern::Pattern},
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
-    syn::spanned::Spanned,
 };
 
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
@@ -35,50 +29,6 @@ impl TuplePattern {
                 .collect::<Result<Vec<_>>>()?,
             syn_repr: Arc::new(syn_repr),
         })
-    }
-
-    pub fn resolve(
-        &mut self,
-        context: &mut AnalysisContext<'_>,
-        self_type: &Type,
-        mode: Option<BindingMode>,
-    ) -> Result<()> {
-        if !self_type.is_tuple() && !is_undetermined(self_type) {
-            bail!(pattern_form_mismatch(
-                "a tuple pattern",
-                self_type,
-                &self.syn_repr,
-                context.error_level
-            ));
-        }
-        for field in &mut self.fields {
-            field.resolve(context, mode)?;
-        }
-
-        if let Type::Tuple(tuple_type) = self_type {
-            ensure!(
-                tuple_type.fields().len() == self.fields.len(),
-                context.error_level,
-                "tuple length mismatch"
-            );
-            for (field_pattern, self_field_type) in self.fields.iter().zip(tuple_type.fields()) {
-                context.equalize_types(
-                    &field_pattern.type_,
-                    &field_pattern.syn_repr.span(),
-                    self_field_type,
-                    Some(&self.syn_repr.span()),
-                )?;
-            }
-        } else {
-            let expected_types = self.fields.iter().map(|f| f.type_.clone()).collect();
-            context.equalize_types(
-                &Type::Tuple(TupleType::new(expected_types)),
-                &self.syn_repr.span(),
-                self_type,
-                None,
-            )?;
-        }
-        Ok(())
     }
 
     pub fn match_value(
