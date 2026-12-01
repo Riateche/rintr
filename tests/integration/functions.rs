@@ -88,6 +88,12 @@ fn incorrect_return_type_from_a_function() {
      2 │     true
        │     ──┬─
        │       ╰─── type mismatch
+       │
+       ├─[ main.rs:2:5 ]
+       │
+     1 │ fn foo(a: u32, b: u32) -> u32 {
+       │                           ─┬─
+       │                            ╰─── expected `u32` because of return type
     ───╯
     "
     );
@@ -182,6 +188,12 @@ fn incorrect_early_return_type_from_a_function() {
      3 │         return true;
        │                ──┬─
        │                  ╰─── type mismatch
+       │
+       ├─[ main.rs:3:16 ]
+       │
+     1 │ fn foo(a: u32, b: u32) -> u32 {
+       │                           ─┬─
+       │                            ╰─── expected `u32` because of return type
     ───╯
     "
     );
@@ -202,7 +214,7 @@ fn generic_function_parameter_not_inferrable_from_call() {
        │
      3 │     f();
        │     ┬
-       │     ╰── cannot infer type
+       │     ╰── consider specifying the generic argument `T`
        │
        ├─[ main.rs:3:5 ]
        │

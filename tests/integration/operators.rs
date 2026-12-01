@@ -61,12 +61,12 @@ fn add_no_type_hint_if_two_impls() {
 
         "#,
         @"
-    Error: trait `core::ops::arith::Add<i32>` is not implemented for struct `crate::S`
+    Error: cannot add `i32` to `crate::S`
         ╭─[ main.rs:24:16 ]
         │
      24 │     let _a = S + 1;
         │                ┬
-        │                ╰── unsupported operator
+        │                ╰── trait `core::ops::arith::Add<i32>` is not implemented for struct `crate::S`
     ────╯
     "
     );
@@ -176,12 +176,12 @@ fn add_assign_without_impl() {
         }
         "#,
         @"
-    Error: trait `core::ops::arith::AddAssign<u32>` is not implemented for struct `crate::S`
+    Error: binary assignment operation `+=` cannot be applied to types `crate::S` and `u32`
        ╭─[ main.rs:5:7 ]
        │
      5 │     s += 1_u32;
        │       ─┬
-       │        ╰── unsupported operator
+       │        ╰── trait `core::ops::arith::AddAssign<u32>` is not implemented for struct `crate::S`
     ───╯
     "
     );
@@ -443,5 +443,111 @@ fn literal_left_operand_inferred_from_right_operand() {
         5 15 32
         true
         ",
+    );
+}
+
+/// What is wrong with an operand is said in the words of the operator.
+#[test]
+fn unary_operator_on_unsupported_type() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn main() {
+            let _a = -S;
+        }
+        "#,
+        @"
+    Error: cannot apply unary operator `-` to type `crate::S`
+       ╭─[ main.rs:4:14 ]
+       │
+     4 │     let _a = -S;
+       │              ┬
+       │              ╰── trait `core::ops::arith::Neg` is not implemented for struct `crate::S`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn comparison_of_unrelated_types() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn main() {
+            let _a = S == 1u8;
+        }
+        "#,
+        @"
+    Error: can't compare `crate::S` with `u8`
+       ╭─[ main.rs:4:16 ]
+       │
+     4 │     let _a = S == 1u8;
+       │                ─┬
+       │                 ╰── trait `core::cmp::PartialEq<u8>` is not implemented for struct `crate::S`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn bitwise_operator_on_unsupported_type() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn main() {
+            let _a = S & 1u8;
+        }
+        "#,
+        @"
+    Error: no implementation for `crate::S & u8`
+       ╭─[ main.rs:4:16 ]
+       │
+     4 │     let _a = S & 1u8;
+       │                ┬
+       │                ╰── trait `core::ops::bit::BitAnd<u8>` is not implemented for struct `crate::S`
+    ───╯
+    "
+    );
+}
+
+/// Two numbers of different types are one mismatch, whichever `impl` the comparison
+/// would have gone to.
+#[test]
+fn comparison_of_different_integer_types() {
+    assert_error!(
+        r#"
+        fn main() {
+            let _a = 1u8 == 2u16;
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `u8`, provided `u16`
+       ╭─[ main.rs:2:14 ]
+       │
+     2 │     let _a = 1u8 == 2u16;
+       │              ─────┬─────
+       │                   ╰─────── type mismatch
+    ───╯
+    "
+    );
+}
+
+/// The right operand of a comparison can be of another type than the left one.
+#[test]
+fn comparison_of_string_and_str() {
+    assert_output(
+        r#"
+        use alloc::string::String;
+
+        fn main() {
+            let s = String::from("a");
+            println!("{}", s == "a");
+            println!("{}", "b" == s);
+        }
+        "#,
+        "true\nfalse",
     );
 }

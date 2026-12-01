@@ -112,7 +112,7 @@ fn generic_fn_cannot_infer_type() {
        │
      4 │     x();
        │     ┬
-       │     ╰── cannot infer type
+       │     ╰── consider specifying the generic argument `T`
        │
        ├─[ main.rs:4:5 ]
        │
@@ -168,7 +168,7 @@ fn generic_fn_unsatisfied_bound() {
        │
      1 │ fn x<T: Clone>(value: T) {}
        │         ──┬──
-       │           ╰──── required by this bound
+       │           ╰──── required by this bound in function `x`
     ───╯
     "
     );
@@ -196,7 +196,7 @@ fn generic_fn_unsatisfied_bound_in_where() {
        │
      1 │ fn x<T>(value: T) where T: Clone {}
        │                            ──┬──
-       │                              ╰──── required by this bound
+       │                              ╰──── required by this bound in function `x`
     ───╯
     "
     );
@@ -406,7 +406,7 @@ fn generic_method_unsatisfied_bound() {
         │
       6 │     fn x<T: Tr>(self, value: T) {
         │             ─┬
-        │              ╰── required by this bound
+        │              ╰── required by this bound in function `x`
     ────╯
     "
     );
@@ -939,8 +939,10 @@ fn struct_default_generic_param_mismatch() {
         ╭─[ main.rs:10:16 ]
         │
      10 │     let x: S = S::new(1.5);
-        │                ─────┬─────
-        │                     ╰─────── type mismatch
+        │            ┬   ─────┬─────
+        │            │        ╰─────── expected `u32`, provided `{float}`
+        │            │
+        │            ╰──────────────── expected due to this
     ────╯
     "
     );
@@ -996,7 +998,7 @@ fn struct_default_generic_param_cannot_infer_none() {
        │
      4 │     println_old!("{}", S(None));
        │                        ┬
-       │                        ╰── cannot infer type
+       │                        ╰── consider specifying the generic argument `T`
        │
        ├─[ main.rs:4:24 ]
        │
@@ -1030,7 +1032,7 @@ fn struct_default_generic_param_cannot_infer_new() {
         │
      10 │     println_old!("{}", S::new());
         │                        ───┬──
-        │                           ╰──── cannot infer type
+        │                           ╰──── consider specifying the generic argument `T`
         │
         ├─[ main.rs:10:24 ]
         │
@@ -1442,7 +1444,13 @@ fn generic_impl_conflicting_inference() {
         │
       8 │ fn g<A: Tr<bool>>(a: A) {
         │         ────┬───
-        │             ╰───── required by this bound
+        │             ╰───── required by this bound in function `g`
+        │
+        ├─[ main.rs:12:5 ]
+        │
+      5 │ impl<T> Tr<T> for S<T> {
+        │ ──┬─
+        │   ╰─── `crate::S<u32>` implements `crate::Tr<u32>`
     ────╯
     "
     );
@@ -1757,7 +1765,7 @@ fn generic_call_with_unsatisfied_fn_bound_on_param() {
         │
      11 │ fn f3<T: Tr>(value: T) {
         │          ─┬
-        │           ╰── required by this bound
+        │           ╰── required by this bound in function `f3`
     ────╯
     "
     );
@@ -1924,7 +1932,7 @@ fn type_parameter_is_implicitly_sized() {
        │
      1 │ fn id<T>(p: *const T) -> *const T {
        │       ┬
-       │       ╰── required by this bound
+       │       ╰── required by this bound in function `id`
     ───╯
     "
     );
@@ -2181,7 +2189,7 @@ fn associated_type_equality_bound_mismatch() {
         │
      16 │ fn show<C: Carrier<Item = u32>>(c: &C) -> u32 {
         │                    ──┬─
-        │                      ╰─── required by this bound
+        │                      ╰─── required by this bound in function `show`
     ────╯
     "#
     );

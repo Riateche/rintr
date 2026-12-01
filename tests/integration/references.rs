@@ -127,8 +127,10 @@ fn shared_reference_does_not_coerce_to_mut_pointer() {
        ╭─[ main.rs:3:23 ]
        │
      3 │     let p: *mut u32 = &x;
-       │                       ─┬
-       │                        ╰── type mismatch
+       │            ────┬───   ─┬
+       │                │       ╰── type mismatch
+       │                │
+       │                ╰────────── expected due to this
     ───╯
     "
     );
@@ -593,6 +595,12 @@ fn const_pointer_does_not_coerce_to_mut_pointer() {
      2 │     p
        │     ┬
        │     ╰── type mismatch
+       │
+       ├─[ main.rs:2:5 ]
+       │
+     1 │ fn strengthen(p: *const u32) -> *mut u32 {
+       │                                 ────┬───
+       │                                     ╰───── expected `*mut u32` because of return type
     ───╯
     "
     );

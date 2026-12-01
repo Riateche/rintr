@@ -26,6 +26,7 @@ use {
     },
     indexmap::{IndexMap, map::Entry},
     itertools::Itertools,
+    proc_macro2::Span,
     std::{cmp::max, iter::once, mem},
     syn::{Ident, Token},
 };
@@ -154,13 +155,21 @@ fn collect_closure_captures(
     types: &CaptureTypes<'_>,
     closure: &ClosureExpression,
     closure_locals: &IndexMap<LocalId, Type>,
-) -> Result<(CapturesMap, ClosureKind)> {
+) -> Result<(CapturesMap, ClosureKind, Option<KindReason>)> {
     let mut captures = IndexMap::new();
     let mut max_required_capture_mode = CaptureMode::Ref;
-    for (local_id, required_capture_mode) in expr_captures(&closure.body, env, types)?.into_items()
+    let mut kind_reason = None;
+    for (local_id, (required_capture_mode, span)) in
+        expr_captures(&closure.body, env, types)?.into_items()
     {
         if closure_locals.contains_key(&local_id) {
             continue;
+        }
+        if required_capture_mode > max_required_capture_mode {
+            kind_reason = Some(KindReason {
+                local: local_id.ident().clone(),
+                span,
+            });
         }
         max_required_capture_mode = max(max_required_capture_mode, required_capture_mode);
         let index = captures.len();
@@ -195,7 +204,7 @@ fn collect_closure_captures(
         CaptureMode::RefMut => ClosureKind::FnMut,
         CaptureMode::Move => ClosureKind::FnOnce,
     };
-    Ok((captures, closure_kind))
+    Ok((captures, closure_kind, kind_reason))
 }
 
 fn desugar_capture_usage(
@@ -264,10 +273,19 @@ fn desugar_capture_usage(
     Ok(())
 }
 
+/// Why a closure does not implement `Fn`: the local it mutates or moves out of what it
+/// captured, and where it does that.
+#[derive(Debug, Clone)]
+pub struct KindReason {
+    pub local: Ident,
+    pub span: Span,
+}
+
 /// What a closure turns into: the struct that holds its captures and the functions that
 /// implement the `Fn` traits for it.
 pub struct ClosurePlan {
     captures: CapturesMap,
+    kind_reason: Option<KindReason>,
     resolved: ResolvedClosure,
     /// The function the body of the closure becomes.
     fn_definition: FunctionDefinition,
@@ -277,6 +295,12 @@ pub struct ClosurePlan {
 impl ClosurePlan {
     pub fn kind(&self) -> ClosureKind {
         self.resolved.kind
+    }
+
+    /// The use of a captured local that keeps the closure from implementing `Fn`, if it
+    /// does not implement it.
+    pub fn kind_reason(&self) -> Option<&KindReason> {
+        self.kind_reason.as_ref()
     }
 
     /// Each captured local with the way it is held and the type of the field that holds
@@ -315,7 +339,8 @@ pub fn plan_closure(
 
     // Collect the captures (all locals that are not in the closure's locals)
     // and determine their capture mode and the overall required capture mode.
-    let (captures, closure_kind) = collect_closure_captures(env, types, closure, &closure_locals)?;
+    let (captures, closure_kind, kind_reason) =
+        collect_closure_captures(env, types, closure, &closure_locals)?;
     if captures
         .values()
         .any(|(_, field)| field.type_().has_unknowns())
@@ -401,6 +426,7 @@ pub fn plan_closure(
 
     Ok(Some(ClosurePlan {
         captures,
+        kind_reason,
         resolved,
         fn_definition,
         return_type: return_type.clone(),
@@ -426,6 +452,7 @@ pub fn install_closure(
         resolved,
         fn_definition,
         return_type,
+        ..
     } = plan;
     let struct_definition = &resolved.struct_definition;
     let closure_kind = resolved.kind;
@@ -451,6 +478,7 @@ pub fn install_closure(
         let local = Local {
             pattern: argument.clone(),
             type_ascription: Some(argument.type_.clone()),
+            type_ascription_span: None,
             // Adjust index for `self` argument.
             init_value: Some(LocalInitValue::Argument(pos + 1)),
             diverge: None,
@@ -825,7 +853,9 @@ fn closure_scope_path(type_: &Type) -> Option<&ScopePath> {
 #[derive(Debug, Default)]
 pub struct Captures {
     // For now, we only support capturing whole locals, not projections.
-    items: IndexMap<LocalId, CaptureMode>,
+    /// Each local with the way it has to be held, and the place in the closure that
+    /// needs it held that way.
+    items: IndexMap<LocalId, (CaptureMode, Span)>,
 }
 
 impl Captures {
@@ -833,30 +863,27 @@ impl Captures {
         Self::default()
     }
 
-    pub fn add(&mut self, local_id: LocalId, mode: CaptureMode) {
+    /// `span` is the use of the local that needs it held with `mode`.
+    pub fn add(&mut self, local_id: LocalId, mode: CaptureMode, span: Span) {
         match self.items.entry(local_id) {
             Entry::Occupied(mut entry) => {
-                let value = entry.get_mut();
-                *value = max(*value, mode);
+                if mode > entry.get().0 {
+                    entry.insert((mode, span));
+                }
             }
             Entry::Vacant(entry) => {
-                entry.insert(mode);
+                entry.insert((mode, span));
             }
         }
     }
 
     pub fn extend(&mut self, other: Captures) {
-        for (local_id, mode) in other.items {
-            self.add(local_id, mode);
+        for (local_id, (mode, span)) in other.items {
+            self.add(local_id, mode, span);
         }
     }
 
-    #[allow(dead_code)]
-    pub fn items(&self) -> &IndexMap<LocalId, CaptureMode> {
-        &self.items
-    }
-
-    pub fn into_items(self) -> IndexMap<LocalId, CaptureMode> {
+    pub fn into_items(self) -> IndexMap<LocalId, (CaptureMode, Span)> {
         self.items
     }
 }
@@ -884,7 +911,11 @@ fn node_captures(
         };
         match &expr.kind {
             ExpressionKind::LocalBindingValue(local) => {
-                captures.add(local.local_id.clone(), read_mode(&expr.type_)?);
+                captures.add(
+                    local.local_id.clone(),
+                    read_mode(&expr.type_)?,
+                    expr.span.clone(),
+                );
                 return Ok(captures);
             }
             ExpressionKind::FieldAccess(field_access) => {
@@ -937,7 +968,7 @@ fn node_captures(
                             CaptureMode::Ref | CaptureMode::RefMut => mode,
                             CaptureMode::Move => read_mode(&field_type)?,
                         };
-                        captures.add(local, mode);
+                        captures.add(local, mode, expr.span.clone());
                     }
                     return Ok(captures);
                 }
@@ -964,7 +995,9 @@ fn place_captures(
 ) -> Result<Captures> {
     let mut captures = Captures::new();
     match &expr.kind {
-        ExpressionKind::LocalBindingValue(local) => captures.add(local.local_id.clone(), mode),
+        ExpressionKind::LocalBindingValue(local) => {
+            captures.add(local.local_id.clone(), mode, expr.span.clone())
+        }
         ExpressionKind::FieldAccess(expr) => {
             return place_captures(&expr.base, mode, env, types);
         }

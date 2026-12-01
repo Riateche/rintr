@@ -52,6 +52,13 @@ impl SynFnOrConst {
             SynFnOrConst::Const(item) => item.primary_span(),
         }
     }
+
+    pub fn as_fn(&self) -> Option<&SynFn> {
+        match self {
+            SynFnOrConst::Fn(item) => Some(item),
+            SynFnOrConst::Const(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,6 +169,7 @@ pub(super) fn build_body(
                     let local = Local {
                         pattern: Pattern::new((*pat_type.pat).clone(), context)?,
                         type_ascription: Some(type_.clone()),
+                        type_ascription_span: None,
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
                         span: pat_type.span().into_owned(),
@@ -230,6 +238,7 @@ pub fn create_argument_local(
     Local {
         pattern: Pattern::new_binding(local_id, type_.clone(), syn_pattern, definitions),
         type_ascription: Some(type_),
+        type_ascription_span: None,
         init_value: Some(LocalInitValue::Argument(position)),
         diverge: None,
         span,

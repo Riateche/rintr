@@ -230,7 +230,7 @@ impl InferTable {
     }
 
     /// Whether `var` occurs in `type_` once everything known is taken into account.
-    fn occurs_in(&self, var: VarId, type_: &Type) -> bool {
+    pub fn occurs_in(&self, var: VarId, type_: &Type) -> bool {
         type_.all_inner_types().any(|inner| {
             let Some((inner_var, _)) = type_variable(inner) else {
                 return false;

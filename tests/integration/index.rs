@@ -795,3 +795,26 @@ fn index_output_equality_bound() {
         "6",
     );
 }
+
+/// What an array can be indexed by is what a slice can be indexed by, and the error is
+/// about the array.
+#[test]
+fn array_indexed_by_unsupported_type() {
+    assert_error!(
+        r#"
+        fn main() {
+            let a = [1u8, 2];
+            let _x = a[true];
+        }
+        "#,
+        @"
+    Error: array `[u8; 2]` cannot be indexed by `bool`
+       ╭─[ main.rs:3:15 ]
+       │
+     3 │     let _x = a[true];
+       │               ┬
+       │               ╰── `Index<bool>` is not implemented
+    ───╯
+    "
+    );
+}

@@ -192,8 +192,10 @@ fn deref_operator_is_single_step() {
         ╭─[ main.rs:28:19 ]
         │
      28 │     let _x: i32 = *outer;
-        │                   ───┬──
-        │                      ╰──── type mismatch
+        │             ─┬─   ───┬──
+        │              │       ╰──── type mismatch
+        │              │
+        │              ╰──────────── expected due to this
     ────╯
     "
     );

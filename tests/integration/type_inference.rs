@@ -454,3 +454,91 @@ fn trait_method_preferred_over_inherent_on_unsuffixed_literal() {
         ",
     );
 }
+
+/// A mismatch inside a type points out the part that differs, and what made the type
+/// the expected one.
+#[test]
+fn mismatch_names_the_differing_part() {
+    assert_error!(
+        r#"
+        struct S<T>(T);
+
+        fn id<T>(value: T) -> T {
+            value
+        }
+
+        fn main() {
+            let a = S(S(true));
+            let _b: S<S<u8>> = id(a);
+        }
+        "#,
+        @"
+    Error: type mismatch: expected `crate::S<crate::S<u8>>`, provided `crate::S<crate::S<bool>>`
+       ╭─[ main.rs:9:24 ]
+       │
+     9 │     let _b: S<S<u8>> = id(a);
+       │             ────┬───   ──┬──
+       │                 │        ╰──── expected `u8`, provided `bool`
+       │                 │
+       │                 ╰───────────── expected due to this
+    ───╯
+    "
+    );
+}
+
+/// A loop that is never left has the type `!`, which is any type that is needed.
+#[test]
+fn endless_loop_as_function_tail() {
+    assert_output(
+        r#"
+        fn pick(first: bool) -> u8 {
+            if first { 1 } else { loop {} }
+        }
+
+        #[allow(dead_code)]
+        fn forever() -> u8 {
+            loop {}
+        }
+
+        fn main() {
+            println!("{}", pick(true));
+        }
+        "#,
+        "1",
+    );
+}
+
+/// A `_` in a type stands for whatever inference finds, also where a const is expected.
+#[test]
+fn placeholders_in_const_positions() {
+    assert_output(
+        r#"
+        struct S<const N: usize>([u8; N]);
+
+        fn main() {
+            let a: [u8; _] = [1, 2];
+            let s: S<_> = S([1, 2, 3]);
+            println!("{} {}", a.len(), s.0.len());
+        }
+        "#,
+        "2 3",
+    );
+}
+
+/// Each element of an array and each branch of an `if` is coerced to the type that is
+/// expected of the whole.
+#[test]
+fn elements_and_branches_coerce_to_slices() {
+    assert_output(
+        r#"
+        fn main() {
+            let first = [1u8, 2];
+            let second = [3u8];
+            let both: [&[u8]; 2] = [&first, &second];
+            let one: &[u8] = if both[0].len() > 1 { &first } else { &second };
+            println!("{} {} {}", both[0].len(), both[1].len(), one.len());
+        }
+        "#,
+        "2 1 2",
+    );
+}

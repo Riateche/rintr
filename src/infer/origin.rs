@@ -1,4 +1,4 @@
-use {proc_macro2::Span, syn::Ident};
+use {super::predicate::TraitPredicate, proc_macro2::Span, syn::Ident};
 
 /// What an inference variable stands for and where it came from.
 ///
@@ -84,6 +84,30 @@ impl VarOrigin {
         }
     }
 
+    /// What to write in the source so that the variable does not have to be inferred,
+    /// for the origins where one thing is the thing to write.
+    pub fn hint(&self) -> Option<String> {
+        match self {
+            VarOrigin::LetBinding { ident } => {
+                Some(format!("consider giving `{ident}` an explicit type"))
+            }
+            VarOrigin::GenericParam { param, .. } => Some(format!(
+                "consider specifying the generic argument `{param}`"
+            )),
+            VarOrigin::ClosureParam { .. } => {
+                Some("consider giving this closure parameter a type".into())
+            }
+            VarOrigin::Placeholder { .. } => Some("consider writing the type out".into()),
+            VarOrigin::Expression { .. }
+            | VarOrigin::Literal { .. }
+            | VarOrigin::ClosureReturn { .. }
+            | VarOrigin::AssociatedType { .. }
+            | VarOrigin::Diverging { .. }
+            | VarOrigin::Tainted
+            | VarOrigin::Unspecified => None,
+        }
+    }
+
     pub fn is_tainted(&self) -> bool {
         matches!(self, VarOrigin::Tainted)
     }
@@ -101,12 +125,19 @@ pub enum ObligationCause {
     /// needs an iterator.
     Expression { span: Span },
     /// The operator at `span` needs its trait to be implemented for its operand.
-    Operator { span: Span },
+    Operator {
+        span: Span,
+        /// The operator as it is written, when it is one that is written: `+`, `==`,
+        /// `+=`, or the `-` and `!` that take one operand.
+        symbol: Option<&'static str>,
+        /// Whether the operator takes one operand.
+        unary: bool,
+        /// What the operator needs: its trait, implemented for its first operand.
+        needs: Box<TraitPredicate>,
+    },
     /// A bound declared by an item that is used at `use_span`.
     ItemBound {
-        /// The item, as an error message names it: "function `f`". No message names it
-        /// yet.
-        #[allow(dead_code)]
+        /// The item, as an error message names it: "function `f`".
         item: String,
         /// The bound, where the item declares it.
         bound_span: Span,
@@ -126,9 +157,18 @@ impl ObligationCause {
     /// `impl`s it took to get to it.
     pub fn span(&self) -> &Span {
         match self {
-            ObligationCause::Expression { span } | ObligationCause::Operator { span } => span,
+            ObligationCause::Expression { span } | ObligationCause::Operator { span, .. } => span,
             ObligationCause::ItemBound { use_span, .. } => use_span,
             ObligationCause::ImplBound { parent, .. } => parent.span(),
+        }
+    }
+
+    /// What the code being checked needs itself, which this obligation comes from
+    /// through the bounds of however many `impl`s.
+    pub fn root(&self) -> &ObligationCause {
+        match self {
+            ObligationCause::ImplBound { parent, .. } => parent.root(),
+            _ => self,
         }
     }
 
@@ -151,6 +191,21 @@ impl ObligationCause {
                 let mut spans = parent.bound_spans();
                 spans.push(bound_span);
                 spans
+            }
+        }
+    }
+
+    /// What an error says at each of [`Self::bound_spans`].
+    pub fn bound_notes(&self) -> Vec<(&Span, String)> {
+        match self {
+            ObligationCause::Expression { .. } | ObligationCause::Operator { .. } => Vec::new(),
+            ObligationCause::ItemBound {
+                item, bound_span, ..
+            } => vec![(bound_span, format!("required by this bound in {item}"))],
+            ObligationCause::ImplBound { bound_span, parent } => {
+                let mut notes = parent.bound_notes();
+                notes.push((bound_span, "required by this bound".to_owned()));
+                notes
             }
         }
     }

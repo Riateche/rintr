@@ -132,6 +132,14 @@ impl SynFn {
         }
     }
 
+    /// Whether the function says what it returns. One that does not returns `()`.
+    pub fn has_return_type(&self) -> bool {
+        match self.signature() {
+            Some(signature) => matches!(signature.output, syn::ReturnType::Type(..)),
+            None => true,
+        }
+    }
+
     pub fn arguments_span(&self) -> Cow<'_, Span> {
         let sig = match self {
             SynFn::Regular(item) => &item.sig,

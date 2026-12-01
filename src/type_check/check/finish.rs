@@ -3,11 +3,11 @@ use {
         Context, Error, ErrorId, Result, ScopePath,
         definitions::{ParamMapping, ParameterValue, Parameters, SubstitutionContext},
         error::WithErrSpan,
-        infer::{Predicate, VarId, VarKind, VarOrigin},
+        infer::{ObligationCause, Oracle, Predicate, TraitPredicate, VarId, VarKind, VarOrigin},
         type_::{ClosureType, Type},
         type_check::{
             BlockOrExpression, FunctionBody, LocalId,
-            check::{CoercionSite, Expectation, context::Checker},
+            check::{Because, CoercionSite, Expectation, context::Checker, display, display_type},
             closure::{
                 CaptureTypes, ClosureEnv, ClosureKind, ClosurePlan, closure_struct_type,
                 install_closures, plan_closure,
@@ -40,9 +40,28 @@ impl Checker<'_> {
                     .context(Self::ERROR_LEVEL, "function type must be fn")?;
                 let return_type = self.normalize(fn_type.return_type(), &span);
                 self.return_type = Some(return_type.clone());
+                self.return_reason = self.input.syn_repr.as_fn().map(|syn_repr| {
+                    let text = if syn_repr.has_return_type() {
+                        format!(
+                            "expected `{}` because of return type",
+                            display_type(&return_type)
+                        )
+                    } else {
+                        "expected `()` because of default return type".into()
+                    };
+                    Because {
+                        span: syn_repr.return_type_span().into_owned(),
+                        text,
+                    }
+                });
+                let because = self.return_reason.clone();
                 // The arguments are the first statements of the block, and its tail
                 // expression is coerced to the return type like that of any block.
-                self.check_block(block, &Expectation::HasType(return_type))?;
+                self.check_block_because(
+                    block,
+                    &Expectation::HasType(return_type),
+                    because.as_ref(),
+                )?;
             }
             BlockOrExpression::Expression(expression) => {
                 let declared = self.normalize(&self.input.type_.clone(), &span);
@@ -282,8 +301,13 @@ impl Checker<'_> {
     /// Report every closure that was used where one of the `Fn` traits is required and
     /// that does not implement it.
     fn verify_closure_kinds(&mut self, plans: &IndexMap<ScopePath, ClosurePlan>) -> Result<()> {
+        // A bound on one of the `Fn` traits also asks for the ones it inherits from. What
+        // is reported is the bound as it is written, which is the one with the shortest
+        // way to it.
+        let mut bounds = self.fulfillment.take_closure_bounds();
+        bounds.sort_by_key(|obligation| obligation.cause.bound_spans().len());
         let mut reported = Vec::new();
-        for obligation in self.fulfillment.take_closure_bounds() {
+        for obligation in bounds {
             let Predicate::Trait(predicate) = &obligation.predicate else {
                 continue;
             };
@@ -296,18 +320,14 @@ impl Checker<'_> {
                 continue;
             };
             let scope_path = closure.closure_scope_path();
-            let kind = plans
+            let plan = plans
                 .get(scope_path)
-                .context(Self::ERROR_LEVEL, "closure without a plan")?
-                .kind();
+                .context(Self::ERROR_LEVEL, "closure without a plan")?;
+            let kind = plan.kind();
             if kind.implements(required) {
                 continue;
             }
-            let key = (
-                scope_path.clone(),
-                required,
-                obligation.cause.span().byte_range(),
-            );
+            let key = (scope_path.clone(), obligation.cause.span().byte_range());
             if reported.contains(&key) {
                 continue;
             }
@@ -329,8 +349,21 @@ impl Checker<'_> {
                 format!("this closure implements `{kind}`, not `{required}`"),
                 Self::ERROR_LEVEL,
             );
-            for bound_span in obligation.cause.bound_spans() {
-                error = error.with_detail(bound_span, "required by this bound");
+            if let Some(reason) = plan.kind_reason() {
+                let does = match plan.kind() {
+                    ClosureKind::FnOnce => "moves the variable",
+                    ClosureKind::Fn | ClosureKind::FnMut => "mutates the variable",
+                };
+                error = error.with_detail(
+                    &reason.span,
+                    format!(
+                        "closure is `{kind}` because it {does} `{}` here",
+                        reason.local
+                    ),
+                );
+            }
+            for (bound_span, note) in obligation.cause.bound_notes() {
+                error = error.with_detail(bound_span, note);
             }
             self.report(error);
         }
@@ -425,7 +458,7 @@ impl Checker<'_> {
     }
 
     fn collect_unresolved_arguments(
-        &self,
+        &mut self,
         params: &Parameters,
         span: &Span,
         reported: &mut HashSet<VarId>,
@@ -445,7 +478,7 @@ impl Checker<'_> {
     }
 
     fn collect_unresolved(
-        &self,
+        &mut self,
         type_: &Type,
         span: &Span,
         reported: &mut HashSet<VarId>,
@@ -457,7 +490,7 @@ impl Checker<'_> {
         if !reported.insert(unresolved.var) {
             return;
         }
-        let origin = self.table.origin(unresolved.var);
+        let origin = self.table.origin(unresolved.var).cloned();
         // A variable the table never heard of is not something the code being checked
         // left open. It is dealt with after the tree has been written back.
         let Some(origin) = origin.filter(|origin| !matches!(origin, VarOrigin::Unspecified)) else {
@@ -474,13 +507,84 @@ impl Checker<'_> {
                 "type annotations needed: cannot infer {}",
                 origin.description()
             ),
-            "cannot infer type",
+            origin.hint().unwrap_or_else(|| "cannot infer type".into()),
             Self::ERROR_LEVEL,
         );
-        if let VarOrigin::GenericParam { param, .. } = origin {
+        if let VarOrigin::GenericParam { param, .. } = &origin {
             error = error.with_detail(param, "generic parameter defined here");
         }
+        for (span, note) in self.ambiguity_notes(unresolved.var) {
+            error = error.with_detail(&span, note);
+        }
         errors.push(error);
+    }
+
+    /// If the variable `var` is left open because more than one `impl` can be the one
+    /// that a requirement of the body asks for, the requirement and the `impl`s, as notes
+    /// for the error about the variable.
+    fn ambiguity_notes(&mut self, var: VarId) -> Vec<(Span, String)> {
+        const MAX_SHOWN: usize = 3;
+        let root = self.table.root(var);
+        let pending: Vec<(TraitPredicate, ObligationCause)> = self
+            .fulfillment
+            .pending()
+            .filter_map(
+                |obligation| match self.table.resolve_predicate(&obligation.predicate) {
+                    Predicate::Trait(predicate) => Some((predicate, obligation.cause.clone())),
+                    Predicate::Projection(_) => None,
+                },
+            )
+            .collect();
+        for (predicate, cause) in pending {
+            let mentions_var = self.table.occurs_in(root, &predicate.self_type)
+                || predicate.trait_.params().iter().any(|value| match value {
+                    ParameterValue::Type(type_) => self.table.occurs_in(root, type_),
+                    ParameterValue::Const(_) => false,
+                });
+            // Nothing at all is known about a type that is still a variable, and every
+            // `impl` of the trait applies to it.
+            if !mentions_var || predicate.self_type.is_inference_variable() {
+                continue;
+            }
+            let Ok(headers) = self.oracle.impls(&predicate) else {
+                continue;
+            };
+            let mut applicable = Vec::new();
+            for header in headers {
+                let snapshot = self.table.snapshot();
+                let matches = self
+                    .table
+                    .match_impl(&header, &predicate, &cause, 0)
+                    .is_ok();
+                self.table.rollback_to(snapshot);
+                if !matches {
+                    continue;
+                }
+                let span = self
+                    .oracle
+                    .trait_impl(header.id)
+                    .ok()
+                    .and_then(|trait_impl| Some(trait_impl.syn_item()?.impl_token.span.clone()));
+                applicable.extend(span);
+            }
+            if applicable.len() < 2 {
+                continue;
+            }
+            let mut notes = vec![(
+                cause.span().clone(),
+                format!("more than one `impl` can satisfy `{}`", display(&predicate)),
+            )];
+            let hidden = applicable.len().saturating_sub(MAX_SHOWN);
+            for span in applicable.into_iter().take(MAX_SHOWN) {
+                notes.push((span, "this `impl` applies".to_owned()));
+            }
+            if hidden > 0 {
+                let last = notes.len() - 1;
+                notes[last].1 = format!("this `impl` applies, and {hidden} more");
+            }
+            return notes;
+        }
+        Vec::new()
     }
 
     /// Decide what every cast in the body does, now that the types on both sides of it
