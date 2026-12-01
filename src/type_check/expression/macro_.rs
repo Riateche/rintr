@@ -1,7 +1,7 @@
 //! Built-in macro invocations.
 //!
 //! Only the handful of macros the interpreter implements natively is recognized.
-//! Everything else is rejected during analysis: there is no macro expansion, so a
+//! Everything else that macro expansion left in place is rejected during analysis: a
 //! call we don't know about can never be executed.
 
 use {
@@ -20,8 +20,6 @@ use {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MacroKind {
-    /// `println_old!("{}", value)`
-    PrintlnOld,
     /// `assert!(condition)`
     Assert,
     /// `assert_eq!(left, right)`
@@ -31,8 +29,7 @@ pub enum MacroKind {
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct MacroExpression {
     pub kind: MacroKind,
-    /// Arguments that produce a value, in evaluation order. The format string of
-    /// `println_old!` is validated during analysis and is not kept here.
+    /// Arguments that produce a value, in evaluation order.
     pub arguments: Vec<Expression>,
     /// The invocation, kept whole: the macro's own body is not an expression tree, and the
     /// diagnostic for one that does not parse re-reads it.
@@ -45,7 +42,6 @@ pub struct MacroExpression {
 impl MacroKind {
     pub fn name(self) -> &'static str {
         match self {
-            MacroKind::PrintlnOld => "println_old",
             MacroKind::Assert => "assert",
             MacroKind::AssertEq => "assert_eq",
         }
@@ -59,9 +55,7 @@ impl MacroExpression {
         arguments: Option<&[scoped::Expr]>,
         context: &mut AnalysisContext<'_>,
     ) -> Result<Self> {
-        let kind = if syn_repr.path.is_ident("println_old") {
-            MacroKind::PrintlnOld
-        } else if syn_repr.path.is_ident("assert") {
+        let kind = if syn_repr.path.is_ident("assert") {
             MacroKind::Assert
         } else if syn_repr.path.is_ident("assert_eq") {
             MacroKind::AssertEq
@@ -89,33 +83,6 @@ impl MacroExpression {
         };
 
         let value_args: Vec<&scoped::Expr> = match kind {
-            MacroKind::PrintlnOld => {
-                if args.len() != 2 {
-                    bail!(unsupported(
-                        &**syn_repr,
-                        "only `println_old!(\"{}\", x)` form is supported for now",
-                        context.error_level
-                    ));
-                }
-                let format_str = match &args[0].kind {
-                    scoped::ExprKind::Literal {
-                        lit: syn::Lit::Str(s),
-                    } => s.value(),
-                    _ => bail!(unsupported(
-                        &args[0].span,
-                        "first argument to `println_old!` must be a string literal",
-                        context.error_level,
-                    )),
-                };
-                if format_str != "{}" {
-                    bail!(unsupported(
-                        &args[0].span,
-                        "only `\"{}\"` format string is supported for now",
-                        context.error_level
-                    ));
-                }
-                vec![&args[1]]
-            }
             MacroKind::Assert => {
                 if args.len() != 1 {
                     bail!(context.error_level, "assert! takes 1 argument");

@@ -27,7 +27,7 @@ pub fn register_rintr_module(context: &mut LoadContext) -> Result<()> {
 }
 
 pub fn override_rintr_builtins(context: &mut LoadContext) -> Result<()> {
-    // `println(text)`: print the text and a newline, as `println_old!` does.
+    // `println(text)`: print the text and a newline.
     override_fn(context, "core::__rintr::println", |input| {
         input.ensure_arg_count(0, 1)?;
         let (text, _) = load_pointee(

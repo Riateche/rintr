@@ -1238,12 +1238,6 @@ impl Checker<'_> {
 
     fn check_macro(&mut self, e: &mut MacroExpression) -> Result<Type> {
         match e.kind {
-            // `println_old!` accepts anything that can be displayed.
-            MacroKind::PrintlnOld => {
-                for argument in &mut e.arguments {
-                    self.check_expr(argument, &Expectation::None)?;
-                }
-            }
             MacroKind::Assert => {
                 for (index, argument) in e.arguments.iter_mut().enumerate() {
                     if index == 0 {
