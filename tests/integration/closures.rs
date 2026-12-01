@@ -2014,7 +2014,6 @@ fn closure_with_wrong_parameter_count_for_bound() {
             g(|x| println!("{}", x));
         }
         "#,
-        rustc: fail,
         @r#"
     Error: closure is expected to take 2 arguments, but it takes 1 argument
        ╭─[ main.rs:6:7 ]

@@ -112,7 +112,6 @@ fn duplicate_function_definitions() {
         fn a() {}
         fn main() {}
         "#,
-        rustc: fail,
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:2:4 ]
@@ -136,7 +135,6 @@ fn duplicate_module_definitions() {
 
         mod foo {} // 2
         "#,
-        rustc: fail,
         @"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:3:5 ]
@@ -160,7 +158,6 @@ fn duplicate_module_and_enum_definitions() {
         mod foo {}
         enum foo {}
         "#,
-        rustc: fail,
         @"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:2:6 ]

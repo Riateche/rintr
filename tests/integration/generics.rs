@@ -1352,7 +1352,6 @@ fn struct_missing_generics() {
             x();
         }
         "#,
-        rustc: fail,
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:2:18 ]
@@ -1970,7 +1969,6 @@ fn type_parameter_is_implicitly_sized() {
             }
         }
         "#,
-        rustc: fail,
         @"
     Error: the size for values of type `[u32]` cannot be known at compilation time
        ╭─[ main.rs:7:13 ]
@@ -2026,7 +2024,6 @@ fn relaxed_bound_on_another_trait() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
-        rustc: fail,
         @"
     Error: bound modifier `?` can only be applied to `Sized`
        ╭─[ main.rs:1:10 ]
@@ -2056,7 +2053,6 @@ fn relaxed_bound_on_a_trait_named_sized() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
-        rustc: fail,
         @"
     Error: bound modifier `?` can only be applied to `Sized`
        ╭─[ main.rs:3:10 ]

@@ -264,7 +264,6 @@ fn break_outside_loop() {
             break;
         }
         "#,
-        rustc: fail,
         @"
     Error: `break` outside of a loop or labeled block
        ╭─[ main.rs:2:5 ]
@@ -1118,7 +1117,6 @@ fn unlabeled_break_inside_labeled_block() {
             }
         }
         "#,
-        rustc: fail,
         @"
     Error: unlabeled `break` inside of a labeled block
        ╭─[ main.rs:3:9 ]
@@ -1143,7 +1141,6 @@ fn unlabeled_continue_inside_labeled_block() {
             }
         }
         "#,
-        rustc: fail,
         @"
     Error: unlabeled `continue` inside of a labeled block
        ╭─[ main.rs:4:13 ]
@@ -1167,7 +1164,6 @@ fn continue_pointing_to_labeled_block() {
             }
         }
         "#,
-        rustc: fail,
         @"
     Error: `continue` pointing to a labeled block
        ╭─[ main.rs:3:9 ]

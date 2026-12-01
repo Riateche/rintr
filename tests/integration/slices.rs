@@ -397,7 +397,6 @@ fn slice_has_no_size() {
             println!("{}", core::mem::size_of::<[u32]>());
         }
         "#,
-        rustc: fail,
         @r#"
     Error: the size for values of type `[u32]` cannot be known at compilation time
             ╭─[ main.rs:2:38 ]

@@ -224,7 +224,6 @@ fn enum_discriminant_conflict() {
             let e = E::A;
         }
         "#,
-        rustc: fail,
         @"
     Error: discriminant value `5` assigned more than once
        ╭─[ main.rs:6:5 ]

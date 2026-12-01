@@ -422,8 +422,8 @@ macro_rules! assert_body {
 
 /// Assert on the error rintr fails with, and on what `rustc` makes of the same code:
 ///
-/// * `rustc: fail` -- it rejects the code with an error whose message is exactly the main
-///   message of the rintr error;
+/// * no `rustc:` argument, or `rustc: fail` -- it rejects the code with an error whose
+///   message is exactly the main message of the rintr error;
 /// * `rustc: "text"` or `rustc: ["text", ..]` -- it rejects the code, and each text is
 ///   contained in a message or label of its errors; also written `rustc: { compile: "text" }`;
 /// * `rustc: ok` -- it builds and runs the code: the error is a limitation of rintr; also
@@ -439,6 +439,9 @@ macro_rules! assert_body {
 /// The snapshot comes last: `cargo insta` only supports it as the last argument.
 #[macro_export]
 macro_rules! assert_error {
+    ($code:literal, @$snapshot:literal) => {
+        $crate::assert_error!($code, rustc: fail, @$snapshot)
+    };
     ($code:literal, rustc: $rustc:tt, @$snapshot:literal) => {
         $crate::assert_error!(
             $code,
@@ -446,6 +449,9 @@ macro_rules! assert_error {
             rustc: $rustc,
             @$snapshot
         )
+    };
+    ($code:literal, $limits:expr, @$snapshot:literal) => {
+        $crate::assert_error!($code, $limits, rustc: fail, @$snapshot)
     };
     ($code:literal, $limits:expr, rustc: $rustc:tt, @$snapshot:literal) => {{
         let check =

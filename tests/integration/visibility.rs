@@ -154,7 +154,6 @@ fn invalid_visibility_pub_in_super() {
             x();
         }
         "#,
-        rustc: fail,
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:2:8 ]
@@ -176,7 +175,6 @@ fn invalid_visibility_pub_super() {
             x();
         }
         "#,
-        rustc: fail,
         @"
     Error: too many leading `super` keywords
        ╭─[ main.rs:1:5 ]

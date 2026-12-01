@@ -465,7 +465,6 @@ fn type_param_from_outer_fn() {
             f::<u32>();
         }
         "#,
-        rustc: fail,
         @"
     Error: can't use generic parameters from outer item
        ╭─[ main.rs:2:18 ]
@@ -499,7 +498,6 @@ fn type_param_from_outer_fn_in_nested_fn() {
             f::<u32>();
         }
         "#,
-        rustc: fail,
         @"
     Error: can't use generic parameters from outer item
        ╭─[ main.rs:2:13 ]
@@ -531,7 +529,6 @@ fn const_param_from_outer_fn() {
             f::<2>();
         }
         "#,
-        rustc: fail,
         @"
     Error: can't use generic parameters from outer item
        ╭─[ main.rs:2:23 ]
@@ -570,7 +567,6 @@ fn self_from_outer_impl() {
             println!("{}", S::m());
         }
         "#,
-        rustc: fail,
         @"
     Error: can't use `Self` from outer item
        ╭─[ main.rs:5:19 ]
@@ -592,7 +588,6 @@ fn duplicate_items_in_fn_body() {
             struct S;
         }
         "#,
-        rustc: fail,
         @"
     Error: the name `S` is defined multiple times
        ╭─[ main.rs:3:12 ]

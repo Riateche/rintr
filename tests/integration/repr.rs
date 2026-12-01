@@ -17,7 +17,6 @@ fn align_must_be_a_power_of_two() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: invalid `repr(align)` attribute: not a power of two
        ╭─[ main.rs:1:14 ]
@@ -41,7 +40,6 @@ fn align_must_not_be_too_large() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: invalid `repr(align)` attribute: larger than 2^29
        ╭─[ main.rs:1:14 ]
@@ -65,7 +63,6 @@ fn align_needs_an_argument() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: invalid `repr(align)` attribute: `align` needs an argument
        ╭─[ main.rs:1:8 ]
@@ -89,7 +86,6 @@ fn align_and_packed_conflict() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: type has conflicting packed and align representation hints
        ╭─[ main.rs:1:18 ]
@@ -116,7 +112,6 @@ fn packed_and_align_conflict() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: type has conflicting packed and align representation hints
        ╭─[ main.rs:2:8 ]
@@ -193,7 +188,6 @@ fn packed_on_an_enum() {
             println!("{}", core::mem::size_of::<E>());
         }
         "#,
-        rustc: fail,
         @"
     Error: attribute should be applied to a struct or union
        ╭─[ main.rs:1:8 ]
@@ -217,7 +211,6 @@ fn transparent_cannot_be_combined_with_another_hint() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: transparent struct cannot have other repr hints
        ╭─[ main.rs:1:11 ]
@@ -241,7 +234,6 @@ fn transparent_cannot_be_combined_with_align() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: transparent struct cannot have other repr hints
        ╭─[ main.rs:1:21 ]
@@ -267,7 +259,6 @@ fn conflicting_integer_hints() {
             println!("{}", core::mem::size_of::<E>());
         }
         "#,
-        rustc: fail,
         @"
     Error: conflicting representation hints
        ╭─[ main.rs:1:12 ]
@@ -292,7 +283,6 @@ fn conflicting_kind_hints() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
-        rustc: fail,
         @"
     Error: conflicting representation hints
        ╭─[ main.rs:2:11 ]

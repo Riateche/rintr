@@ -67,7 +67,6 @@ fn struct_initializer_unknown_field() {
             };
         }
         "#,
-        rustc: fail,
         @"
     Error: struct `Car` has no field named `wheels`
        ╭─[ main.rs:9:9 ]
@@ -431,7 +430,6 @@ fn struct_initializer_duplicate_field() {
             let s = S { a: 1, a: 2, b: 3 };
         }
         "#,
-        rustc: fail,
         @"
     Error: field `a` specified more than once
        ╭─[ main.rs:7:23 ]
@@ -453,7 +451,6 @@ fn struct_initializer_duplicate_field_by_index() {
             let s = S { 0: 1, 0: 2, 1: 3 };
         }
         "#,
-        rustc: fail,
         @"
     Error: field `0` specified more than once
        ╭─[ main.rs:3:23 ]

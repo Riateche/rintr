@@ -371,7 +371,6 @@ fn unknown_format_trait() {
             let _ = format_args!("{:q}", 1);
         }
         "#,
-        rustc: fail,
         @r#"
     Error: unknown format trait `q`
        ╭─[ main.rs:2:28 ]

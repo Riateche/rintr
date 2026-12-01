@@ -558,7 +558,6 @@ fn array_pattern_length_mismatch() {
             println!("{} {}", a, b);
         }
         "#,
-        rustc: fail,
         @"
     Error: pattern requires 2 elements but array has 3
        ╭─[ main.rs:3:9 ]
@@ -581,7 +580,6 @@ fn array_pattern_with_rest_requires_too_many_elements() {
             println!("{} {} {}", a, b, c);
         }
         "#,
-        rustc: fail,
         @"
     Error: pattern requires at least 3 elements but array has 2
        ╭─[ main.rs:3:9 ]
@@ -603,7 +601,6 @@ fn rest_used_twice_in_slice_pattern() {
             println!("{} {}", a, b);
         }
         "#,
-        rustc: fail,
         @"
     Error: `..` can only be used once per slice pattern
        ╭─[ main.rs:2:20 ]
@@ -701,7 +698,6 @@ fn slice_pattern_for_array_of_generic_length() {
             println!("{}", first([1, 2]));
         }
         "#,
-        rustc: fail,
         @"
     Error: cannot pattern-match on an array without a fixed length
        ╭─[ main.rs:2:9 ]
