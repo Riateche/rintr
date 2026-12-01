@@ -6,6 +6,7 @@ use {
         execution::{ExecutionContext, MemoryRef, Place, Projection},
         type_::{ArrayType, Type},
         type_check::{
+            check::{Checker, display_type},
             context::AnalysisContext,
             pattern::{
                 BindingMode, Pattern, PatternKind, is_undetermined, new_binding::NewBindingPattern,
@@ -131,7 +132,7 @@ impl SlicePattern {
     /// message that says nothing about the cause.
     fn check_matched_type(
         &self,
-        context: &AnalysisContext<'_>,
+        error_level: ErrorLevel,
         self_type: &Type,
         mode: Option<BindingMode>,
     ) -> Result<()> {
@@ -145,7 +146,7 @@ impl SlicePattern {
                         &self.syn_repr,
                         "cannot pattern-match on an array without a fixed length",
                         format!("the matched value has type `{self_type}`"),
-                        context.error_level,
+                        error_level,
                     ));
                 }
                 // A length that is not inferred yet is left to a later pass.
@@ -176,7 +177,7 @@ impl SlicePattern {
                             "pattern requires {at_least}{item_count} {elements} but array has {length}"
                         ),
                         format!("the matched value has type `{self_type}`"),
-                        context.error_level,
+                        error_level,
                     ));
                 }
                 Ok(())
@@ -192,7 +193,7 @@ impl SlicePattern {
                         &rest.syn_repr.span(),
                         format!("cannot bind a value of type `{self_type}` by value"),
                         "the size is not known; consider using `ref`",
-                        context.error_level,
+                        error_level,
                     ));
                 }
                 Ok(())
@@ -207,11 +208,74 @@ impl SlicePattern {
                         "a slice pattern",
                         self_type,
                         &self.syn_repr,
-                        context.error_level
+                        error_level
                     ))
                 }
             }
         }
+    }
+
+    /// The rule of the [single-pass checker](crate::type_check::check): `matched` is the
+    /// type of the value the pattern is matched with, behind the references the pattern
+    /// looks through.
+    ///
+    /// Whether that is an array or a slice, and how long an array is, decides what the
+    /// elements and the `..` are, so it has to be known here.
+    pub fn check(
+        &mut self,
+        checker: &mut Checker<'_>,
+        matched: &Type,
+        mode: BindingMode,
+    ) -> Result<()> {
+        let span = self.syn_repr.span();
+        let matched = checker.structurally_resolve(matched, &span, "a slice pattern")?;
+        let mut matched = checker.table.resolve(&matched);
+        if let Type::Array(array) = &matched
+            && self.rest_index.is_none()
+            && array.length_value().is_none()
+            && !array.length().is_param()
+        {
+            // Without `..` the pattern says how long the array is.
+            let expected = ArrayType::new(
+                array.item().clone(),
+                ConstParameterValue::from_usize(self.item_count()),
+            );
+            checker.unify(&matched, &expected.into(), &span)?;
+            matched = checker.table.resolve(&matched);
+        }
+        self.check_matched_type(Checker::ERROR_LEVEL, &matched, Some(mode))?;
+        let (item_type, rest_type) = match &matched {
+            Type::Array(array) => {
+                let Some(length) = array.length_value() else {
+                    bail!(Error::new(
+                        ErrorId::CannotInferType,
+                        &self.syn_repr,
+                        "type annotations needed: the length of the array must be known \
+                         for a slice pattern with `..`",
+                        format!("the matched value has type `{}`", display_type(&matched)),
+                        Checker::ERROR_LEVEL,
+                    ));
+                };
+                // What `..` stands for is an array too, shorter by the items around it.
+                let rest_type = ArrayType::new(
+                    array.item().clone(),
+                    ConstParameterValue::from_usize(length.saturating_sub(self.item_count())),
+                );
+                (array.item().clone(), rest_type.into())
+            }
+            // The rest of a slice is a slice.
+            Type::Slice(slice) => (slice.item().clone(), matched.clone()),
+            _ => bail!(Checker::ERROR_LEVEL, "slice pattern matched a non-array"),
+        };
+        let rest_index = self.rest_index;
+        for (index, element) in self.elements.iter_mut().enumerate() {
+            if Some(index) == rest_index {
+                element.check(checker, &rest_type, mode)?;
+            } else {
+                element.check(checker, &item_type, mode)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn resolve(
@@ -220,7 +284,7 @@ impl SlicePattern {
         self_type: &Type,
         mode: Option<BindingMode>,
     ) -> Result<()> {
-        self.check_matched_type(context, self_type, mode)?;
+        self.check_matched_type(context.error_level, self_type, mode)?;
         for element in &mut self.elements {
             element.resolve(context, mode)?;
         }

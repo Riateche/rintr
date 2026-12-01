@@ -329,3 +329,101 @@ fn method_on_partly_inferred_receiver() {
         "2 7",
     );
 }
+
+/// A method of a trait is found on an unsuffixed literal, which then takes the one type
+/// that implements the trait.
+#[test]
+fn trait_method_on_unsuffixed_literal() {
+    assert_output(
+        r#"
+        trait Describe {
+            fn describe(&self) -> u8;
+        }
+        impl Describe for u8 {
+            fn describe(&self) -> u8 {
+                *self
+            }
+        }
+
+        fn main() {
+            println!("{}", 7.describe());
+            println!("{}", 3.max(9));
+            let a = 2;
+            println!("{}", a.clone());
+        }
+        "#,
+        "7\n9\n2",
+    );
+}
+
+/// An inherent method of an integer type needs the type to be known.
+#[test]
+fn inherent_method_on_unsuffixed_literal() {
+    assert_error!(
+        r#"
+        fn main() {
+            println!("{}", 2.pow(3));
+        }
+        "#,
+        @r#"
+    Error: can't call method `pow` on ambiguous numeric type `{integer}`
+       ╭─[ main.rs:2:22 ]
+       │
+     2 │     println!("{}", 2.pow(3));
+       │                      ─┬─
+       │                       ╰─── you must specify a concrete type for this numeric value, like `i32`
+    ───╯
+    "#
+    );
+}
+
+/// Traits implemented for different integer types both offer the method, and nothing says
+/// which integer type the literal has.
+#[test]
+fn ambiguous_trait_method_on_unsuffixed_literal() {
+    assert_error!(
+        r#"
+        trait First {
+            fn go(&self) -> u8;
+        }
+        trait Second {
+            fn go(&self) -> u8;
+        }
+        impl First for u8 {
+            fn go(&self) -> u8 {
+                1
+            }
+        }
+        impl Second for i32 {
+            fn go(&self) -> u8 {
+                2
+            }
+        }
+
+        fn main() {
+            println!("{}", 1.go());
+        }
+        "#,
+        @r#"
+    Error: multiple items with the same name are available
+        ╭─[ main.rs:19:22 ]
+        │
+     19 │     println!("{}", 1.go());
+        │                      ─┬
+        │                       ╰── ambiguous name
+        │
+        ├─[ main.rs:19:22 ]
+        │
+     13 │     fn go(&self) -> u8 {
+        │        ─┬
+        │         ╰── possible item here
+        │
+        ├─[ main.rs:19:22 ]
+        │
+      8 │     fn go(&self) -> u8 {
+        │        ─┬
+        │         ╰── possible item here
+    ────╯
+    "#
+    );
+}

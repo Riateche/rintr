@@ -710,3 +710,33 @@ fn no_slice_pattern_matches() {
         @"Error: no match arm matched the value"
     );
 }
+
+/// Whether the value is an array or a slice has to be known where the pattern is.
+#[test]
+fn slice_pattern_for_unknown_type() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = None;
+            if let Some([a, b]) = x {
+                let pair: (u8, u8) = (a, b);
+            }
+        }
+        "#,
+        @"
+    Error: type annotations needed: the type must be known for a slice pattern
+       ╭─[ main.rs:3:17 ]
+       │
+     3 │     if let Some([a, b]) = x {
+       │                 ───┬──
+       │                    ╰──── cannot infer type
+       │
+       ├─[ main.rs:3:17 ]
+       │
+     2 │     let x = None;
+       │             ──┬─
+       │               ╰─── the type of this expression is not known
+    ───╯
+    "
+    );
+}

@@ -29,7 +29,7 @@ use {
     crate::{
         Context, Error, ErrorId, Result, bail,
         definitions::{Bounds, ConstParameterValue, FunctionDefinition, TraitInstance},
-        error::WithErrSpan,
+        error::{WithErrSpan, unsupported},
         infer::{ObligationCause, Predicate, TraitPredicate, VarOrigin, bound_predicates},
         type_::{ArrayType, NumericType, PointerType, RefType, TupleType, Type},
         type_check::{
@@ -62,9 +62,6 @@ impl Checker<'_> {
         let type_ = match self.check_expr_kind(expr, expected) {
             Ok(type_) => type_,
             Err(error) => {
-                if self.gave_up_on().is_some() {
-                    return Err(error);
-                }
                 self.report(error);
                 self.table.fresh_type(VarOrigin::Tainted)
             }
@@ -92,7 +89,8 @@ impl Checker<'_> {
     ) -> Result<()> {
         let found = self.check_expr(expr, &Expectation::has_type(target))?;
         let result = self.coerce(expr, &found, target, site);
-        self.report_unless_gave_up(result)
+        self.report_error(result);
+        Ok(())
     }
 
     /// Check `expr` where a value of exactly the type `type_` is needed.
@@ -103,20 +101,15 @@ impl Checker<'_> {
             return Ok(());
         }
         let result = self.unify(type_, &found, &expr.span);
-        self.report_unless_gave_up(result)
+        self.report_error(result);
+        Ok(())
     }
 
-    /// Report the error in `result` and go on, unless the checker has given up on the
-    /// body, in which case the error is what takes it out.
-    pub fn report_unless_gave_up(&mut self, result: Result<()>) -> Result<()> {
-        let Err(error) = result else {
-            return Ok(());
-        };
-        if self.gave_up_on().is_some() {
-            return Err(error);
+    /// Report the error in `result`, if there is one, and go on checking.
+    pub fn report_error(&mut self, result: Result<()>) {
+        if let Err(error) = result {
+            self.report(error);
         }
-        self.report(error);
-        Ok(())
     }
 
     fn check_expr_kind(&mut self, expr: &mut Expression, expected: &Expectation) -> Result<Type> {
@@ -204,7 +197,9 @@ impl Checker<'_> {
             }
             ExpressionKind::ForLoop(e) => self.check_for(e),
             ExpressionKind::Closure(e) => self.check_closure(e, expected),
-            ExpressionKind::Unsize(_) => self.not_migrated("unsizing"),
+            ExpressionKind::Unsize(_) => {
+                bail!(Self::ERROR_LEVEL, "expression is only built by the checker")
+            }
         }
     }
 
@@ -330,7 +325,14 @@ impl Checker<'_> {
                 self.check_call_arguments(e, &callee, 0, expected, span)
             }
             Type::Struct(_) | Type::Ref(_) | Type::Dyn(_) | Type::AssociatedType(_) => {
-                self.not_migrated("calls through the `Fn` traits")
+                bail!(unsupported(
+                    &e.callable.span,
+                    format!(
+                        "call of a value of type `{}` through the `Fn` traits",
+                        display_type(&self.table.resolve(&callee))
+                    ),
+                    Self::ERROR_LEVEL,
+                ))
             }
             _ => self.check_call_arguments(e, &callee, 0, expected, span),
         }
@@ -444,7 +446,8 @@ impl Checker<'_> {
         let Some(hint) = hint else {
             let found = self.check_expr(argument, &Expectation::has_type(input))?;
             let result = self.coerce(argument, &found, input, CoercionSite::Argument);
-            return self.report_unless_gave_up(result);
+            self.report_error(result);
+            return Ok(());
         };
         // The argument is coerced to what is expected of it rather than to the declared
         // type of the parameter, which may be less specific: `Some(b)` with a `b` that is
@@ -456,9 +459,6 @@ impl Checker<'_> {
         let hinted = self
             .coerce(&mut coerced, &found, hint, CoercionSite::Argument)
             .and_then(|()| self.unify(input, hint, &argument.span));
-        if self.gave_up_on().is_some() {
-            return hinted;
-        }
         match hinted {
             Ok(()) => {
                 self.table.commit(snapshot);
@@ -467,7 +467,7 @@ impl Checker<'_> {
             Err(_) => {
                 self.table.rollback_to(snapshot);
                 let result = self.coerce(argument, &found, input, CoercionSite::Argument);
-                self.report_unless_gave_up(result)?;
+                self.report_error(result);
             }
         }
         Ok(())
@@ -496,10 +496,10 @@ impl Checker<'_> {
             bail!(Self::ERROR_LEVEL, "`Iterator::next` takes one argument");
         };
         let result = self.unify(iterable_argument, &iterable_type, &iterable_span);
-        self.report_unless_gave_up(result)?;
+        self.report_error(result);
         let iterator = RefType::new(into_iter.return_type().clone(), true).into();
         let result = self.unify(receiver, &iterator, &iterable_span);
-        self.report_unless_gave_up(result)?;
+        self.report_error(result);
         let next_return_type = self.table.shallow_resolve(next.return_type());
         let item = item_type(&next_return_type, Self::ERROR_LEVEL)?.clone();
 
@@ -512,7 +512,7 @@ impl Checker<'_> {
         let scope = e.scope.clone();
         let result = self.in_scope(&scope, |this| -> Result<()> {
             let result = e.pattern.check(this, &item, BindingMode::Move);
-            this.report_unless_gave_up(result)?;
+            this.report_error(result);
             this.check_block(&mut e.body, &Expectation::HasType(Type::UNIT))?;
             Ok(())
         });
@@ -531,13 +531,13 @@ impl Checker<'_> {
         match self.check_statements(block, &target)? {
             Some((tail, found)) => {
                 let result = self.coerce_many_push(&mut coercion, tail, &found);
-                self.report_unless_gave_up(result)?;
+                self.report_error(result);
             }
             None => {
                 // A block that is left before its end produces nothing.
                 if !self.diverges {
                     let result = self.coerce_many_push_unit(&mut coercion, &block.close_brace);
-                    self.report_unless_gave_up(result)?;
+                    self.report_error(result);
                 }
             }
         }
@@ -567,7 +567,7 @@ impl Checker<'_> {
                         let found = self.check_expr(expr, &Expectation::has_type(&Type::UNIT))?;
                         if !self.table.shallow_resolve(&found).is_never() {
                             let result = self.unify(&Type::UNIT, &found, &expr.span);
-                            self.report_unless_gave_up(result)?;
+                            self.report_error(result);
                         }
                     }
                 }
@@ -595,7 +595,7 @@ impl Checker<'_> {
             (Some(LocalInitValue::Argument(_)) | None, None) => self.fresh_type(&pattern_span),
         };
         let result = local.pattern.check(self, &matched, BindingMode::Move);
-        self.report_unless_gave_up(result)?;
+        self.report_error(result);
         if let Some(diverge) = &mut local.diverge {
             // The `else` block runs instead of what follows the `let`, not before it.
             let outer_diverges = mem::replace(&mut self.diverges, false);
@@ -645,12 +645,12 @@ impl Checker<'_> {
         match tail? {
             Some((tail, found)) => {
                 let result = self.coerce_many_push(&mut coercion, tail, &found);
-                self.report_unless_gave_up(result)?;
+                self.report_error(result);
             }
             None => {
                 if !self.diverges {
                     let result = self.coerce_many_push_unit(&mut coercion, &e.block.close_brace);
-                    self.report_unless_gave_up(result)?;
+                    self.report_error(result);
                 }
             }
         }
@@ -669,7 +669,7 @@ impl Checker<'_> {
                 Subcondition::Let { scrutinee, pattern } => {
                     let matched = self.check_expr(scrutinee, &Expectation::None)?;
                     let result = pattern.check(self, &matched, BindingMode::Move);
-                    self.report_unless_gave_up(result)?;
+                    self.report_error(result);
                 }
             }
             // Only the first part of a chain is always evaluated.
@@ -703,19 +703,19 @@ impl Checker<'_> {
         })?;
         let then_diverges = mem::replace(&mut self.diverges, false);
         let result = self.coerce_many_push_coerced(&mut coercion, &then_type, &e.then.close_brace);
-        self.report_unless_gave_up(result)?;
+        self.report_error(result);
 
         match &mut e.else_ {
             Some(else_) => {
                 let else_type = self.check_expr(else_, &Expectation::has_type(&target))?;
                 let else_diverges = mem::replace(&mut self.diverges, false);
                 let result = self.coerce_many_push(&mut coercion, else_, &else_type);
-                self.report_unless_gave_up(result)?;
+                self.report_error(result);
                 self.diverges = condition_diverges || (then_diverges && else_diverges);
             }
             None => {
                 let result = self.coerce_many_push_unit(&mut coercion, span);
-                self.report_unless_gave_up(result)?;
+                self.report_error(result);
                 self.diverges = condition_diverges;
             }
         }
@@ -737,7 +737,7 @@ impl Checker<'_> {
             let scope = arm.scope.clone();
             self.in_scope(&scope, |this| -> Result<()> {
                 let result = arm.pattern.check(this, &scrutinee_type, BindingMode::Move);
-                this.report_unless_gave_up(result)?;
+                this.report_error(result);
                 if let Some(guard) = &mut arm.guard {
                     this.check_has_type(guard, &Type::BOOL)?;
                 }
@@ -745,7 +745,8 @@ impl Checker<'_> {
                 this.diverges = false;
                 let body_type = this.check_expr(&mut arm.body, &Expectation::has_type(&target))?;
                 let result = this.coerce_many_push(&mut coercion, &mut arm.body, &body_type);
-                this.report_unless_gave_up(result)
+                this.report_error(result);
+                Ok(())
             })?;
             all_arms_diverge &= mem::replace(&mut self.diverges, false);
         }
@@ -851,7 +852,7 @@ impl Checker<'_> {
                 _ => self.coerce_many_push_unit(&mut coercion, span),
             };
             self.break_targets[index].coercion = Some(coercion);
-            self.report_unless_gave_up(result)?;
+            self.report_error(result);
         }
         Ok(Type::Never)
     }
@@ -866,7 +867,7 @@ impl Checker<'_> {
             }
             (None, Some(return_type)) => {
                 let result = self.unify(&return_type, &Type::UNIT, span);
-                self.report_unless_gave_up(result)?;
+                self.report_error(result);
             }
             (None, None) => {}
         }
@@ -915,7 +916,7 @@ impl Checker<'_> {
         for element in &mut e.elements {
             let found = self.check_expr(element, &Expectation::has_type(&item))?;
             let result = self.coerce_many_push(&mut coercion, element, &found);
-            self.report_unless_gave_up(result)?;
+            self.report_error(result);
         }
         let length = ConstParameterValue::from_usize(e.elements.len());
         Ok(ArrayType::new(item, length).into())
@@ -976,7 +977,7 @@ impl Checker<'_> {
             self.try_unify(&hint, &struct_type);
         }
         let fields_result = e.check_fields(&self.legacy());
-        self.report_unless_gave_up(fields_result)?;
+        self.report_error(fields_result);
         for field in &mut e.fields {
             let Some(definition) = field_definition(e.definition.fields(), &field.member) else {
                 // Already reported above.

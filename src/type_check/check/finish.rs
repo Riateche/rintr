@@ -23,10 +23,9 @@ use {
     std::{cell::RefCell, collections::HashSet, mem},
 };
 
-/// A type in the checked tree that still mentions a variable nobody told the checker
-/// about. It was put there by a helper of the fixpoint loop, which expects a later round
-/// of the loop to resolve it.
-const UNTRACKED_VARIABLE: &str = "a node built by the fixpoint loop that needs another round";
+/// What is wrong when a type in the checked tree mentions a variable that the table does
+/// not know.
+const UNTRACKED_VARIABLE: &str = "a type in the checked body mentions an untracked variable";
 
 impl Checker<'_> {
     /// Check the whole body against the declared type of its function or const.
@@ -61,17 +60,9 @@ impl Checker<'_> {
 
     /// Settle everything the pass over the body left open, write what was inferred into
     /// the tree and turn it into the analysed body.
-    ///
-    /// Returns the construct the checker has to give up on, if it comes to that.
-    pub(super) fn finish(
-        &mut self,
-        mut tree: BlockOrExpression,
-    ) -> Result<std::result::Result<FunctionOrConstBody, &'static str>> {
+    pub(super) fn finish(&mut self, mut tree: BlockOrExpression) -> Result<FunctionOrConstBody> {
         self.process_obligations()?;
         self.bind_place_operators(&mut tree)?;
-        if let Some(construct) = self.gave_up_on() {
-            return Ok(Err(construct));
-        }
         self.process_obligations()?;
         self.infer_from_casts();
         self.apply_fallbacks();
@@ -87,9 +78,7 @@ impl Checker<'_> {
         // written into the tree: a call that passes a closure verifies its bounds then.
         let closure_types = self.closure_types();
         let mapping = self.write_back_mapping(&closure_types)?;
-        let Some(plans) = self.plan_closures(&tree, &mapping)? else {
-            return Ok(Err(UNTRACKED_VARIABLE));
-        };
+        let plans = self.plan_closures(&tree, &mapping)?;
         // Which of the `Fn` traits a closure implements could not be told before.
         self.verify_closure_kinds(&plans)?;
         if self.has_errors() {
@@ -116,8 +105,9 @@ impl Checker<'_> {
                 .or_err_span(local.ident().span())?;
             locals.insert(local.clone(), type_);
         }
+        // Every variable is handed out by the table, so none can be left.
         if has_variables(&tree, &locals)? {
-            return Ok(Err(UNTRACKED_VARIABLE));
+            crate::bail!(Self::ERROR_LEVEL, "{UNTRACKED_VARIABLE}");
         }
         self.resolve_casts(&mut tree)?;
         install_closures(self.closure_env(), &mut tree, &plans, &|local| {
@@ -127,7 +117,7 @@ impl Checker<'_> {
                 .context(Self::ERROR_LEVEL, "unknown local")
         })?;
 
-        Ok(Ok(match (&self.input.syn_repr, tree) {
+        Ok(match (&self.input.syn_repr, tree) {
             (SynFnOrConst::Fn(syn_repr), BlockOrExpression::Block(block)) => {
                 let return_type = self
                     .input
@@ -155,7 +145,7 @@ impl Checker<'_> {
                 .into()
             }
             _ => crate::bail!(Self::ERROR_LEVEL, "body kind mismatch"),
-        }))
+        })
     }
 
     /// Put in the calls that the overloaded `*a` and `a[i]` in the body stand for. Only now
@@ -170,7 +160,8 @@ impl Checker<'_> {
                 return Ok(());
             };
             let result = self.bind_place_operator(expression);
-            self.report_unless_gave_up(result)
+            self.report_error(result);
+            Ok(())
         })
     }
 
@@ -213,17 +204,14 @@ impl Checker<'_> {
 
     /// Work out what every closure in the body captures and which of the `Fn` traits it
     /// implements. `mapping` is what tells the final types of the tree.
-    ///
-    /// Returns `None` if a type that this depends on mentions a variable the checker was
-    /// not told about.
     fn plan_closures(
         &self,
         tree: &BlockOrExpression,
         mapping: &ParamMapping,
-    ) -> Result<Option<IndexMap<ScopePath, ClosurePlan>>> {
+    ) -> Result<IndexMap<ScopePath, ClosurePlan>> {
         let plans = RefCell::new(IndexMap::new());
-        let complete = self.plan_closures_in(tree.node(), mapping, &plans)?;
-        Ok(complete.then(|| plans.into_inner()))
+        self.plan_closures_in(tree.node(), mapping, &plans)?;
+        Ok(plans.into_inner())
     }
 
     fn plan_closures_in(
@@ -231,14 +219,13 @@ impl Checker<'_> {
         node: Node<'_>,
         mapping: &ParamMapping,
         plans: &RefCell<IndexMap<ScopePath, ClosurePlan>>,
-    ) -> Result<bool> {
+    ) -> Result<()> {
         let substitution = SubstitutionContext::new(
             self.definitions,
             mapping,
             &self.input.knowns,
             Self::ERROR_LEVEL,
         );
-        let mut complete = true;
         visit(node, &mut |node| {
             let Node::Expression(expression) = node else {
                 return Ok(());
@@ -252,7 +239,7 @@ impl Checker<'_> {
             // The closures in a closure come first: what they capture, it captures. Among
             // the others the order is the one they are written in, so that a closure that
             // captures another finds it known.
-            complete &= self.plan_closures_in(Node::Expression(&closure.body), mapping, plans)?;
+            self.plan_closures_in(Node::Expression(&closure.body), mapping, plans)?;
             let signature = self
                 .closures
                 .get(&closure.scope_path)
@@ -284,16 +271,12 @@ impl Checker<'_> {
                 &argument_types,
                 &return_type,
             )
+            .or_err_span(&closure.spans.full)?
+            .context(Self::ERROR_LEVEL, UNTRACKED_VARIABLE)
             .or_err_span(&closure.spans.full)?;
-            match plan {
-                Some(plan) => {
-                    plans.borrow_mut().insert(closure.scope_path.clone(), plan);
-                }
-                None => complete = false,
-            }
+            plans.borrow_mut().insert(closure.scope_path.clone(), plan);
             Ok(())
-        })?;
-        Ok(complete)
+        })
     }
 
     /// Report every closure that was used where one of the `Fn` traits is required and

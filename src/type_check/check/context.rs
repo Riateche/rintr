@@ -114,9 +114,6 @@ pub struct Checker<'a> {
     /// Where the operator is whose call is being checked, for the obligation that says
     /// its trait is implemented.
     pub operator: Option<Span>,
-    /// Set when the body turned out to contain something this checker does not handle
-    /// yet. Once it is set, the errors that follow mean nothing.
-    not_migrated: Option<&'static str>,
     errors: Vec<Reported>,
     pub(super) legacy: LegacyState,
 }
@@ -146,29 +143,12 @@ impl<'a> Checker<'a> {
             closures: IndexMap::new(),
             closure_depth: 0,
             operator: None,
-            not_migrated: None,
             errors: Vec::new(),
             legacy,
         }
     }
 
     pub const ERROR_LEVEL: ErrorLevel = ErrorLevel::Detailed;
-
-    /// Give up on the body: it contains `construct`, which this checker does not handle
-    /// yet. The error this returns only serves to leave the checker, and is never shown.
-    pub fn not_migrated<T>(&mut self, construct: &'static str) -> Result<T> {
-        self.not_migrated.get_or_insert(construct);
-        Err(Error::new_spanless(
-            ErrorId::Internal,
-            format!("the new type checker does not support {construct} yet"),
-            ErrorLevel::Minimal,
-        ))
-    }
-
-    /// The construct that made the checker give up, if it did.
-    pub fn gave_up_on(&self) -> Option<&'static str> {
-        self.not_migrated
-    }
 
     /// Record an error in the body and go on checking.
     pub fn report(&mut self, error: Error) {

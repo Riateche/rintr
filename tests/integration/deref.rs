@@ -1089,3 +1089,46 @@ fn deref_coercion_for_plain_ref() {
         "1",
     );
 }
+
+/// The coercion is found while the type behind the reference is still being inferred, and
+/// is what settles it.
+#[test]
+fn deref_coercion_of_partly_inferred_type() {
+    assert_output(
+        r#"
+        use alloc::vec::Vec;
+
+        fn count(items: &[u8]) -> usize {
+            items.len()
+        }
+
+        fn main() {
+            let mut items = Vec::new();
+            println!("{}", count(&items));
+            items.push(1);
+            println!("{}", count(&items));
+            println!("{}", count(&&[1, 2, 3]));
+        }
+        "#,
+        "0\n1\n3",
+    );
+}
+
+#[test]
+fn deref_coercion_of_reference_to_mutable_reference() {
+    assert_output(
+        r#"
+        fn increment(value: &mut i32) {
+            *value += 1;
+        }
+
+        fn main() {
+            let mut a = 1;
+            let mut r = &mut a;
+            increment(&mut r);
+            println!("{}", a);
+        }
+        "#,
+        "2",
+    );
+}
