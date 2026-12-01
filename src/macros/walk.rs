@@ -1,5 +1,11 @@
 use {
-    crate::{Context, Result, macros::expand_macro},
+    crate::{
+        Context, Result,
+        macros::{
+            derive::{expand_derives_in_items, expand_derives_in_statements},
+            expand_macro,
+        },
+    },
     quote::ToTokens,
     syn::{Token, parse::Parser, punctuated::Punctuated},
 };
@@ -82,9 +88,10 @@ pub fn expand_macros_in_item(item: &mut syn::Item) -> Result<()> {
         }
         syn::Item::Mod(item) => {
             if let Some((_, items)) = &mut item.content {
-                for item in items {
+                for item in &mut *items {
                     expand_macros_in_item(item)?;
                 }
+                expand_derives_in_items(items)?;
             }
         }
         syn::Item::Static(item) => {
@@ -464,6 +471,7 @@ fn expand_macros_in_block(block: &mut syn::Block) -> Result<()> {
     for statement in &mut block.stmts {
         expand_macros_in_statement(statement)?;
     }
+    expand_derives_in_statements(&mut block.stmts)?;
     Ok(())
 }
 
