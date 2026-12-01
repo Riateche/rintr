@@ -800,14 +800,6 @@ fn execute_macro(
         );
     }
     match kind {
-        MacroKind::PrintlnOld => {
-            let output = displayed
-                .into_iter()
-                .next()
-                .context(context.error_level, "missing argument for `println_old!`")
-                .or_err_span(span)?;
-            context.print_line(output, span)?;
-        }
         MacroKind::Assert => {
             let argument = arguments
                 .first()

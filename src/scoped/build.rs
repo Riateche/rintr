@@ -45,7 +45,7 @@ use {
 };
 
 /// The macros analysis implements. Kept in step with `MacroExpression::new`.
-const BUILTIN_MACROS: [&str; 3] = ["println_old", "assert", "assert_eq"];
+const BUILTIN_MACROS: [&str; 2] = ["assert", "assert_eq"];
 
 /// The span of a node that is cheap to span: a single token, a delimiter, a type, a path.
 ///

@@ -20,7 +20,7 @@ use {
 #[derive(Debug)]
 pub struct ExecutionContext<'a, 'b> {
     pub definitions: Definitions<'a>,
-    /// Where `println_old!` writes, or `None` if this execution may not print.
+    /// Where `println!` writes, or `None` if this execution may not print.
     ///
     /// Const evaluation gets `None`: a const must not have side effects, and it can run
     /// during item type resolution, long before the program does. Calls propagate the
