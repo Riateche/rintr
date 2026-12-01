@@ -14,10 +14,11 @@ use {
     syn::spanned::Spanned,
 };
 
-pub fn parse_path_pattern(
-    syn_repr: syn::PatPath,
+/// What a path written in a pattern names: the pattern itself, or a bound of a range.
+pub fn resolve_pattern_path(
+    syn_repr: &syn::PatPath,
     context: &mut AnalysisContext<'_>,
-) -> Result<PatternKind> {
+) -> Result<ValueDefinition> {
     let (resolution, unknown_factory) = context.resolution();
     let mut resolved = resolution.resolve_path_as_value_definition(
         syn_repr.qself.as_ref(),
@@ -30,6 +31,14 @@ pub fn parse_path_pattern(
             .substitute_params(context.substitution(&mapping))
             .or_err_span(&syn_repr.span())?;
     }
+    Ok(resolved)
+}
+
+pub fn parse_path_pattern(
+    syn_repr: syn::PatPath,
+    context: &mut AnalysisContext<'_>,
+) -> Result<PatternKind> {
+    let resolved = resolve_pattern_path(&syn_repr, context)?;
     match resolved {
         // Functions cannot be used in patterns, but they can shadow another
         // struct/variant/const that would be used otherwise, so we can't ignore them

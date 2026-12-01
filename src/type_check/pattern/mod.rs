@@ -289,9 +289,7 @@ impl Pattern {
                     context.error_level,
                 )),
                 syn::Pat::Path(pattern) => parse_path_pattern(pattern.clone(), context)?,
-                syn::Pat::Range(pattern) => {
-                    bail!(unsupported(pattern, "range pattern", context.error_level))
-                }
+                syn::Pat::Range(pattern) => RangePattern::new(pattern.clone(), context)?.into(),
                 syn::Pat::Struct(pattern) => parse_struct_pattern(pattern.clone(), context)?,
                 syn::Pat::TupleStruct(pattern) => {
                     parse_tuple_struct_pattern(pattern.clone(), context)?
@@ -352,11 +350,7 @@ impl Pattern {
             PatternKind::Parenthesized(pattern) => {
                 pattern.inner.match_value(place, value, value_type, context)
             }
-            PatternKind::Range(pattern) => bail!(unsupported(
-                &pattern.syn_repr,
-                "range pattern",
-                context.error_level
-            )),
+            PatternKind::Range(pattern) => pattern.match_value(value, value_type, context),
             PatternKind::Reference(pattern) => {
                 pattern.match_value(place, value, value_type, context)
             }

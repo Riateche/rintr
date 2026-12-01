@@ -193,14 +193,6 @@ pub fn visit_direct_children(
                 }
             }
             PatternKind::Parenthesized(p) => visitor(Node::Pattern(&p.inner))?,
-            PatternKind::Range(p) => {
-                if let Some(start) = &p.start {
-                    visitor(Node::Expression(start))?;
-                }
-                if let Some(end) = &p.end {
-                    visitor(Node::Expression(end))?;
-                }
-            }
             PatternKind::Reference(p) => visitor(Node::Pattern(&p.inner))?,
             PatternKind::Slice(p) => {
                 for element in &p.elements {
@@ -219,6 +211,7 @@ pub fn visit_direct_children(
             }
             PatternKind::Const(_)
             | PatternKind::Literal(_)
+            | PatternKind::Range(_)
             | PatternKind::Rest(_)
             | PatternKind::Wild(_) => {}
         },
@@ -437,14 +430,6 @@ pub fn visit_mut(
                 PatternKind::Parenthesized(p) => {
                     visit_mut(NodeMut::Pattern(&mut p.inner), visitor)?
                 }
-                PatternKind::Range(p) => {
-                    if let Some(start) = &mut p.start {
-                        visit_mut(NodeMut::Expression(start), visitor)?;
-                    }
-                    if let Some(end) = &mut p.end {
-                        visit_mut(NodeMut::Expression(end), visitor)?;
-                    }
-                }
                 PatternKind::Reference(p) => visit_mut(NodeMut::Pattern(&mut p.inner), visitor)?,
                 PatternKind::Slice(p) => {
                     for element in &mut p.elements {
@@ -463,6 +448,7 @@ pub fn visit_mut(
                 }
                 PatternKind::Const(_)
                 | PatternKind::Literal(_)
+                | PatternKind::Range(_)
                 | PatternKind::Rest(_)
                 | PatternKind::Wild(_) => {}
             }

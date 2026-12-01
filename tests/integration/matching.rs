@@ -1,9 +1,8 @@
 //! Pattern matching: every pattern form the interpreter can execute, in `match`,
 //! `let` and `let ... else` position.
 //!
-//! `Pattern::match_value` dispatches over eleven pattern kinds; these cover the ones
-//! that run. Range patterns bail as unsupported and are not tested here; slice patterns
-//! have their own file, `slice_patterns.rs`.
+//! `Pattern::match_value` dispatches over eleven pattern kinds; these cover them, except
+//! for slice patterns, which have their own file, `slice_patterns.rs`.
 
 use crate::{assert_error, runner::assert_output};
 
@@ -183,6 +182,264 @@ fn const_pattern() {
         20
         30
         ",
+    );
+}
+
+#[test]
+fn range_pattern_forms() {
+    assert_output(
+        r#"
+        fn inclusive(x: u32) -> u32 {
+            match x {
+                0..=2 => 1,
+                3..=3 => 2,
+                _ => 3,
+            }
+        }
+        fn exclusive(x: u32) -> u32 {
+            match x {
+                0..2 => 1,
+                2..4 => 2,
+                _ => 3,
+            }
+        }
+        fn from(x: u32) -> u32 {
+            match x {
+                3.. => 1,
+                _ => 2,
+            }
+        }
+        fn to(x: u32) -> u32 {
+            match x {
+                ..2 => 1,
+                ..=3 => 2,
+                _ => 3,
+            }
+        }
+        fn main() {
+            println!("{} {} {} {} {}", inclusive(0), inclusive(2), inclusive(3), inclusive(4), inclusive(100));
+            println!("{} {} {} {} {}", exclusive(0), exclusive(1), exclusive(2), exclusive(3), exclusive(4));
+            println!("{} {} {}", from(2), from(3), from(u32::MAX));
+            println!("{} {} {} {} {}", to(0), to(1), to(2), to(3), to(4));
+        }
+        "#,
+        "
+        1 1 2 3 3
+        1 1 2 2 3
+        2 1 1
+        1 1 2 2 3
+        ",
+    );
+}
+
+/// The order is the one of the type, not of its bytes: a negative number is below a
+/// positive one, and a multi-byte value is not ordered by its lowest byte.
+#[test]
+fn range_pattern_order_is_by_value() {
+    assert_output(
+        r#"
+        fn signed(x: i32) -> u32 {
+            match x {
+                -5..=-1 => 1,
+                0 => 2,
+                1..300 => 3,
+                ..-5 => 4,
+                _ => 5,
+            }
+        }
+        fn float(x: f64) -> u32 {
+            match x {
+                -1.5..=0.5 => 1,
+                _ => 2,
+            }
+        }
+        fn main() {
+            println!("{} {} {} {}", signed(-5), signed(-3), signed(-1), signed(0));
+            println!("{} {} {} {}", signed(1), signed(256), signed(299), signed(300));
+            println!("{} {}", signed(-6), signed(i32::MIN));
+            println!("{} {} {} {}", float(-1.5), float(0.0), float(0.75), float(-2.0));
+        }
+        "#,
+        "
+        1 1 1 2
+        3 3 3 5
+        4 4
+        1 1 2 2
+        ",
+    );
+}
+
+#[test]
+fn range_pattern_char_and_byte() {
+    assert_output(
+        r#"
+        fn kind(c: char) -> u32 {
+            match c {
+                'a'..='z' => 1,
+                'A'..='Z' => 2,
+                '0'..='9' => 3,
+                '\u{80}'.. => 4,
+                _ => 5,
+            }
+        }
+        fn is_digit(b: u8) -> bool {
+            match b {
+                b'0'..=b'9' => true,
+                _ => false,
+            }
+        }
+        fn main() {
+            println!("{} {} {} {} {}", kind('q'), kind('Q'), kind('7'), kind('é'), kind(' '));
+            println!("{} {}", is_digit(b'5'), is_digit(b'x'));
+        }
+        "#,
+        "
+        1 2 3 4 5
+        true false
+        ",
+    );
+}
+
+#[test]
+fn range_pattern_const_bounds() {
+    assert_output(
+        r#"
+        const MAX_ONE_B: u32 = 0x80;
+        const MAX_TWO_B: u32 = 0x800;
+        mod limits {
+            pub const LOW: u8 = 10;
+        }
+        fn len(code: u32) -> usize {
+            match code {
+                ..MAX_ONE_B => 1,
+                ..MAX_TWO_B => 2,
+                _ => 3,
+            }
+        }
+        fn band(x: u8) -> u32 {
+            match x {
+                u8::MIN..limits::LOW => 1,
+                limits::LOW..=200 => 2,
+                201..=u8::MAX => 3,
+            }
+        }
+        fn main() {
+            println!("{} {} {} {}", len(0x7f), len(0x80), len(0x7ff), len(0x800));
+            println!("{} {} {} {} {}", band(0), band(9), band(10), band(200), band(255));
+        }
+        "#,
+        "
+        1 2 2 3
+        1 1 2 2 3
+        ",
+    );
+}
+
+#[test]
+fn range_pattern_inside_other_patterns() {
+    assert_output(
+        r#"
+        fn f(x: Option<(u32, i8)>) -> u32 {
+            match x {
+                Some((n @ 1..=5, -1..=1)) => n,
+                Some((10..20 | 30..40, _)) => 100,
+                Some(_) => 200,
+                None => 300,
+            }
+        }
+        fn main() {
+            println!("{} {} {}", f(Some((3, 0))), f(Some((3, 2))), f(Some((6, 0))));
+            println!("{} {} {}", f(Some((15, 9))), f(Some((35, 9))), f(Some((25, 9))));
+            println!("{}", f(None));
+            let value = 7_u32;
+            let reference = &value;
+            if let &(5..=9) = reference {
+                println!("in range");
+            }
+            match reference {
+                &(8..) => println!("high"),
+                &(..8) => println!("low"),
+            }
+        }
+        "#,
+        "
+        3 200 200
+        100 100 200
+        300
+        in range
+        low
+        ",
+    );
+}
+
+#[test]
+fn range_pattern_type_mismatch() {
+    assert_error!(
+        r#"
+        const A: u32 = 1;
+        fn main() {
+            let x = 1_u64;
+            match x {
+                A..=5 => println!("{}", 10),
+                _ => println!("{}", 20),
+            }
+        }
+        "#,
+        @r#"
+    Error: type mismatch: expected `u64`, provided `u32`
+       ╭─[ main.rs:5:9 ]
+       │
+     5 │         A..=5 => println!("{}", 10),
+       │         ┬
+       │         ╰── type mismatch
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn range_pattern_bound_must_be_a_constant() {
+    assert_error!(
+        r#"
+        fn limit() -> u32 { 5 }
+        fn main() {
+            match 1_u32 {
+                0..limit => println!("{}", 10),
+                _ => println!("{}", 20),
+            }
+        }
+        "#,
+        @r#"
+    Error: expected a literal or a constant as a range pattern bound
+       ╭─[ main.rs:4:12 ]
+       │
+     4 │         0..limit => println!("{}", 10),
+       │            ──┬──
+       │              ╰──── not a valid range bound
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn range_pattern_needs_an_ordered_type() {
+    assert_error!(
+        r#"
+        fn main() {
+            match true {
+                false..=true => println!("{}", 10),
+            }
+        }
+        "#,
+        @r#"
+    Error: type mismatch: expected `bool`, provided a range pattern
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │         false..=true => println!("{}", 10),
+       │         ──────┬─────
+       │               ╰─────── type mismatch
+    ───╯
+    "#
     );
 }
 

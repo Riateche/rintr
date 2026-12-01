@@ -1,12 +1,14 @@
 //! The rules of the [single-pass checker](crate::type_check::check) for patterns.
 
 use {
-    super::{BindingMode, Pattern, PatternKind, pattern_form_mismatch},
+    super::{
+        BindingMode, Pattern, PatternKind, is_undetermined, pattern_form_mismatch,
+        range::RangeBoundKind,
+    },
     crate::{
         Context, Error, ErrorId, Result, bail,
-        error::unsupported,
         infer::VarOrigin,
-        type_::{RefType, TupleType, Type},
+        type_::{NumericType, RefType, TupleType, Type},
         type_check::check::Checker,
     },
 };
@@ -89,11 +91,39 @@ impl Pattern {
             }
             PatternKind::Parenthesized(pattern) => pattern.inner.check(checker, &matched, mode),
             PatternKind::Range(pattern) => {
-                bail!(unsupported(
-                    &pattern.syn_repr,
-                    "range",
-                    Checker::ERROR_LEVEL
-                ))
+                for bound in pattern.bounds_mut() {
+                    let bound_type = match &bound.kind {
+                        RangeBoundKind::Literal(literal) => {
+                            let origin = VarOrigin::Literal {
+                                span: bound.span.clone(),
+                            };
+                            checker.table.adopt(&literal.type_, &origin);
+                            literal.type_.clone()
+                        }
+                        RangeBoundKind::Const(definition) => {
+                            let origin = VarOrigin::Expression {
+                                span: bound.span.clone(),
+                            };
+                            checker.import(definition.type_(), &origin, &bound.span)
+                        }
+                    };
+                    checker.unify(&matched, &bound_type, &bound.span)?;
+                }
+                // Only the numbers and `char` have an order a range can be taken of.
+                let matched = checker.resolve_if_possible(&matched)?;
+                let is_ordered = match &matched {
+                    Type::Numeric(numeric) => !matches!(numeric, NumericType::Bool),
+                    _ => is_undetermined(&matched),
+                };
+                if !is_ordered {
+                    bail!(pattern_form_mismatch(
+                        "a range pattern",
+                        &matched,
+                        &span,
+                        Checker::ERROR_LEVEL
+                    ));
+                }
+                Ok(())
             }
             PatternKind::Reference(pattern) => {
                 let is_mutable = pattern.syn_repr.mutability.is_some();
