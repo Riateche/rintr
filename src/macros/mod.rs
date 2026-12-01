@@ -1,3 +1,4 @@
+mod assert;
 mod derive;
 mod format_args;
 mod walk;
@@ -29,9 +30,11 @@ fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
         return Ok(None);
     };
     let span: Span = name.ident.span().clone();
-    // `alloc::__export::format_args` is the path `format!` expands to.
+    // `alloc::__export::format_args` is the path `format!` expands to, and
+    // `core::format_args` the one the assertions do.
     if (macro_.path.leading_colon.is_none() && name.ident == "format_args")
         || is_absolute_path(&macro_.path, &["alloc", "__export", "format_args"])
+        || is_absolute_path(&macro_.path, &["core", "format_args"])
     {
         return Ok(Some(format_args::expand(macro_, span)?));
     }
@@ -40,6 +43,12 @@ fn expand_macro(macro_: &syn::Macro) -> Result<Option<TokenStream>> {
     }
     if macro_.path.is_ident("println") {
         return Ok(Some(expand_println(macro_, span)));
+    }
+    if macro_.path.is_ident("assert") {
+        return Ok(Some(assert::expand_assert(macro_, span)?));
+    }
+    if macro_.path.is_ident("assert_eq") {
+        return Ok(Some(assert::expand_assert_eq(macro_, span)?));
     }
 
     Ok(None)

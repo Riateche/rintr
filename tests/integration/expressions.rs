@@ -233,12 +233,12 @@ fn const_assertion_fails() {
         }
         "#,
         @"
-    Error: assertion failed
-       ╭─[ main.rs:1:23 ]
+    Error: panicked: assertion failed: 1 == 2
+       ╭─[ main.rs:1:15 ]
        │
      1 │ const A: () = assert!(1 == 2);
-       │                       ───┬──
-       │                          ╰──── this is false
+       │               ───┬──
+       │                  ╰──── panicked here
     ───╯
     "
     );
@@ -514,4 +514,42 @@ fn sub_assign_with_overflow_checks() {
 fn sub_assign_without_overflow_checks() {
     let stdout = run_with_overflow_checks(OVERFLOW_SUB_ASSIGN, false);
     assert_eq!(stdout, "4294967295\n"); // 2^32 - 1
+}
+
+/// An `if` without an `else` is `()` whichever way the condition goes, also when that value
+/// is used.
+#[test]
+fn if_without_else_is_unit_either_way() {
+    assert_output(
+        r#"
+        fn skip(x: Option<u32>) {
+            if let Some(y) = x && y > 5 {
+                println!("{}", y);
+            }
+        }
+        fn main() {
+            let x = 1_u8;
+            let a: () = if x > 5 {};
+            let b: () = if x > 0 {};
+            println!("{:?} {:?}", a, b);
+            let c: () = if let 2 = x {};
+            println!("{:?}", c);
+            println!("{:?}", skip(Some(1)));
+            println!("{:?}", skip(None));
+            // The same goes for a block that ends in a statement.
+            let d: () = {};
+            let e: () = {
+                let _unused = x;
+            };
+            println!("{:?} {:?}", d, e);
+        }
+        "#,
+        "
+        () ()
+        ()
+        ()
+        ()
+        () ()
+        ",
+    );
 }

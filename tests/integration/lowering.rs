@@ -712,36 +712,6 @@ fn argument_pattern_is_dropped_after_its_bindings() {
     );
 }
 
-#[test]
-fn macros_lift_their_arguments() {
-    assert_body!(
-        r#"
-        fn show(a: u32, b: u32) {
-            assert_eq!(a + b, 3);
-        }
-
-        fn main() {}
-        "#,
-        "show",
-        @"
-    fn show(a: u32, b: u32) -> () {
-        let _return: ();
-        let _low1: u32;
-        let _low2: u32;
-        let _low3: ();
-
-        {
-            _low1 = core::ops::arith::{impl}::add(a, b);
-            _low2 = 3;
-            _low3 = assert_eq!(_low1, _low2);
-            drop _low3, _low2, _low1;
-        }
-        drop b, a;
-    }
-    "
-    );
-}
-
 // Looking through a reference leaves no trace in the statement: the pattern is the one the
 // source wrote, and only the types of the bindings show that they borrow.
 #[test]

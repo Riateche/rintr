@@ -116,11 +116,6 @@ pub fn visit_direct_children(
                 visitor(Node::Expression(&e.index))?;
             }
             ExpressionKind::Loop(e) => visitor(Node::Block(&e.body))?,
-            ExpressionKind::Macro(e) => {
-                for argument in &e.arguments {
-                    visitor(Node::Expression(argument))?;
-                }
-            }
             ExpressionKind::Match(e) => {
                 visitor(Node::Expression(&e.base))?;
                 for arm in &e.arms {
@@ -344,11 +339,6 @@ pub fn visit_mut(
                     visit_mut(NodeMut::Expression(&mut e.index), visitor)?;
                 }
                 ExpressionKind::Loop(e) => visit_mut(NodeMut::Block(&mut e.body), visitor)?,
-                ExpressionKind::Macro(e) => {
-                    for argument in &mut e.arguments {
-                        visit_mut(NodeMut::Expression(argument), visitor)?;
-                    }
-                }
                 ExpressionKind::Match(e) => {
                     visit_mut(NodeMut::Expression(&mut e.base), visitor)?;
                     for arm in &mut e.arms {

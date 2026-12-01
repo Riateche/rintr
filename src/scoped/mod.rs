@@ -135,15 +135,11 @@ pub enum ExprKind {
         scope: ScopePath,
         body: Block,
     },
-    /// A macro invocation, with its body parsed once.
-    ///
-    /// `arguments` is unset when the body is not a comma-separated list of expressions, or
-    /// when the macro is not one the interpreter implements -- analysis rejects those without
-    /// looking inside, so nothing in there ever becomes an expression.
+    /// An invocation of a macro that expansion left in place: one the interpreter does not
+    /// implement yet. Analysis rejects it without looking inside.
     Macro {
         #[serde(with = "serde_rc")]
         mac: Arc<syn::Macro>,
-        arguments: Option<Vec<Expr>>,
     },
     Match {
         scrutinee: Box<Expr>,

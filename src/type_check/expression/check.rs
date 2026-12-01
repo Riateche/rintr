@@ -16,7 +16,6 @@ use {
         for_loop::{ForLoopExpression, item_type},
         if_::IfExpression,
         loop_::LoopExpression,
-        macro_::{MacroExpression, MacroKind},
         match_::MatchExpression,
         range::{RangeExpression, field_member},
         reference::ReferenceExpression,
@@ -190,7 +189,6 @@ impl Checker<'_> {
             ExpressionKind::Loop(e) => self.check_loop(e, expected, &span),
             ExpressionKind::If(e) => self.check_if(e, expected, &span),
             ExpressionKind::Literal(e) => Ok(self.check_literal(&e.literal, expected, &span)),
-            ExpressionKind::Macro(e) => self.check_macro(e),
             ExpressionKind::Match(e) => self.check_match(e, expected, &span),
             ExpressionKind::FunctionPointer(e) => {
                 Ok(self.instantiate_function(&e.definition, &span))
@@ -1234,32 +1232,5 @@ impl Checker<'_> {
             destination: destination.clone(),
         });
         Ok(destination)
-    }
-
-    fn check_macro(&mut self, e: &mut MacroExpression) -> Result<Type> {
-        match e.kind {
-            MacroKind::Assert => {
-                for (index, argument) in e.arguments.iter_mut().enumerate() {
-                    if index == 0 {
-                        self.check_has_type(argument, &Type::BOOL)?;
-                    } else {
-                        self.check_expr(argument, &Expectation::None)?;
-                    }
-                }
-            }
-            MacroKind::AssertEq => {
-                let mut left_type = None;
-                for (index, argument) in e.arguments.iter_mut().enumerate() {
-                    match (index, &left_type) {
-                        (1, Some(left_type)) => self.check_has_type(argument, left_type)?,
-                        _ => {
-                            let found = self.check_expr(argument, &Expectation::None)?;
-                            left_type.get_or_insert(found);
-                        }
-                    }
-                }
-            }
-        }
-        Ok(Type::UNIT)
     }
 }

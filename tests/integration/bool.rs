@@ -88,14 +88,14 @@ fn boolean_eq_method_assertion_fails() {
         }
         "#,
         @"
-    Error: assertion failed: `(left == right)`
-      left: `false`
-     right: `true`
+    Error: panicked: assertion `left == right` failed
+      left: false
+     right: true
        ╭─[ main.rs:4:5 ]
        │
      4 │     assert_eq!(a.eq(&b), true);
-       │     ─────────────┬────────────
-       │                  ╰────────────── assertion failed
+       │     ────┬────
+       │         ╰────── panicked here
     ───╯
     "
     );

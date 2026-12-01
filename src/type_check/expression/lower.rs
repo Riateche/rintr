@@ -15,7 +15,6 @@ use {
         for_loop::ForLoopExpression,
         if_::IfExpression,
         loop_::LoopExpression,
-        macro_::MacroExpression,
         match_::MatchExpression,
         range::{RangeExpression, field_member},
         reference::ReferenceExpression,
@@ -187,7 +186,6 @@ impl Expression {
             ExpressionKind::Repeat(expression) => expression.lower(ctx, out),
             ExpressionKind::StructOrVariant(expression) => expression.lower(ctx, &self.type_, out),
             ExpressionKind::Range(expression) => expression.lower(ctx, &self.type_, out),
-            ExpressionKind::Macro(expression) => expression.lower(ctx, out),
 
             // Sugar analysis should have promoted, and constructs not supported yet.
             ExpressionKind::MethodCall(_) => bail!(Error::new(
@@ -396,6 +394,14 @@ impl BlockExpression {
         out: &mut Out,
     ) -> Result<Lowered> {
         let place = destination.place(ctx, span, type_);
+        // A block that ends in a statement is `()`, unless it never gets to its end.
+        let has_tail = matches!(
+            self.block.statements.last(),
+            Some(crate::type_check::statement::Statement::Expr(_, None))
+        );
+        if !has_tail && type_ == &Type::UNIT {
+            write_unit(ctx, place.as_ref(), span, out)?;
+        }
         if let Some(label) = &self.label {
             return self.lower_labeled(ctx, label.clone().into(), place, out);
         }
@@ -586,15 +592,6 @@ impl ArrayExpression {
             memory_layout: self_type.try_memory_layout(ctx.definitions())?,
             variant_index: None,
             operands: lower_operands(&self.elements, ctx, out)?,
-        }))
-    }
-}
-
-impl MacroExpression {
-    fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
-        Ok(Lowered::Value(Rvalue::Macro {
-            kind: self.kind,
-            arguments: lower_operands(&self.arguments, ctx, out)?,
         }))
     }
 }
@@ -1049,6 +1046,37 @@ fn callee(callable: &Expression) -> Result<(FunctionDefinition, Type)> {
     Ok((callable.definition.clone(), return_type))
 }
 
+/// Write `()` into `place`, for a construct whose value is `()` without an expression that
+/// produces it: an `if` with no `else`, a block with no trailing expression.
+///
+/// Nothing is written when the value is not wanted, or when the place is the one a
+/// function returns in: a `()` that is returned is written by the call that receives it.
+fn write_unit(
+    ctx: &mut LoweringContext,
+    place: Option<&Place>,
+    span: &Span,
+    out: &mut Out,
+) -> Result<()> {
+    let Some(place) = place else {
+        return Ok(());
+    };
+    if place == ctx.return_place() {
+        return Ok(());
+    }
+    out.push(execution::Statement::Assign {
+        place: place.clone(),
+        value: Rvalue::Aggregate {
+            type_: Type::UNIT,
+            memory_layout: Type::UNIT.try_memory_layout(ctx.definitions())?,
+            variant_index: None,
+            kind: AggregateKind::Tuple,
+            operands: Vec::new(),
+        },
+        span: span.clone(),
+    });
+    Ok(())
+}
+
 impl IfExpression {
     fn lower(
         &self,
@@ -1064,6 +1092,10 @@ impl IfExpression {
         let condition = lower_terminating_condition(ctx, condition, out)?;
         let span = self.span.clone();
         let place = destination.place(ctx, &span, &self.type_of_branches());
+        if self.else_branch()?.is_none() {
+            // An `if` without an `else` is `()` whichever way the condition goes.
+            write_unit(ctx, place.as_ref(), &span, out)?;
+        }
         let then_block = ctx.lower_block(&self.then, place.as_ref())?;
         let else_block = match self.else_branch()? {
             Some(else_) => {
@@ -1109,7 +1141,9 @@ impl IfExpression {
         // it, before the caller reads the value.
         let place = destination.place(ctx, span, &self.type_of_branches());
         let Some(else_) = self.else_branch()? else {
-            // Nothing runs when a subcondition fails, so there is nothing to route.
+            // Nothing runs when a subcondition fails, so there is nothing to route. The
+            // value is `()` either way.
+            write_unit(ctx, place.as_ref(), span, out)?;
             let nest = lower_subconditions(ctx, subconditions, &Vec::new, &mut |ctx| {
                 self.lower_then(ctx, place.as_ref())
             })?;

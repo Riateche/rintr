@@ -300,7 +300,6 @@ pub enum ErrorId {
     CyclicDefinition,
     UninitializedPlace,
     MoveOutOfTypeImplementingDrop,
-    AssertionFailed,
     Panicked,
     IndexOutOfBounds,
     StackOverflow,

@@ -3,18 +3,38 @@
 use {
     crate::{
         definitions::{
-            ConstDefinition, ConstParameterValue, FunctionDefinition, StaticDefinition,
+            ConstDefinition, ConstParameterValue, FunctionDefinition, Knowns, StaticDefinition,
             StructOrVariantDefinition, SubstitutionContext, UnionDefinition,
         },
         error::Result,
         execution::place::{Operand, Place},
         layout::MemoryLayout,
         type_::Type,
-        type_check::{CastAction, MacroKind},
+        type_check::CastAction,
+        vtable::vtable_layout,
     },
     proc_macro2::Span,
     std::sync::Arc,
 };
+
+/// The vtable slot of `function`, if it is a method of a trait declared for a trait object
+/// that has one.
+fn dyn_method_slot(
+    function: &FunctionDefinition,
+    context: SubstitutionContext<'_>,
+) -> Result<Option<usize>> {
+    let (Some(Type::Dyn(dyn_)), Some(trait_)) = (function.self_type(), function.trait_instance())
+    else {
+        return Ok(None);
+    };
+    let layout = vtable_layout(
+        dyn_,
+        context.definitions,
+        &Knowns::EMPTY,
+        context.error_level,
+    )?;
+    Ok(layout.slot(trait_.trait_().trait_path(), function.ident()))
+}
 
 /// A computation whose result is written into the place of the enclosing
 /// [`Statement::Assign`](crate::execution::Statement::Assign).
@@ -81,11 +101,6 @@ pub enum Rvalue {
     /// any other: reading it copies out of the static's memory, and writing or borrowing it
     /// reaches that memory itself.
     StaticAddress(StaticDefinition),
-    /// One of the handful of macros the interpreter implements natively.
-    Macro {
-        kind: MacroKind,
-        arguments: Vec<Operand>,
-    },
 }
 
 /// What a call calls.
@@ -135,8 +150,7 @@ impl Rvalue {
             Rvalue::Aggregate {
                 operands: arguments,
                 ..
-            }
-            | Rvalue::Macro { arguments, .. } => {
+            } => {
                 for argument in arguments {
                     argument.try_for_each_place(f)?;
                 }
@@ -167,7 +181,14 @@ impl Rvalue {
             } => Rvalue::Call {
                 callee: match callee {
                     Callee::Function(function) => {
-                        Callee::Function(function.substitute_params(context)?)
+                        let function = function.substitute_params(context)?;
+                        // `Self` may have become a trait object only now, as with
+                        // `impl<T: ?Sized + Debug> Debug for &T` used for `&dyn Debug`:
+                        // the method is then taken from the vtable.
+                        match dyn_method_slot(&function, context)? {
+                            Some(slot) => Callee::VtableSlot(slot),
+                            None => Callee::Function(function),
+                        }
                     }
                     Callee::Place(operand) => Callee::Place(operand.substitute_params(context)?),
                     // A slot index mentions no type and no place.
@@ -236,13 +257,6 @@ impl Rvalue {
             Rvalue::ConstParameterValue(param) => {
                 Rvalue::ConstParameterValue(param.substitute_params(context.mapping))
             }
-            Rvalue::Macro { kind, arguments } => Rvalue::Macro {
-                kind: *kind,
-                arguments: arguments
-                    .iter()
-                    .map(|v| v.substitute_params(context))
-                    .collect::<Result<Vec<_>>>()?,
-            },
         })
     }
 }
