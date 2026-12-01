@@ -5,15 +5,17 @@ use {
     crate::{
         error::Result,
         execution::{self, Place, Rvalue},
+        type_::Type,
         type_check::{LocalId, lower::LoweringContext},
     },
+    proc_macro2::Span,
 };
 
 impl Pattern {
     /// Prepare this pattern for the executable representation.
     ///
-    /// The only work is materializing the values a `const` or literal pattern compares
-    /// against: each becomes an ordinary local, assigned before the match. That is the same
+    /// The only work is materializing the values a `const`, literal or range pattern
+    /// compares against: each becomes an ordinary local, assigned before the match. That is the same
     /// rule the rest of lowering follows -- every value has a place -- and it means matching
     /// is a comparison rather than an evaluation, so nothing needs scratch memory.
     ///
@@ -27,27 +29,31 @@ impl Pattern {
         let mut pattern = self.clone();
         pattern.try_for_each_pattern_mut(&mut |pattern| {
             let span = pattern.syn_repr.span().into_owned();
-            let (type_, value) = match &pattern.kind {
-                PatternKind::Literal(pattern) => (
-                    pattern.literal.type_.clone(),
-                    Rvalue::Literal(pattern.literal.syn_repr.clone()),
-                ),
-                PatternKind::Const(pattern) => (
-                    pattern.const_definition.type_().clone(),
-                    Rvalue::Const(pattern.const_definition.clone()),
-                ),
-                _ => return Ok(()),
-            };
-
-            let local = ctx.new_temp(span.clone(), type_);
-            out.push(execution::Statement::Assign {
-                place: Place::local(local.clone()),
-                value,
-                span,
-            });
             match &mut pattern.kind {
-                PatternKind::Literal(pattern) => pattern.value = Some(local),
-                PatternKind::Const(pattern) => pattern.value = Some(local),
+                PatternKind::Literal(pattern) => {
+                    pattern.value = Some(materialize(
+                        ctx,
+                        out,
+                        pattern.literal.type_.clone(),
+                        Rvalue::Literal(pattern.literal.syn_repr.clone()),
+                        span,
+                    ));
+                }
+                PatternKind::Const(pattern) => {
+                    pattern.value = Some(materialize(
+                        ctx,
+                        out,
+                        pattern.const_definition.type_().clone(),
+                        Rvalue::Const(pattern.const_definition.clone()),
+                        span,
+                    ));
+                }
+                PatternKind::Range(pattern) => {
+                    for bound in pattern.bounds_mut() {
+                        let (type_, value) = bound.rvalue();
+                        bound.value = Some(materialize(ctx, out, type_, value, bound.span.clone()));
+                    }
+                }
                 _ => {}
             }
             Ok(())
@@ -66,8 +72,28 @@ impl Pattern {
         self.for_each_pattern(&mut |pattern| match &pattern.kind {
             PatternKind::Literal(pattern) => locals.extend(pattern.value.clone()),
             PatternKind::Const(pattern) => locals.extend(pattern.value.clone()),
+            PatternKind::Range(pattern) => {
+                locals.extend(pattern.bounds().filter_map(|bound| bound.value.clone()))
+            }
             _ => {}
         });
         locals
     }
+}
+
+/// Give `value` a local of its own, assigned where the pattern is lowered.
+fn materialize(
+    ctx: &mut LoweringContext,
+    out: &mut Vec<execution::Statement>,
+    type_: Type,
+    value: Rvalue,
+    span: Span,
+) -> LocalId {
+    let local = ctx.new_temp(span.clone(), type_);
+    out.push(execution::Statement::Assign {
+        place: Place::local(local.clone()),
+        value,
+        span,
+    });
+    local
 }

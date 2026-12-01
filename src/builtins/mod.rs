@@ -5,6 +5,7 @@ mod operators;
 mod rintr;
 mod type_to_const_rintr_type;
 
+pub(crate) use self::intrinsics::with_integer_type;
 pub use self::operators::override_function_substitution;
 
 use {

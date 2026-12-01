@@ -80,7 +80,7 @@ macro_rules! with_integer_type {
         }
     };
 }
-pub(super) use with_integer_type;
+pub(crate) use with_integer_type;
 
 /// Run `$body` with the type alias `$F` bound to the host type `$type_` names.
 ///

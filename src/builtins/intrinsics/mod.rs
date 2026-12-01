@@ -16,6 +16,8 @@ mod panic;
 mod ptr;
 mod type_info;
 
+pub(crate) use self::dispatch::with_integer_type;
+
 use crate::{Result, context::LoadContext};
 
 pub fn override_intrinsics(
