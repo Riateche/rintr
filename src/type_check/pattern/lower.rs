@@ -3,7 +3,7 @@
 use {
     super::{Pattern, PatternKind},
     crate::{
-        error::Result,
+        error::{ErrorLevel, Result},
         execution::{self, Place, Rvalue},
         type_::Type,
         type_check::{LocalId, lower::LoweringContext},
@@ -51,6 +51,9 @@ impl Pattern {
                 PatternKind::Range(pattern) => {
                     for bound in pattern.bounds_mut() {
                         let (type_, value) = bound.rvalue();
+                        // The type may have been settled only after the pattern was
+                        // checked.
+                        bound.ensure_sign_fits(&type_, ErrorLevel::Detailed)?;
                         bound.value = Some(materialize(ctx, out, type_, value, bound.span.clone()));
                     }
                 }

@@ -15,7 +15,7 @@ use {
         bail,
         definitions::{
             ConstParameterValue, EnumVariantDiscriminantValue, Knowns, ParamMapping,
-            SubstitutionContext, verify_bound,
+            SubstitutionContext, TraitInstance, item_bounds, verify_bound,
         },
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported_spanless},
         packages::Definitions,
@@ -446,7 +446,8 @@ pub(super) fn unsize_to_dyn(
     }
     // The data pointer has to be the whole value, with the vtable as the only metadata, so
     // there is nowhere to put a length as well.
-    if !is_known_thin(source_target, context.knowns) {
+    let declared = declared_trait_impls(source_target, context);
+    if !is_known_thin(source_target, context.knowns) && !is_sized_by_declaration(source_target) {
         return Err(invalid(
             source,
             destination,
@@ -462,7 +463,8 @@ pub(super) fn unsize_to_dyn(
         let has_known_impl = context
             .knowns
             .trait_impls(source_target)
-            .contains(target.trait_());
+            .contains(target.trait_())
+            || declared.contains(target.trait_());
         let has_impl = has_known_impl
             || context
                 .definitions
@@ -513,6 +515,44 @@ fn is_known_thin(pointee: &Type, knowns: &Knowns) -> bool {
             .any(|known| known.trait_().trait_path() == &WELL_KNOWN.traits.sized),
         _ => !pointee.is_unsized(),
     }
+}
+
+/// The traits the declaration of an associated type says it implements, when `type_` is
+/// one: `type Metadata: Debug + Copy;` makes `<T as Pointee>::Metadata` implement both,
+/// whatever `T` is.
+fn declared_trait_impls(type_: &Type, context: &AnalysisContext<'_>) -> Vec<TraitInstance> {
+    let Type::AssociatedType(projection) = type_ else {
+        return Vec::new();
+    };
+    item_bounds(
+        context.definitions,
+        projection.self_type(),
+        projection.trait_(),
+        context.knowns,
+        ErrorLevel::Minimal,
+    )
+    .map(|bounds| bounds.trait_impls(type_))
+    .unwrap_or_default()
+}
+
+/// Whether `type_` is an associated type that is `Sized` because its declaration does not
+/// say `?Sized`: like a type parameter, an associated type is `Sized` unless it opts out.
+fn is_sized_by_declaration(type_: &Type) -> bool {
+    let Type::AssociatedType(projection) = type_ else {
+        return false;
+    };
+    let trait_ = projection.trait_().trait_();
+    let declaration = trait_.syn_item().items.iter().find_map(|item| match item {
+        syn::TraitItem::Type(item) if &item.ident == projection.ident() => Some(item),
+        _ => None,
+    });
+    let Some(declaration) = declaration else {
+        return false;
+    };
+    !declaration
+        .bounds
+        .iter()
+        .any(|bound| matches!(bound, syn::TypeParamBound::Trait(bound) if bound.maybe.is_some()))
 }
 
 /// Casts with a raw pointer or a function pointer on the left.
