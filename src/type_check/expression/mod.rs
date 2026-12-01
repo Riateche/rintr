@@ -23,7 +23,6 @@ mod literal;
 mod local_binding_value;
 mod loop_;
 mod lower;
-mod macro_;
 mod match_;
 mod method_call;
 mod parenthesized;
@@ -51,7 +50,6 @@ pub use self::{
     field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
     local_binding_value::LocalBindingValueExpression,
-    macro_::MacroKind,
     struct_or_variant::{FieldValue, StructOrVariantExpression},
     unary::UnaryExpression,
 };
@@ -68,13 +66,13 @@ use {
         block::BlockExpression, break_::BreakExpression, const_::ConstExpression,
         const_parameter::ConstParameterExpression, for_loop::ForLoopExpression,
         group::GroupExpression, if_::IfExpression, index::IndexExpression,
-        literal::LiteralExpression, loop_::LoopExpression, macro_::MacroExpression,
-        match_::MatchExpression, method_call::MethodCallExpression,
-        parenthesized::ParenthesizedExpression, path::parse_path_expression,
-        range::RangeExpression, reference::ReferenceExpression, repeat::RepeatExpression,
-        return_::ReturnExpression, static_::StaticExpression, try_::desugar_try_operator,
-        tuple::TupleExpression, unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
-        unsize::UnsizeExpression, while_loop::WhileLoopExpression,
+        literal::LiteralExpression, loop_::LoopExpression, match_::MatchExpression,
+        method_call::MethodCallExpression, parenthesized::ParenthesizedExpression,
+        path::parse_path_expression, range::RangeExpression, reference::ReferenceExpression,
+        repeat::RepeatExpression, return_::ReturnExpression, static_::StaticExpression,
+        try_::desugar_try_operator, tuple::TupleExpression,
+        unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
+        while_loop::WhileLoopExpression,
     },
     crate::{
         ErrorId, bail,
@@ -108,7 +106,6 @@ pub enum ExpressionKind {
     Loop(LoopExpression),
     If(IfExpression),
     Literal(LiteralExpression),
-    Macro(MacroExpression),
     Match(MatchExpression),
     FunctionPointer(FunctionPointerExpression),
     LocalBindingValue(LocalBindingValueExpression),
@@ -254,8 +251,18 @@ impl Expression {
                 K::Loop { label, scope, body } => {
                     LoopExpression::new(span, label.as_ref(), scope, body, context)?.into()
                 }
-                K::Macro { mac, arguments } => {
-                    MacroExpression::new(span, mac, arguments.as_deref(), context)?.into()
+                // Every macro that is implemented is gone by now: expansion happens straight
+                // after parsing. What is left is a macro nothing knows how to expand.
+                K::Macro { mac } => {
+                    let name = mac
+                        .path
+                        .get_ident()
+                        .map_or_else(|| "?".to_string(), |ident| ident.to_string());
+                    bail!(unsupported(
+                        &mac.path,
+                        format!("macro `{name}`"),
+                        context.error_level
+                    ));
                 }
                 K::Match { scrutinee, arms } => {
                     MatchExpression::new(span, scrutinee, arms, context)?.into()
@@ -431,7 +438,6 @@ impl ExpressionKind {
             ExpressionKind::Loop(e) => e.substitute_params(context)?.into(),
             ExpressionKind::If(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Literal(e) => e.substitute_params(context)?.into(),
-            ExpressionKind::Macro(e) => e.substitute_params(context)?.into(),
             ExpressionKind::Match(e) => e.substitute_params(context)?.into(),
             ExpressionKind::FunctionPointer(e) => e.substitute_params(context)?.into(),
             ExpressionKind::LocalBindingValue(e) => e.substitute_params(context)?.into(),

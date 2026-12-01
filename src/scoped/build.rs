@@ -41,11 +41,8 @@ use {
     },
     proc_macro2::Span,
     std::sync::Arc,
-    syn::{parse::Parser, punctuated::Punctuated, spanned::Spanned},
+    syn::{punctuated::Punctuated, spanned::Spanned},
 };
-
-/// The macros analysis implements. Kept in step with `MacroExpression::new`.
-const BUILTIN_MACROS: [&str; 2] = ["assert", "assert_eq"];
 
 /// The span of a node that is cheap to span: a single token, a delimiter, a type, a path.
 ///
@@ -174,7 +171,9 @@ fn build_stmt(
                 // The invocation, not the statement: the trailing semicolon is not part of
                 // what a diagnostic about the macro should underline.
                 span: span_of(&statement.mac),
-                kind: build_macro(context, scope_path, &statement.mac)?,
+                kind: ExprKind::Macro {
+                    mac: Arc::new(statement.mac.clone()),
+                },
             }),
             semi_token: statement.semi_token.clone(),
         },
@@ -475,7 +474,12 @@ pub fn build_expr(
                     &macro_delim_span(&expr.mac.delimiter).close(),
                 )
             });
-            (build_macro(context, scope_path, &expr.mac)?, span)
+            (
+                ExprKind::Macro {
+                    mac: Arc::new(expr.mac.clone()),
+                },
+                span,
+            )
         }
         syn::Expr::Match(expr) => {
             let scrutinee = build_box_expr(context, scope_path, &expr.expr)?;
@@ -770,35 +774,6 @@ fn push_condition_links(
         condition => links.push(Subcondition::Bool(build_expr(context, scope, condition)?)),
     }
     Ok(())
-}
-
-/// Parse a macro's body once, so its arguments are scoped like any other expression.
-///
-/// Only the macros the interpreter implements natively are parsed. Analysis rejects every
-/// other invocation without looking inside it, so its arguments never become expressions and
-/// a scope in there is one nothing could enter -- and parsing every macro body in `core`
-/// eagerly is far from free.
-///
-/// A body that does not parse as a comma-separated expression list leaves `arguments` unset;
-/// analysis reports that, where the diagnostic is wanted.
-fn build_macro(
-    context: &mut LoadContext,
-    scope_path: &ScopePath,
-    mac: &syn::Macro,
-) -> Result<ExprKind> {
-    let arguments = if BUILTIN_MACROS.iter().any(|name| mac.path.is_ident(name)) {
-        let parser = Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-        match parser.parse2(mac.tokens.clone()) {
-            Ok(arguments) => Some(build_exprs(context, scope_path, &arguments)?),
-            Err(_) => None,
-        }
-    } else {
-        None
-    };
-    Ok(ExprKind::Macro {
-        mac: Arc::new(mac.clone()),
-        arguments,
-    })
 }
 
 fn build_exprs(

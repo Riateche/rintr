@@ -163,11 +163,7 @@ impl Collector {
                     self.read_operand(argument);
                 }
             }
-            Rvalue::Aggregate { operands, .. }
-            | Rvalue::Macro {
-                arguments: operands,
-                ..
-            } => {
+            Rvalue::Aggregate { operands, .. } => {
                 for operand in operands {
                     self.read_operand(operand);
                 }

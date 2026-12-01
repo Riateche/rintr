@@ -1,21 +1,10 @@
-use {
-    crate::{
-        Context, Result,
-        macros::{
-            derive::{expand_derives_in_items, expand_derives_in_statements},
-            expand_macro,
-        },
+use crate::{
+    Context, Result,
+    macros::{
+        derive::{expand_derives_in_items, expand_derives_in_statements},
+        expand_macro,
     },
-    quote::ToTokens,
-    syn::{Token, parse::Parser, punctuated::Punctuated},
 };
-
-/// The macros analysis implements natively, rather than by expansion.
-///
-/// Kept in step with `MacroExpression::new`. They are listed here because their bodies are
-/// argument lists: a macro written inside one still has to be expanded, and nothing else
-/// would ever look in there.
-const NATIVE_MACROS: [&str; 2] = ["assert", "assert_eq"];
 
 pub fn expand_macros_in_item(item: &mut syn::Item) -> Result<()> {
     match item {
@@ -294,8 +283,6 @@ fn expand_macros_in_expression(expr: &mut syn::Expr) -> Result<()> {
                 // their own. Recursion is bounded by how deeply they nest, because nothing
                 // expands to another invocation of itself.
                 expand_macros_in_expression(expr)?;
-            } else {
-                expand_macros_in_macro_arguments(&mut macro_.mac)?;
             }
         }
         syn::Expr::Match(expr) => {
@@ -499,8 +486,6 @@ fn expand_macros_in_statement(statement: &mut syn::Stmt) -> Result<()> {
                 let semi = statement_macro.semi_token.clone();
                 *statement = syn::Stmt::Expr(expr, semi);
                 expand_macros_in_statement(statement)?;
-            } else {
-                expand_macros_in_macro_arguments(&mut statement_macro.mac)?;
             }
         }
     }
@@ -646,28 +631,5 @@ fn expand_macros_in_fields(fields: &mut syn::Fields) -> Result<()> {
     for field in fields.iter_mut() {
         expand_macros_in_type(&mut field.ty)?;
     }
-    Ok(())
-}
-
-/// Expand the macros written inside the arguments of a macro we do not expand ourselves.
-///
-/// Only for [`NATIVE_MACROS`]: their bodies are comma-separated expressions, so the tokens
-/// can be parsed, rewritten and put back. Doing this to an arbitrary macro would mangle
-/// every body that is not an argument list.
-fn expand_macros_in_macro_arguments(macro_: &mut syn::Macro) -> Result<()> {
-    if !NATIVE_MACROS.iter().any(|name| macro_.path.is_ident(name)) {
-        return Ok(());
-    }
-    // A body that does not parse is analysis's diagnostic to report, against the tokens as
-    // they were written.
-    let Ok(mut arguments) =
-        Punctuated::<syn::Expr, Token![,]>::parse_terminated.parse2(macro_.tokens.clone())
-    else {
-        return Ok(());
-    };
-    for argument in &mut arguments {
-        expand_macros_in_expression(argument)?;
-    }
-    macro_.tokens = arguments.to_token_stream();
     Ok(())
 }

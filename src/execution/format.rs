@@ -392,9 +392,6 @@ impl BodyDisplay<'_> {
             Rvalue::Const(definition) => write!(f, "{}", definition.ident()),
             Rvalue::StaticAddress(definition) => write!(f, "&raw {}", definition.ident()),
             Rvalue::ConstParameterValue(value) => write!(f, "{}", value),
-            Rvalue::Macro { kind, arguments } => {
-                write!(f, "{}!({})", kind.name(), self.operands(arguments))
-            }
         }
     }
 

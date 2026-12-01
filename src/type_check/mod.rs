@@ -35,7 +35,7 @@ pub use self::{
     closure::{ClosureKind, ResolvedClosure},
     const_::{ConstAnalysisInput, ConstBody, SynConst},
     context::UnknownFactory,
-    expression::{CastAction, MacroKind, NumberSource, NumberTarget},
+    expression::{CastAction, NumberSource, NumberTarget},
     fn_pointer::fn_pointer_redirect_fn,
     function::{FunctionAnalysisInput, FunctionBody, SynFn},
     init_flags::collect_init_flags,

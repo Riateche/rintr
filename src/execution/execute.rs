@@ -21,7 +21,7 @@ use {
         },
         layout::MemoryLayoutKind,
         type_::{Type, load_pointee},
-        type_check::{Label, Literal, MacroKind},
+        type_check::{Label, Literal},
         vtable::vtable,
     },
     proc_macro2::Span,
@@ -774,79 +774,7 @@ impl Rvalue {
             Rvalue::StaticAddress(definition) => {
                 static_address_in_execution_context(context, definition, memory, span)?;
             }
-            Rvalue::Macro { kind, arguments } => {
-                execute_macro(body, *kind, arguments, span, context)?;
-            }
         }
         Ok(())
     }
-}
-
-fn execute_macro(
-    body: &Body,
-    kind: MacroKind,
-    arguments: &[Operand],
-    span: &Span,
-    context: &mut ExecutionContext<'_, '_>,
-) -> Result<()> {
-    let mut displayed = Vec::with_capacity(arguments.len());
-    for argument in arguments {
-        context.frame.ensure_operand_initialized(argument)?;
-        let (value, type_) = argument.resolve(body, context)?;
-        displayed.push(
-            type_
-                .display_value(&value, context.definitions)
-                .or_err_span(&argument.span)?,
-        );
-    }
-    match kind {
-        MacroKind::Assert => {
-            let argument = arguments
-                .first()
-                .context(context.error_level, "missing argument for `assert!`")
-                .or_err_span(span)?;
-            let (value, _) = argument.resolve(body, context)?;
-            ensure!(
-                value.load_value::<bool>()?,
-                Error::new(
-                    ErrorId::AssertionFailed,
-                    &argument.span,
-                    "assertion failed",
-                    "this is false",
-                    context.error_level,
-                )
-            );
-        }
-        MacroKind::AssertEq => {
-            let [left, right] = displayed.as_slice() else {
-                bail!(
-                    Error::new_spanless(
-                        ErrorId::Internal,
-                        "assert_eq! takes 2 arguments",
-                        context.error_level,
-                    )
-                    .or_span(span)
-                );
-            };
-            ensure!(
-                left == right,
-                // The comparison spans both arguments, so the macro call is the location;
-                // the label stays short because the message itself is multi-line.
-                Error::new(
-                    ErrorId::AssertionFailed,
-                    span,
-                    format!(
-                        "assertion failed: `(left == right)`\n  left: `{left}`\n right: `{right}`"
-                    ),
-                    "assertion failed",
-                    context.error_level,
-                )
-            );
-        }
-    }
-    for argument in arguments {
-        let (value, _) = argument.resolve(body, context)?;
-        context.consume_operand(argument, &value)?;
-    }
-    Ok(())
 }
