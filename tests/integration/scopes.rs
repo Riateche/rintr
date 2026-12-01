@@ -37,6 +37,7 @@ fn scope_inaccessible_after_block() {
             println!("{}", a);
         }
         "#,
+        rustc: "cannot find value `b` in this scope",
         @r#"
     Error: cannot find `b` in current scope
        ╭─[ main.rs:8:20 ]
@@ -63,6 +64,7 @@ fn value_inaccessible_after_scope() {
             println!("{}", 2.ne(b));
         }
         "#,
+        rustc: "`c` does not live long enough",
         @r#"
     Error: attempt to read uninitialized memory
        ╭─[ main.rs:8:25 ]
@@ -110,6 +112,7 @@ fn duplicate_function_definitions() {
         fn a() {}
         fn main() {}
         "#,
+        rustc: "the name `a` is defined multiple times",
         @"
     Error: the name `a` is defined multiple times
        ╭─[ main.rs:2:4 ]
@@ -133,6 +136,7 @@ fn duplicate_module_definitions() {
 
         mod foo {} // 2
         "#,
+        rustc: "the name `foo` is defined multiple times",
         @"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:3:5 ]
@@ -156,6 +160,7 @@ fn duplicate_module_and_enum_definitions() {
         mod foo {}
         enum foo {}
         "#,
+        rustc: "the name `foo` is defined multiple times",
         @"
     Error: the name `foo` is defined multiple times
        ╭─[ main.rs:2:6 ]
@@ -181,6 +186,7 @@ fn scope_inaccessible_in_const() {
             println!("{}", X);
         }
         "#,
+        rustc: "cannot find value `a` in this scope",
         @"
     Error: cannot find `a` in current scope
        ╭─[ main.rs:1:16 ]

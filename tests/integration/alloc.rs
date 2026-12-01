@@ -4,6 +4,8 @@ use crate::{assert_error, runner::assert_output};
 fn string() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::string::String;
         fn main() {
             let a = String::new();
@@ -18,6 +20,8 @@ fn string() {
 fn vec_allocate() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
         fn main() {
             let mut v = Vec::new();
@@ -41,6 +45,8 @@ fn vec_allocate() {
 fn vec_grow_keeps_elements() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
         fn main() {
             let mut v = Vec::new();
@@ -69,6 +75,8 @@ fn vec_grow_keeps_elements() {
 fn vec_shrink_to_fit_keeps_elements() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
         fn main() {
             let mut v: Vec<u32> = Vec::with_capacity(16);
@@ -96,6 +104,8 @@ fn vec_shrink_to_fit_keeps_elements() {
 fn string_grow_keeps_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::string::String;
         fn main() {
             let mut s = String::new();
@@ -120,6 +130,8 @@ fn string_grow_keeps_contents() {
 fn vec_grow_moves_droppable_elements() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
         struct S(u32);
         impl Drop for S {
@@ -152,6 +164,8 @@ fn vec_grow_moves_droppable_elements() {
 fn string_format_no_placeholders() {
     assert_output(
         r#"
+        extern crate alloc;
+
         fn main() {
             let string = alloc::fmt::format(format_args!("abc"));
             println!("{}", string.len());
@@ -169,15 +183,17 @@ fn string_format_no_placeholders() {
 fn panic_expanded() {
     assert_error!(
         r#"
+        #![feature(panic_internals)]
         fn main() {
             ::core::panicking::panic_fmt(format_args!("abc"));
         }
         "#,
+        rustc: "abc",
         @r#"
     Error: panicked: abc
-       ╭─[ main.rs:2:5 ]
+       ╭─[ main.rs:3:5 ]
        │
-     2 │     ::core::panicking::panic_fmt(format_args!("abc"));
+     3 │     ::core::panicking::panic_fmt(format_args!("abc"));
        │     ──────────────┬─────────────
        │                   ╰─────────────── panicked here
     ───╯
@@ -195,6 +211,8 @@ fn panic_expanded() {
 fn string_format_display_placeholder() {
     assert_output(
         r#"
+        extern crate alloc;
+
         fn main() {
             let x: u32 = 1;
             let string = alloc::fmt::format(format_args!("abc{}def", x));
@@ -240,5 +258,28 @@ fn format_macro_placeholders() {
         14
         abc1def23-<23>
         ",
+    );
+}
+
+/// `alloc` is not in the extern prelude: it takes an `extern crate alloc;` to name it.
+#[test]
+fn alloc_needs_extern_crate() {
+    assert_error!(
+        r#"
+        fn main() {
+            let v = alloc::vec::Vec::<u8>::new();
+            println!("{}", v.len());
+        }
+        "#,
+        rustc: "cannot find module or crate `alloc` in this scope",
+        @"
+    Error: cannot find `alloc` in current scope
+       ╭─[ main.rs:2:13 ]
+       │
+     2 │     let v = alloc::vec::Vec::<u8>::new();
+       │             ──┬──
+       │               ╰──── not found
+    ───╯
+    "
     );
 }

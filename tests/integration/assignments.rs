@@ -329,6 +329,7 @@ fn compound_assign_to_uninitialized_local_is_rejected() {
             println!("{}", x);
         }
         "#,
+        rustc: "used binding `x` isn't initialized",
         @"
     Error: attempt to use binding `x` without initializing it
        ╭─[ main.rs:3:5 ]

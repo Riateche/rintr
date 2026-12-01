@@ -95,6 +95,10 @@ fn range_bounds_must_have_one_type() {
             let _r = 1u8..2u32;
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u8`, found `u32`",
+        ],
         @"
     Error: type mismatch: expected `u8`, provided `u32`
        ╭─[ main.rs:2:19 ]

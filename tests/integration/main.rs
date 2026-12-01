@@ -48,6 +48,7 @@ mod ranges;
 mod references;
 mod repr;
 mod runner;
+mod rustc;
 mod scopes;
 mod self_type;
 mod slice_patterns;
@@ -76,6 +77,7 @@ fn main_with_arguments() {
             println!("{}", 1);
         }
         "#,
+        rustc: "`main` function has wrong type",
         @"
     Error: `main` function cannot have arguments
        ╭─[ main.rs:1:9 ]
@@ -96,6 +98,7 @@ fn no_main() {
             println!("{}", 1);
         }
         "#,
+        rustc: "`main` function not found in crate `main`",
         @"Error: no main function"
     );
 }
@@ -109,6 +112,7 @@ fn main_disallows_track_caller() {
             println!("{}", 1);
         }
         "#,
+        rustc: "`main` function is not allowed to be `#[track_caller]`",
         @"
     Error: `main` function is not allowed to be `#[track_caller]`
        ╭─[ main.rs:2:4 ]
@@ -129,6 +133,7 @@ fn main_wrong_output() {
             true
         }
         "#,
+        rustc: "`main` has invalid return type `bool`",
         @"
     Error: unsupported non-unit return type
        ╭─[ main.rs:1:14 ]

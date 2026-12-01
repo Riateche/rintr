@@ -7,7 +7,7 @@
 
 use crate::{
     assert_error,
-    runner::{assert_output, execute},
+    runner::{Batch, assert_output},
 };
 
 const INTEGER_TYPES: &[&str] = &[
@@ -16,7 +16,7 @@ const INTEGER_TYPES: &[&str] = &[
 
 /// `let a = {value}; println!("{}", a as {to})`, as a test over a table of type pairs.
 #[track_caller]
-fn check_cast(value: &str, to: &str, expected: &str) {
+fn check_cast(batch: &mut Batch, value: &str, to: &str, expected: &str) {
     let code = format!(
         r#"
         fn main() {{
@@ -25,86 +25,101 @@ fn check_cast(value: &str, to: &str, expected: &str) {
         }}
         "#
     );
-    let output = execute(&code);
+    let output = batch.execute(&code);
     assert_eq!(output.trim(), expected, "for `{value} as {to}`");
 }
 
 #[test]
 fn integer_to_integer_is_wrapping() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
         // Every integer is wide enough to hold 7 and to give it back unchanged.
-        check_cast(&format!("7_{type_}"), type_, "7");
-        check_cast(&format!("7_{type_}"), "i128", "7");
-        check_cast(&format!("7_{type_}"), "u128", "7");
+        check_cast(&mut batch, &format!("7_{type_}"), type_, "7");
+        check_cast(&mut batch, &format!("7_{type_}"), "i128", "7");
+        check_cast(&mut batch, &format!("7_{type_}"), "u128", "7");
     }
     // Truncation keeps the low bytes.
-    check_cast("300_i32", "u8", "44");
-    check_cast("65_535_u32", "u16", "65535");
-    check_cast("65_536_u32", "u16", "0");
+    check_cast(&mut batch, "300_i32", "u8", "44");
+    check_cast(&mut batch, "65_535_u32", "u16", "65535");
+    check_cast(&mut batch, "65_536_u32", "u16", "0");
     // Sign is a reading of the bits, not a property they carry.
-    check_cast("255_u8", "i8", "-1");
-    check_cast("128_u8", "i8", "-128");
+    check_cast(&mut batch, "255_u8", "i8", "-1");
+    check_cast(&mut batch, "128_u8", "i8", "-128");
     // Widening a negative number sign-extends; widening it as unsigned wraps instead.
-    check_cast("-1_i8", "i64", "-1");
-    check_cast("-1_i32", "u8", "255");
-    check_cast("-1_i32", "u64", "18446744073709551615");
+    check_cast(&mut batch, "-1_i8", "i64", "-1");
+    check_cast(&mut batch, "-1_i32", "u8", "255");
+    check_cast(&mut batch, "-1_i32", "u64", "18446744073709551615");
+    batch.finish();
 }
 
 #[test]
 fn integer_to_float_rounds() {
-    check_cast("5_i32", "f64", "5");
-    check_cast("(-3_i32)", "f64", "-3");
-    check_cast("0_u8", "f32", "0");
+    let mut batch = Batch::new();
+    check_cast(&mut batch, "5_i32", "f64", "5");
+    check_cast(&mut batch, "(-3_i32)", "f64", "-3");
+    check_cast(&mut batch, "0_u8", "f32", "0");
     // 2^64 - 1 has more significant bits than an `f32` can hold, so it rounds.
     check_cast(
+        &mut batch,
         "18_446_744_073_709_551_615_u64",
         "f32",
         "18446744000000000000",
     );
+    batch.finish();
 }
 
 /// Rust's float-to-integer cast saturates at the bounds and sends NaN to zero, rather than
 /// being undefined as the underlying instruction is.
 #[test]
 fn float_to_integer_saturates() {
-    check_cast("2.9_f64", "i32", "2");
-    check_cast("(-29.0_f64)", "i32", "-29");
-    check_cast("1e10_f64", "i32", "2147483647");
-    check_cast("(-15.0_f64)", "u8", "0");
-    check_cast("f32::INFINITY", "u8", "255");
-    check_cast("f32::NAN", "i32", "0");
+    let mut batch = Batch::new();
+    check_cast(&mut batch, "2.9_f64", "i32", "2");
+    check_cast(&mut batch, "(-29.0_f64)", "i32", "-29");
+    check_cast(&mut batch, "1e10_f64", "i32", "2147483647");
+    check_cast(&mut batch, "(-15.0_f64)", "u8", "0");
+    check_cast(&mut batch, "f32::INFINITY", "u8", "255");
+    check_cast(&mut batch, "f32::NAN", "i32", "0");
+    batch.finish();
 }
 
 #[test]
 fn float_to_float_rounds() {
-    check_cast("1.5_f32", "f64", "1.5");
-    check_cast("2.25_f64", "f32", "2.25");
+    let mut batch = Batch::new();
+    check_cast(&mut batch, "1.5_f32", "f64", "1.5");
+    check_cast(&mut batch, "2.25_f64", "f32", "2.25");
+    batch.finish();
 }
 
 #[test]
 fn bool_becomes_zero_or_one() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_cast("true", type_, "1");
-        check_cast("false", type_, "0");
+        check_cast(&mut batch, "true", type_, "1");
+        check_cast(&mut batch, "false", type_, "0");
     }
+    batch.finish();
 }
 
 /// A `char` casts to an integer by its scalar value, which a narrow integer then truncates.
 #[test]
 fn char_to_integer_is_the_scalar_value() {
-    check_cast("'a'", "u32", "97");
-    check_cast("'a'", "u8", "97");
+    let mut batch = Batch::new();
+    check_cast(&mut batch, "'a'", "u32", "97");
+    check_cast(&mut batch, "'a'", "u8", "97");
     // U+20AC is 0x20AC, so a `u8` keeps 0xAC.
-    check_cast("'\\u{20AC}'", "u32", "8364");
-    check_cast("'\\u{20AC}'", "u8", "172");
+    check_cast(&mut batch, "'\\u{20AC}'", "u32", "8364");
+    check_cast(&mut batch, "'\\u{20AC}'", "u8", "172");
+    batch.finish();
 }
 
 /// Only `u8` goes the other way, which is what makes every value a valid scalar value.
 #[test]
 fn u8_becomes_a_char() {
-    check_cast("65_u8", "char", "A");
-    check_cast("0_u8", "char", "\0");
-    check_cast("255_u8", "char", "ÿ");
+    let mut batch = Batch::new();
+    check_cast(&mut batch, "65_u8", "char", "A");
+    check_cast(&mut batch, "0_u8", "char", "\0");
+    check_cast(&mut batch, "255_u8", "char", "ÿ");
+    batch.finish();
 }
 
 /// An identity cast is legal for every type, not just the primitive ones, and converts
@@ -305,6 +320,7 @@ fn invalid_pointer_dereference() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: Memory::load_ref: pointer doesn't correspond to any live buffer
        ╭─[ main.rs:4:9 ]
@@ -388,7 +404,7 @@ fn str_casts_behind_a_pointer() {
             println!("{}", *unsafe { &*s.as_ptr() });
 
             let bytes = s as *const str as *const [u8];
-            println!("{}", unsafe { (*bytes).len() });
+            println!("{}", unsafe { (&*bytes).len() });
 
             // Back to `*const str`: both words carried over, so the address still stands.
             let back = bytes as *const str;
@@ -415,6 +431,7 @@ fn refuses_str_pointer_as_integer() {
             println!("{}", s as *const str as usize);
         }
         "#,
+        rustc: "casting `*const str` as `usize` is invalid",
         @r#"
     Error: unable to cast from type `*const str` to primitive type `usize`
        ╭─[ main.rs:3:36 ]
@@ -594,6 +611,7 @@ fn refuses_bool_as_float() {
             println!("{}", true as f64);
         }
         "#,
+        rustc: "casting `bool` as `f64` is invalid",
         @r#"
     Error: unable to cast from primitive type `bool` to primitive type `f64`
        ╭─[ main.rs:2:25 ]
@@ -614,6 +632,7 @@ fn refuses_as_bool() {
             println!("{}", 1u8 as bool);
         }
         "#,
+        rustc: "cannot cast `u8` as `bool`",
         @r#"
     Error: unable to cast from primitive type `u8` to primitive type `bool`
        ╭─[ main.rs:2:24 ]
@@ -634,6 +653,7 @@ fn refuses_u16_as_char() {
             println!("{}", 1u16 as char);
         }
         "#,
+        rustc: "only `u8` can be cast as `char`, not `u16`",
         @r#"
     Error: unable to cast from primitive type `u16` to primitive type `char`
        ╭─[ main.rs:2:25 ]
@@ -660,6 +680,7 @@ fn refuses_enum_with_fields_as_number() {
             println!("{}", e as u32);
         }
         "#,
+        rustc: "non-primitive cast: `E` as `u32`",
         @r#"
     Error: unable to cast from enum `crate::E` to primitive type `u32`
        ╭─[ main.rs:8:22 ]
@@ -683,6 +704,7 @@ fn refuses_struct_as_number() {
             println!("{}", s as u32);
         }
         "#,
+        rustc: "non-primitive cast: `S` as `u32`",
         @r#"
     Error: unable to cast from struct `crate::S` to primitive type `u32`
        ╭─[ main.rs:5:22 ]
@@ -706,6 +728,7 @@ fn refuses_ref_as_ptr_of_other_type() {
             println!("{}", p as usize == 0);
         }
         "#,
+        rustc: "casting `&u32` as `*const u8` is invalid",
         @"
     Error: unable to cast from type `&u32` to type `*const u8`
        ╭─[ main.rs:3:16 ]
@@ -728,6 +751,7 @@ fn refuses_array_as_slice_of_other_type() {
             println!("{:?}", &a as &[u8]);
         }
         "#,
+        rustc: "non-primitive cast: `&[u32; 3]` as `&[u8]`",
         @r#"
     Error: unable to cast from type `&[u32; 3]` to type `&[u8]`
        ╭─[ main.rs:3:25 ]
@@ -751,6 +775,7 @@ fn refuses_wide_ptr_as_u32() {
             println!("{}", p as usize == 0);
         }
         "#,
+        rustc: "casting `*const [u32]` as `usize` is invalid",
         @r#"
     Error: unable to cast from type `*const [u32]` to primitive type `usize`
        ╭─[ main.rs:4:22 ]
@@ -772,6 +797,7 @@ fn refuses_u32_as_wide_ptr() {
             println!("{}", p as usize == 0);
         }
         "#,
+        rustc: "cannot cast `usize` to a pointer that is wide",
         @"
     Error: unable to cast from primitive type `usize` to type `*const [u32]`
        ╭─[ main.rs:2:20 ]
@@ -788,15 +814,17 @@ fn refuses_u32_as_wide_ptr() {
 fn cast_to_f16_is_unsupported() {
     assert_error!(
         r#"
+        #![feature(f16)]
         fn main() {
             println!("{}", 1u8 as f16);
         }
         "#,
+        rustc: accepts,
         @r#"
     Error: unsupported f16 type
-       ╭─[ main.rs:2:24 ]
+       ╭─[ main.rs:3:24 ]
        │
-     2 │     println!("{}", 1u8 as f16);
+     3 │     println!("{}", 1u8 as f16);
        │                        ─┬
        │                         ╰── unsupported
     ───╯

@@ -60,6 +60,7 @@ fn add_no_type_hint_if_two_impls() {
         }
 
         "#,
+        rustc: "cannot add `i32` to `S`",
         @"
     Error: cannot add `i32` to `crate::S`
         ╭─[ main.rs:24:16 ]
@@ -175,6 +176,7 @@ fn add_assign_without_impl() {
             s += 1_u32;
         }
         "#,
+        rustc: "binary assignment operation `+=` cannot be applied to type `S`",
         @"
     Error: binary assignment operation `+=` cannot be applied to types `crate::S` and `u32`
        ╭─[ main.rs:5:7 ]
@@ -457,6 +459,7 @@ fn unary_operator_on_unsupported_type() {
             let _a = -S;
         }
         "#,
+        rustc: "cannot apply unary operator `-` to type `S`",
         @"
     Error: cannot apply unary operator `-` to type `crate::S`
        ╭─[ main.rs:4:14 ]
@@ -479,6 +482,7 @@ fn comparison_of_unrelated_types() {
             let _a = S == 1u8;
         }
         "#,
+        rustc: "binary operation `==` cannot be applied to type `S`",
         @"
     Error: can't compare `crate::S` with `u8`
        ╭─[ main.rs:4:16 ]
@@ -501,6 +505,7 @@ fn bitwise_operator_on_unsupported_type() {
             let _a = S & 1u8;
         }
         "#,
+        rustc: "no implementation for `S & u8`",
         @"
     Error: no implementation for `crate::S & u8`
        ╭─[ main.rs:4:16 ]
@@ -523,6 +528,10 @@ fn comparison_of_different_integer_types() {
             let _a = 1u8 == 2u16;
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u8`, found `u16`",
+        ],
         @"
     Error: type mismatch: expected `u8`, provided `u16`
        ╭─[ main.rs:2:14 ]
@@ -540,6 +549,8 @@ fn comparison_of_different_integer_types() {
 fn comparison_of_string_and_str() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::string::String;
 
         fn main() {

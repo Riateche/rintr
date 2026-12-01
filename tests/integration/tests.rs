@@ -2,6 +2,7 @@ use {
     crate::{
         error::with_thread_local_config_for_test,
         runner::{execute_tests_expecting_error, execute_tests_from_file},
+        rustc::Expect,
     },
     insta::assert_snapshot,
 };
@@ -55,7 +56,8 @@ fn test_with_argument() {
         r#"
         #[test]
         fn test_with_arg(x: u32) {}
-        "#),
+        "#,
+        Expect::errors(&["functions used as tests can not have any arguments"])),
 
         @"
     Error: test function cannot have arguments

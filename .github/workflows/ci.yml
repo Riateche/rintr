@@ -13,8 +13,55 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - uses: actions-rust-lang/setup-rust-toolchain@v1
+      # The integration tests validate themselves against rustc. Programs that use unstable
+      # features are built with this nightly: keep it in sync with `NIGHTLY_TOOLCHAIN` in
+      # `tests/integration/rustc.rs`.
+      - name: Install nightly for rustc validation
+        run: rustup toolchain install nightly-2026-06-06 --profile minimal
+      # What rustc made of each test program. The cache of `target` set up above is only
+      # saved when the dependencies change, so this one is kept separately. It goes after
+      # that step, which restores `target` as a whole.
+      - name: Restore rustc validation cache
+        uses: actions/cache/restore@v4
+        with:
+          path: target/tmp/rustc_check/cache
+          key: rustc-check-${{ runner.os }}
+      - name: Mark the start of the test run
+        run: |
+          mkdir -p target/tmp/rustc_check
+          rm -f target/tmp/rustc_check/stats.txt
+          touch target/tmp/rustc_check/run_start
       - name: Unit tests
+        id: tests
         run: cargo test --locked
+      - name: rustc validation cache statistics
+        id: rustc_check
+        if: always()
+        run: |
+          cd target/tmp/rustc_check
+          executed=0
+          if [ -f stats.txt ]; then
+            cat stats.txt
+            executed=$(sed -n 's/^executed=//p' stats.txt)
+            executed=${executed:-0}
+          else
+            echo "no statistics: the tests did not get to run"
+          fi
+          # A result that was used is touched, so whatever is older than the start of a
+          # complete run belongs to a test that has changed or is gone.
+          pruned=0
+          if [ "${{ steps.tests.outcome }}" = "success" ]; then
+            pruned=$(find cache -type f ! -newer run_start -print -delete | wc -l)
+          fi
+          echo "rustc tests pruned: $pruned, executed: $executed"
+          echo "executed=$executed" >> "$GITHUB_OUTPUT"
+          echo "pruned=$pruned" >> "$GITHUB_OUTPUT"
+      - name: Save rustc validation cache
+        if: always() && (steps.rustc_check.outputs.executed != '0' || steps.rustc_check.outputs.pruned != '0')
+        uses: actions/cache/save@v4
+        with:
+          path: target/tmp/rustc_check/cache
+          key: rustc-check-${{ runner.os }}
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features -- --deny warnings
       - name: Docs

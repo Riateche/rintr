@@ -565,6 +565,10 @@ fn const_arg_bool_mismatch() {
             show::<true>();
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `usize`, found `bool`",
+        ],
         @"
     Error: expected type `usize`, provided `bool`
        ╭─[ main.rs:6:12 ]
@@ -589,6 +593,10 @@ fn const_arg_char_mismatch() {
             show::<'a'>();
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `usize`, found `char`",
+        ],
         @"
     Error: expected type `usize`, provided `char`
        ╭─[ main.rs:6:12 ]
@@ -613,6 +621,10 @@ fn const_arg_integer_for_bool_param() {
             show::<2>();
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `bool`, found integer",
+        ],
         @"
     Error: expected type `bool`, provided integer
        ╭─[ main.rs:6:12 ]
@@ -637,6 +649,10 @@ fn const_arg_suffix_mismatch() {
             show::<3u32>();
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `usize`, found `u32`",
+        ],
         @"
     Error: expected type `usize`, provided `u32`
        ╭─[ main.rs:6:12 ]
@@ -661,6 +677,7 @@ fn const_arg_out_of_range() {
             show::<300>();
         }
         "#,
+        rustc: "literal out of range for `u8`",
         @"
     Error: invalid literal for integer type `u8`
        ╭─[ main.rs:6:12 ]
@@ -685,6 +702,7 @@ fn const_arg_negative_for_unsigned_param() {
             show::<-1>();
         }
         "#,
+        rustc: "cannot apply unary operator `-` to type `usize`",
         @"
     Error: invalid literal for integer type `usize`
        ╭─[ main.rs:6:12 ]
@@ -707,6 +725,7 @@ fn const_arg_too_few() {
             let s = S::<1>(0);
         }
         "#,
+        rustc: "struct takes 2 generic arguments but 1 generic argument was supplied",
         @"
     Error: expected 2 parameters, provided 1
        ╭─[ main.rs:4:14 ]
@@ -729,6 +748,7 @@ fn const_arg_too_many() {
             let s = S::<1, 2>(0);
         }
         "#,
+        rustc: "struct takes 1 generic argument but 2 generic arguments were supplied",
         @"
     Error: expected 1 parameter, provided 2
        ╭─[ main.rs:4:14 ]
@@ -751,6 +771,7 @@ fn const_arg_too_many_with_default() {
             let s = S::<1, 2, 3>(0);
         }
         "#,
+        rustc: "struct takes at most 2 generic arguments but 3 generic arguments were supplied",
         @"
     Error: expected from 1 to 2 parameters, provided 3
        ╭─[ main.rs:4:14 ]
@@ -777,6 +798,7 @@ fn const_arg_missing_generics() {
             println!("{}", take(S::<1>(0)));
         }
         "#,
+        rustc: "missing generics for struct `S`",
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:3:12 ]
@@ -799,6 +821,7 @@ fn const_arg_for_type_param() {
             let s = S::<1>(0);
         }
         "#,
+        rustc: "constant provided when a type was expected",
         @"
     Error: expected a type parameter, provided const
        ╭─[ main.rs:4:17 ]
@@ -821,6 +844,7 @@ fn type_arg_for_const_param() {
             let s = S::<u32>(0);
         }
         "#,
+        rustc: "type provided when a constant was expected",
         @"
     Error: cannot find `u32` in current scope
        ╭─[ main.rs:4:17 ]
@@ -845,6 +869,7 @@ fn const_arg_block_with_semicolon() {
             show::<{ 4; }>();
         }
         "#,
+        rustc: "mismatched types",
         @"
     Error: expected type `usize`, provided `()`
        ╭─[ main.rs:6:12 ]
@@ -889,6 +914,10 @@ fn const_param_default_mismatch() {
             println!("{}", take(S::<5>(1)));
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `4`, found `5`",
+        ],
         @r#"
     Error: type mismatch: expected `crate::S<4>`, provided `crate::S<5>`
        ╭─[ main.rs:8:25 ]
@@ -911,6 +940,10 @@ fn conflicting_inferred_const_args() {
             let s: S<3> = S::<2>(1);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `3`, found `2`",
+        ],
         @"
     Error: type mismatch: expected `crate::S<3>`, provided `crate::S<2>`
        ╭─[ main.rs:4:19 ]
@@ -937,6 +970,10 @@ fn const_param_cannot_infer() {
             println!("{}", show());
         }
         "#,
+        rustc: [
+            "type annotations needed",
+            "cannot infer the value of the const parameter `N` declared on the function `show`",
+        ],
         @r#"
     Error: type annotations needed: cannot infer generic parameter `N` of function `show`
        ╭─[ main.rs:6:20 ]
@@ -967,6 +1004,7 @@ fn generics_not_allowed_on_const_param() {
             show::<3>();
         }
         "#,
+        rustc: "const parameter takes 0 generic arguments but 1 generic argument was supplied",
         @r#"
     Error: const arguments are not allowed on const parameter `N`
        ╭─[ main.rs:2:21 ]
@@ -991,6 +1029,7 @@ fn disallows_descending_into_const_param() {
             show::<3>();
         }
         "#,
+        rustc: "cannot find type `N` in this scope",
         @r#"
     Error: cannot find `N` in current scope
        ╭─[ main.rs:2:20 ]
@@ -1018,6 +1057,7 @@ fn disallows_const_param_in_ident_pattern() {
             show::<3>(3);
         }
         "#,
+        rustc: "constant parameters cannot be referenced in patterns",
         @r#"
     Error: const parameters cannot be referenced in patterns
        ╭─[ main.rs:3:9 ]
@@ -1045,6 +1085,7 @@ fn disallows_const_param_in_tuple_struct_pattern() {
             show::<3>(3);
         }
         "#,
+        rustc: "expected tuple struct or tuple variant, found const parameter `N`",
         @r#"
     Error: expected tuple struct or tuple variant, found const parameter `N`
        ╭─[ main.rs:3:9 ]
@@ -1095,6 +1136,7 @@ fn method_turbofish_too_many_const_args() {
             println!("{}", s.get::<1, 2>());
         }
         "#,
+        rustc: "method takes 1 generic argument but 2 generic arguments were supplied",
         @r#"
     Error: expected 1 parameter, provided 2
         ╭─[ main.rs:11:25 ]
@@ -1124,6 +1166,7 @@ fn method_turbofish_const_arg_for_type_param() {
             println!("{}", s.get::<3>(5u32));
         }
         "#,
+        rustc: "constant provided when a type was expected",
         @r#"
     Error: expected a type parameter, provided const
         ╭─[ main.rs:11:28 ]
@@ -1240,6 +1283,10 @@ fn named_struct_literal_cannot_infer_const_param() {
             println!("{}", s.x);
         }
         "#,
+        rustc: [
+            "type annotations needed for `S<_>`",
+            "required by this const generic parameter in `S`",
+        ],
         @"
     Error: type annotations needed: cannot infer generic parameter `N` of struct `crate::S`
        ╭─[ main.rs:6:13 ]
@@ -1269,6 +1316,10 @@ fn tuple_struct_cannot_infer_const_param() {
             println!("{}", s.0);
         }
         "#,
+        rustc: [
+            "type annotations needed for `S<_>`",
+            "required by this const generic parameter in `S`",
+        ],
         @"
     Error: type annotations needed: cannot infer generic parameter `N` of function `S`
        ╭─[ main.rs:4:13 ]
@@ -1580,6 +1631,7 @@ fn array_length_cannot_use_const_param() {
             f::<2>([0; 3]);
         }
         "#,
+        rustc: "generic parameters may not be used in const operations",
         @r"
     Error: generic parameters may not be used in const operations
        ╭─[ main.rs:1:30 ]
@@ -1606,6 +1658,7 @@ fn array_length_cannot_use_type_param() {
             f::<u32>([0; 4]);
         }
         "#,
+        rustc: "generic parameters may not be used in const operations",
         @"
     Error: type annotations needed: cannot infer generic parameter `T` of function `size_of`
             ╭─[ main.rs:1:17 ]
@@ -1638,6 +1691,10 @@ fn array_length_names_a_const_item_of_the_wrong_type() {
             f([0; 3]);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `usize`, found `u8`",
+        ],
         @r"
     Error: expected type `usize`, provided `u8`
        ╭─[ main.rs:3:14 ]
@@ -1663,6 +1720,7 @@ fn array_length_cannot_depend_on_its_own_type() {
             println!("{}", s.0.len());
         }
         "#,
+        rustc: "cycle detected when evaluating type-level constant",
         @r"
     Error: cannot resolve struct `crate::S` because it depends on itself
        ╭─[ main.rs:1:8 ]

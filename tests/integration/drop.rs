@@ -1596,6 +1596,7 @@ fn field_by_field_initialization_is_rejected() {
             p.b = S(2);
         }
         "#,
+        rustc: "partially assigned binding `p` isn't fully initialized",
         @"
     Error: cannot assign to `p.a` while binding `p` is uninitialized
         ╭─[ main.rs:10:5 ]
@@ -1628,6 +1629,7 @@ fn use_of_moved_binding() {
             f(s); // second
         }
         "#,
+        rustc: "use of moved value: `s`",
         @"
     Error: attempt to use binding `s` without initializing it
         ╭─[ main.rs:14:7 ]
@@ -1661,6 +1663,7 @@ fn read_of_moved_binding() {
             println!("{:?}", &s);
         }
         "#,
+        rustc: "borrow of moved value: `s`",
         @r#"
     Error: attempt to use binding `s` without initializing it
         ╭─[ main.rs:15:23 ]
@@ -1698,6 +1701,7 @@ fn use_of_moved_field() {
             f(p.a); // second
         }
         "#,
+        rustc: "use of moved value: `p.a`",
         @"
     Error: attempt to use `p.a` without initializing it
         ╭─[ main.rs:19:7 ]
@@ -1736,6 +1740,7 @@ fn use_of_partially_moved_struct_as_a_whole() {
             g(p);
         }
         "#,
+        rustc: "use of partially moved value: `p`",
         @"
     Error: attempt to use binding `p` without initializing it
         ╭─[ main.rs:20:7 ]
@@ -1771,6 +1776,7 @@ fn move_out_of_type_implementing_drop() {
             f(p.a);
         }
         "#,
+        rustc: "cannot move out of type `P`, which implements the `Drop` trait",
         @"
     Error: cannot partially move out of struct `crate::P` that implements `Drop`
         ╭─[ main.rs:17:7 ]
@@ -1855,6 +1861,7 @@ fn moving_a_mutable_reference_field_out_of_a_drop_type_is_rejected() {
             println!("{}", moved.n);
         }
         "#,
+        rustc: "cannot move out of type `G<'_>`, which implements the `Drop` trait",
         @"
     Error: cannot partially move out of struct `crate::G` that implements `Drop`
         ╭─[ main.rs:18:17 ]
@@ -1958,6 +1965,7 @@ fn move_of_moved_binding_into_another_binding() {
             let u = s;
         }
         "#,
+        rustc: "use of moved value: `s`",
         @"
     Error: attempt to use binding `s` without initializing it
         ╭─[ main.rs:12:13 ]
@@ -2246,6 +2254,7 @@ fn use_of_moved_enum_of_tuple() {
             let c = a;
         }
         "#,
+        rustc: "use of moved value: `a`",
         @"
     Error: attempt to use binding `a` without initializing it
         ╭─[ main.rs:12:13 ]

@@ -5,6 +5,7 @@ use {
             init, stdout, strip_code_block, unique_main_package_id, unique_package_id,
             with_large_stack,
         },
+        rustc::{self, Expect, Project},
     },
     insta::assert_snapshot,
     proc_macro2::Span,
@@ -18,6 +19,23 @@ fn execute_with_dependency(dep_source: &str, main_source: &str) -> anyhow::Resul
     with_large_stack(|| execute_with_dependency_inner(dep_source, main_source))
 }
 
+/// The cargo project `rustc` is given for a main crate and its dependency.
+fn project(dep_source: &str, main_source: &str) -> Project {
+    Project {
+        dep1: Some(strip_code_block(dep_source)),
+        ..Project::new(&strip_code_block(main_source))
+    }
+}
+
+/// Both crates, for a failure message.
+fn describe(dep_source: &str, main_source: &str) -> String {
+    format!(
+        "// dep1/src/lib.rs\n{}\n// main.rs\n{}",
+        strip_code_block(dep_source),
+        strip_code_block(main_source)
+    )
+}
+
 fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow::Result<String> {
     let interpreter = init(false);
     let (stdout_sender, stdout_receiver) = mpsc::sync_channel(1000);
@@ -26,7 +44,9 @@ fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow:
     let package_id = unique_main_package_id();
 
     let core_dependency_config = interpreter.package_as_dependency_config(&CORE_PACKAGE_ID)?;
-    let alloc_dependency_config = interpreter.package_as_dependency_config(&ALLOC_PACKAGE_ID)?;
+    let alloc_dependency_config = interpreter
+        .package_as_dependency_config(&ALLOC_PACKAGE_ID)?
+        .without_extern_prelude();
     interpreter.load_package(
         PackageConfig {
             package_id: dep1.clone(),
@@ -78,6 +98,7 @@ fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow:
 
 #[track_caller]
 fn expect_output_with_dependency(dep_source: &str, main_source: &str, expected: &str) {
+    let rustc = rustc::spawn(project(dep_source, main_source));
     let actual = execute_with_dependency(dep_source, main_source).expect("execution failed");
     let expected = strip_code_block(expected);
     if actual != expected {
@@ -96,10 +117,20 @@ fn expect_output_with_dependency(dep_source: &str, main_source: &str, expected: 
             ----------"
         );
     }
+    if let Some(rustc) = rustc.wait_single() {
+        rustc.check_output(&describe(dep_source, main_source), &expected);
+    }
 }
 
+/// Run a main crate with its dependency, which has to fail, and return the error. `rustc`
+/// has to treat the two as `expect` says.
 #[track_caller]
-pub fn execute_with_dependency_expecting_error(dep_source: &str, main_source: &str) -> String {
+pub fn execute_with_dependency_expecting_error(
+    dep_source: &str,
+    main_source: &str,
+    expect: Expect,
+) -> String {
+    let rustc = rustc::spawn_expecting(project(dep_source, main_source), &expect);
     match execute_with_dependency(dep_source, main_source) {
         Ok(stdout) => panic!(
             "expected failure, but execute was successful\n\
@@ -112,7 +143,11 @@ pub fn execute_with_dependency_expecting_error(dep_source: &str, main_source: &s
         ),
         Err(err) => {
             println!("err: {err:?}");
-            with_thread_local_config_for_test(|| err.to_string())
+            let error = with_thread_local_config_for_test(|| err.to_string());
+            if let Some(rustc) = rustc.wait_single() {
+                rustc.check_expect(&describe(dep_source, main_source), &expect, &error);
+            }
+            error
         }
     }
 }
@@ -184,6 +219,7 @@ fn leading_colon_unknown_crate() {
                 ::dep2::fn1();
             }
             "#,
+            Expect::errors(&["could not find `dep2` in the list of imported crates"]),
         ), @"
     Error: could not find `dep2` in the list of imported crates
        ╭─[ main.rs:2:7 ]
@@ -210,6 +246,7 @@ fn dependency_has_separate_scope() {
                 fn1();
             }
             "#,
+            Expect::errors(&["cannot find function `fn1` in this scope"]),
         ), @"
     Error: cannot find `fn1` in current scope
        ╭─[ main.rs:2:5 ]
@@ -404,6 +441,7 @@ fn extern_crate_rename_in_module_not_visible_outside() {
                 r::fn1();
             }
             "#,
+            Expect::errors(&["cannot find module or crate `r` in this scope"]),
         ),
         @"
         Error: cannot find `r` in current scope
@@ -487,6 +525,7 @@ fn extern_crate_unknown_dependency_rejected() {
 
             fn main() {}
             "#,
+            Expect::errors(&["can't find crate for `nonexistent`"]),
         ),
         @"
         Error: could not find `nonexistent` in the list of imported crates
@@ -519,6 +558,7 @@ fn extern_crate_conflicts_with_module() {
 
             fn main() {}
             "#,
+            Expect::errors(&["the name `dep1` is defined multiple times"]),
         ),
         @"
     Error: the name `dep1` is defined multiple times
@@ -548,6 +588,7 @@ fn extern_crate_with_rename_conflicts_with_module() {
 
             fn main() {}
             "#,
+            Expect::errors(&["the name `x` is defined multiple times"]),
         ),
         @"
     Error: the name `x` is defined multiple times
@@ -577,6 +618,7 @@ fn extern_crate_conflicts_with_type() {
 
             fn main() {}
             "#,
+            Expect::errors(&["the name `dep1` is defined multiple times"]),
         ),
         @"
     Error: the name `dep1` is defined multiple times
@@ -606,6 +648,7 @@ fn extern_crate_with_rename_conflicts_with_type() {
 
             fn main() {}
             "#,
+            Expect::errors(&["the name `X` is defined multiple times"]),
         ),
         @"
     Error: the name `X` is defined multiple times
@@ -635,6 +678,7 @@ fn extern_crate_conflicts_with_another_extern_crate() {
 
             fn main() {}
             "#,
+            Expect::errors(&["the name `dep1` is defined multiple times"]),
         ),
         @"
         Error: the name `dep1` is defined multiple times
@@ -664,6 +708,7 @@ fn extern_crate_with_rename_conflicts_with_another_extern_crate() {
 
             fn main() {}
             "#,
+            Expect::errors(&["the name `x` is defined multiple times"]),
         ),
         @"
         Error: the name `x` is defined multiple times
@@ -717,6 +762,7 @@ fn extern_crate_self_without_rename_rejected() {
 
             fn main() {}
             "#,
+            Expect::errors(&["`extern crate self;` requires renaming"]),
         ),
         @"
         Error: `extern crate self;` requires renaming
@@ -742,6 +788,7 @@ fn extern_crate_self_as_self_rejected() {
 
             fn main() {}
             "#,
+            Expect::errors(&["expected identifier, found keyword `self`"]),
         ),
         @"
         Error: expected identifier, found keyword `self`
@@ -767,6 +814,7 @@ fn extern_crate_self_as_crate_rejected() {
 
             fn main() {}
             "#,
+            Expect::errors(&["expected identifier, found keyword `crate`"]),
         ),
         @"
         Error: expected identifier, found keyword `crate`
@@ -795,6 +843,7 @@ fn dependency_cannot_access_main_crate() {
                 dep1::fn1();
             }
             "#,
+            Expect::errors(&["cannot find function `fn2` in this scope"]),
         ), @"
     Error: cannot find `fn2` in current scope
        ╭─[ dep1/src/lib.rs:2:5 ]

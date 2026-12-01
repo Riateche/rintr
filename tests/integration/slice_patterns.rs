@@ -541,6 +541,7 @@ fn array_pattern_length_mismatch() {
             println!("{} {}", a, b);
         }
         "#,
+        rustc: "pattern requires 2 elements but array has 3",
         @"
     Error: pattern requires 2 elements but array has 3
        ╭─[ main.rs:3:9 ]
@@ -563,6 +564,7 @@ fn array_pattern_with_rest_requires_too_many_elements() {
             println!("{} {} {}", a, b, c);
         }
         "#,
+        rustc: "pattern requires at least 3 elements but array has 2",
         @"
     Error: pattern requires at least 3 elements but array has 2
        ╭─[ main.rs:3:9 ]
@@ -584,6 +586,7 @@ fn rest_used_twice_in_slice_pattern() {
             println!("{} {}", a, b);
         }
         "#,
+        rustc: "`..` can only be used once per slice pattern",
         @"
     Error: `..` can only be used once per slice pattern
        ╭─[ main.rs:2:20 ]
@@ -606,6 +609,7 @@ fn slice_pattern_element_type_mismatch() {
             println!("{}", x);
         }
         "#,
+        rustc: "mismatched types",
         @"
     Error: type mismatch: expected `u8`, provided `bool`
        ╭─[ main.rs:3:13 ]
@@ -628,6 +632,7 @@ fn slice_pattern_for_non_array() {
             println!("{}", a);
         }
         "#,
+        rustc: "expected an array or slice, found `u32`",
         @"
     Error: type mismatch: expected `u32`, provided a slice pattern
        ╭─[ main.rs:3:9 ]
@@ -654,6 +659,7 @@ fn slice_rest_bound_by_value() {
             println!("{}", f(&[1, 2]));
         }
         "#,
+        rustc: "the size for values of type `[i32]` cannot be known at compilation time",
         @"
     Error: cannot bind a value of type `[i32]` by value
        ╭─[ main.rs:3:13 ]
@@ -678,6 +684,7 @@ fn slice_pattern_for_array_of_generic_length() {
             println!("{}", first([1, 2]));
         }
         "#,
+        rustc: "cannot pattern-match on an array without a fixed length",
         @"
     Error: cannot pattern-match on an array without a fixed length
        ╭─[ main.rs:2:9 ]
@@ -707,6 +714,7 @@ fn no_slice_pattern_matches() {
             println!("{}", f(&a));
         }
         "#,
+        rustc: "non-exhaustive patterns: `[]` and `[_, _, _, ..]` not covered",
         @"Error: no match arm matched the value"
     );
 }
@@ -723,6 +731,7 @@ fn slice_pattern_for_unknown_type() {
             }
         }
         "#,
+        rustc: "type annotations needed for `Option<_>`",
         @"
     Error: type annotations needed: the type must be known for a slice pattern
        ╭─[ main.rs:3:17 ]
@@ -801,6 +810,10 @@ fn slice_pattern_with_rest_in_let_for_unknown_type() {
             let first: u8 = a;
         }
         "#,
+        rustc: [
+            "type annotations needed",
+            "cannot infer type",
+        ],
         @"
     Error: type annotations needed: the type must be known for a slice pattern
         ╭─[ main.rs:11:9 ]

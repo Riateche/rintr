@@ -10,6 +10,8 @@ use crate::{assert_error, runner::assert_output};
 fn deref_read_and_write() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -32,6 +34,8 @@ fn deref_read_and_write() {
 fn deref_nested_box() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -50,6 +54,8 @@ fn deref_nested_box() {
 fn autoderef_method_and_field() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct T {
@@ -87,6 +93,8 @@ fn autoderef_method_and_field() {
 fn tuple_field_through_box() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -106,6 +114,8 @@ fn tuple_field_through_box() {
 fn deref_coercion_at_call() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn show(x: &u32) {
@@ -129,6 +139,8 @@ fn deref_coercion_at_call() {
 fn deref_trait_impls() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
         use core::ops::{Deref, DerefMut};
 
@@ -154,6 +166,8 @@ fn deref_trait_impls() {
 fn match_on_deref() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         enum E {
@@ -179,6 +193,8 @@ fn match_on_deref() {
 fn drop_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -205,6 +221,8 @@ fn drop_contents() {
 fn drop_nested_boxes_and_recursive_list() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -240,6 +258,8 @@ fn drop_nested_boxes_and_recursive_list() {
 fn drop_box_field() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -270,6 +290,8 @@ fn drop_box_field() {
 fn drop_zero_sized_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct Z;
@@ -296,6 +318,8 @@ fn drop_zero_sized_contents() {
 fn drop_on_reassign() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -326,6 +350,8 @@ fn drop_on_reassign() {
 fn drop_unsized_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::{boxed::Box, string::String, vec::Vec};
 
         fn main() {
@@ -347,6 +373,8 @@ fn drop_unsized_contents() {
 fn move_out_drops_once() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -378,6 +406,9 @@ fn move_out_drops_once() {
 fn into_inner() {
     assert_output(
         r#"
+        #![feature(box_into_inner)]
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -404,6 +435,8 @@ fn into_inner() {
 fn reinitialize_after_move() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -434,6 +467,8 @@ fn reinitialize_after_move() {
 fn partial_move_out_of_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -464,6 +499,8 @@ fn partial_move_out_of_contents() {
 fn use_after_move_out() {
     assert_error!(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -474,14 +511,15 @@ fn use_after_move_out() {
             let t = b;
         }
         "#,
+        rustc: "use of moved value: `b`",
         @"
     Error: attempt to use binding `b` without initializing it
-       ╭─[ main.rs:8:13 ]
-       │
-     8 │     let t = b;
-       │             ┬
-       │             ╰── uninitialized
-    ───╯
+        ╭─[ main.rs:10:13 ]
+        │
+     10 │     let t = b;
+        │             ┬
+        │             ╰── uninitialized
+    ────╯
     "
     );
 }
@@ -490,6 +528,8 @@ fn use_after_move_out() {
 fn move_field_out_of_contents_implementing_drop() {
     assert_error!(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -505,11 +545,12 @@ fn move_field_out_of_contents_implementing_drop() {
             let s = b.0;
         }
         "#,
+        rustc: "cannot move out of type `P`, which implements the `Drop` trait",
         @"
     Error: cannot partially move out of struct `crate::P` that implements `Drop`
-        ╭─[ main.rs:13:13 ]
+        ╭─[ main.rs:15:13 ]
         │
-     13 │     let s = b.0;
+     15 │     let s = b.0;
         │             ─┬─
         │              ╰─── partially uninitialized
     ────╯
@@ -521,6 +562,8 @@ fn move_field_out_of_contents_implementing_drop() {
 fn closure_moves_out_of_captured_box() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -553,6 +596,8 @@ fn closure_moves_out_of_captured_box() {
 fn closure_copies_out_of_captured_box() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -578,6 +623,8 @@ fn closure_copies_out_of_captured_box() {
 fn clone_is_independent() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -599,6 +646,8 @@ fn clone_is_independent() {
 fn partial_eq() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -618,6 +667,8 @@ fn partial_eq() {
 fn default() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -635,6 +686,8 @@ fn default() {
 fn as_ref_and_as_mut() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -654,6 +707,8 @@ fn as_ref_and_as_mut() {
 fn new_uninit() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -673,6 +728,8 @@ fn new_uninit() {
 fn into_raw_and_from_raw() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -703,6 +760,8 @@ fn into_raw_and_from_raw() {
 fn leak() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -729,6 +788,8 @@ fn leak() {
 fn pin_drops_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         struct S(u32);
@@ -755,6 +816,8 @@ fn pin_drops_contents() {
 fn manually_drop_keeps_contents() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
         use core::mem::ManuallyDrop;
 
@@ -788,6 +851,8 @@ fn manually_drop_keeps_contents() {
 fn box_dyn_trait() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         trait Tr {
@@ -820,6 +885,8 @@ fn box_dyn_trait() {
 fn call_boxed_closure() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -841,6 +908,8 @@ fn call_boxed_closure() {
 fn option_as_deref() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {
@@ -863,6 +932,8 @@ fn option_as_deref() {
 fn into_boxed_slice() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::{boxed::Box, vec::Vec};
 
         fn main() {
@@ -889,6 +960,8 @@ fn into_boxed_slice() {
 fn pin_deref() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::boxed::Box;
 
         fn main() {

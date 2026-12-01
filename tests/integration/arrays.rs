@@ -340,6 +340,10 @@ fn length_mismatch() {
             println!("{:?}", a);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected an array with a size of 4, found one with a size of 3",
+        ],
         @"
     Error: type mismatch: expected `[u32; 4]`, provided `[u32; 3]`
        ╭─[ main.rs:2:23 ]
@@ -363,6 +367,10 @@ fn mixed_element_types() {
             println!("{:?}", a);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `u64`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `u64`
        ╭─[ main.rs:2:20 ]
@@ -384,6 +392,7 @@ fn empty_array_without_annotation() {
             let a = [];
         }
         "#,
+        rustc: "type annotations needed for `[_; 0]`",
         @"
     Error: type annotations needed: cannot infer the type of this expression
        ╭─[ main.rs:2:13 ]
@@ -405,6 +414,10 @@ fn length_must_be_usize() {
             println!("{}", a);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `usize`, found `u8`",
+        ],
         @"
     Error: expected type `usize`, provided `u8`
        ╭─[ main.rs:2:18 ]
@@ -428,6 +441,7 @@ fn repeated_value_must_be_copy() {
             println!("{}", 1);
         }
         "#,
+        rustc: "the trait bound `S: Copy` is not satisfied",
         @"
     Error: the trait bound `crate::S: core::marker::Copy` is not satisfied
        ╭─[ main.rs:4:14 ]
@@ -449,6 +463,7 @@ fn array_has_no_fields() {
             println!("{}", a.0);
         }
         "#,
+        rustc: "no field `0` on type `[{integer}; 2]`",
         @r#"
     Error: array `[{integer}; 2]` doesn't have fields
        ╭─[ main.rs:3:20 ]

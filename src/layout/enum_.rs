@@ -186,10 +186,11 @@ impl EnumLayoutDraft {
     }
 }
 
-/// One variant laid out on its own from offset 0, like a struct would be.
+/// One variant laid out on its own, like a struct would be: from offset 0, or from the end
+/// of the tag that precedes its fields.
 struct VariantFields {
     fields: Vec<FieldMemoryLayout>,
-    /// Padded to `alignment`.
+    /// Where the fields end, padded to `alignment`.
     size: usize,
     alignment: usize,
     niche: Option<Niche>,
@@ -214,6 +215,44 @@ impl VariantFields {
     }
 }
 
+/// Every variant laid out like a struct whose fields start at `initial_offset`.
+///
+/// `None` if the layout of a field is not known yet.
+fn variant_fields(
+    variant_definitions: &[EnumVariantDefinition],
+    initial_offset: usize,
+    repr: &Repr,
+    context: Definitions<'_>,
+) -> Result<Option<Vec<VariantFields>>> {
+    let mut variants = Vec::new();
+    for variant in variant_definitions {
+        let Some(fields) = fields_layout(
+            variant
+                .fields()
+                .fields()
+                .map(|f| (f.ident(), f.type_(), f.valid_range())),
+            true,
+            initial_offset,
+            repr.packed,
+            context,
+        )?
+        else {
+            return Ok(None);
+        };
+        let size = fields
+            .size
+            .context(ErrorLevel::Detailed, "enums are always sized")?;
+        variants.push(VariantFields {
+            size: align_up(initial_offset + size, fields.alignment)?,
+            alignment: fields.alignment,
+            niche: fields.niche,
+            is_uninhabited: fields.is_uninhabited(),
+            fields: fields.fields,
+        });
+    }
+    Ok(Some(variants))
+}
+
 /// Create an enum layout draft based on its contents.
 ///
 /// A `repr(Rust)` enum with a single variant that can be held has no tag at all. Otherwise
@@ -229,33 +268,22 @@ fn enum_layout_draft(
     let repr = definition.repr();
     ensure_layout_is_supported(&repr)?;
     let variant_definitions = definition.variants();
-    let mut variants = Vec::new();
-    for variant in &variant_definitions {
-        let Some(fields) = fields_layout(
-            variant
-                .fields()
-                .fields()
-                .map(|f| (f.ident(), f.type_(), f.valid_range())),
-            true,
-            0,
-            repr.packed,
-            context,
-        )?
-        else {
+    let Some(variants) = variant_fields(&variant_definitions, 0, &repr, context)? else {
+        return Ok(None);
+    };
+    let fixed_layout = repr.kind == ReprKind::C || repr.integer.is_some();
+    // A primitive representation without `C` is a union of `repr(C)` structs that each
+    // start with the tag, so a variant's fields follow the tag on their own alignment
+    // rather than on the widest one in the enum.
+    let variants_after_tag = if repr.integer.is_some() && repr.kind != ReprKind::C {
+        let tag_size = definition.tag_type().byte_size();
+        let Some(variants) = variant_fields(&variant_definitions, tag_size, &repr, context)? else {
             return Ok(None);
         };
-        let size = fields
-            .padded_size(fields.alignment)?
-            .context(ErrorLevel::Detailed, "enums are always sized")?;
-        variants.push(VariantFields {
-            size,
-            alignment: fields.alignment,
-            niche: fields.niche,
-            is_uninhabited: fields.is_uninhabited(),
-            fields: fields.fields,
-        });
-    }
-    let fixed_layout = repr.kind == ReprKind::C || repr.integer.is_some();
+        Some(variants)
+    } else {
+        None
+    };
 
     let variants_requiring_tag = (0..variants.len())
         .filter(|&index| !variants[index].is_uninhabited_and_zero_sized())
@@ -269,7 +297,13 @@ fn enum_layout_draft(
         )?));
     }
 
-    let tagged = tagged_enum_layout(definition, &variant_definitions, &variants, &repr)?;
+    let tagged = tagged_enum_layout(
+        definition,
+        &variant_definitions,
+        variants_after_tag.as_deref().unwrap_or(&variants),
+        variants_after_tag.is_some(),
+        &repr,
+    )?;
     if fixed_layout {
         return Ok(Some(tagged));
     }
@@ -336,12 +370,14 @@ fn tagless_enum_layout(
 /// Create the most common kind of enum layout: a tag at offset 0 and every variant's fields after it.
 ///
 /// Every variant's payload starts at the same offset, so the gap after the tag has to
-/// satisfy the widest field alignment in the whole enum rather than in any one variant.
+/// satisfy the widest field alignment in the whole enum rather than in any one variant --
+/// unless `fields_follow_tag`, in which case `variants` were laid out past the tag already.
 /// The tag's own unused values are the niche left for an enclosing enum.
 fn tagged_enum_layout(
     definition: &EnumDefinition,
     variant_definitions: &[EnumVariantDefinition],
     variants: &[VariantFields],
+    fields_follow_tag: bool,
     repr: &Repr,
 ) -> Result<EnumLayoutDraft> {
     // Only a `repr(C)` enum with a single variant gets here without needing a tag.
@@ -353,7 +389,11 @@ fn tagged_enum_layout(
         .map(|variant| variant.alignment)
         .max()
         .unwrap_or(1);
-    let payload_offset = align_up(tag_size, payload_alignment)?;
+    let payload_offset = if fields_follow_tag {
+        0
+    } else {
+        align_up(tag_size, payload_alignment)?
+    };
 
     let mut layouts = Vec::new();
     let mut discriminants = None::<(i128, i128)>;
@@ -384,7 +424,7 @@ fn tagged_enum_layout(
         .iter()
         .map(|variant| variant.size)
         .max()
-        .unwrap_or(0);
+        .unwrap_or(if fields_follow_tag { tag_size } else { 0 });
     let niche = tag_type.and_then(|_| {
         let (low, high) = discriminants.unwrap_or((0, 0));
         let mask = max_scalar_value(tag_size);

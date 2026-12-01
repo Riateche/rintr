@@ -60,6 +60,7 @@ fn struct_initializer_unknown_field() {
             let car = Car { speed: 1, price: 2_u64, wheels: 5 };
         }
         "#,
+        rustc: "struct `Car` has no field named `wheels`",
         @"
     Error: struct `Car` has no field named `wheels`
        ╭─[ main.rs:6:45 ]
@@ -84,6 +85,7 @@ fn struct_initializer_missing_field() {
             let car = Car { speed: 1 };
         }
         "#,
+        rustc: "missing field `price` in initializer of `Car`",
         @"
     Error: missing field `price` in initializer of struct `Car`
        ╭─[ main.rs:6:15 ]
@@ -108,6 +110,7 @@ fn struct_initializer_unexpected_number_field() {
             let car = Car { speed: 1, 1: 2_u64 };
         }
         "#,
+        rustc: "struct `Car` has no field named `1`",
         @"
     Error: expected named fields for struct `Car`, provided number `1`
        ╭─[ main.rs:6:31 ]
@@ -132,6 +135,10 @@ fn struct_initializer_type_mismatch() {
             let car = Car { speed: 1, price: true };
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u64`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u64`, provided `bool`
        ╭─[ main.rs:6:38 ]
@@ -283,6 +290,7 @@ fn struct_initializer_missing_two_fields() {
             let s = S { a: 1 };
         }
         "#,
+        rustc: "missing fields `b` and `c` in initializer of `S`",
         @"
     Error: missing fields `b` and `c` in initializer of struct `S`
        ╭─[ main.rs:8:13 ]
@@ -310,6 +318,7 @@ fn struct_initializer_missing_three_fields() {
             let s = S { a: 1 };
         }
         "#,
+        rustc: "missing fields `b`, `c` and `d` in initializer of `S`",
         @"
     Error: missing fields `b`, `c` and `d` in initializer of struct `S`
        ╭─[ main.rs:9:13 ]
@@ -338,6 +347,7 @@ fn struct_initializer_missing_four_fields() {
             let s = S { a: 1 };
         }
         "#,
+        rustc: "missing fields `b`, `c`, `d` and 1 other field in initializer of `S`",
         @"
     Error: missing fields `b`, `c`, `d` and 1 other field in initializer of struct `S`
         ╭─[ main.rs:10:13 ]
@@ -367,6 +377,7 @@ fn struct_initializer_missing_five_fields() {
             let s = S { a: 1 };
         }
         "#,
+        rustc: "missing fields `b`, `c`, `d` and 2 other fields in initializer of `S`",
         @"
     Error: missing fields `b`, `c`, `d` and 2 other fields in initializer of struct `S`
         ╭─[ main.rs:11:13 ]
@@ -392,6 +403,7 @@ fn struct_initializer_duplicate_field() {
             let s = S { a: 1, a: 2, b: 3 };
         }
         "#,
+        rustc: "field `a` specified more than once",
         @"
     Error: field `a` specified more than once
        ╭─[ main.rs:7:23 ]
@@ -413,6 +425,7 @@ fn struct_initializer_duplicate_field_by_index() {
             let s = S { 0: 1, 0: 2, 1: 3 };
         }
         "#,
+        rustc: "field `0` specified more than once",
         @"
     Error: field `0` specified more than once
        ╭─[ main.rs:3:23 ]
@@ -452,6 +465,7 @@ fn struct_initializer_named_field_on_tuple_struct() {
             let s = S { x: 1 };
         }
         "#,
+        rustc: "struct `S` has no field named `x`",
         @"
     Error: expected unnamed fields for struct `S`, provided `x`
        ╭─[ main.rs:3:17 ]
@@ -479,6 +493,7 @@ fn self_value_requires_unit_or_tuple_struct() {
             println!("{}", s.a);
         }
         "#,
+        rustc: "the `Self` constructor can only be used with tuple or unit structs",
         @"
     Error: expected value, provided struct `crate::S`
        ╭─[ main.rs:5:19 ]
@@ -498,6 +513,8 @@ fn self_value_requires_unit_or_tuple_struct() {
 fn struct_with_overaligned_field() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
+        #[repr(C)]
         struct S {
             a: u8,
             b: u128,
@@ -510,8 +527,8 @@ fn struct_with_overaligned_field() {
             println!("{}", s.c);
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
-            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
-            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 1) });
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 2) });
         }
         "#,
         "
@@ -533,6 +550,7 @@ fn struct_with_overaligned_field() {
 fn struct_literal_initializes_every_byte() {
     assert_output(
         r#"
+        #[derive(Clone, Copy)]
         struct S {
             a: u8,
             b: u8,

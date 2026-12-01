@@ -224,7 +224,7 @@ fn debug_with_associated_type_field() {
         #[derive(Debug)]
         struct Both<T: Tr> {
             marker: T,
-            values: [<T as Tr>::Output; 1],
+            values: [T::Output; 1],
         }
 
         fn main() {
@@ -319,6 +319,7 @@ fn debug_needs_debug_fields() {
             println!("{:?}", Holder(Opaque));
         }
         "#,
+        rustc: "`Opaque` doesn't implement `Debug`",
         @"
     Error: type mismatch: expected `&dyn core::fmt::Debug`, provided `&&crate::Opaque`
        ╭─[ main.rs:2:10 ]
@@ -355,6 +356,7 @@ fn debug_cannot_be_derived_for_unions() {
 
         fn main() {}
         "#,
+        rustc: "this trait cannot be derived for unions",
         @"
     Error: `Debug` cannot be derived for unions
        ╭─[ main.rs:1:10 ]

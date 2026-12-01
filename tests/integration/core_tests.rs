@@ -1,5 +1,5 @@
 use {
-    crate::runner::{assert_output, execute_file, execute_tests_from_file},
+    crate::runner::{assert_output, execute_file, execute_tests_from_file_unchecked},
     anyhow::{Context, anyhow},
     panic_message::panic_message,
     regex::Regex,
@@ -32,7 +32,7 @@ fn load_core() {
 #[test]
 #[ignore]
 fn core_tests() -> anyhow::Result<()> {
-    execute_tests_from_file("../rust_repo/library/coretests/tests/bool.rs", false)?;
+    execute_tests_from_file_unchecked("../rust_repo/library/coretests/tests/bool.rs", false)?;
     Ok(())
 }
 

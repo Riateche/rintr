@@ -245,7 +245,7 @@ impl ResolvedPath {
             ResolvedPath::EnumVariant(variant) => {
                 bail!(cannot_descend_into(
                     ctx,
-                    &format!("enum variant `{}`", &variant.path())
+                    &format!("enum variant `{}`", variant.path())
                 ));
             }
             ResolvedPath::ImplItem(item) => match item {

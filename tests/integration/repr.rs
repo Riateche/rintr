@@ -17,6 +17,7 @@ fn align_must_be_a_power_of_two() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "invalid `repr(align)` attribute: not a power of two",
         @"
     Error: invalid `repr(align)` attribute: not a power of two
        ╭─[ main.rs:1:14 ]
@@ -40,6 +41,7 @@ fn align_must_not_be_too_large() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "invalid `repr(align)` attribute: larger than 2^29",
         @"
     Error: invalid `repr(align)` attribute: larger than 2^29
        ╭─[ main.rs:1:14 ]
@@ -63,6 +65,7 @@ fn align_needs_an_argument() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "invalid `repr(align)` attribute: `align` needs an argument",
         @"
     Error: invalid `repr(align)` attribute: `align` needs an argument
        ╭─[ main.rs:1:8 ]
@@ -86,6 +89,7 @@ fn align_and_packed_conflict() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "type has conflicting packed and align representation hints",
         @"
     Error: type has conflicting packed and align representation hints
        ╭─[ main.rs:1:18 ]
@@ -112,6 +116,7 @@ fn packed_and_align_conflict() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "type has conflicting packed and align representation hints",
         @"
     Error: type has conflicting packed and align representation hints
        ╭─[ main.rs:2:8 ]
@@ -135,6 +140,7 @@ fn integer_hint_on_a_struct() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "attribute should be applied to an enum",
         @"
     Error: attribute should be applied to an enum, not a struct
        ╭─[ main.rs:1:8 ]
@@ -160,6 +166,7 @@ fn integer_hint_on_a_union() {
             println!("{}", core::mem::size_of::<U>());
         }
         "#,
+        rustc: "attribute should be applied to an enum",
         @"
     Error: attribute should be applied to an enum, not a union
        ╭─[ main.rs:1:8 ]
@@ -186,6 +193,7 @@ fn packed_on_an_enum() {
             println!("{}", core::mem::size_of::<E>());
         }
         "#,
+        rustc: "attribute should be applied to a struct or union",
         @"
     Error: attribute should be applied to a struct or union
        ╭─[ main.rs:1:8 ]
@@ -209,6 +217,7 @@ fn transparent_cannot_be_combined_with_another_hint() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "transparent struct cannot have other repr hints",
         @"
     Error: transparent struct cannot have other repr hints
        ╭─[ main.rs:1:11 ]
@@ -232,6 +241,7 @@ fn transparent_cannot_be_combined_with_align() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "transparent struct cannot have other repr hints",
         @"
     Error: transparent struct cannot have other repr hints
        ╭─[ main.rs:1:21 ]
@@ -257,6 +267,7 @@ fn conflicting_integer_hints() {
             println!("{}", core::mem::size_of::<E>());
         }
         "#,
+        rustc: "conflicting representation hints",
         @"
     Error: conflicting representation hints
        ╭─[ main.rs:1:12 ]
@@ -273,6 +284,7 @@ fn conflicting_integer_hints() {
 fn conflicting_kind_hints() {
     assert_error!(
         r#"
+        #![feature(repr_simd)]
         #[repr(C, simd)]
         struct S(u8);
 
@@ -280,11 +292,12 @@ fn conflicting_kind_hints() {
             println!("{}", core::mem::size_of::<S>());
         }
         "#,
+        rustc: "conflicting representation hints",
         @"
     Error: conflicting representation hints
-       ╭─[ main.rs:1:11 ]
+       ╭─[ main.rs:2:11 ]
        │
-     1 │ #[repr(C, simd)]
+     2 │ #[repr(C, simd)]
        │           ──┬─
        │             ╰─── invalid `repr`
     ───╯
@@ -298,6 +311,7 @@ fn conflicting_kind_hints() {
 fn repr_simd_is_unsupported() {
     assert_error!(
         r#"
+        #![feature(repr_simd)]
         #[repr(simd)]
         struct S([u32; 4]);
 
@@ -305,11 +319,12 @@ fn repr_simd_is_unsupported() {
             let _s = S([1, 2, 3, 4]);
         }
         "#,
+        rustc: accepts,
         @"
     Error: unsupported `#[repr(simd)]` type
-       ╭─[ main.rs:5:9 ]
+       ╭─[ main.rs:6:9 ]
        │
-     5 │     let _s = S([1, 2, 3, 4]);
+     6 │     let _s = S([1, 2, 3, 4]);
        │         ─┬
        │          ╰── unsupported
     ───╯
@@ -344,8 +359,8 @@ fn accepted_repr_attributes() {
             println!("{}", C { a: 1, b: 2 }.b);
             println!("{}", Rust { a: 1, b: 3 }.b);
             println!("{}", Transparent(4).0);
-            println!("{}", Packed { a: 1, b: 5 }.b);
-            println!("{}", PackedTwo { a: 1, b: 6 }.b);
+            println!("{}", { Packed { a: 1, b: 5 }.b });
+            println!("{}", { PackedTwo { a: 1, b: 6 }.b });
             println!("{}", Overaligned { a: 7 }.a);
             println!("{}", Underaligned { a: 8 }.a);
             println!("{}", Tagged::A as u8);

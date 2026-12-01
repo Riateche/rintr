@@ -196,6 +196,7 @@ fn tuple_has_no_such_field() {
             println!("{}", t.5);
         }
         "#,
+        rustc: "no field `5` on type `(u32, u64)`",
         @r#"
     Error: no field `5` on tuple `(u32, u64)`
        ╭─[ main.rs:3:20 ]
@@ -217,6 +218,7 @@ fn tuple_cannot_be_dereferenced() {
             let _x = *t;
         }
         "#,
+        rustc: "type `(u32, u64)` cannot be dereferenced",
         @"
     Error: tuple `(u32, u64)` cannot be dereferenced
        ╭─[ main.rs:3:14 ]
@@ -445,6 +447,10 @@ fn tuple_type_field_count_mismatch() {
             println!("{}", t.0);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected a tuple with 2 elements, found one with 3 elements",
+        ],
         @"
     Error: type mismatch: expected `(u32, u64)`, provided `({integer}, {integer}, {integer})`
        ╭─[ main.rs:2:25 ]
@@ -468,6 +474,10 @@ fn tuple_type_field_type_mismatch() {
             println!("{}", t.0);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `bool`, found integer",
+        ],
         @"
     Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:2:30 ]

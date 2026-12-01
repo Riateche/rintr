@@ -1,6 +1,6 @@
 use crate::{
     assert_error,
-    runner::{assert_output, try_execute_common},
+    runner::{assert_output, try_execute_with_overflow_checks},
 };
 
 #[test]
@@ -53,6 +53,10 @@ fn if_expression_condition_type_mismatch() {
             println!("{}", r);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `bool`, found integer",
+        ],
         @"
     Error: type mismatch: expected `bool`, provided `{integer}`
        ╭─[ main.rs:3:16 ]
@@ -61,7 +65,8 @@ fn if_expression_condition_type_mismatch() {
        │                ┬
        │                ╰── type mismatch
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
@@ -76,6 +81,7 @@ fn if_expression_disallows_non_unit_value_without_else() {
             println!("{:?}", r);
         }
         "#,
+        rustc: "`if` may be missing an `else` clause",
         @"
     Error: type mismatch: expected `()`, provided `{integer}`
        ╭─[ main.rs:4:9 ]
@@ -84,7 +90,8 @@ fn if_expression_disallows_non_unit_value_without_else() {
        │         ┬
        │         ╰── type mismatch
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
@@ -109,6 +116,7 @@ fn if_else_if_else() {
 }
 
 const OVERFLOW_ADD: &str = r#"
+    #![allow(arithmetic_overflow)]
     fn main() {
         let a = 0xFFFFFFFF_u32;
         let b = 1_u32;
@@ -118,6 +126,7 @@ const OVERFLOW_ADD: &str = r#"
     "#;
 
 const OVERFLOW_SUB: &str = r#"
+    #![allow(arithmetic_overflow)]
     fn main() {
         let a = 0_u32;
         let b = 1_u32;
@@ -127,6 +136,7 @@ const OVERFLOW_SUB: &str = r#"
     "#;
 
 const OVERFLOW_ADD_ASSIGN: &str = r#"
+    #![allow(arithmetic_overflow)]
     fn main() {
         let mut a = 0xFFFFFFFF_u32;
         let b = 1_u32;
@@ -136,6 +146,7 @@ const OVERFLOW_ADD_ASSIGN: &str = r#"
     "#;
 
 const OVERFLOW_SUB_ASSIGN: &str = r#"
+    #![allow(arithmetic_overflow)]
     fn main() {
         let mut a = 0_u32;
         let b = 1_u32;
@@ -147,6 +158,7 @@ const OVERFLOW_SUB_ASSIGN: &str = r#"
 /// A shift amount whose type differs from the value's, to exercise a `Shl<u8>` override
 /// rather than the `Shl<Self>` and `Shl<i32>` ones the other tests reach.
 const OVERFLOW_SHL: &str = r#"
+    #![allow(arithmetic_overflow)]
     fn main() {
         let a = 1_u32;
         let b = 32_u8;
@@ -154,8 +166,10 @@ const OVERFLOW_SHL: &str = r#"
     }
     "#;
 
+/// Run `code`, panicking with the error if it fails. `rustc` has to print the same, or to
+/// fail on an overflow check as well.
 fn run_with_overflow_checks(code: &str, enabled: bool) -> String {
-    try_execute_common("main.rs", code, enabled, false, true).unwrap()
+    try_execute_with_overflow_checks(code, enabled, &["with overflow"]).unwrap()
 }
 
 #[test]
@@ -232,6 +246,7 @@ fn const_assertion_fails() {
             A;
         }
         "#,
+        rustc: "evaluation panicked: assertion failed: 1 == 2",
         @"
     Error: panicked: assertion failed: 1 == 2
        ╭─[ main.rs:1:15 ]
@@ -256,6 +271,7 @@ fn unnamed_const_forbidden_in_impl() {
         fn main() {
         }
         "#,
+        rustc: "`const` items in this context need a name",
         @"
     Error: `const` items in this context need a name
        ╭─[ main.rs:3:11 ]
@@ -264,7 +280,8 @@ fn unnamed_const_forbidden_in_impl() {
        │           ┬
        │           ╰── `_` is not a valid name for this `const` item
     ───╯
-    ");
+    "
+    );
 }
 
 #[test]
@@ -293,6 +310,7 @@ fn dereference_of_non_reference() {
             let _y = *x;
         }
         "#,
+        rustc: "type `{integer}` cannot be dereferenced",
         @"
     Error: unknown integer type cannot be dereferenced
        ╭─[ main.rs:3:14 ]
@@ -315,6 +333,10 @@ fn shared_reference_where_mutable_expected() {
             f(&a);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `&mut u32`, provided `&u32`
        ╭─[ main.rs:4:7 ]
@@ -405,6 +427,7 @@ fn read_of_uninitialized_binding() {
             println!("{}", x);
         }
         "#,
+        rustc: "used binding `x` isn't initialized",
         @r#"
     Error: attempt to use binding `x` without initializing it
        ╭─[ main.rs:3:5 ]
@@ -431,6 +454,7 @@ fn read_of_uninitialized_zero_sized_copy_binding() {
             take(u);
         }
         "#,
+        rustc: "used binding `u` isn't initialized",
         @"
     Error: attempt to use binding `u` without initializing it
        ╭─[ main.rs:5:10 ]
@@ -455,6 +479,7 @@ fn read_of_conditionally_initialized_binding() {
             println!("{}", x);
         }
         "#,
+        rustc: "used binding `x` is possibly-uninitialized",
         @r#"
     Error: attempt to use binding `x` without initializing it
        ╭─[ main.rs:6:5 ]
@@ -477,6 +502,7 @@ fn binding_with_no_type_constraint() {
             f(x);
         }
         "#,
+        rustc: "type annotations needed",
         @"
     Error: type annotations needed: cannot infer the type of `x`
        ╭─[ main.rs:3:9 ]

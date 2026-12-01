@@ -1,6 +1,7 @@
 use crate::{
     assert_error,
-    runner::{assert_output, execute, execute_expecting_error},
+    runner::{Batch, assert_output},
+    rustc::Expect,
 };
 
 fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {
@@ -16,10 +17,28 @@ fn binary_op_program(arg1: &str, op: &str, arg2: &str) -> String {
     )
 }
 
+/// The type of a literal used as an operand in these tests.
+fn operand_type(arg: &str) -> &'static str {
+    if arg.ends_with("_u32") { "u32" } else { "bool" }
+}
+
 #[track_caller]
-fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) {
+fn assert_op_unsupported(batch: &mut Batch, arg1: &str, op: &str, arg2: &str) {
     println!("checking that `{arg1} {op} {arg2}` fails");
-    let msg = execute_expecting_error(&binary_op_program(arg1, op, arg2));
+    let (left, right) = (operand_type(arg1), operand_type(arg2));
+    let rustc_error = match op {
+        "+" => format!("cannot add `{right}` to `{left}`"),
+        "-" => format!("cannot subtract `{right}` from `{left}`"),
+        "*" => format!("cannot multiply `{left}` by `{right}`"),
+        "/" => format!("cannot divide `{left}` by `{right}`"),
+        "%" => format!("cannot calculate the remainder of `{left}` divided by `{right}`"),
+        "&&" => "mismatched types".to_owned(),
+        _ => format!("no implementation for `{left} {op} {right}`"),
+    };
+    let msg = batch.execute_expecting_error(
+        &binary_op_program(arg1, op, arg2),
+        Expect::Errors(vec![rustc_error]),
+    );
     let expected = &[
         "is not implemented for",
         "unsupported logical operator",
@@ -32,10 +51,12 @@ fn assert_op_unsupported(arg1: &str, op: &str, arg2: &str) {
 
 #[test]
 fn boolean_operations() {
+    let mut batch = Batch::new();
     for op in ["|", "&", "^"] {
         for arg1 in [true, false] {
             for arg2 in [true, false] {
-                let stdout = execute(&binary_op_program(&arg1.to_string(), op, &arg2.to_string()));
+                let stdout =
+                    batch.execute(&binary_op_program(&arg1.to_string(), op, &arg2.to_string()));
                 let expected = match op {
                     "|" => arg1 | arg2,
                     "&" => arg1 & arg2,
@@ -46,20 +67,25 @@ fn boolean_operations() {
             }
         }
     }
+    batch.finish();
 }
 
 #[test]
 fn unsupported_operations_for_booleans() {
+    let mut batch = Batch::new();
     for op in ["+", "-", "*", "/", "%", ">>", "<<"] {
-        assert_op_unsupported("true", op, "false");
+        assert_op_unsupported(&mut batch, "true", op, "false");
     }
+    batch.finish();
 }
 
 #[test]
 fn unsupported_operations_with_bool_and_u32() {
+    let mut batch = Batch::new();
     for op in ["+", "-", "*", "/", "%", ">>", "<<", "&", "|", "^", "&&"] {
-        assert_op_unsupported("true", op, "1_u32");
+        assert_op_unsupported(&mut batch, "true", op, "1_u32");
     }
+    batch.finish();
 }
 
 #[test]
@@ -87,6 +113,7 @@ fn boolean_eq_method_assertion_fails() {
             assert_eq!(a.eq(&b), true);
         }
         "#,
+        rustc: "assertion `left == right` failed",
         @"
     Error: panicked: assertion `left == right` failed
       left: false
@@ -111,6 +138,10 @@ fn boolean_eq_method_type_mismatch() {
             assert_eq!(a.eq(b), true);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `&bool`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `&bool`, provided `bool`
        ╭─[ main.rs:4:21 ]
@@ -151,10 +182,11 @@ fn compound_assign_program(arg1: &str, op: &str, arg2: &str) -> String {
 
 #[test]
 fn boolean_compound_assignment() {
+    let mut batch = Batch::new();
     for op in ["|=", "&=", "^="] {
         for arg1 in [true, false] {
             for arg2 in [true, false] {
-                let stdout = execute(&compound_assign_program(
+                let stdout = batch.execute(&compound_assign_program(
                     &arg1.to_string(),
                     op,
                     &arg2.to_string(),
@@ -169,15 +201,23 @@ fn boolean_compound_assignment() {
             }
         }
     }
+    batch.finish();
 }
 
 #[test]
 fn unsupported_compound_assignments_for_booleans() {
+    let mut batch = Batch::new();
     for op in ["+=", "-=", "*=", "/=", "%=", ">>=", "<<="] {
-        let msg = execute_expecting_error(&compound_assign_program("true", op, "false"));
+        let msg = batch.execute_expecting_error(
+            &compound_assign_program("true", op, "false"),
+            Expect::Errors(vec![format!(
+                "binary assignment operation `{op}` cannot be applied to type `bool`"
+            )]),
+        );
         assert!(
             msg.contains("is not implemented for"),
             "operation `{op}` for bools should be unsupported; actual error: {msg}"
         );
     }
+    batch.finish();
 }

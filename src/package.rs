@@ -158,6 +158,9 @@ impl Package {
         let mut extern_prelude = IndexMap::new();
 
         for (name, dependency) in &config.dependencies {
+            if !dependency.in_extern_prelude {
+                continue;
+            }
             let ident = Ident::new(name, Span::call_site());
             if let indexmap::map::Entry::Vacant(entry) = extern_prelude.entry(ident) {
                 entry.insert(dependency.package_id.clone());
@@ -292,6 +295,9 @@ impl Package {
         entry.insert(dependency.clone());
         self.input_digest = None;
 
+        if !dependency.in_extern_prelude {
+            return Ok(());
+        }
         let ident = Ident::new(name, Span::call_site());
         if let indexmap::map::Entry::Vacant(entry) = self.extern_prelude.entry(ident) {
             entry.insert(dependency.package_id.clone());

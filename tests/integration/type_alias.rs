@@ -52,6 +52,7 @@ fn type_alias_not_in_value_namespace() {
             T(1);
         }
         "#,
+        rustc: "expected function, tuple struct or tuple variant, found type alias `T`",
         @"
     Error: cannot find `T` in current scope
        ╭─[ main.rs:5:5 ]
@@ -75,6 +76,7 @@ fn type_alias_not_in_value_namespace2() {
             T;
         }
         "#,
+        rustc: "expected value, found type alias `T`",
         @"
     Error: cannot find `T` in current scope
        ╭─[ main.rs:5:5 ]
@@ -100,6 +102,7 @@ fn type_alias_cycle() {
             let _x: A;
         }
         "#,
+        rustc: "cycle detected when expanding type alias `A`",
         @"
     Error: cannot resolve type alias `crate::A` because it depends on itself
        ╭─[ main.rs:1:6 ]
@@ -366,6 +369,7 @@ fn type_alias_too_many_generic_arguments() {
             let _a: A<u32, bool>;
         }
         "#,
+        rustc: "type alias takes 1 generic argument but 2 generic arguments were supplied",
         @"
     Error: expected 1 parameter, provided 2
        ╭─[ main.rs:5:14 ]
@@ -389,6 +393,7 @@ fn type_alias_missing_generic_arguments() {
             let _a: A;
         }
         "#,
+        rustc: "missing generics for type alias `A`",
         @"
     Error: missing generics for type alias `A`
        ╭─[ main.rs:5:13 ]

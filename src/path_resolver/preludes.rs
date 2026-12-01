@@ -2,6 +2,7 @@ use {
     crate::{
         bail,
         error::{Error, ErrorDetail, ErrorId, Result, VecErrorDetailExt},
+        macros::MACRO_ALLOC_CRATE,
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         path_resolver::{
             errors::unresolved_name_error,
@@ -160,6 +161,21 @@ pub fn resolve_extern_prelude_segment(ctx: &mut SegmentContext<'_>) -> Result<Re
     // Checked by caller.
     debug_assert!(ctx.is_first_segment && ctx.path.leading_colon.is_some());
     let package_id = ctx.original_scope_path.package_id();
+    // A path written by one of our macro expansions, which names the crate the way `$crate`
+    // does: whether or not the user's code has brought it into the extern prelude.
+    if ctx.segment.ident == MACRO_ALLOC_CRATE
+        && let Some(dependency) = ctx
+            .interpreter
+            .item_graph()
+            .dependencies(package_id)?
+            .get("alloc")
+    {
+        return Ok(ResolvedPath::TypeNamespaceItem(
+            TypeNamespaceItemKind::Module(ScopePath::new_package_root(
+                dependency.package_id.clone(),
+            )),
+        ));
+    }
     if let Some(dep_package_id) = ctx
         .interpreter
         .item_graph()

@@ -1,6 +1,7 @@
 use crate::{
     assert_error,
-    runner::{assert_output, execute, execute_expecting_error, strip_code_block},
+    runner::{Batch, assert_output, execute, strip_code_block},
+    rustc::Expect,
 };
 
 #[test]
@@ -76,6 +77,7 @@ fn invalid_integer_literal_too_large() {
             let a = 258_u8;
         }
         "#,
+        rustc: "literal out of range for `u8`",
         @"
     Error: number too large to fit in target type
        ╭─[ main.rs:2:13 ]
@@ -96,6 +98,7 @@ fn invalid_integer_literal_bad_suffix() {
             let a = 1_u17;
         }
         "#,
+        rustc: "invalid width `17` for integer literal",
         @"
     Error: invalid suffix `u17` for number literal
        ╭─[ main.rs:2:13 ]
@@ -134,6 +137,10 @@ fn integer_return_mismatch() {
             func();
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `i32`, found `i64`",
+        ],
         @"
     Error: type mismatch: expected `i32`, provided `i64`
        ╭─[ main.rs:2:5 ]
@@ -161,7 +168,7 @@ const SIGNED_INTEGER_TYPES: &[&str] = &["i8", "i16", "i32", "i64", "i128", "isiz
 const UNSIGNED_INTEGER_TYPES: &[&str] = &["u8", "u16", "u32", "u64", "u128", "usize"];
 
 #[track_caller]
-fn check_binary(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
+fn check_binary(batch: &mut Batch, type_: &str, a: &str, op: &str, b: &str, expected: &str) {
     let code = format!(
         r#"
         fn main() {{
@@ -171,7 +178,7 @@ fn check_binary(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
         }}
         "#
     );
-    let output = execute(&code);
+    let output = batch.execute(&code);
     assert_eq!(
         output.trim(),
         expected,
@@ -180,7 +187,7 @@ fn check_binary(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
 }
 
 #[track_caller]
-fn check_unary(type_: &str, op: &str, a: &str, expected: &str) {
+fn check_unary(batch: &mut Batch, type_: &str, op: &str, a: &str, expected: &str) {
     let code = format!(
         r#"
         fn main() {{
@@ -189,13 +196,20 @@ fn check_unary(type_: &str, op: &str, a: &str, expected: &str) {
         }}
         "#
     );
-    let output = execute(&code);
+    let output = batch.execute(&code);
     assert_eq!(output.trim(), expected, "for `{op}{a}_{type_}`");
 }
 
 /// The compound-assignment twin of [`check_binary`]: `a op= b`, then print `a`.
 #[track_caller]
-fn check_compound_assign(type_: &str, a: &str, op: &str, b: &str, expected: &str) {
+fn check_compound_assign(
+    batch: &mut Batch,
+    type_: &str,
+    a: &str,
+    op: &str,
+    b: &str,
+    expected: &str,
+) {
     let code = format!(
         r#"
         fn main() {{
@@ -206,7 +220,7 @@ fn check_compound_assign(type_: &str, a: &str, op: &str, b: &str, expected: &str
         }}
         "#
     );
-    let output = execute(&code);
+    let output = batch.execute(&code);
     assert_eq!(
         output.trim(),
         expected,
@@ -216,26 +230,31 @@ fn check_compound_assign(type_: &str, a: &str, op: &str, b: &str, expected: &str
 
 #[test]
 fn integer_arithmetic() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_binary(type_, "7", "+", "3", "10");
-        check_binary(type_, "7", "-", "3", "4");
-        check_binary(type_, "7", "*", "3", "21");
-        check_binary(type_, "7", "/", "3", "2");
-        check_binary(type_, "7", "%", "3", "1");
+        check_binary(&mut batch, type_, "7", "+", "3", "10");
+        check_binary(&mut batch, type_, "7", "-", "3", "4");
+        check_binary(&mut batch, type_, "7", "*", "3", "21");
+        check_binary(&mut batch, type_, "7", "/", "3", "2");
+        check_binary(&mut batch, type_, "7", "%", "3", "1");
     }
+    batch.finish();
 }
 
 #[test]
 fn integer_bitwise() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_binary(type_, "12", "&", "10", "8");
-        check_binary(type_, "12", "|", "10", "14");
-        check_binary(type_, "12", "^", "10", "6");
+        check_binary(&mut batch, type_, "12", "&", "10", "8");
+        check_binary(&mut batch, type_, "12", "|", "10", "14");
+        check_binary(&mut batch, type_, "12", "^", "10", "6");
     }
+    batch.finish();
 }
 
 #[test]
 fn integer_bitwise_not() {
+    let mut batch = Batch::new();
     // `!!a == a` is an involutive property that holds for all integer types,
     // sidestepping the per-type result of `!a`.
     for type_ in INTEGER_TYPES {
@@ -247,47 +266,55 @@ fn integer_bitwise_not() {
             }}
             "#
         );
-        let output = execute(&code);
+        let output = batch.execute(&code);
         assert_eq!(output.trim(), "true", "for type {type_}");
     }
+    batch.finish();
 }
 
 #[test]
 fn integer_shift() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_binary(type_, "1", "<<", "3", "8");
-        check_binary(type_, "16", ">>", "2", "4");
+        check_binary(&mut batch, type_, "1", "<<", "3", "8");
+        check_binary(&mut batch, type_, "16", ">>", "2", "4");
     }
+    batch.finish();
 }
 
 #[test]
 fn integer_comparison() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_binary(type_, "5", "==", "5", "true");
-        check_binary(type_, "5", "==", "6", "false");
-        check_binary(type_, "5", "!=", "6", "true");
-        check_binary(type_, "5", "!=", "5", "false");
-        check_binary(type_, "5", "<", "6", "true");
-        check_binary(type_, "6", "<", "5", "false");
-        check_binary(type_, "5", "<=", "5", "true");
-        check_binary(type_, "6", "<=", "5", "false");
-        check_binary(type_, "6", ">", "5", "true");
-        check_binary(type_, "5", ">", "6", "false");
-        check_binary(type_, "5", ">=", "5", "true");
-        check_binary(type_, "5", ">=", "6", "false");
+        check_binary(&mut batch, type_, "5", "==", "5", "true");
+        check_binary(&mut batch, type_, "5", "==", "6", "false");
+        check_binary(&mut batch, type_, "5", "!=", "6", "true");
+        check_binary(&mut batch, type_, "5", "!=", "5", "false");
+        check_binary(&mut batch, type_, "5", "<", "6", "true");
+        check_binary(&mut batch, type_, "6", "<", "5", "false");
+        check_binary(&mut batch, type_, "5", "<=", "5", "true");
+        check_binary(&mut batch, type_, "6", "<=", "5", "false");
+        check_binary(&mut batch, type_, "6", ">", "5", "true");
+        check_binary(&mut batch, type_, "5", ">", "6", "false");
+        check_binary(&mut batch, type_, "5", ">=", "5", "true");
+        check_binary(&mut batch, type_, "5", ">=", "6", "false");
     }
+    batch.finish();
 }
 
 #[test]
 fn signed_integer_neg() {
+    let mut batch = Batch::new();
     for type_ in SIGNED_INTEGER_TYPES {
-        check_unary(type_, "-", "5", "-5");
-        check_unary(type_, "-", "0", "0");
+        check_unary(&mut batch, type_, "-", "5", "-5");
+        check_unary(&mut batch, type_, "-", "0", "0");
     }
+    batch.finish();
 }
 
 #[test]
 fn unsigned_integer_neg_unsupported() {
+    let mut batch = Batch::new();
     for type_ in UNSIGNED_INTEGER_TYPES {
         let code = format!(
             r#"
@@ -298,7 +325,12 @@ fn unsigned_integer_neg_unsupported() {
             "#
         );
         println!("checking: Neg should not be implemented for {type_}");
-        let err = execute_expecting_error(&code);
+        let err = batch.execute_expecting_error(
+            &code,
+            Expect::Errors(vec![format!(
+                "cannot apply unary operator `-` to type `{type_}`"
+            )]),
+        );
         let expected = format!(
             "trait `core::ops::arith::Neg` is not implemented for primitive type `{type_}`"
         );
@@ -307,6 +339,7 @@ fn unsigned_integer_neg_unsupported() {
             "expected error to contain {expected:?}; actual error: {err}"
         );
     }
+    batch.finish();
 }
 
 #[test]
@@ -369,6 +402,10 @@ fn const_wrong_type() {
             println!("{}", VALUE);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:1:20 ]
@@ -390,6 +427,7 @@ fn const_return() {
             println!("{}", VALUE);
         }
         "#,
+        rustc: "return statement outside of function body",
         @"
     Error: `return` statement outside of function body
        ╭─[ main.rs:1:22 ]
@@ -433,6 +471,7 @@ fn unresolved_associated_const() {
             println!("{}", u32::MOX);
         }
         "#,
+        rustc: "no associated function or constant named `MOX` found for type `u32` in the current scope",
         @r#"
     Error: cannot find `MOX` in primitive type `u32`
        ╭─[ main.rs:2:25 ]
@@ -447,30 +486,36 @@ fn unresolved_associated_const() {
 
 #[test]
 fn integer_compound_arithmetic() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_compound_assign(type_, "7", "+=", "3", "10");
-        check_compound_assign(type_, "7", "-=", "3", "4");
-        check_compound_assign(type_, "7", "*=", "3", "21");
-        check_compound_assign(type_, "7", "/=", "3", "2");
-        check_compound_assign(type_, "7", "%=", "3", "1");
+        check_compound_assign(&mut batch, type_, "7", "+=", "3", "10");
+        check_compound_assign(&mut batch, type_, "7", "-=", "3", "4");
+        check_compound_assign(&mut batch, type_, "7", "*=", "3", "21");
+        check_compound_assign(&mut batch, type_, "7", "/=", "3", "2");
+        check_compound_assign(&mut batch, type_, "7", "%=", "3", "1");
     }
+    batch.finish();
 }
 
 #[test]
 fn integer_compound_bitwise() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_compound_assign(type_, "12", "&=", "10", "8");
-        check_compound_assign(type_, "12", "|=", "10", "14");
-        check_compound_assign(type_, "12", "^=", "10", "6");
+        check_compound_assign(&mut batch, type_, "12", "&=", "10", "8");
+        check_compound_assign(&mut batch, type_, "12", "|=", "10", "14");
+        check_compound_assign(&mut batch, type_, "12", "^=", "10", "6");
     }
+    batch.finish();
 }
 
 #[test]
 fn integer_compound_shift() {
+    let mut batch = Batch::new();
     for type_ in INTEGER_TYPES {
-        check_compound_assign(type_, "1", "<<=", "3", "8");
-        check_compound_assign(type_, "16", ">>=", "2", "4");
+        check_compound_assign(&mut batch, type_, "1", "<<=", "3", "8");
+        check_compound_assign(&mut batch, type_, "16", ">>=", "2", "4");
     }
+    batch.finish();
 }
 
 /// A shift's right operand is independent of its left, so `core` writes an impl for all
@@ -481,6 +526,7 @@ fn integer_compound_shift() {
 /// One program per left-hand type rather than one per pairing, which would be 156 of them.
 #[test]
 fn integer_shift_amount_types() {
+    let mut batch = Batch::new();
     let amounts: Vec<String> = ["3".to_owned()]
         .into_iter()
         .chain(INTEGER_TYPES.iter().map(|amount| format!("3_{amount}")))
@@ -509,8 +555,9 @@ fn integer_shift_amount_types() {
             .map(|_| "8\n2\n8\n2")
             .collect::<Vec<_>>()
             .join("\n");
-        assert_eq!(execute(&code).trim(), expected, "for `{type_}`");
+        assert_eq!(batch.execute(&code).trim(), expected, "for `{type_}`");
     }
+    batch.finish();
 }
 
 #[test]

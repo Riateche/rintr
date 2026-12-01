@@ -72,11 +72,11 @@ fn static_mut_fields_and_references() {
         fn main() {
             unsafe {
                 POINT.x = 5;
-                set(&mut POINT.y, 7);
-                let r = &mut POINT;
+                set(&mut *&raw mut POINT.y, 7);
+                let r = &mut *&raw mut POINT;
                 r.x += 10;
-                println!("{}", POINT.x);
-                println!("{}", POINT.y);
+                println!("{}", { POINT.x });
+                println!("{}", { POINT.y });
             }
         }
         "#,
@@ -149,7 +149,7 @@ fn static_in_module_and_function() {
             static mut LOCAL: u32 = 1;
             unsafe {
                 LOCAL += X;
-                println!("{}", LOCAL);
+                println!("{}", { LOCAL });
             }
             println!("{}", m::X);
         }
@@ -190,6 +190,7 @@ fn static_reads_itself() {
             println!("{}", A);
         }
         "#,
+        rustc: "encountered static that tried to access itself during initialization",
         @"
     Error: cannot evaluate static `crate::A` because its initializer reads it
        ╭─[ main.rs:1:8 ]
@@ -214,6 +215,7 @@ fn static_in_pattern() {
             }
         }
         "#,
+        rustc: "match bindings cannot shadow statics",
         @"
     Error: match bindings cannot shadow statics, found static `A`
        ╭─[ main.rs:5:9 ]

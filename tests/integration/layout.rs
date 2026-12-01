@@ -74,13 +74,15 @@ fn pointer_alignments() {
 fn struct_fields_sit_on_their_own_alignment() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
+        #[repr(C)]
         struct S { a: u8, b: u32, c: u8 }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
-            println!("{}", core::intrinsics::offset_of::<S>(0, 0));
-            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
-            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 0) });
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 1) });
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 2) });
         }
         "#,
         "
@@ -99,14 +101,17 @@ fn struct_fields_sit_on_their_own_alignment() {
 fn struct_alignment_is_its_widest_field() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
+        #[repr(C)]
         struct Inner { a: u8, b: u32 }
+        #[repr(C)]
         struct Outer { a: u8, b: Inner }
         fn main() {
             println!("{}", core::mem::size_of::<Inner>());
             println!("{}", core::mem::align_of::<Inner>());
             println!("{}", core::mem::size_of::<Outer>());
             println!("{}", core::mem::align_of::<Outer>());
-            println!("{}", core::intrinsics::offset_of::<Outer>(0, 1));
+            println!("{}", const { core::intrinsics::offset_of::<Outer>(0, 1) });
         }
         "#,
         "
@@ -172,6 +177,7 @@ fn tuple_layout() {
 fn array_alignment_matches_its_item() {
     assert_output(
         r#"
+        #[repr(C)]
         struct S { a: u8, b: u32, c: u8 }
         fn main() {
             println!("{}", core::mem::size_of::<[u32; 3]>());
@@ -196,12 +202,13 @@ fn array_alignment_matches_its_item() {
 fn union_size_rounds_up_to_its_alignment() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         union U { a: [u8; 5], b: u32 }
         fn main() {
             println!("{}", core::mem::size_of::<U>());
             println!("{}", core::mem::align_of::<U>());
-            println!("{}", core::intrinsics::offset_of::<U>(0, 0));
-            println!("{}", core::intrinsics::offset_of::<U>(0, 1));
+            println!("{}", const { core::intrinsics::offset_of::<U>(0, 0) });
+            println!("{}", const { core::intrinsics::offset_of::<U>(0, 1) });
         }
         "#,
         "
@@ -213,26 +220,39 @@ fn union_size_rounds_up_to_its_alignment() {
     );
 }
 
-/// Every variant's payload starts at the same offset, so the gap after the tag answers to the
-/// widest field alignment in the whole enum -- `A`'s `u32` sits at 8 because `B` holds a
-/// `u64`, not because `A` needs it there.
+/// With `repr(C)` every variant's payload starts at the same offset, so the gap after the tag
+/// answers to the widest field alignment in the whole enum -- `A`'s `u32` sits at 8 because
+/// `B` holds a `u64`, not because `A` needs it there. A primitive representation alone makes
+/// each variant a struct that starts with the tag, so there the `u32` follows the tag as
+/// closely as its own alignment lets it.
 #[test]
 fn enum_payload_follows_the_padded_tag() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
+        #[repr(C, u8)]
+        enum Shared { A(u32), B(u64) }
         #[repr(u8)]
-        enum E { A(u32), B(u64) }
+        enum Separate { A(u32), B(u64) }
         fn main() {
-            println!("{}", core::mem::size_of::<E>());
-            println!("{}", core::mem::align_of::<E>());
-            println!("{}", core::intrinsics::offset_of::<E>(0, 0));
-            println!("{}", core::intrinsics::offset_of::<E>(1, 0));
+            println!("{}", core::mem::size_of::<Shared>());
+            println!("{}", core::mem::align_of::<Shared>());
+            println!("{}", const { core::intrinsics::offset_of::<Shared>(0, 0) });
+            println!("{}", const { core::intrinsics::offset_of::<Shared>(1, 0) });
+            println!("{}", core::mem::size_of::<Separate>());
+            println!("{}", core::mem::align_of::<Separate>());
+            println!("{}", const { core::intrinsics::offset_of::<Separate>(0, 0) });
+            println!("{}", const { core::intrinsics::offset_of::<Separate>(1, 0) });
         }
         "#,
         "
         16
         8
         8
+        8
+        16
+        8
+        4
         8
         ",
     );
@@ -280,11 +300,12 @@ fn default_tag_is_the_narrowest_that_fits() {
 fn untagged_enum_is_its_payload() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         enum E { A(u64) }
         fn main() {
             println!("{}", core::mem::size_of::<E>());
             println!("{}", core::mem::align_of::<E>());
-            println!("{}", core::intrinsics::offset_of::<E>(0, 0));
+            println!("{}", const { core::intrinsics::offset_of::<E>(0, 0) });
         }
         "#,
         "
@@ -349,15 +370,16 @@ fn repr_align_below_the_natural_alignment_is_ignored() {
 fn repr_packed_removes_padding() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         #[repr(packed)]
         struct S { a: u8, b: u32 }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
-            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 1) });
             let s = S { a: 1, b: 2 };
             println!("{}", s.a);
-            println!("{}", s.b);
+            println!("{}", { s.b });
         }
         "#,
         "
@@ -376,12 +398,13 @@ fn repr_packed_removes_padding() {
 fn repr_packed_caps_field_alignment() {
     assert_output(
         r#"
-        #[repr(packed(2))]
+        #![feature(core_intrinsics)]
+        #[repr(C, packed(2))]
         struct S { a: u8, b: u32 }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
-            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 1) });
         }
         "#,
         "
@@ -392,23 +415,25 @@ fn repr_packed_caps_field_alignment() {
     );
 }
 
-/// The default layout is `repr(C)` here, so saying so changes nothing. That is what makes one
-/// implementation enough for both.
+/// The default layout is `repr(C)` here, which is what makes one implementation enough for
+/// both. `rustc` reorders the fields of the default one to make it smaller, so the sizes of
+/// the two are not compared: only what the language defines is.
 #[test]
 fn repr_c_matches_the_default() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         struct Default { a: u8, b: u32, c: u8 }
         #[repr(C)]
         struct Explicit { a: u8, b: u32, c: u8 }
         fn main() {
-            println!("{}", core::mem::size_of::<Default>() == core::mem::size_of::<Explicit>());
+            println!("{}", core::mem::size_of::<Explicit>());
             println!("{}", core::mem::align_of::<Default>() == core::mem::align_of::<Explicit>());
-            println!("{}", core::intrinsics::offset_of::<Explicit>(0, 1));
+            println!("{}", const { core::intrinsics::offset_of::<Explicit>(0, 1) });
         }
         "#,
         "
-        true
+        12
         true
         4
         ",
@@ -442,6 +467,7 @@ fn repr_transparent_is_laid_out_like_its_field() {
 fn struct_padding_is_uninitialized() {
     assert_error!(
         r#"
+        #[derive(Clone, Copy)]
         struct S { a: u8, b: u32 }
 
         union Raw {
@@ -454,11 +480,12 @@ fn struct_padding_is_uninitialized() {
             println!("{}", unsafe { r.bits } == 0);
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:10:20 ]
+        ╭─[ main.rs:11:20 ]
         │
-     10 │     println!("{}", unsafe { r.bits } == 0);
+     11 │     println!("{}", unsafe { r.bits } == 0);
         │                    ────────┬────────
         │                            ╰────────── uninitialized
     ────╯
@@ -542,6 +569,8 @@ fn const_addresses_are_aligned() {
 fn heap_allocations_are_aligned() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::vec::Vec;
         fn main() {
             let mut v = Vec::new();

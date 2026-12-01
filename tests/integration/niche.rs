@@ -67,6 +67,8 @@ fn option_without_niche_sizes() {
 fn option_of_core_type_sizes() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use core::mem::size_of;
         use core::num::{NonZeroI64, NonZeroU8, NonZeroU32, NonZeroUsize};
         fn main() {
@@ -103,6 +105,8 @@ fn option_of_core_type_sizes() {
 fn option_of_alloc_type_sizes() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::{boxed::Box, string::String, vec::Vec};
         use core::mem::size_of;
         fn main() {
@@ -382,6 +386,8 @@ fn non_zero_new() {
 fn option_of_alloc_type_values() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::{boxed::Box, string::String, vec::Vec};
         fn main() {
             let mut items = Vec::new();
@@ -549,6 +555,8 @@ fn uninhabited_struct_makes_variant_absent() {
 fn move_out_of_niche_variant() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::{string::String, vec::Vec};
         fn main() {
             let vector: Option<Vec<u8>> = Some(Vec::new());

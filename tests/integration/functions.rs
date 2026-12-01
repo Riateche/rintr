@@ -33,6 +33,7 @@ fn expected_function() {
             println!("{}", foo(10));
         }
         "#,
+        rustc: "expected function, found `{integer}`",
         @r#"
     Error: expected function, found {integer}
        ╭─[ main.rs:3:20 ]
@@ -57,6 +58,7 @@ fn incorrect_number_of_function_parameters() {
             println!("{}", foo(10));
         }
         "#,
+        rustc: "this function takes 2 arguments but 1 argument was supplied",
         @r#"
     Error: invalid number of arguments: expected 2, provided 1
        ╭─[ main.rs:6:20 ]
@@ -81,6 +83,10 @@ fn incorrect_return_type_from_a_function() {
             println!("{}", foo(10, 20));
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:2:5 ]
@@ -154,6 +160,7 @@ fn incorrect_empty_early_return_from_a_function() {
             println!("{}", foo(1, 1));
         }
         "#,
+        rustc: "`return;` in a function whose return type is not `()`",
         @"
     Error: type mismatch: expected `u32`, provided `()`
        ╭─[ main.rs:3:9 ]
@@ -181,6 +188,10 @@ fn incorrect_early_return_type_from_a_function() {
             println!("{}", foo(1, 1));
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "expected `u32`, found `bool`",
+        ],
         @"
     Error: type mismatch: expected `u32`, provided `bool`
        ╭─[ main.rs:3:16 ]
@@ -208,6 +219,10 @@ fn generic_function_parameter_not_inferrable_from_call() {
             f();
         }
         "#,
+        rustc: [
+            "type annotations needed",
+            "cannot infer type of the type parameter `T` declared on the function `f`",
+        ],
         @"
     Error: type annotations needed: cannot infer generic parameter `T` of function `f`
        ╭─[ main.rs:3:5 ]

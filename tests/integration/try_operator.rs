@@ -4,6 +4,7 @@ use crate::runner::assert_output;
 fn try_desugared() {
     assert_output(
         r#"
+        #![feature(try_trait_v2)]
         use core::ops::{Try, ControlFlow, FromResidual};
 
         fn try_option_some() -> Option<u8> {
@@ -11,7 +12,7 @@ fn try_desugared() {
             let value = match expr.branch() {
                 ControlFlow::Continue(value) => value,
                 ControlFlow::Break(residual) => {
-                    return FromResidual::<Option<u8>::Residual>::from_residual(residual)
+                    return FromResidual::<<Option<u8> as Try>::Residual>::from_residual(residual)
                 }
             };
             Some(value)
@@ -22,7 +23,7 @@ fn try_desugared() {
             let value = match expr.branch() {
                 ControlFlow::Continue(value) => value,
                 ControlFlow::Break(residual) => {
-                    return FromResidual::<Option<u8>::Residual>::from_residual(residual)
+                    return FromResidual::<<Option<u8> as Try>::Residual>::from_residual(residual)
                 }
             };
             Some(value)

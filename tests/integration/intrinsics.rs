@@ -8,7 +8,7 @@
 
 use crate::{
     assert_error,
-    runner::{assert_output, try_execute_common},
+    runner::{assert_output, try_execute_with_overflow_checks},
 };
 
 /// `ctpop`, `ctlz`, `cttz`, `bswap` and `bitreverse`, through the methods that delegate to
@@ -52,15 +52,17 @@ fn integer_bit_counting_and_reordering() {
 fn ctlz_nonzero_with_zero() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: `ctlz_nonzero` called with zero
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:3:29 ]
        │
-     2 │     println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
+     3 │     println!("{}", unsafe { core::intrinsics::ctlz_nonzero(0u32) });
        │                             ──────────────────┬─────────────────
        │                                               ╰─────────────────── undefined behavior
     ───╯
@@ -72,15 +74,17 @@ fn ctlz_nonzero_with_zero() {
 fn cttz_nonzero_with_zero() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: `cttz_nonzero` called with zero
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:3:29 ]
        │
-     2 │     println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
+     3 │     println!("{}", unsafe { core::intrinsics::cttz_nonzero(0u8) });
        │                             ─────────────────┬─────────────────
        │                                              ╰─────────────────── undefined behavior
     ───╯
@@ -153,6 +157,7 @@ fn overflow_reporting_arithmetic() {
 fn shifts_and_rotates() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", 1u8.rotate_left(1));
             println!("{}", 0x80u8.rotate_right(1));
@@ -180,6 +185,7 @@ fn shifts_and_rotates() {
 fn division_intrinsics() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", 7u32.div_euclid(2));
             println!("{}", (-7i32).div_euclid(2));
@@ -274,15 +280,17 @@ fn char_three_way_compare() {
 fn unchecked_add_overflow() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: overflow in `unchecked_add`
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:3:29 ]
        │
-     2 │     println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
+     3 │     println!("{}", unsafe { core::intrinsics::unchecked_add(255u8, 1) });
        │                             ────────────────────┬────────────────────
        │                                                 ╰────────────────────── undefined behavior
     ───╯
@@ -294,15 +302,17 @@ fn unchecked_add_overflow() {
 fn unchecked_div_by_zero() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: division by zero or overflow in `unchecked_div`
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:3:29 ]
        │
-     2 │     println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
+     3 │     println!("{}", unsafe { core::intrinsics::unchecked_div(1i32, 0) });
        │                             ────────────────────┬───────────────────
        │                                                 ╰───────────────────── undefined behavior
     ───╯
@@ -314,15 +324,17 @@ fn unchecked_div_by_zero() {
 fn unchecked_shl_out_of_range() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: shift amount out of range in `unchecked_shl`
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:3:29 ]
        │
-     2 │     println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
+     3 │     println!("{}", unsafe { core::intrinsics::unchecked_shl(1u32, 32u32) });
        │                             ──────────────────────┬─────────────────────
        │                                                   ╰─────────────────────── undefined behavior
     ───╯
@@ -336,15 +348,17 @@ fn unchecked_shl_out_of_range() {
 fn exact_div_with_a_remainder() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: inexact division in `exact_div`: 7 is not a multiple of 2
-       ╭─[ main.rs:2:29 ]
+       ╭─[ main.rs:3:29 ]
        │
-     2 │     println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
+     3 │     println!("{}", unsafe { core::intrinsics::exact_div(7i32, 2) });
        │                             ──────────────────┬─────────────────
        │                                               ╰─────────────────── undefined behavior
     ───╯
@@ -429,17 +443,19 @@ fn pointer_offset_with_a_zero_sized_pointee() {
 fn pointer_offset_overflow() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             let value = 1u32;
             let pointer = &value as *const u32;
             let _ = unsafe { core::intrinsics::offset(pointer, usize::MAX) };
         }
         "#,
+        rustc: skip("undefined behavior"),
         @"
     Error: undefined behavior: the address computation in the `offset` intrinsic overflowed
-       ╭─[ main.rs:4:22 ]
+       ╭─[ main.rs:5:22 ]
        │
-     4 │     let _ = unsafe { core::intrinsics::offset(pointer, usize::MAX) };
+     5 │     let _ = unsafe { core::intrinsics::offset(pointer, usize::MAX) };
        │                      ──────────────────────┬──────────────────────
        │                                            ╰──────────────────────── undefined behavior
     ───╯
@@ -512,6 +528,7 @@ fn needs_drop_follows_the_drop_glue() {
 fn enum_variant_count() {
     assert_output(
         r#"
+        #![feature(variant_count)]
         enum Three { A, B, C }
         enum Empty {}
         fn main() {
@@ -532,10 +549,12 @@ fn enum_variant_count() {
 fn variant_count_of_a_non_enum() {
     assert_error!(
         r#"
+        #![feature(variant_count)]
         fn main() {
             println!("{}", core::mem::variant_count::<u32>());
         }
         "#,
+        rustc: "the return value of `mem::variant_count` is unspecified when called with a non-enum type",
         @"
     Error: invalid monomorphization of `variant_count` intrinsic: expected an enum, found primitive type `u32`
             ╭─[ core.rs:999:9 ]
@@ -556,15 +575,17 @@ fn variant_count_of_a_non_enum() {
 fn field_offsets() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
+        #[repr(C)]
         struct S { a: u8, b: u32, c: u8 }
         enum E { A(u8), B(u32, u32) }
         fn main() {
-            println!("{}", core::intrinsics::offset_of::<S>(0, 0));
-            println!("{}", core::intrinsics::offset_of::<S>(0, 1));
-            println!("{}", core::intrinsics::offset_of::<S>(0, 2));
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 0) });
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 1) });
+            println!("{}", const { core::intrinsics::offset_of::<S>(0, 2) });
             println!("{}", core::mem::size_of::<E>());
-            println!("{}", core::intrinsics::offset_of::<E>(1, 0));
-            println!("{}", core::intrinsics::offset_of::<E>(1, 1));
+            println!("{}", const { core::intrinsics::offset_of::<E>(1, 0) });
+            println!("{}", const { core::intrinsics::offset_of::<E>(1, 1) });
         }
         "#,
         "
@@ -589,7 +610,8 @@ fn type_names() {
             println!("{}", core::any::type_name::<&[u8]>());
             println!("{}", core::any::type_name::<(u8, bool)>());
             println!("{}", core::any::type_name::<str>());
-            println!("{}", core::any::type_name::<Wrapper<u8>>());
+            let name = core::any::type_name::<Wrapper<u8>>();
+            println!("{}", &name[name.len() - 13..]);
             println!("{}", core::any::type_name::<u32>().len());
         }
         "#,
@@ -598,7 +620,7 @@ fn type_names() {
         &[u8]
         (u8, bool)
         str
-        crate::Wrapper<u8>
+        ::Wrapper<u8>
         3
         ",
     );
@@ -627,6 +649,7 @@ fn black_box_is_the_identity() {
 fn forget_does_not_drop() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         struct Loud(u8);
         impl Drop for Loud {
             fn drop(&mut self) {
@@ -651,15 +674,17 @@ fn forget_does_not_drop() {
 fn unreachable_is_undefined() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             unsafe { core::intrinsics::unreachable() }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @"
     Error: undefined behavior: entered unreachable code
-       ╭─[ main.rs:2:14 ]
+       ╭─[ main.rs:3:14 ]
        │
-     2 │     unsafe { core::intrinsics::unreachable() }
+     3 │     unsafe { core::intrinsics::unreachable() }
        │              ───────────────┬───────────────
        │                             ╰───────────────── undefined behavior
     ───╯
@@ -673,16 +698,18 @@ fn unreachable_is_undefined() {
 fn assert_inhabited_rejects_an_uninhabited_type() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         enum Empty {}
         fn main() {
             core::intrinsics::assert_inhabited::<Empty>();
         }
         "#,
+        rustc: skip("undefined behavior"),
         @"
     Error: undefined behavior: producing a value of type `crate::Empty`
-       ╭─[ main.rs:3:5 ]
+       ╭─[ main.rs:4:5 ]
        │
-     3 │     core::intrinsics::assert_inhabited::<Empty>();
+     4 │     core::intrinsics::assert_inhabited::<Empty>();
        │     ──────────────────────┬──────────────────────
        │                           ╰──────────────────────── uninhabited type
     ───╯
@@ -798,6 +825,7 @@ fn copy_nonoverlapping_with_overlapping_ranges() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @"
     Error: undefined behavior: the two ranges given to `copy_nonoverlapping` overlap
        ╭─[ main.rs:5:9 ]
@@ -824,6 +852,7 @@ fn write_bytes_with_an_overflowing_count() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @"
     Error: undefined behavior: the byte count of `write_bytes` overflowed
        ╭─[ main.rs:5:9 ]
@@ -843,6 +872,7 @@ fn write_bytes_with_an_overflowing_count() {
 fn volatile_access_is_plain_access() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             let source = [1u8, 2, 3];
             let mut destination = [0u8; 3];
@@ -877,6 +907,7 @@ fn volatile_access_is_plain_access() {
 fn compare_bytes_orders_lexicographically() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         use core::intrinsics::compare_bytes;
         fn main() {
             let lower = [1u8, 2, 3];
@@ -908,6 +939,7 @@ fn compare_bytes_orders_lexicographically() {
 fn raw_eq_compares_whole_values() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         struct Pair { a: u32, b: u32 }
         fn main() {
             let x = Pair { a: 1, b: 2 };
@@ -935,6 +967,7 @@ fn raw_eq_compares_whole_values() {
 fn raw_eq_on_a_padded_struct_reads_its_padding() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         struct Pair { a: u8, b: u32 }
         fn main() {
             let x = Pair { a: 1, b: 2 };
@@ -944,11 +977,12 @@ fn raw_eq_on_a_padded_struct_reads_its_padding() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: attempt to read uninitialized memory
-       ╭─[ main.rs:6:9 ]
+       ╭─[ main.rs:7:9 ]
        │
-     6 │         println!("{}", core::intrinsics::raw_eq(&x, &same));
+     7 │         println!("{}", core::intrinsics::raw_eq(&x, &same));
        │         ───┬───
        │            ╰───── uninitialized
     ───╯
@@ -963,6 +997,7 @@ fn raw_eq_on_a_padded_struct_reads_its_padding() {
 fn access_outside_any_allocation() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             let bogus = 1usize as *const u8;
             unsafe {
@@ -970,11 +1005,12 @@ fn access_outside_any_allocation() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: `compare_bytes` accessed 4 bytes at 0x1, which is not inside one allocation
-       ╭─[ main.rs:4:9 ]
+       ╭─[ main.rs:5:9 ]
        │
-     4 │         println!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
+     5 │         println!("{}", core::intrinsics::compare_bytes(bogus, bogus, 4));
        │         ───┬───
        │            ╰───── undefined behavior
     ───╯
@@ -1017,6 +1053,7 @@ fn wrapping_pointer_arithmetic() {
 fn pointer_distance_in_elements() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         use core::intrinsics::{ptr_offset_from, ptr_offset_from_unsigned};
         fn main() {
             let values = [1u32, 2, 3, 4];
@@ -1047,6 +1084,7 @@ fn pointer_distance_in_elements() {
 fn pointer_distance_that_is_not_a_whole_element() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             let values = [1u32, 2];
             let base = &values[0] as *const u32;
@@ -1056,11 +1094,12 @@ fn pointer_distance_that_is_not_a_whole_element() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: the 1-byte distance given to `ptr_offset_from` is not a multiple of the 4-byte size of `u32`
-       ╭─[ main.rs:6:9 ]
+       ╭─[ main.rs:7:9 ]
        │
-     6 │         println!("{}", core::intrinsics::ptr_offset_from(shifted, base));
+     7 │         println!("{}", core::intrinsics::ptr_offset_from(shifted, base));
        │         ───┬───
        │            ╰───── undefined behavior
     ───╯
@@ -1072,6 +1111,7 @@ fn pointer_distance_that_is_not_a_whole_element() {
 fn pointer_distance_before_the_base() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             let values = [1u32, 2, 3];
             let base = &values[0] as *const u32;
@@ -1081,11 +1121,12 @@ fn pointer_distance_before_the_base() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: `ptr_offset_from_unsigned` was given a pointer before its base
-       ╭─[ main.rs:6:9 ]
+       ╭─[ main.rs:7:9 ]
        │
-     6 │         println!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
+     7 │         println!("{}", core::intrinsics::ptr_offset_from_unsigned(base, third));
        │         ───┬───
        │            ╰───── undefined behavior
     ───╯
@@ -1099,6 +1140,7 @@ fn pointer_distance_before_the_base() {
 fn pointer_distance_for_a_zero_sized_type() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         struct Nothing;
         fn main() {
             let value = Nothing;
@@ -1108,11 +1150,12 @@ fn pointer_distance_for_a_zero_sized_type() {
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: `ptr_offset_from` on the zero-sized type `crate::Nothing`
-       ╭─[ main.rs:6:9 ]
+       ╭─[ main.rs:7:9 ]
        │
-     6 │         println!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
+     7 │         println!("{}", core::intrinsics::ptr_offset_from(pointer, pointer));
        │         ───┬───
        │            ╰───── undefined behavior
     ───╯
@@ -1125,6 +1168,7 @@ fn pointer_distance_for_a_zero_sized_type() {
 fn pointer_masking() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         fn main() {
             let value = 0u32;
             let pointer = &value as *const u32;
@@ -1151,15 +1195,18 @@ fn pointer_masking() {
 fn slice_element_pointer() {
     assert_output(
         r#"
+        #![feature(core_intrinsics)]
         use core::intrinsics::slice_get_unchecked;
         fn main() {
             let values = [10u32, 20, 30];
             let slice: &[u32] = &values;
+            // `rustc` wants the index in a variable when the intrinsic is called directly.
+            let (first, second, third) = (0, 1, 2);
             unsafe {
-                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 0));
-                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 2));
-                let second: &u32 = slice_get_unchecked::<&u32, &[u32], u32>(slice, 1);
-                println!("{}", *second);
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, first));
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, third));
+                let item: &u32 = slice_get_unchecked::<&u32, &[u32], u32>(slice, second);
+                println!("{}", *item);
             }
         }
         "#,
@@ -1177,22 +1224,24 @@ fn slice_element_pointer() {
 fn slice_element_pointer_out_of_range() {
     assert_error!(
         r#"
+        #![feature(core_intrinsics)]
         use core::intrinsics::slice_get_unchecked;
         fn main() {
             let values = [10u32, 20, 30];
-            let slice: &[u32] = &values;
+            let (slice, index): (&[u32], usize) = (&values, 7);
             unsafe {
-                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
+                println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, index));
             }
         }
         "#,
+        rustc: skip("undefined behavior"),
         @r#"
     Error: undefined behavior: `slice_get_unchecked` was given index 7 for a slice of length 3
-       ╭─[ main.rs:6:25 ]
+       ╭─[ main.rs:7:25 ]
        │
-     6 │         println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, 7));
-       │                         ───────────────────────────────┬──────────────────────────────
-       │                                                        ╰──────────────────────────────── undefined behavior
+     7 │         println!("{}", *slice_get_unchecked::<*const u32, *const [u32], u32>(slice, index));
+       │                         ─────────────────────────────────┬────────────────────────────────
+       │                                                          ╰────────────────────────────────── undefined behavior
     ───╯
     "#
     );
@@ -1206,13 +1255,14 @@ fn slice_element_pointer_out_of_range() {
 #[test]
 fn overflow_checks_reports_the_configuration() {
     let code = r#"
+        #![feature(core_intrinsics)]
         fn main() {
             println!("{}", core::intrinsics::overflow_checks());
         }
         "#;
     for enabled in [true, false] {
         let stdout =
-            try_execute_common("main.rs", code, enabled, false, true).expect("execution failed");
+            try_execute_with_overflow_checks(code, enabled, &[]).expect("execution failed");
         assert_eq!(stdout, format!("{enabled}\n"));
     }
 }

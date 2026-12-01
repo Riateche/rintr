@@ -429,6 +429,7 @@ fn fn_local_impl_not_visible_outside_module() {
             println!("{}", m::S.hidden());
         }
         "#,
+        rustc: "method `hidden` is private",
         @r#"
     Error: no method `hidden` found for struct `crate::m::S` in the current scope
         ╭─[ main.rs:14:25 ]
@@ -464,6 +465,7 @@ fn type_param_from_outer_fn() {
             f::<u32>();
         }
         "#,
+        rustc: "can't use generic parameters from outer item",
         @"
     Error: can't use generic parameters from outer item
        ╭─[ main.rs:2:18 ]
@@ -497,6 +499,7 @@ fn type_param_from_outer_fn_in_nested_fn() {
             f::<u32>();
         }
         "#,
+        rustc: "can't use generic parameters from outer item",
         @"
     Error: can't use generic parameters from outer item
        ╭─[ main.rs:2:13 ]
@@ -528,6 +531,7 @@ fn const_param_from_outer_fn() {
             f::<2>();
         }
         "#,
+        rustc: "can't use generic parameters from outer item",
         @"
     Error: can't use generic parameters from outer item
        ╭─[ main.rs:2:23 ]
@@ -566,6 +570,7 @@ fn self_from_outer_impl() {
             println!("{}", S::m());
         }
         "#,
+        rustc: "can't use `Self` from outer item",
         @"
     Error: can't use `Self` from outer item
        ╭─[ main.rs:5:19 ]
@@ -587,6 +592,7 @@ fn duplicate_items_in_fn_body() {
             struct S;
         }
         "#,
+        rustc: "the name `S` is defined multiple times",
         @"
     Error: the name `S` is defined multiple times
        ╭─[ main.rs:3:12 ]

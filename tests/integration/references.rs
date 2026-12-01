@@ -122,6 +122,10 @@ fn shared_reference_does_not_coerce_to_mut_pointer() {
             println!("{}", 1);
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `*mut u32`, provided `&u32`
        ╭─[ main.rs:3:23 ]
@@ -149,6 +153,7 @@ fn double_mutable_reference() {
             println!("{}", x_ref2);
         }
         "#,
+        rustc: "cannot borrow `x` as mutable more than once at a time",
         @"
     Error: cannot borrow value as mutable more than once at a time
        ╭─[ main.rs:4:23 ]
@@ -174,6 +179,7 @@ fn immutable_and_mutable_reference() {
             println!("{}", x_ref2);
         }
         "#,
+        rustc: "cannot borrow `x` as mutable because it is also borrowed as immutable",
         @"
     Error: cannot borrow value as mutable because it is also borrowed as immutable
        ╭─[ main.rs:4:23 ]
@@ -199,6 +205,7 @@ fn mutable_and_immutable_reference() {
             println!("{}", x_ref2);
         }
         "#,
+        rustc: "cannot borrow `x` as immutable because it is also borrowed as mutable",
         @"
     Error: cannot borrow value as immutable because it is also borrowed as mutable
        ╭─[ main.rs:4:19 ]
@@ -245,6 +252,7 @@ fn assign_after_mut_ref() {
             x_ref;
         }
         "#,
+        rustc: "cannot assign to `x` because it is borrowed",
         @"
     Error: cannot borrow value as mutable more than once at a time
        ╭─[ main.rs:4:5 ]
@@ -269,6 +277,7 @@ fn assign_after_ref() {
             x_ref;
         }
         "#,
+        rustc: "cannot assign to `x` because it is borrowed",
         @"
     Error: cannot borrow value as mutable because it is also borrowed as immutable
        ╭─[ main.rs:4:5 ]
@@ -588,6 +597,10 @@ fn const_pointer_does_not_coerce_to_mut_pointer() {
             println!("{}", strengthen(&x).is_null());
         }
         "#,
+        rustc: [
+            "mismatched types",
+            "types differ in mutability",
+        ],
         @"
     Error: type mismatch: expected `*mut u32`, provided `*const u32`
        ╭─[ main.rs:2:5 ]
@@ -697,6 +710,8 @@ fn mutable_reference_coerces_to_shared() {
 fn mutable_reference_coerces_to_shared_through_deref() {
     assert_output(
         r#"
+        extern crate alloc;
+
         use alloc::{string::String, vec::Vec};
         fn slice(s: &[u8]) -> usize {
             s.len()
