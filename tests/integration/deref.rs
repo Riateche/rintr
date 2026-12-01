@@ -182,7 +182,9 @@ fn deref_operator_is_single_step() {
         }
 
         fn main() {
-            let outer = Outer { value: Inner { value: 5 } };
+            let outer = Outer {
+                value: Inner { value: 5 },
+            };
             // One `*` takes one step, so this is `Inner`, not `i32`.
             let _x: i32 = *outer;
         }
@@ -193,9 +195,9 @@ fn deref_operator_is_single_step() {
         ],
         @"
     Error: type mismatch: expected `i32`, provided `crate::Inner`
-        ╭─[ main.rs:28:19 ]
+        ╭─[ main.rs:30:19 ]
         │
-     28 │     let _x: i32 = *outer;
+     30 │     let _x: i32 = *outer;
         │             ─┬─   ───┬──
         │              │       ╰──── type mismatch
         │              │
@@ -234,7 +236,9 @@ fn double_deref_operator() {
         }
 
         fn main() {
-            let outer = Outer { value: Inner { value: 5 } };
+            let outer = Outer {
+                value: Inner { value: 5 },
+            };
             println!("{}", **outer);
         }
         "#,
@@ -455,7 +459,9 @@ fn method_call_through_deref() {
         }
 
         fn main() {
-            let mut b = MyBox { inner: Inner { value: 5 } };
+            let mut b = MyBox {
+                inner: Inner { value: 5 },
+            };
             println!("{}", b.get());
             b.set(9);
             println!("{}", b.get());
@@ -549,16 +555,18 @@ fn mutable_method_through_deref_without_deref_mut() {
         }
 
         fn main() {
-            let mut b = MyBox { inner: Inner { value: 5 } };
+            let mut b = MyBox {
+                inner: Inner { value: 5 },
+            };
             b.set(9);
         }
         "#,
         rustc: "cannot borrow data in dereference of `MyBox` as mutable",
         @"
     Error: struct `crate::MyBox` cannot be dereferenced as mutable
-        ╭─[ main.rs:26:5 ]
+        ╭─[ main.rs:28:5 ]
         │
-     26 │     b.set(9);
+     28 │     b.set(9);
         │     ┬
         │     ╰── `DerefMut` is not implemented
     ────╯
@@ -588,16 +596,18 @@ fn method_not_found_through_deref_chain() {
         }
 
         fn main() {
-            let b = MyBox { inner: Inner { value: 5 } };
+            let b = MyBox {
+                inner: Inner { value: 5 },
+            };
             b.nope();
         }
         "#,
         rustc: "no method named `nope` found for struct `MyBox` in the current scope",
         @"
     Error: no method `nope` found for struct `crate::MyBox` in the current scope
-        ╭─[ main.rs:20:7 ]
+        ╭─[ main.rs:22:7 ]
         │
-     20 │     b.nope();
+     22 │     b.nope();
         │       ──┬─
         │         ╰─── unresolved name
     ────╯
@@ -611,8 +621,7 @@ fn infinite_deref() {
         r#"
         use core::ops::Deref;
 
-        struct MyBox {
-        }
+        struct MyBox {}
 
         impl Deref for MyBox {
             type Target = MyBox;
@@ -629,9 +638,9 @@ fn infinite_deref() {
         rustc: "no method named `nope` found for struct `MyBox` in the current scope",
         @"
     Error: no method `nope` found for struct `crate::MyBox` in the current scope
-        ╭─[ main.rs:15:7 ]
+        ╭─[ main.rs:14:7 ]
         │
-     15 │     b.nope();
+     14 │     b.nope();
         │       ──┬─
         │         ╰─── unresolved name
     ────╯
@@ -667,7 +676,9 @@ fn field_access_through_deref() {
         }
 
         fn main() {
-            let mut b = MyBox { inner: Inner { value: 5 } };
+            let mut b = MyBox {
+                inner: Inner { value: 5 },
+            };
             println!("{}", b.value);
             b.value = 8;
             println!("{}", b.value);
@@ -788,16 +799,18 @@ fn missing_field_through_deref_chain() {
         }
 
         fn main() {
-            let b = MyBox { inner: Inner { value: 5 } };
+            let b = MyBox {
+                inner: Inner { value: 5 },
+            };
             println!("{}", b.nope);
         }
         "#,
         rustc: "no field `nope` on type `MyBox`",
         @r#"
     Error: no field `nope` on struct `crate::MyBox`
-        ╭─[ main.rs:20:20 ]
+        ╭─[ main.rs:22:20 ]
         │
-     20 │     println!("{}", b.nope);
+     22 │     println!("{}", b.nope);
         │                    ┬
         │                    ╰── unknown field
     ────╯

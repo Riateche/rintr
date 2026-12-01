@@ -276,7 +276,10 @@ fn drop_box_field() {
         }
 
         fn main() {
-            let h = Holder { first: Box::new(S(1)), second: Box::new(S(2)) };
+            let h = Holder {
+                first: Box::new(S(1)),
+                second: Box::new(S(2)),
+            };
         }
         "#,
         "

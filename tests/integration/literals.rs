@@ -35,8 +35,14 @@ fn char_annotated() {
 fn char_in_aggregates() {
     assert_output(
         r#"
-        struct S { c: char, n: i32 }
-        enum E { A(char), B }
+        struct S {
+            c: char,
+            n: i32,
+        }
+        enum E {
+            A(char),
+            B,
+        }
         fn main() {
             let s = S { c: 'z', n: 4 };
             println!("{}", s.c);
@@ -227,7 +233,10 @@ fn float_annotated() {
 fn float_in_aggregates() {
     assert_output(
         r#"
-        struct S { f: f64, n: i32 }
+        struct S {
+            f: f64,
+            n: i32,
+        }
         fn main() {
             let s = S { f: 1.25_f64, n: 2 };
             println!("{}", s.f);

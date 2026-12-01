@@ -76,7 +76,9 @@ fn method_call_without_receiver() {
 fn not_enough_arguments() {
     assert_error!(
         r#"
-        enum A { B }
+        enum A {
+            B,
+        }
         impl A {
             fn foo(self, a: u32) -> u32 {
                 self + 3 + a
@@ -90,12 +92,12 @@ fn not_enough_arguments() {
         rustc: "this method takes 1 argument but 0 arguments were supplied",
         @r#"
     Error: invalid number of arguments: expected 1, provided 0
-       ╭─[ main.rs:9:20 ]
-       │
-     9 │     println!("{}", A::B.foo());
-       │                    ─────┬────
-       │                         ╰────── invalid number of arguments
-    ───╯
+        ╭─[ main.rs:11:20 ]
+        │
+     11 │     println!("{}", A::B.foo());
+        │                    ─────┬────
+        │                         ╰────── invalid number of arguments
+    ────╯
     "#
     );
 }
@@ -639,7 +641,10 @@ fn method_taking_self_by_value_called_through_a_reference() {
 
         impl Clone for Point {
             fn clone(&self) -> Point {
-                Point { x: self.x, y: self.y }
+                Point {
+                    x: self.x,
+                    y: self.y,
+                }
             }
         }
 

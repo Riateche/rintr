@@ -56,7 +56,11 @@ fn as_expression_with_nested_macros() {
         fn main() {
             let x: u32 = 5;
             let unit: () = println!("{}", format!("<{}>", x));
-            if x > 1 { println!("big") } else { println!("small") }
+            if x > 1 {
+                println!("big")
+            } else {
+                println!("small")
+            }
             unit
         }
         "#,

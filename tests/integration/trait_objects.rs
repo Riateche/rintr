@@ -39,7 +39,7 @@ fn refuses_by_value_receiver() {
             let _x: &dyn Tr;
         }
         "#,
-        rustc: accepts,
+        rustc: ok,
         @"
     Error: trait `crate::Tr` cannot be made into a trait object because of method `f`
        ╭─[ main.rs:6:14 ]
@@ -585,7 +585,7 @@ fn refuses_trait_upcasting() {
             let _b = a as &dyn Base;
         }
         "#,
-        rustc: accepts,
+        rustc: ok,
         @"
     Error: unsupported trait upcasting between trait objects
         ╭─[ main.rs:22:16 ]

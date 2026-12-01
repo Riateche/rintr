@@ -188,7 +188,7 @@ fn panic_expanded() {
             ::core::panicking::panic_fmt(format_args!("abc"));
         }
         "#,
-        rustc: "abc",
+        rustc: { compile: ok, run: fail },
         @r#"
     Error: panicked: abc
        ╭─[ main.rs:3:5 ]

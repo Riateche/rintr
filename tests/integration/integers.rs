@@ -327,7 +327,7 @@ fn unsigned_integer_neg_unsupported() {
         println!("checking: Neg should not be implemented for {type_}");
         let err = batch.execute_expecting_error(
             &code,
-            Expect::Errors(vec![format!(
+            Expect::compile_error(&[&format!(
                 "cannot apply unary operator `-` to type `{type_}`"
             )]),
         );
@@ -422,7 +422,9 @@ fn const_wrong_type() {
 fn const_return() {
     assert_error!(
         r#"
-        const VALUE: u32 = { return 1; };
+        const VALUE: u32 = {
+            return 1;
+        };
         fn main() {
             println!("{}", VALUE);
         }
@@ -430,11 +432,11 @@ fn const_return() {
         rustc: "return statement outside of function body",
         @"
     Error: `return` statement outside of function body
-       ╭─[ main.rs:1:22 ]
+       ╭─[ main.rs:2:5 ]
        │
-     1 │ const VALUE: u32 = { return 1; };
-       │                      ────┬───
-       │                          ╰───── cannot `return` outside of a function
+     2 │     return 1;
+       │     ────┬───
+       │         ╰───── cannot `return` outside of a function
     ───╯
     "
     );
@@ -535,21 +537,22 @@ fn integer_shift_amount_types() {
         let statements: String = amounts
             .iter()
             .map(|amount| {
-                format!(
-                    r#"
-                    println!("{{}}", 1_{type_} << {amount});
-                    println!("{{}}", 16_{type_} >> {amount});
-                    let mut left = 1_{type_};
-                    left <<= {amount};
-                    println!("{{}}", left);
-                    let mut right = 16_{type_};
-                    right >>= {amount};
-                    println!("{{}}", right);
-                    "#
-                )
+                [
+                    format!("println!(\"{{}}\", 1_{type_} << {amount});"),
+                    format!("println!(\"{{}}\", 16_{type_} >> {amount});"),
+                    format!("let mut left = 1_{type_};"),
+                    format!("left <<= {amount};"),
+                    "println!(\"{}\", left);".to_owned(),
+                    format!("let mut right = 16_{type_};"),
+                    format!("right >>= {amount};"),
+                    "println!(\"{}\", right);".to_owned(),
+                ]
+                .map(|line| format!("    {line}\n"))
+                .concat()
             })
-            .collect();
-        let code = format!("fn main() {{{statements}}}");
+            .collect::<Vec<_>>()
+            .join("\n");
+        let code = format!("fn main() {{\n{statements}}}\n");
         let expected = amounts
             .iter()
             .map(|_| "8\n2\n8\n2")

@@ -76,7 +76,11 @@ fn struct_fields_sit_on_their_own_alignment() {
         r#"
         #![feature(core_intrinsics)]
         #[repr(C)]
-        struct S { a: u8, b: u32, c: u8 }
+        struct S {
+            a: u8,
+            b: u32,
+            c: u8,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
@@ -103,9 +107,15 @@ fn struct_alignment_is_its_widest_field() {
         r#"
         #![feature(core_intrinsics)]
         #[repr(C)]
-        struct Inner { a: u8, b: u32 }
+        struct Inner {
+            a: u8,
+            b: u32,
+        }
         #[repr(C)]
-        struct Outer { a: u8, b: Inner }
+        struct Outer {
+            a: u8,
+            b: Inner,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<Inner>());
             println!("{}", core::mem::align_of::<Inner>());
@@ -178,7 +188,11 @@ fn array_alignment_matches_its_item() {
     assert_output(
         r#"
         #[repr(C)]
-        struct S { a: u8, b: u32, c: u8 }
+        struct S {
+            a: u8,
+            b: u32,
+            c: u8,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<[u32; 3]>());
             println!("{}", core::mem::align_of::<[u32; 3]>());
@@ -203,7 +217,10 @@ fn union_size_rounds_up_to_its_alignment() {
     assert_output(
         r#"
         #![feature(core_intrinsics)]
-        union U { a: [u8; 5], b: u32 }
+        union U {
+            a: [u8; 5],
+            b: u32,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<U>());
             println!("{}", core::mem::align_of::<U>());
@@ -231,9 +248,15 @@ fn enum_payload_follows_the_padded_tag() {
         r#"
         #![feature(core_intrinsics)]
         #[repr(C, u8)]
-        enum Shared { A(u32), B(u64) }
+        enum Shared {
+            A(u32),
+            B(u64),
+        }
         #[repr(u8)]
-        enum Separate { A(u32), B(u64) }
+        enum Separate {
+            A(u32),
+            B(u64),
+        }
         fn main() {
             println!("{}", core::mem::size_of::<Shared>());
             println!("{}", core::mem::align_of::<Shared>());
@@ -241,8 +264,14 @@ fn enum_payload_follows_the_padded_tag() {
             println!("{}", const { core::intrinsics::offset_of::<Shared>(1, 0) });
             println!("{}", core::mem::size_of::<Separate>());
             println!("{}", core::mem::align_of::<Separate>());
-            println!("{}", const { core::intrinsics::offset_of::<Separate>(0, 0) });
-            println!("{}", const { core::intrinsics::offset_of::<Separate>(1, 0) });
+            println!(
+                "{}",
+                const { core::intrinsics::offset_of::<Separate>(0, 0) }
+            );
+            println!(
+                "{}",
+                const { core::intrinsics::offset_of::<Separate>(1, 0) }
+            );
         }
         "#,
         "
@@ -264,12 +293,30 @@ fn enum_payload_follows_the_padded_tag() {
 fn default_tag_is_the_narrowest_that_fits() {
     assert_output(
         r#"
-        enum Small { A, B }
-        enum Edge { A = 0, B = 255 }
-        enum Over { A = 0, B = 256 }
-        enum Wide { A = 0, B = 70000 }
-        enum Negative { A = -1, B = 1 }
-        enum NegativeWide { A = -200, B = 1 }
+        enum Small {
+            A,
+            B,
+        }
+        enum Edge {
+            A = 0,
+            B = 255,
+        }
+        enum Over {
+            A = 0,
+            B = 256,
+        }
+        enum Wide {
+            A = 0,
+            B = 70000,
+        }
+        enum Negative {
+            A = -1,
+            B = 1,
+        }
+        enum NegativeWide {
+            A = -200,
+            B = 1,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<Small>());
             println!("{}", core::mem::size_of::<Edge>());
@@ -301,7 +348,9 @@ fn untagged_enum_is_its_payload() {
     assert_output(
         r#"
         #![feature(core_intrinsics)]
-        enum E { A(u64) }
+        enum E {
+            A(u64),
+        }
         fn main() {
             println!("{}", core::mem::size_of::<E>());
             println!("{}", core::mem::align_of::<E>());
@@ -323,9 +372,14 @@ fn repr_align_raises_alignment() {
         #[repr(align(16))]
         struct S(u8);
         #[repr(align(8))]
-        enum E { A(u8), B(u8) }
+        enum E {
+            A(u8),
+            B(u8),
+        }
         #[repr(align(4))]
-        union U { a: u8 }
+        union U {
+            a: u8,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
@@ -372,7 +426,10 @@ fn repr_packed_removes_padding() {
         r#"
         #![feature(core_intrinsics)]
         #[repr(packed)]
-        struct S { a: u8, b: u32 }
+        struct S {
+            a: u8,
+            b: u32,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
@@ -400,7 +457,10 @@ fn repr_packed_caps_field_alignment() {
         r#"
         #![feature(core_intrinsics)]
         #[repr(C, packed(2))]
-        struct S { a: u8, b: u32 }
+        struct S {
+            a: u8,
+            b: u32,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<S>());
             println!("{}", core::mem::align_of::<S>());
@@ -423,13 +483,27 @@ fn repr_c_matches_the_default() {
     assert_output(
         r#"
         #![feature(core_intrinsics)]
-        struct Default { a: u8, b: u32, c: u8 }
+        struct Default {
+            a: u8,
+            b: u32,
+            c: u8,
+        }
         #[repr(C)]
-        struct Explicit { a: u8, b: u32, c: u8 }
+        struct Explicit {
+            a: u8,
+            b: u32,
+            c: u8,
+        }
         fn main() {
             println!("{}", core::mem::size_of::<Explicit>());
-            println!("{}", core::mem::align_of::<Default>() == core::mem::align_of::<Explicit>());
-            println!("{}", const { core::intrinsics::offset_of::<Explicit>(0, 1) });
+            println!(
+                "{}",
+                core::mem::align_of::<Default>() == core::mem::align_of::<Explicit>()
+            );
+            println!(
+                "{}",
+                const { core::intrinsics::offset_of::<Explicit>(0, 1) }
+            );
         }
         "#,
         "
@@ -468,7 +542,10 @@ fn struct_padding_is_uninitialized() {
     assert_error!(
         r#"
         #[derive(Clone, Copy)]
-        struct S { a: u8, b: u32 }
+        struct S {
+            a: u8,
+            b: u32,
+        }
 
         union Raw {
             s: S,
@@ -476,16 +553,19 @@ fn struct_padding_is_uninitialized() {
         }
 
         fn main() {
-            let r = Raw { s: S { a: 1, b: 2 } };
+            let r = Raw {
+                s: S { a: 1, b: 2 },
+            };
             println!("{}", unsafe { r.bits } == 0);
         }
         "#,
-        rustc: skip("undefined behavior"),
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:11:20 ]
+        ╭─[ main.rs:16:20 ]
         │
-     11 │     println!("{}", unsafe { r.bits } == 0);
+     16 │     println!("{}", unsafe { r.bits } == 0);
         │                    ────────┬────────
         │                            ╰────────── uninitialized
     ────╯
@@ -499,7 +579,10 @@ fn struct_padding_is_uninitialized() {
 fn copying_a_padded_struct_carries_its_padding() {
     assert_output(
         r#"
-        struct S { a: u8, b: u32 }
+        struct S {
+            a: u8,
+            b: u32,
+        }
         fn main() {
             let x = S { a: 1, b: 2 };
             let y = x;
@@ -524,7 +607,11 @@ fn local_addresses_are_aligned() {
         r#"
         #[repr(align(32))]
         struct Over(u8);
-        struct Padded { a: u8, b: u32, c: u64 }
+        struct Padded {
+            a: u8,
+            b: u32,
+            c: u64,
+        }
 
         fn main() {
             let a = 0u64;

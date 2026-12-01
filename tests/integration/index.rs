@@ -275,7 +275,9 @@ fn index_through_deref() {
         }
 
         fn main() {
-            let mut h = Holder { pair: Pair { a: 5, b: 7 } };
+            let mut h = Holder {
+                pair: Pair { a: 5, b: 7 },
+            };
             println!("{}", h[0]);
             h[0] = 9;
             println!("{}", h[0]);
@@ -328,7 +330,11 @@ fn index_result_is_a_method_receiver() {
 
         impl IndexMut<usize> for Holder {
             fn index_mut(&mut self, i: usize) -> &mut Counter {
-                if i == 0 { &mut self.first } else { &mut self.second }
+                if i == 0 {
+                    &mut self.first
+                } else {
+                    &mut self.second
+                }
             }
         }
 
@@ -511,7 +517,11 @@ fn nested_index() {
 
         impl IndexMut<usize> for Grid {
             fn index_mut(&mut self, i: usize) -> &mut Row {
-                if i == 0 { &mut self.first } else { &mut self.second }
+                if i == 0 {
+                    &mut self.first
+                } else {
+                    &mut self.second
+                }
             }
         }
 
@@ -756,16 +766,18 @@ fn mutable_index_through_deref_without_deref_mut() {
         }
 
         fn main() {
-            let mut h = Holder { pair: Pair { a: 5, b: 7 } };
+            let mut h = Holder {
+                pair: Pair { a: 5, b: 7 },
+            };
             h[0] = 9;
         }
         "#,
         rustc: "cannot borrow data in dereference of `Holder` as mutable",
         @"
     Error: struct `crate::Holder` cannot be dereferenced as mutable
-        ╭─[ main.rs:34:5 ]
+        ╭─[ main.rs:36:5 ]
         │
-     34 │     h[0] = 9;
+     36 │     h[0] = 9;
         │     ┬
         │     ╰── `DerefMut` is not implemented
     ────╯

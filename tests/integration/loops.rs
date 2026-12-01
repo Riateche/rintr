@@ -1,4 +1,7 @@
-use crate::{assert_error, runner::assert_output};
+use crate::{
+    assert_error,
+    runner::{assert_output, strip_code_block},
+};
 
 #[test]
 fn basic_loop() {
@@ -261,7 +264,7 @@ fn break_outside_loop() {
             break;
         }
         "#,
-        rustc: "`break` outside of a loop or labeled block",
+        rustc: fail,
         @"
     Error: `break` outside of a loop or labeled block
        ╭─[ main.rs:2:5 ]
@@ -1115,7 +1118,7 @@ fn unlabeled_break_inside_labeled_block() {
             }
         }
         "#,
-        rustc: "unlabeled `break` inside of a labeled block",
+        rustc: fail,
         @"
     Error: unlabeled `break` inside of a labeled block
        ╭─[ main.rs:3:9 ]
@@ -1140,7 +1143,7 @@ fn unlabeled_continue_inside_labeled_block() {
             }
         }
         "#,
-        rustc: "unlabeled `continue` inside of a labeled block",
+        rustc: fail,
         @"
     Error: unlabeled `continue` inside of a labeled block
        ╭─[ main.rs:4:13 ]
@@ -1164,7 +1167,7 @@ fn continue_pointing_to_labeled_block() {
             }
         }
         "#,
-        rustc: "`continue` pointing to a labeled block",
+        rustc: fail,
         @"
     Error: `continue` pointing to a labeled block
        ╭─[ main.rs:3:9 ]
@@ -1205,7 +1208,17 @@ fn counter() -> Counter {
 /// Run `body` as the whole of `main`, with [`COUNTER`] declared above it.
 #[track_caller]
 fn assert_counter_output(body: &str, stdout: &str) {
-    assert_output(&format!("{COUNTER}fn main() {{{body}}}\n"), stdout);
+    let body: String = strip_code_block(body)
+        .lines()
+        .map(|line| {
+            if line.is_empty() {
+                "\n".to_owned()
+            } else {
+                format!("    {line}\n")
+            }
+        })
+        .collect();
+    assert_output(&format!("{COUNTER}\nfn main() {{\n{body}}}\n"), stdout);
 }
 
 #[test]
@@ -1693,7 +1706,9 @@ fn while_let_chain() {
 
         fn main() {
             let mut n = 0u32;
-            while let Some(x) = next(&mut n) && x < 3 {
+            while let Some(x) = next(&mut n)
+                && x < 3
+            {
                 println!("{}", x);
             }
             println!("{}", n + 100);

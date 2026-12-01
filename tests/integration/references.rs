@@ -497,7 +497,7 @@ fn block_tail_coerces_to_pointer() {
         // The tail is the last statement, not the last one without a semicolon: the `if`
         // here is a statement of its own, and the block's value is still `p`.
         fn after_statement(p: *mut u32) -> *const u32 {
-            if true { }
+            if true {}
             p
         }
 
@@ -539,7 +539,9 @@ fn assignment_coerces_to_pointer() {
                 println!("{}", *p);
             }
 
-            let mut c = Cursor { end: core::ptr::null::<u32>() };
+            let mut c = Cursor {
+                end: core::ptr::null::<u32>(),
+            };
             c.end = &mut x as *mut u32;
             unsafe {
                 println!("{}", *c.end);

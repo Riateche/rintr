@@ -57,7 +57,7 @@ fn test_with_argument() {
         #[test]
         fn test_with_arg(x: u32) {}
         "#,
-        Expect::errors(&["functions used as tests can not have any arguments"])),
+        Expect::compile_error(&["functions used as tests can not have any arguments"])),
 
         @"
     Error: test function cannot have arguments

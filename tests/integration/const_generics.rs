@@ -798,7 +798,7 @@ fn const_arg_missing_generics() {
             println!("{}", take(S::<1>(0)));
         }
         "#,
-        rustc: "missing generics for struct `S`",
+        rustc: fail,
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:3:12 ]
@@ -866,17 +866,23 @@ fn const_arg_block_with_semicolon() {
         }
 
         fn main() {
-            show::<{ 4; }>();
+            show::<
+                {
+                    4;
+                },
+            >();
         }
         "#,
         rustc: "mismatched types",
         @"
     Error: expected type `usize`, provided `()`
-       ╭─[ main.rs:6:12 ]
+       ╭─[ main.rs:7:9 ]
        │
-     6 │     show::<{ 4; }>();
-       │            ───┬──
-       │               ╰──── type mismatch
+     7 │ ╭─▶         {
+       ┆ ┆
+     9 │ ├─▶         },
+       │ │
+       │ ╰──────────────── type mismatch
     ───╯
     "
     );
@@ -893,7 +899,12 @@ fn const_arg_multi_statement_block() {
         }
 
         fn main() {
-            show::<{ let x = 4; x }>();
+            show::<
+                {
+                    let x = 4;
+                    x
+                },
+            >();
         }
         "#,
         "4",
@@ -1085,7 +1096,7 @@ fn disallows_const_param_in_tuple_struct_pattern() {
             show::<3>(3);
         }
         "#,
-        rustc: "expected tuple struct or tuple variant, found const parameter `N`",
+        rustc: fail,
         @r#"
     Error: expected tuple struct or tuple variant, found const parameter `N`
        ╭─[ main.rs:3:9 ]
@@ -1352,8 +1363,8 @@ fn const_arg_arithmetic() {
         }
 
         fn main() {
-            show::<{1 + 1}>();
-            show::<{2 * 3}>();
+            show::<{ 1 + 1 }>();
+            show::<{ 2 * 3 }>();
         }
         "#,
         "
@@ -1375,7 +1386,7 @@ fn const_arg_names_a_const_item() {
 
         fn main() {
             show::<K>();
-            show::<{K + 1}>();
+            show::<{ K + 1 }>();
         }
         "#,
         "
@@ -1400,7 +1411,7 @@ fn const_arg_names_an_associated_const() {
         }
 
         fn main() {
-            show::<{V::K}>();
+            show::<{ V::K }>();
         }
         "#,
         "4",
@@ -1416,7 +1427,7 @@ fn const_arg_calls_size_of() {
         }
 
         fn main() {
-            show::<{core::mem::size_of::<u64>()}>();
+            show::<{ core::mem::size_of::<u64>() }>();
         }
         "#,
         "8",
@@ -1432,7 +1443,15 @@ fn const_arg_with_an_impl_block() {
         }
 
         fn main() {
-            show::<{ struct X; impl X { const N: usize = 6; } X::N }>();
+            show::<
+                {
+                    struct X;
+                    impl X {
+                        const N: usize = 6;
+                    }
+                    X::N
+                },
+            >();
         }
         "#,
         "6",
@@ -1464,7 +1483,7 @@ fn const_arg_bool_expression() {
         }
 
         fn main() {
-            show::<{1 < 2}>();
+            show::<{ 1 < 2 }>();
         }
         "#,
         "true",
@@ -1482,7 +1501,7 @@ fn const_arg_char_expression() {
         }
 
         fn main() {
-            show::<{C}>();
+            show::<{ C }>();
         }
         "#,
         "x",
@@ -1501,7 +1520,7 @@ fn const_args_with_the_same_tokens_and_different_types() {
         }
 
         fn main() {
-            show::<{1 + 1}, {1 + 1}>();
+            show::<{ 1 + 1 }, { 1 + 1 }>();
         }
         "#,
         "
@@ -1631,7 +1650,7 @@ fn array_length_cannot_use_const_param() {
             f::<2>([0; 3]);
         }
         "#,
-        rustc: "generic parameters may not be used in const operations",
+        rustc: fail,
         @r"
     Error: generic parameters may not be used in const operations
        ╭─[ main.rs:1:30 ]

@@ -32,9 +32,17 @@ fn simple_assignment() {
 fn assign_struct_field() {
     assert_output(
         r#"
-        struct S { a: u8, b: u32, c: u64 }
+        struct S {
+            a: u8,
+            b: u32,
+            c: u64,
+        }
         fn main() {
-            let mut s = S { a: 1_u8, b: 2_u32, c: 3_u64 };
+            let mut s = S {
+                a: 1_u8,
+                b: 2_u32,
+                c: 3_u64,
+            };
             s.b = 20_u32;
             s.c = 30_u64;
             println!("{}", s.a);
@@ -54,10 +62,19 @@ fn assign_struct_field() {
 fn assign_nested_struct_field() {
     assert_output(
         r#"
-        struct Inner { n: u32, m: u64 }
-        struct Outer { x: u8, inner: Inner }
+        struct Inner {
+            n: u32,
+            m: u64,
+        }
+        struct Outer {
+            x: u8,
+            inner: Inner,
+        }
         fn main() {
-            let mut o = Outer { x: 1_u8, inner: Inner { n: 2_u32, m: 3_u64 } };
+            let mut o = Outer {
+                x: 1_u8,
+                inner: Inner { n: 2_u32, m: 3_u64 },
+            };
             o.inner.m = 30_u64;
             println!("{}", o.x);
             println!("{}", o.inner.n);
@@ -95,7 +112,10 @@ fn assign_tuple_struct_field() {
 fn assign_whole_struct() {
     assert_output(
         r#"
-        struct S { a: u32, b: u64 }
+        struct S {
+            a: u32,
+            b: u64,
+        }
         fn main() {
             let mut s = S { a: 1_u32, b: 2_u64 };
             s = S { a: 3_u32, b: 4_u64 };
@@ -114,7 +134,10 @@ fn assign_whole_struct() {
 fn assign_field_through_mutable_reference() {
     assert_output(
         r#"
-        struct S { a: u32, b: u64 }
+        struct S {
+            a: u32,
+            b: u64,
+        }
         fn main() {
             let mut s = S { a: 1_u32, b: 2_u64 };
             {
@@ -137,7 +160,10 @@ fn assign_enum_value() {
     assert_output(
         r#"
         #[derive(Debug)]
-        enum E { A(i32), B }
+        enum E {
+            A(i32),
+            B,
+        }
         fn main() {
             let mut e = E::B;
             println!("{:?}", e);
@@ -184,9 +210,17 @@ fn compound_assignment_to_local() {
 fn compound_assign_struct_field() {
     assert_output(
         r#"
-        struct S { a: u8, b: u32, c: u64 }
+        struct S {
+            a: u8,
+            b: u32,
+            c: u64,
+        }
         fn main() {
-            let mut s = S { a: 1_u8, b: 2_u32, c: 3_u64 };
+            let mut s = S {
+                a: 1_u8,
+                b: 2_u32,
+                c: 3_u64,
+            };
             s.b += 20_u32;
             s.c *= 10_u64;
             println!("{}", s.a);
@@ -206,10 +240,19 @@ fn compound_assign_struct_field() {
 fn compound_assign_nested_struct_field() {
     assert_output(
         r#"
-        struct Inner { n: u32, m: u64 }
-        struct Outer { x: u8, inner: Inner }
+        struct Inner {
+            n: u32,
+            m: u64,
+        }
+        struct Outer {
+            x: u8,
+            inner: Inner,
+        }
         fn main() {
-            let mut o = Outer { x: 1_u8, inner: Inner { n: 2_u32, m: 3_u64 } };
+            let mut o = Outer {
+                x: 1_u8,
+                inner: Inner { n: 2_u32, m: 3_u64 },
+            };
             o.inner.m += 30_u64;
             println!("{}", o.x);
             println!("{}", o.inner.n);
@@ -264,7 +307,10 @@ fn compound_assign_through_mutable_reference() {
 fn compound_assign_field_through_mutable_reference() {
     assert_output(
         r#"
-        struct S { a: u32, b: u64 }
+        struct S {
+            a: u32,
+            b: u64,
+        }
         fn main() {
             let mut s = S { a: 1_u32, b: 2_u64 };
             {
@@ -290,11 +336,15 @@ fn compound_assign_through_deref_mut() {
         r#"
         use core::ops::{Deref, DerefMut};
 
-        struct Holder { value: u32 }
+        struct Holder {
+            value: u32,
+        }
 
         impl Deref for Holder {
             type Target = u32;
-            fn deref(&self) -> &u32 { &self.value }
+            fn deref(&self) -> &u32 {
+                &self.value
+            }
         }
 
         impl DerefMut for Holder {

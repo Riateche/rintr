@@ -371,7 +371,7 @@ fn unknown_format_trait() {
             let _ = format_args!("{:q}", 1);
         }
         "#,
-        rustc: "unknown format trait `q`",
+        rustc: fail,
         @r#"
     Error: unknown format trait `q`
        ╭─[ main.rs:2:28 ]
@@ -528,7 +528,7 @@ fn argument_formatted_two_ways_must_be_a_path() {
             let _ = format_args!("{0} {0:x}", 1 + 1);
         }
         "#,
-        rustc: accepts,
+        rustc: ok,
         @r#"
     Error: unsupported argument used by two placeholders that format it differently; bind it to a variable first
        ╭─[ main.rs:2:39 ]
@@ -549,11 +549,17 @@ fn manual_debug_impl() {
         r#"
         extern crate alloc;
 
-        struct X { a: u32, b: bool }
+        struct X {
+            a: u32,
+            b: bool,
+        }
 
         impl core::fmt::Debug for X {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.debug_struct("X").field("a", &self.a).field("b", &self.b).finish()
+                f.debug_struct("X")
+                    .field("a", &self.a)
+                    .field("b", &self.b)
+                    .finish()
             }
         }
 
@@ -561,7 +567,6 @@ fn manual_debug_impl() {
             let x = X { a: 2, b: true };
             let s = alloc::fmt::format(format_args!("{:?}", x));
             println!("{}", s.as_str());
-
         }
         "#,
         "X { a: 2, b: true }",

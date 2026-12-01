@@ -122,7 +122,7 @@ fn self_type_not_allowed_in_module() {
             a();
         }
         "#,
-        rustc: "cannot find type `Self` in this scope",
+        rustc: fail,
         @"
     Error: cannot find type `Self` in this scope
        ╭─[ main.rs:1:11 ]
@@ -168,8 +168,7 @@ fn self_type_not_allowed_in_visibility() {
         r#"
         struct S;
         impl S {
-            pub(in Self) fn a() {
-            }
+            pub(in Self) fn a() {}
         }
         fn main() {
             S::a();
@@ -178,15 +177,15 @@ fn self_type_not_allowed_in_visibility() {
         rustc: "cannot find `Self` in this scope",
         @"
     Error: cannot find `a` in `crate::S`
-       ╭─[ main.rs:7:8 ]
+       ╭─[ main.rs:6:8 ]
        │
-     7 │     S::a();
+     6 │     S::a();
        │        ┬
        │        ╰── not found
        │
-       ├─[ main.rs:7:8 ]
+       ├─[ main.rs:6:8 ]
        │
-     3 │     pub(in Self) fn a() {
+     3 │     pub(in Self) fn a() {}
        │            ──┬─     ┬
        │              │      ╰── method `a` is unavailable:
        │              │
@@ -224,7 +223,10 @@ fn self_type_as_struct_value() {
 fn self_type_enum_not_allowed_as_value() {
     assert_error!(
         r#"
-        enum S { A, B }
+        enum S {
+            A,
+            B,
+        }
         impl S {
             fn a() -> Self {
                 Self
@@ -237,9 +239,9 @@ fn self_type_enum_not_allowed_as_value() {
         rustc: "the `Self` constructor can only be used with tuple or unit structs",
         @"
     Error: expected value, provided enum `crate::S`
-       ╭─[ main.rs:4:9 ]
+       ╭─[ main.rs:7:9 ]
        │
-     4 │         Self
+     7 │         Self
        │         ──┬─
        │           ╰─── not a value
     ───╯
@@ -251,7 +253,9 @@ fn self_type_enum_not_allowed_as_value() {
 fn self_type_struct_not_allowed_as_value() {
     assert_error!(
         r#"
-        struct S { value: u32, }
+        struct S {
+            value: u32,
+        }
         impl S {
             fn a() -> Self {
                 Self
@@ -264,9 +268,9 @@ fn self_type_struct_not_allowed_as_value() {
         rustc: "the `Self` constructor can only be used with tuple or unit structs",
         @"
     Error: expected value, provided struct `crate::S`
-       ╭─[ main.rs:4:9 ]
+       ╭─[ main.rs:6:9 ]
        │
-     4 │         Self
+     6 │         Self
        │         ──┬─
        │           ╰─── not a value
     ───╯

@@ -5,11 +5,7 @@ fn function_call() {
     assert_output(
         r#"
         fn alu(a: u32, b: u32, sel: bool) -> u32 {
-            if sel {
-                a + b
-            } else {
-                a - b
-            }
+            if sel { a + b } else { a - b }
         }
 
         fn main() {
@@ -270,7 +266,10 @@ fn argument_patterns() {
 
         impl Point {
             fn add(&self, (dx, dy): (u32, u32)) -> Point {
-                Point { x: self.x + dx, y: self.y + dy }
+                Point {
+                    x: self.x + dx,
+                    y: self.y + dy,
+                }
             }
         }
 

@@ -21,11 +21,7 @@ fn generic_fn() {
         }
 
         fn oddness<T: IsOdd>(value: T) -> u32 {
-            if value.is_odd() {
-                5
-            } else {
-                0
-            }
+            if value.is_odd() { 5 } else { 0 }
         }
 
         fn main() {
@@ -46,11 +42,7 @@ fn generic_fn_two_same_args() {
     assert_output(
         r#"
         fn equalness<T: PartialEq>(a: T, b: T) -> u32 {
-            if a == b {
-                5
-            } else {
-                0
-            }
+            if a == b { 5 } else { 0 }
         }
 
         fn main() {
@@ -73,11 +65,7 @@ fn generic_fn_two_same_args_type_mismatch() {
     assert_error!(
         r#"
         fn equalness<T: PartialEq>(a: T, b: T) -> u32 {
-            if a == b {
-                5
-            } else {
-                0
-            }
+            if a == b { 5 } else { 0 }
         }
 
         fn main() {
@@ -90,12 +78,12 @@ fn generic_fn_two_same_args_type_mismatch() {
         ],
         @r#"
     Error: type mismatch: expected `{integer}`, provided `bool`
-        ╭─[ main.rs:10:33 ]
-        │
-     10 │     println!("{}", equalness(1, true));
-        │                                 ──┬─
-        │                                   ╰─── type mismatch
-    ────╯
+       ╭─[ main.rs:6:33 ]
+       │
+     6 │     println!("{}", equalness(1, true));
+       │                                 ──┬─
+       │                                   ╰─── type mismatch
+    ───╯
     "#
     );
 }
@@ -187,7 +175,11 @@ fn generic_fn_unsatisfied_bound() {
 fn generic_fn_unsatisfied_bound_in_where() {
     assert_error!(
         r#"
-        fn x<T>(value: T) where T: Clone {}
+        fn x<T>(value: T)
+        where
+            T: Clone,
+        {
+        }
         struct S;
         fn main() {
             x(S);
@@ -196,17 +188,17 @@ fn generic_fn_unsatisfied_bound_in_where() {
         rustc: "the trait bound `S: Clone` is not satisfied",
         @"
     Error: the trait bound `crate::S: core::clone::Clone` is not satisfied
-       ╭─[ main.rs:4:5 ]
+       ╭─[ main.rs:8:5 ]
        │
-     4 │     x(S);
+     8 │     x(S);
        │     ┬
        │     ╰── trait bound not satisfied
        │
-       ├─[ main.rs:4:5 ]
+       ├─[ main.rs:8:5 ]
        │
-     1 │ fn x<T>(value: T) where T: Clone {}
-       │                            ──┬──
-       │                              ╰──── required by this bound in function `x`
+     3 │     T: Clone,
+       │        ──┬──
+       │          ╰──── required by this bound in function `x`
     ───╯
     "
     );
@@ -236,11 +228,7 @@ fn generic_method() {
 
         impl S {
             fn oddness<T: IsOdd>(&self, value: T) -> u32 {
-                if value.is_odd() {
-                    5
-                } else {
-                    0
-                }
+                if value.is_odd() { 5 } else { 0 }
             }
         }
 
@@ -339,11 +327,7 @@ fn generic_fn_associated_fn() {
         }
 
         fn oddness<T: IsOdd + Copy>(value: T) -> T {
-            if value.is_odd() {
-                value
-            } else {
-                T::first()
-            }
+            if value.is_odd() { value } else { T::first() }
         }
 
         fn main() {
@@ -555,7 +539,6 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
 
         struct A<T>(T);
 
-
         impl<T: Tr> Tr2 for A<T> {
             fn f2(self) {
                 self.0.f();
@@ -571,26 +554,26 @@ fn generic_trait_impl_unsatisfied_impl_bound() {
         rustc: "the method `f2` exists for struct `A<S>`, but its trait bounds were not satisfied",
         @"
     Error: the method `f2` exists for struct `crate::A<crate::S>`, but its trait bounds were not satisfied
-        ╭─[ main.rs:21:10 ]
+        ╭─[ main.rs:20:10 ]
         │
-     21 │     A(S).f2();
+     20 │     A(S).f2();
         │          ─┬
         │           ╰── method cannot be called due to unsatisfied trait bounds
         │
-        ├─[ main.rs:21:10 ]
+        ├─[ main.rs:20:10 ]
         │
-     13 │     fn f2(self) {
+     12 │     fn f2(self) {
         │        ─┬
         │         ╰── method `f2` from trait `crate::Tr2` is unavailable:
         │         │
         │         ╰── the trait bound `crate::S: crate::Tr` is not satisfied
         │
-        ├─[ main.rs:21:10 ]
+        ├─[ main.rs:20:10 ]
         │
-     12 │ impl<T: Tr> Tr2 for A<T> {
+     11 │ impl<T: Tr> Tr2 for A<T> {
         │         ─┬
         │          ╰── trait bound introduced here
-     13 │     fn f2(self) {
+     12 │     fn f2(self) {
         │        ─┬
         │         ╰── trait `crate::Tr` is not implemented for struct `crate::S`
         │         │
@@ -758,7 +741,9 @@ fn generic_struct_value_turbofish() {
         #[derive(Debug)]
         struct S<T>(T);
         #[derive(Debug)]
-        struct S2<T> { value: T }
+        struct S2<T> {
+            value: T,
+        }
 
         fn main() {
             println!("{:?}", S::<()>(()));
@@ -802,7 +787,6 @@ fn generic_enum_value_turbofish() {
             println!("{:?}", E::V::<()> { f: 2 });
             println!("{:?}", E::V::<u32> { f: 2 });
         }
-
         "#,
         "
         T(())
@@ -927,7 +911,6 @@ fn struct_default_generic_param() {
             println!("{:?}", S::new_default(1));
             println!("{:?}", S::new_default(1.5));
         }
-
         "#,
         r#"
         S(1)
@@ -1095,14 +1078,15 @@ fn struct_default_in_struct_field() {
         }
 
         #[derive(Debug)]
-        struct S2 { f: S, }
+        struct S2 {
+            f: S,
+        }
 
         impl S2 {
             fn new() -> S2 {
                 S2 { f: S::new() }
             }
         }
-
 
         fn main() {
             println!("{:?}", S2::new());
@@ -1368,7 +1352,7 @@ fn struct_missing_generics() {
             x();
         }
         "#,
-        rustc: "missing generics for struct `S`",
+        rustc: fail,
         @"
     Error: missing generics for struct `S`
        ╭─[ main.rs:2:18 ]
@@ -1428,8 +1412,12 @@ fn two_generic_functions_in_one_impl() {
         r#"
         struct S;
         impl S {
-            fn a<T>(x: T) -> T { x }
-            fn b<U>(x: U) -> U { x }
+            fn a<T>(x: T) -> T {
+                x
+            }
+            fn b<U>(x: U) -> U {
+                x
+            }
         }
         fn main() {
             println!("{}", S::a(1));
@@ -1447,7 +1435,9 @@ fn two_generic_functions_in_one_impl() {
 fn copy_bound_satisfied_by_unit() {
     assert_output(
         r#"
-        fn f<T: Copy>(x: T) -> T { x }
+        fn f<T: Copy>(x: T) -> T {
+            x
+        }
         fn main() {
             println!("{:?}", f(()));
             // A bare literal cannot satisfy the bound: it is checked before the integer
@@ -1532,6 +1522,7 @@ fn struct_partially_defaulted_too_few_generics() {
         r#"
         struct S<A, B = u32>(A, B);
 
+        #[rustfmt::skip]
         fn x() -> S<> {
             S(1u8, 2)
         }
@@ -1543,9 +1534,9 @@ fn struct_partially_defaulted_too_few_generics() {
         rustc: "struct takes at least 1 generic argument but 0 generic arguments were supplied",
         @"
     Error: missing generics for struct `S`
-       ╭─[ main.rs:3:11 ]
+       ╭─[ main.rs:4:11 ]
        │
-     3 │ fn x() -> S<> {
+     4 │ fn x() -> S<> {
        │           ─┬─
        │            ╰─── expected from 1 to 2 generic arguments
     ───╯
@@ -1688,6 +1679,7 @@ fn generic_method_empty_turbofish() {
             }
         }
 
+        #[rustfmt::skip]
         fn main() {
             let s = S;
             println!("{}", s.get::<>(5u32));
@@ -1947,7 +1939,9 @@ fn bound_method_is_called_through_a_reference() {
         }
 
         fn main() {
-            let mut holder = Holder { inner: Cell { value: 7 } };
+            let mut holder = Holder {
+                inner: Cell { value: 7 },
+            };
             holder.bump();
             println!("{}", holder.show());
         }
@@ -1976,7 +1970,7 @@ fn type_parameter_is_implicitly_sized() {
             }
         }
         "#,
-        rustc: "the size for values of type `[u32]` cannot be known at compilation time",
+        rustc: fail,
         @"
     Error: the size for values of type `[u32]` cannot be known at compilation time
        ╭─[ main.rs:7:13 ]
@@ -2032,7 +2026,7 @@ fn relaxed_bound_on_another_trait() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
-        rustc: "bound modifier `?` can only be applied to `Sized`",
+        rustc: fail,
         @"
     Error: bound modifier `?` can only be applied to `Sized`
        ╭─[ main.rs:1:10 ]
@@ -2062,7 +2056,7 @@ fn relaxed_bound_on_a_trait_named_sized() {
             println!("{}", id(&x) as usize == 0);
         }
         "#,
-        rustc: "bound modifier `?` can only be applied to `Sized`",
+        rustc: fail,
         @"
     Error: bound modifier `?` can only be applied to `Sized`
        ╭─[ main.rs:3:10 ]
@@ -2290,7 +2284,9 @@ fn default_param_names_earlier_param() {
     assert_output(
         r#"
         struct Pair<A, B = A>(A, B);
-        fn second<A: Copy>(pair: &Pair<A>) -> A { pair.1 }
+        fn second<A: Copy>(pair: &Pair<A>) -> A {
+            pair.1
+        }
         fn main() {
             println!("{}", second(&Pair(1u8, 2)));
         }

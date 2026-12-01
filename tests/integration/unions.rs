@@ -70,7 +70,8 @@ fn reading_past_the_written_union_field_is_uninitialized() {
             println!("{}", unsafe { w.b } == 0);
         }
         "#,
-        rustc: skip("undefined behavior"),
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
         @r#"
     Error: attempt to read uninitialized memory
        ╭─[ main.rs:8:20 ]
@@ -124,17 +125,21 @@ fn union_inside_a_struct_keeps_its_uninitialized_bytes() {
         }
 
         fn main() {
-            let t = Tagged { wide: Wide { a: 1 }, tag: 2 };
+            let t = Tagged {
+                wide: Wide { a: 1 },
+                tag: 2,
+            };
             println!("{}", t.tag);
             println!("{}", unsafe { t.wide.b } == 0);
         }
         "#,
-        rustc: skip("undefined behavior"),
+        // Undefined behavior.
+        rustc: { compile: ok, run: skip },
         @r#"
     Error: attempt to read uninitialized memory
-        ╭─[ main.rs:14:20 ]
+        ╭─[ main.rs:17:20 ]
         │
-     14 │     println!("{}", unsafe { t.wide.b } == 0);
+     17 │     println!("{}", unsafe { t.wide.b } == 0);
         │                    ─────────┬─────────
         │                             ╰─────────── uninitialized
     ────╯
@@ -351,7 +356,9 @@ fn copy_union_is_not_moved_by_a_call() {
 
         impl Clone for Bits {
             fn clone(&self) -> Bits {
-                Bits { i: unsafe { self.i } }
+                Bits {
+                    i: unsafe { self.i },
+                }
             }
         }
 
@@ -454,7 +461,9 @@ fn union_fields_are_never_dropped() {
         }
 
         fn main() {
-            let mut u = U { s: ManuallyDrop::new(S(1)) };
+            let mut u = U {
+                s: ManuallyDrop::new(S(1)),
+            };
             u.s = ManuallyDrop::new(S(2));
             println!("{}", 0);
         }
@@ -478,7 +487,10 @@ fn union_nested_in_a_struct() {
         }
 
         fn main() {
-            let t = Tagged { bits: Bits { f: 1.5 }, tag: 1 };
+            let t = Tagged {
+                bits: Bits { f: 1.5 },
+                tag: 1,
+            };
             println!("{}", unsafe { t.bits.f });
             println!("{}", t.tag);
         }
@@ -525,7 +537,7 @@ fn empty_union_is_rejected() {
             println!("{}", core::mem::size_of::<U>());
         }
         "#,
-        rustc: "unions cannot have zero fields",
+        rustc: fail,
         @"
     Error: unions cannot have zero fields
        ╭─[ main.rs:1:7 ]
@@ -580,7 +592,7 @@ fn union_literal_with_two_fields() {
             println!("{}", 1);
         }
         "#,
-        rustc: "union expressions should have exactly one field",
+        rustc: fail,
         @"
     Error: union expressions should have exactly one field
        ╭─[ main.rs:7:13 ]
@@ -607,7 +619,7 @@ fn union_literal_with_no_fields() {
             println!("{}", 1);
         }
         "#,
-        rustc: "union expressions should have exactly one field",
+        rustc: fail,
         @"
     Error: union expressions should have exactly one field
        ╭─[ main.rs:7:13 ]
@@ -635,7 +647,7 @@ fn union_literal_with_rest() {
             println!("{}", 1);
         }
         "#,
-        rustc: "functional record update syntax requires a struct",
+        rustc: fail,
         @"
     Error: functional record update syntax requires a struct
        ╭─[ main.rs:8:27 ]
@@ -662,7 +674,7 @@ fn union_literal_with_unknown_field() {
             println!("{}", 1);
         }
         "#,
-        rustc: "union `U` has no field named `z`",
+        rustc: fail,
         @"
     Error: union `U` has no field named `z`
        ╭─[ main.rs:7:17 ]
@@ -690,7 +702,7 @@ fn union_pattern_with_two_fields() {
             println!("{}", 1);
         }
         "#,
-        rustc: "union patterns should have exactly one field",
+        rustc: fail,
         @"
     Error: union patterns should have exactly one field
        ╭─[ main.rs:8:9 ]
@@ -718,7 +730,7 @@ fn union_pattern_with_rest() {
             println!("{}", 1);
         }
         "#,
-        rustc: "`..` cannot be used in union patterns",
+        rustc: fail,
         @"
     Error: `..` cannot be used in union patterns
        ╭─[ main.rs:8:9 ]

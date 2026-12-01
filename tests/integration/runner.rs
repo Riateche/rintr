@@ -115,7 +115,7 @@ pub fn try_execute_with_overflow_checks(
             Ok(stdout) => rustc.check_output(&stripped, stdout),
             Err(error) => rustc.check_expect(
                 &stripped,
-                &Expect::errors(rustc_errors),
+                &Expect::run_error(rustc_errors),
                 &with_thread_local_config_for_test(|| error.to_string()),
             ),
         }
@@ -362,10 +362,21 @@ fn hide_core_line_numbers(text: &str) -> String {
     output
 }
 
-/// Load `code` and render the lowered body of `fn_name` as Rust-like source.
+/// Load `code` and render the lowered body of `fn_name` as Rust-like source. The code has to
+/// be formatted as `rustfmt` formats it.
 #[track_caller]
 pub fn lowered_body(code: &str, fn_name: &str) -> String {
-    with_large_stack(|| lowered_body_inner(code, fn_name))
+    // Not built with `rustc`: there is no output to compare, only the formatting to check.
+    let formatting = rustc::spawn(Project {
+        build: false,
+        run: false,
+        ..Project::new(&strip_code_block(code))
+    });
+    let body = with_large_stack(|| lowered_body_inner(code, fn_name));
+    if let Some(formatting) = formatting.wait_single() {
+        formatting.check_format();
+    }
+    body
 }
 
 fn lowered_body_inner(code: &str, fn_name: &str) -> String {
@@ -411,22 +422,23 @@ macro_rules! assert_body {
 
 /// Assert on the error rintr fails with, and on what `rustc` makes of the same code:
 ///
-/// * `rustc: "text"` or `rustc: ["text", ..]` -- it fails too, and each text is contained in
-///   a message or label of its errors (or in what the program prints when it fails at run time);
-/// * `rustc: accepts` -- it builds and runs the code: the error is a limitation of rintr;
-/// * `rustc: skip("reason")` -- it only has to compile the code, which is not run.
+/// * `rustc: fail` -- it rejects the code with an error whose message is exactly the main
+///   message of the rintr error;
+/// * `rustc: "text"` or `rustc: ["text", ..]` -- it rejects the code, and each text is
+///   contained in a message or label of its errors; also written `rustc: { compile: "text" }`;
+/// * `rustc: ok` -- it builds and runs the code: the error is a limitation of rintr; also
+///   written `rustc: { compile: ok, run: ok }`;
+/// * `rustc: { compile: ok, run: ok, run_output: "text" }` -- the same, and the program
+///   prints the text, or each one of several;
+/// * `rustc: { compile: ok, run: skip }` -- it only has to compile the code, which is not run;
+/// * `rustc: { compile: ok, run: fail }` -- it builds the code, which fails when run and
+///   prints the main message of the rintr error;
+/// * `rustc: { compile: ok, run: fail, run_output: "text" }` -- it builds the code, which
+///   fails when run and prints the text, or each one of several.
 ///
 /// The snapshot comes last: `cargo insta` only supports it as the last argument.
 #[macro_export]
 macro_rules! assert_error {
-    ($code:literal, rustc: skip($reason:literal), @$snapshot:literal) => {
-        $crate::assert_error!(
-            $code,
-            $crate::runner::ExecutionLimits::default(),
-            rustc: skip($reason),
-            @$snapshot
-        )
-    };
     ($code:literal, rustc: $rustc:tt, @$snapshot:literal) => {
         $crate::assert_error!(
             $code,
@@ -435,20 +447,11 @@ macro_rules! assert_error {
             @$snapshot
         )
     };
-    ($code:literal, $limits:expr, rustc: skip($reason:literal), @$snapshot:literal) => {{
-        let check = $crate::runner::ErrorCheck::start(
-            $code,
-            $limits,
-            $crate::rustc_expect!(skip($reason)),
-        );
-        // The snapshot is compared before `rustc` is, so that it can be reviewed and
-        // accepted without the latter getting in the way.
-        $crate::assert_snapshot!(check.error(), @$snapshot);
-        check.finish();
-    }};
     ($code:literal, $limits:expr, rustc: $rustc:tt, @$snapshot:literal) => {{
         let check =
             $crate::runner::ErrorCheck::start($code, $limits, $crate::rustc_expect!($rustc));
+        // The snapshot is compared before `rustc` is, so that it can be reviewed and
+        // accepted without the latter getting in the way.
         $crate::assert_snapshot!(check.error(), @$snapshot);
         check.finish();
     }};
@@ -657,7 +660,7 @@ fn spawn_tests(code: &str, expect: &Expect) -> rustc::Pending {
 /// the two report their progress differently, so the output is not compared.
 pub fn execute_tests_from_file(path: &str, capture_stdout: bool) -> anyhow::Result<String> {
     let content = read_test_file(path)?;
-    let rustc = spawn_tests(&content, &Expect::Accepts);
+    let rustc = spawn_tests(&content, &Expect::ok(&[]));
     let result = try_execute_common(path, &content, false, true, capture_stdout);
     if let Some(rustc) = rustc.wait_single() {
         rustc.check_success(&content, result.is_ok());
