@@ -345,8 +345,10 @@ fn length_mismatch() {
        ╭─[ main.rs:2:23 ]
        │
      2 │     let a: [u32; 4] = [1, 2, 3];
-       │                       ────┬────
-       │                           ╰────── type mismatch
+       │            ────┬───   ────┬────
+       │                │          ╰────── expected `4`, provided `3`
+       │                │
+       │                ╰───────────────── expected due to this
     ───╯
     "
     );

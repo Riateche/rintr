@@ -141,6 +141,12 @@ fn integer_return_mismatch() {
      2 │     5_i64
        │     ──┬──
        │       ╰──── type mismatch
+       │
+       ├─[ main.rs:2:5 ]
+       │
+     1 │ fn func() -> i32 {
+       │              ─┬─
+       │               ╰─── expected `i32` because of return type
     ───╯
     "
     );

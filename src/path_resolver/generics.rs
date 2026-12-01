@@ -115,7 +115,12 @@ pub fn parse_param_values(
             .transpose()?;
         match argument {
             syn::GenericArgument::Type(type_) => {
-                let param = if let Some(expected_const_type) = expected_const_type {
+                let param = if let (Some(_), syn::Type::Infer(_), Some(unknown_factory)) =
+                    (&expected_const_type, type_, unknown_factory.as_deref_mut())
+                {
+                    // `S<_>` in a body: the value is for inference to find.
+                    ParameterValue::Const(unknown_factory.create_unknown_const().into())
+                } else if let Some(expected_const_type) = expected_const_type {
                     let value = evaluate_const_param_expr_from_syn_type(
                         context.definitions,
                         context.scope_path,

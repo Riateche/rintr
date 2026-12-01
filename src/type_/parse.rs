@@ -52,17 +52,23 @@ pub fn syn_type_to_type(
                 &array.elem,
                 path_context,
                 knowns,
-                unknown_factory,
+                unknown_factory.as_deref_mut(),
                 error_level,
             )?;
-            let length = evaluate_const_param_expr(
-                context,
-                scope_path,
-                &array.len,
-                &Type::USIZE,
-                knowns,
-                error_level,
-            )?;
+            let length = match (&array.len, unknown_factory) {
+                // `[T; _]` in a body: the length is for inference to find.
+                (syn::Expr::Infer(_), Some(unknown_factory)) => {
+                    unknown_factory.create_unknown_const().into()
+                }
+                _ => evaluate_const_param_expr(
+                    context,
+                    scope_path,
+                    &array.len,
+                    &Type::USIZE,
+                    knowns,
+                    error_level,
+                )?,
+            };
             Ok(ArrayType::new(item, length).into())
         }
         syn::Type::Tuple(tuple) => {

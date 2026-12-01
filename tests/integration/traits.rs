@@ -397,12 +397,12 @@ fn missing_add_impl() {
         }
         "#,
         @"
-    Error: trait `core::ops::arith::Add<crate::S>` is not implemented for struct `crate::S`
+    Error: cannot add `crate::S` to `crate::S`
        ╭─[ main.rs:3:10 ]
        │
      3 │     S(1) + S(2);
        │          ┬
-       │          ╰── unsupported operator
+       │          ╰── trait `core::ops::arith::Add<crate::S>` is not implemented for struct `crate::S`
     ───╯
     "
     );
@@ -1984,6 +1984,12 @@ fn associated_function_with_no_matching_trait_impl() {
      10 │     println!("{}", S::from(true).0);
         │                    ───┬───
         │                       ╰───── trait bound not satisfied
+        │
+        ├─[ main.rs:10:20 ]
+        │
+      3 │ impl From<u32> for S {
+        │ ──┬─
+        │   ╰─── `crate::S` implements `core::convert::From<u32>`
     ────╯
     "#
     );
@@ -2708,5 +2714,162 @@ fn impl_projection_is_not_another_instances_bound() {
         "
         3
         ",
+    );
+}
+
+/// Two traits in scope that both have the method for the type are an ambiguity, and the
+/// error lists them.
+#[test]
+fn method_from_two_traits_is_ambiguous() {
+    assert_error!(
+        r#"
+        trait A {
+            fn go(&self) -> u8 {
+                1
+            }
+        }
+        trait B {
+            fn go(&self) -> u8 {
+                2
+            }
+        }
+        struct S;
+        impl A for S {}
+        impl B for S {}
+
+        fn main() {
+            let _x = S.go();
+        }
+        "#,
+        @"
+    Error: multiple items with the same name are available
+        ╭─[ main.rs:16:16 ]
+        │
+     16 │     let _x = S.go();
+        │                ─┬
+        │                 ╰── ambiguous name
+        │
+        ├─[ main.rs:16:16 ]
+        │
+      2 │     fn go(&self) -> u8 {
+        │        ─┬
+        │         ╰── possible item here
+        │
+      7 │     fn go(&self) -> u8 {
+        │        ─┬
+        │         ╰── possible item here
+    ────╯
+    "
+    );
+}
+
+/// A type that does not implement a trait does not implement its supertraits either,
+/// and only the trait that is asked for is reported.
+#[test]
+fn unsatisfied_bound_is_reported_without_its_supertraits() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn need<T: Copy>(_value: T) {}
+
+        fn main() {
+            need(S);
+        }
+        "#,
+        @"
+    Error: the trait bound `crate::S: core::marker::Copy` is not satisfied
+       ╭─[ main.rs:6:5 ]
+       │
+     6 │     need(S);
+       │     ──┬─
+       │       ╰─── trait bound not satisfied
+       │
+       ├─[ main.rs:6:5 ]
+       │
+     3 │ fn need<T: Copy>(_value: T) {}
+       │            ──┬─
+       │              ╰─── required by this bound in function `need`
+    ───╯
+    "
+    );
+}
+
+/// When more than one `impl` can be the one a call goes to, the error says which
+/// requirement is open and lists the `impl`s.
+#[test]
+fn ambiguous_trait_impl_lists_candidates() {
+    assert_error!(
+        r#"
+        trait Tr<T> {
+            fn get(&self) -> T;
+        }
+        struct S;
+        impl Tr<u8> for S {
+            fn get(&self) -> u8 {
+                1
+            }
+        }
+        impl Tr<u16> for S {
+            fn get(&self) -> u16 {
+                2
+            }
+        }
+
+        fn main() {
+            let _x = S.get();
+        }
+        "#,
+        @"
+    Error: type annotations needed: cannot infer the type of `_x`
+        ╭─[ main.rs:17:9 ]
+        │
+     17 │     let _x = S.get();
+        │         ─┬   ───┬───
+        │          ╰──────────── consider giving `_x` an explicit type
+        │                 │
+        │                 ╰───── more than one `impl` can satisfy `crate::S: crate::Tr<_>`
+        │
+        ├─[ main.rs:17:9 ]
+        │
+      5 │ impl Tr<u8> for S {
+        │ ──┬─
+        │   ╰─── this `impl` applies
+        │
+     10 │ impl Tr<u16> for S {
+        │ ──┬─
+        │   ╰─── this `impl` applies
+    ────╯
+    "
+    );
+}
+
+/// A method that takes `self` cannot be called through a reference to a value that is
+/// not `Copy`.
+#[test]
+fn by_value_method_through_reference() {
+    assert_error!(
+        r#"
+        struct S;
+        impl S {
+            fn consume(self) -> u8 {
+                1
+            }
+        }
+
+        fn main() {
+            let s = &S;
+            let _x = s.consume();
+        }
+        "#,
+        @"
+    Error: cannot move out of a value of type `crate::S` to call method `consume`
+        ╭─[ main.rs:10:16 ]
+        │
+     10 │     let _x = s.consume();
+        │                ───┬───
+        │                   ╰───── the method takes `self`, and the value is behind a dereference
+    ────╯
+    "
     );
 }

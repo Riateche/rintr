@@ -450,8 +450,10 @@ fn tuple_type_field_count_mismatch() {
        ╭─[ main.rs:2:25 ]
        │
      2 │     let t: (u32, u64) = (1, 2, 3);
-       │                         ────┬────
-       │                             ╰────── type mismatch
+       │            ─────┬────   ────┬────
+       │                 │           ╰────── type mismatch
+       │                 │
+       │                 ╰────────────────── expected due to this
     ───╯
     "
     );

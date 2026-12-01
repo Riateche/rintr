@@ -895,7 +895,7 @@ fn const_param_default_mismatch() {
        │
      8 │     println_old!("{}", take(S::<5>(1)));
        │                             ────┬────
-       │                                 ╰────── type mismatch
+       │                                 ╰────── expected `4`, provided `5`
     ───╯
     "#
     );
@@ -916,8 +916,10 @@ fn conflicting_inferred_const_args() {
        ╭─[ main.rs:4:19 ]
        │
      4 │     let s: S<3> = S::<2>(1);
-       │                   ────┬────
-       │                       ╰────── type mismatch
+       │            ──┬─   ────┬────
+       │              │        ╰────── expected `3`, provided `2`
+       │              │
+       │              ╰─────────────── expected due to this
     ───╯
     "
     );
@@ -941,7 +943,7 @@ fn const_param_cannot_infer() {
        │
      6 │     println_old!("{}", show());
        │                        ──┬─
-       │                          ╰─── cannot infer type
+       │                          ╰─── consider specifying the generic argument `N`
        │
        ├─[ main.rs:6:24 ]
        │
@@ -1244,7 +1246,7 @@ fn named_struct_literal_cannot_infer_const_param() {
        │
      6 │     let s = S { x: 1 };
        │             ┬
-       │             ╰── cannot infer type
+       │             ╰── consider specifying the generic argument `N`
        │
        ├─[ main.rs:6:13 ]
        │
@@ -1273,7 +1275,7 @@ fn tuple_struct_cannot_infer_const_param() {
        │
      4 │     let s = S(1);
        │             ┬
-       │             ╰── cannot infer type
+       │             ╰── consider specifying the generic argument `N`
        │
        ├─[ main.rs:4:13 ]
        │
@@ -1610,7 +1612,7 @@ fn array_length_cannot_use_type_param() {
             │
           1 │ fn f<T>(a: [u8; core::mem::size_of::<T>()]) {
             │                 ───────────┬───────────
-            │                            ╰───────────── cannot infer type
+            │                            ╰───────────── consider specifying the generic argument `T`
             │
             ├─[ core.rs:999:9 ]
             │

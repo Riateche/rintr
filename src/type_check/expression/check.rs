@@ -35,7 +35,8 @@ use {
         type_check::{
             block::Block,
             check::{
-                BreakScope, Checker, CoercionSite, DeferredCast, Expectation, display, display_type,
+                Because, BreakScope, Checker, CoercionSite, DeferredCast, Expectation, display,
+                display_type,
             },
             expression::Expression,
             label::Label,
@@ -87,10 +88,49 @@ impl Checker<'_> {
         target: &Type,
         site: CoercionSite,
     ) -> Result<()> {
+        self.check_coercible_because(expr, target, site, None)
+    }
+
+    /// [`Self::check_coercible`], with what makes `target` the type that is needed.
+    pub fn check_coercible_because(
+        &mut self,
+        expr: &mut Expression,
+        target: &Type,
+        site: CoercionSite,
+        because: Option<&Because>,
+    ) -> Result<()> {
         let found = self.check_expr(expr, &Expectation::has_type(target))?;
         let result = self.coerce(expr, &found, target, site);
-        self.report_error(result);
+        self.report_coercion(result, because);
         Ok(())
+    }
+
+    /// Report the error in the result of a coercion, with what made the type it was
+    /// coerced to the expected one.
+    fn report_coercion(&mut self, result: Result<()>, because: Option<&Because>) {
+        let Err(error) = result else {
+            return;
+        };
+        let error = match because {
+            Some(because) => {
+                if error.id() == ErrorId::TypeMismatch {
+                    error.with_detail(&because.span, &because.text)
+                } else {
+                    error
+                }
+            }
+            None => error,
+        };
+        self.report(error);
+    }
+
+    /// What says which type a `return` at this point has to produce. A closure does not
+    /// say it in a place of its own.
+    fn return_reason(&self) -> Option<Because> {
+        if self.closure_depth > 0 {
+            return None;
+        }
+        self.return_reason.clone()
     }
 
     /// Check `expr` where a value of exactly the type `type_` is needed.
@@ -270,7 +310,15 @@ impl Checker<'_> {
                 (definition.self_type(), definition.trait_instance())
         {
             let cause = match self.operator.take() {
-                Some(span) => ObligationCause::Operator { span },
+                Some(operator) => ObligationCause::Operator {
+                    span: operator.span,
+                    symbol: operator.symbol,
+                    unary: operator.unary,
+                    needs: Box::new(TraitPredicate {
+                        self_type: self_type.clone(),
+                        trait_: trait_.clone(),
+                    }),
+                },
                 None => ObligationCause::Expression { span: span.clone() },
             };
             self.register_predicate(
@@ -526,12 +574,22 @@ impl Checker<'_> {
     /// Check a block and return its type. The value of the block is its tail expression,
     /// which is coerced to the expected type when there is one.
     pub fn check_block(&mut self, block: &mut Block, expected: &Expectation) -> Result<Type> {
+        self.check_block_because(block, expected, None)
+    }
+
+    /// [`Self::check_block`], with what makes the expected type the type of the block.
+    pub fn check_block_because(
+        &mut self,
+        block: &mut Block,
+        expected: &Expectation,
+        because: Option<&Because>,
+    ) -> Result<Type> {
         let mut coercion = self.coerce_many(expected, &block.close_brace);
         let target = coercion.target().clone();
         match self.check_statements(block, &target)? {
             Some((tail, found)) => {
                 let result = self.coerce_many_push(&mut coercion, tail, &found);
-                self.report_error(result);
+                self.report_coercion(result, because);
             }
             None => {
                 // A block that is left before its end produces nothing.
@@ -585,7 +643,16 @@ impl Checker<'_> {
         let pattern_span = local.pattern.syn_repr.span().into_owned();
         let matched = match (&mut local.init_value, ascription) {
             (Some(LocalInitValue::Expression(init)), Some(ascription)) => {
-                self.check_coercible(init, &ascription, CoercionSite::Other)?;
+                let because = local.type_ascription_span.as_ref().map(|span| Because {
+                    span: span.clone(),
+                    text: "expected due to this".into(),
+                });
+                self.check_coercible_because(
+                    init,
+                    &ascription,
+                    CoercionSite::Other,
+                    because.as_ref(),
+                )?;
                 ascription
             }
             (Some(LocalInitValue::Expression(init)), None) => {
@@ -863,7 +930,13 @@ impl Checker<'_> {
     fn check_return(&mut self, e: &mut ReturnExpression, span: &Span) -> Result<Type> {
         match (&mut e.value, self.return_type.clone()) {
             (Some(value), Some(return_type)) => {
-                self.check_coercible(value, &return_type, CoercionSite::Other)?;
+                let because = self.return_reason();
+                self.check_coercible_because(
+                    value,
+                    &return_type,
+                    CoercionSite::Other,
+                    because.as_ref(),
+                )?;
             }
             (Some(value), None) => {
                 self.check_expr(value, &Expectation::None)?;

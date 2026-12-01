@@ -596,8 +596,10 @@ fn unsizing_to_a_pointer_does_not_grant_mutability() {
        ╭─[ main.rs:3:24 ]
        │
      3 │     let w: *mut [u8] = &a;
-       │                        ─┬
-       │                         ╰── type mismatch
+       │            ────┬────   ─┬
+       │                │        ╰── type mismatch
+       │                │
+       │                ╰─────────── expected due to this
     ───╯
     "
     );
@@ -619,8 +621,10 @@ fn const_slice_pointer_does_not_regain_mutability() {
        ╭─[ main.rs:4:24 ]
        │
      4 │     let w: *mut [u8] = c;
-       │                        ┬
-       │                        ╰── type mismatch
+       │            ────┬────   ┬
+       │                │       ╰── type mismatch
+       │                │
+       │                ╰────────── expected due to this
     ───╯
     "
     );
@@ -642,8 +646,10 @@ fn unsizing_to_a_pointer_keeps_the_element_type() {
        ╭─[ main.rs:3:27 ]
        │
      3 │     let w: *const [u16] = &a;
-       │                           ─┬
-       │                            ╰── type mismatch
+       │            ──────┬─────   ─┬
+       │                  │         ╰── type mismatch
+       │                  │
+       │                  ╰──────────── expected due to this
     ───╯
     "
     );

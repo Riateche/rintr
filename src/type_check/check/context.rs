@@ -1,16 +1,17 @@
 use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath,
-        definitions::{ParameterValue, Parameters},
+        definitions::{ParameterValue, Parameters, TraitInstance},
         error::ErrorDetail,
         infer::{
-            FulfillmentContext, FulfillmentError, FulfillmentErrorKind, InferTable, Obligation,
-            ObligationCause, PackagesOracle, Predicate, SelectionContext, UnifyError, VarOrigin,
+            FulfillmentContext, FulfillmentError, FulfillmentErrorKind, InferTable, Matcher,
+            Obligation, ObligationCause, PackagesOracle, Predicate, SelectionContext,
+            TraitPredicate, UnifyError, VarOrigin, substitute_trait,
         },
         packages::Definitions,
         type_::Type,
         type_check::{
-            BindingFrames, LocalId,
+            BindingFrames, LocalId, UnknownFactory,
             check::coerce::CoerceMany,
             context::{AnalysisContext, Closure},
             label::Label,
@@ -21,6 +22,7 @@ use {
     indexmap::IndexMap,
     proc_macro2::Span,
     std::mem,
+    syn::spanned::Spanned,
 };
 
 /// Something wrong with the body that was found while checking it.
@@ -78,6 +80,24 @@ impl AnalysisState {
     }
 }
 
+/// The operator whose call is being checked.
+#[derive(Debug, Clone)]
+pub struct OperatorUse {
+    pub span: Span,
+    /// The operator as it is written, when it is one that is written.
+    pub symbol: Option<&'static str>,
+    /// Whether the operator takes one operand.
+    pub unary: bool,
+}
+
+/// What makes a type the expected one where a value is coerced to it, to be shown with
+/// the error about a value of another type.
+#[derive(Debug, Clone)]
+pub struct Because {
+    pub span: Span,
+    pub text: String,
+}
+
 /// The state of checking one body.
 pub struct Checker<'a> {
     pub definitions: Definitions<'a>,
@@ -96,6 +116,9 @@ pub struct Checker<'a> {
     pub diverges: bool,
     /// The type a `return` has to produce. `None` in a const, which cannot return.
     pub return_type: Option<Type>,
+    /// What says which type the function being checked returns, for an error about a
+    /// value that is returned from it and has another type.
+    pub return_reason: Option<Because>,
     /// The loops and labeled blocks around the code being checked, innermost last.
     pub break_targets: Vec<BreakScope>,
     pub deferred_casts: Vec<DeferredCast>,
@@ -108,7 +131,11 @@ pub struct Checker<'a> {
     pub irrefutable_let: bool,
     /// Where the operator is whose call is being checked, for the obligation that says
     /// its trait is implemented.
-    pub operator: Option<Span>,
+    pub operator: Option<OperatorUse>,
+    /// The type of the right operand of each binary operator that was checked, by where
+    /// the operator is: what an error about the operator shows, whatever an `impl` that
+    /// was tried for it would have wanted there.
+    pub right_operands: Vec<(Span, Type)>,
     errors: Vec<Reported>,
     pub(super) analysis: AnalysisState,
 }
@@ -133,12 +160,14 @@ impl<'a> Checker<'a> {
             scope_path: input.scope_path.clone(),
             diverges: false,
             return_type: None,
+            return_reason: None,
             break_targets: Vec::new(),
             deferred_casts: Vec::new(),
             closures: IndexMap::new(),
             closure_depth: 0,
             irrefutable_let: false,
             operator: None,
+            right_operands: Vec::new(),
             errors: Vec::new(),
             analysis,
         }
@@ -155,6 +184,27 @@ impl<'a> Checker<'a> {
         !self.errors.is_empty()
     }
 
+    /// How many errors were reported so far.
+    pub fn error_count(&self) -> usize {
+        self.errors.len()
+    }
+
+    /// Take back the type mismatches that were reported after the first `count` errors:
+    /// what they say is said better by an error that is about to be reported.
+    pub fn retract_mismatches_after(&mut self, count: usize) {
+        let mut index = 0;
+        self.errors.retain(|reported| {
+            index += 1;
+            if index <= count {
+                return true;
+            }
+            match reported {
+                Reported::Error(error) => error.id() != ErrorId::TypeMismatch,
+                Reported::Unfulfilled(_) => true,
+            }
+        });
+    }
+
     /// The errors found so far. An obligation that does not hold is described here and not
     /// where it was found, with all that was inferred about its types in the meantime.
     pub(super) fn take_errors(&mut self) -> Vec<Error> {
@@ -167,6 +217,11 @@ impl<'a> Checker<'a> {
             // wrong, whichever of the `Fn` traits was asked for.
             if let Some((closure, _)) = this.closure_signature_mismatch(error) {
                 return format!("signature of {closure}");
+            }
+            // An operator that cannot be applied is one thing that is wrong, wherever
+            // in the bounds of an `impl` that was found out.
+            if let Some(needs) = this.failed_operator(error) {
+                return needs.to_string();
             }
             match (&error.kind, &predicate) {
                 (FulfillmentErrorKind::Unsatisfied, Predicate::Projection(predicate)) => {
@@ -185,7 +240,10 @@ impl<'a> Checker<'a> {
         // trait requires the trait as its own bound and as the bound of being its item.
         // What an operator requires is said in the words of the operator.
         let is_operator = |error: &FulfillmentError| {
-            matches!(error.obligation.cause, ObligationCause::Operator { .. })
+            matches!(
+                error.obligation.cause.root(),
+                ObligationCause::Operator { .. }
+            )
         };
         let by_operators: Vec<_> = reported
             .iter()
@@ -194,14 +252,29 @@ impl<'a> Checker<'a> {
                 _ => None,
             })
             .collect();
+        let unfulfilled: Vec<&FulfillmentError> = reported
+            .iter()
+            .filter_map(|reported| match reported {
+                Reported::Unfulfilled(error) => Some(error),
+                Reported::Error(_) => None,
+            })
+            .collect();
+        let implied: Vec<bool> = reported
+            .iter()
+            .map(|reported| match reported {
+                Reported::Unfulfilled(error) => self.is_implied_by_another(error, &unfulfilled),
+                Reported::Error(_) => false,
+            })
+            .collect();
         let mut seen = Vec::new();
         let mut errors = Vec::new();
-        for reported in reported {
+        for (reported, implied) in reported.into_iter().zip(implied) {
             match reported {
                 Reported::Error(error) => errors.push(error),
                 Reported::Unfulfilled(error) => {
                     let key = key(self, &error);
-                    if seen.contains(&key)
+                    if implied
+                        || seen.contains(&key)
                         || (!is_operator(&error) && by_operators.contains(&key.0))
                     {
                         continue;
@@ -258,9 +331,8 @@ impl<'a> Checker<'a> {
     /// the table has not seen get `origin`, and every associated type is replaced by a
     /// variable that an obligation will resolve.
     pub fn import(&mut self, type_: &Type, origin: &VarOrigin, span: &Span) -> Type {
-        let type_ = self.table.replace_placeholders(type_, origin);
-        self.table.adopt(&type_, origin);
-        self.normalize(&type_, span)
+        self.table.adopt(type_, origin);
+        self.normalize(type_, span)
     }
 
     /// `type_` with every associated type in it replaced by a variable, and the
@@ -369,10 +441,43 @@ impl<'a> Checker<'a> {
     /// Make `expected` and `found` the same type, or fail with a mismatch reported at
     /// `span`, which is where `found` comes from.
     pub fn unify(&mut self, expected: &Type, found: &Type, span: &Span) -> Result<()> {
-        if self.try_unify(expected, found) {
-            return Ok(());
-        }
-        Err(self.mismatch(expected, found, span))
+        let snapshot = self.table.snapshot();
+        let error = match self.table.unify(expected, found) {
+            Ok(()) => {
+                self.table.commit(snapshot);
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        self.table.rollback_to(snapshot);
+        let expected = self.table.resolve(expected);
+        let found = self.table.resolve(found);
+        // The types can differ in one of their parts only, and that part is then what
+        // the error points out.
+        let differing = match &*error {
+            UnifyError::Mismatch {
+                expected: inner_expected,
+                found: inner_found,
+            } => {
+                if *inner_expected == expected && *inner_found == found {
+                    None
+                } else {
+                    Some((display_type(inner_expected), display_type(inner_found)))
+                }
+            }
+            UnifyError::ConstMismatch {
+                expected: inner_expected,
+                found: inner_found,
+            } => Some((display(inner_expected), display(inner_found))),
+            UnifyError::RecursiveType { .. } | UnifyError::TraitMismatch { .. } => None,
+        };
+        let mismatch = self.mismatch(&expected, &found, span);
+        Err(match differing {
+            Some((inner_expected, inner_found)) => mismatch.with_secondary_message(Some(format!(
+                "expected `{inner_expected}`, provided `{inner_found}`"
+            ))),
+            None => mismatch,
+        })
     }
 
     /// The error for `found`, the type of what is at `span`, not being `expected`.
@@ -476,12 +581,66 @@ impl<'a> Checker<'a> {
         Some(error)
     }
 
+    /// If `error` is about what an operator that is written in the source needs, or
+    /// about a bound of the `impl` that was taken for it, what the operator needs.
+    fn failed_operator(&self, error: &FulfillmentError) -> Option<TraitPredicate> {
+        if !matches!(error.kind, FulfillmentErrorKind::Unsatisfied) {
+            return None;
+        }
+        let ObligationCause::Operator {
+            symbol: Some(_),
+            needs,
+            ..
+        } = error.obligation.cause.root()
+        else {
+            return None;
+        };
+        let Predicate::Trait(mut needs) = self
+            .table
+            .resolve_predicate(&Predicate::Trait((**needs).clone()))
+        else {
+            return None;
+        };
+        let span = error.obligation.cause.span();
+        let right = self
+            .right_operands
+            .iter()
+            .find(|(operator_span, _)| operator_span.byte_range() == span.byte_range());
+        // The trait says what the `impl` that was tried takes on the right. What is
+        // shown is what is there.
+        if let Some((_, right)) = right
+            && needs.trait_.params().len() == 1
+        {
+            let right = self.table.resolve(right);
+            needs.trait_ = TraitInstance::new(
+                needs.trait_.trait_().clone(),
+                vec![ParameterValue::Type(right)],
+            );
+        }
+        Some(needs)
+    }
+
+    /// Whether an operator at `span` was found not to apply among the errors that were
+    /// reported after the first `count`.
+    pub fn operator_failed_after(&self, count: usize, span: &Span) -> bool {
+        self.errors
+            .iter()
+            .skip(count)
+            .any(|reported| match reported {
+                Reported::Unfulfilled(error) => {
+                    self.failed_operator(error).is_some()
+                        && error.obligation.cause.span().byte_range() == span.byte_range()
+                }
+                Reported::Error(_) => false,
+            })
+    }
+
     fn fulfillment_error(&self, error: &FulfillmentError) -> Error {
         let cause = &error.obligation.cause;
         if let Some((closure, expected)) = self.closure_signature_mismatch(error) {
             if let Some(mut output) = self.closure_signature_error(&closure, &expected) {
-                for bound_span in cause.bound_spans() {
-                    output = output.with_detail(bound_span, "required by this bound");
+                for (bound_span, note) in cause.bound_notes() {
+                    output = output.with_detail(bound_span, note);
                 }
                 return output;
             }
@@ -491,21 +650,38 @@ impl<'a> Checker<'a> {
             Predicate::Trait(predicate) => predicate.clone(),
             Predicate::Projection(predicate) => predicate.trait_predicate(),
         };
-        let is_operator = matches!(cause, ObligationCause::Operator { .. });
+        let is_operator = matches!(cause.root(), ObligationCause::Operator { .. });
+        // The trait of an operator is not implemented when a bound of the only `impl`
+        // there is does not hold, and that is said about the operator.
+        let trait_predicate = match self.failed_operator(error) {
+            Some(needs) => needs,
+            None => trait_predicate,
+        };
+        let cause = if is_operator { cause.root() } else { cause };
         let mut output = match &error.kind {
             FulfillmentErrorKind::Unsatisfied => {
                 if is_operator {
-                    Error::new(
-                        ErrorId::MissingOperatorTraitImplementation,
-                        cause.span(),
-                        format!(
-                            "trait `{}` is not implemented for {}",
-                            display(&trait_predicate.trait_),
-                            display(&trait_predicate.self_type.description_for_error()),
+                    let not_implemented = format!(
+                        "trait `{}` is not implemented for {}",
+                        display(&trait_predicate.trait_),
+                        display(&trait_predicate.self_type.description_for_error()),
+                    );
+                    match operator_message(cause, &trait_predicate) {
+                        Some(message) => Error::new(
+                            ErrorId::MissingOperatorTraitImplementation,
+                            cause.span(),
+                            message,
+                            not_implemented,
+                            Self::ERROR_LEVEL,
                         ),
-                        "unsupported operator",
-                        Self::ERROR_LEVEL,
-                    )
+                        None => Error::new(
+                            ErrorId::MissingOperatorTraitImplementation,
+                            cause.span(),
+                            not_implemented,
+                            "unsupported operator",
+                            Self::ERROR_LEVEL,
+                        ),
+                    }
                 } else if trait_predicate.trait_.trait_().trait_path() == &WELL_KNOWN.traits.sized {
                     Error::new(
                         ErrorId::TraitBoundNotSatisfied,
@@ -558,11 +734,153 @@ impl<'a> Checker<'a> {
                 Self::ERROR_LEVEL,
             ),
         };
-        for bound_span in cause.bound_spans() {
-            output = output.with_detail(bound_span, "required by this bound");
+        for (bound_span, note) in cause.bound_notes() {
+            output = output.with_detail(bound_span, note);
+        }
+        if matches!(error.kind, FulfillmentErrorKind::Unsatisfied) && !is_operator {
+            for (span, note) in self.near_miss_impls(&trait_predicate) {
+                output = output.with_detail(&span, note);
+            }
         }
         output
     }
+
+    /// The `impl`s of the trait of `predicate` for its self type that are for other
+    /// arguments of the trait than the ones asked for, as notes for the error that says
+    /// that `predicate` does not hold.
+    fn near_miss_impls(&self, predicate: &TraitPredicate) -> Vec<(Span, String)> {
+        const MAX_SHOWN: usize = 3;
+        if predicate.trait_.params().is_empty() || predicate.self_type.is_inference_variable() {
+            return Vec::new();
+        }
+        // Whatever the arguments are.
+        let mut factory = UnknownFactory::new();
+        let any_arguments = predicate
+            .trait_
+            .params()
+            .iter()
+            .map(|value| match value {
+                ParameterValue::Type(_) => {
+                    ParameterValue::Type(factory.create_unknown_type().into())
+                }
+                ParameterValue::Const(_) => {
+                    ParameterValue::Const(factory.create_unknown_const().into())
+                }
+            })
+            .collect();
+        let goal = TraitPredicate {
+            self_type: predicate.self_type.clone(),
+            trait_: TraitInstance::new(predicate.trait_.trait_().clone(), any_arguments),
+        };
+        let Ok(candidates) = self.definitions.candidate_trait_impls(&goal) else {
+            return Vec::new();
+        };
+        let mut notes = Vec::new();
+        for candidate in candidates {
+            let Some(syn_item) = candidate.syn_item() else {
+                continue;
+            };
+            // An `impl` for every type is not about this type, and whether it applies
+            // is up to its bounds.
+            if candidate.self_type().is_parameter() {
+                continue;
+            }
+            let mut matcher = Matcher::for_params(candidate.params());
+            if !matcher.matches(&matcher.open(candidate.self_type()), &predicate.self_type) {
+                continue;
+            }
+            let implemented = substitute_trait(&matcher.solution(), candidate.trait_instance());
+            notes.push((
+                syn_item.impl_token.span.clone(),
+                format!(
+                    "`{}` implements `{}`",
+                    display_type(&predicate.self_type),
+                    display(&implemented)
+                ),
+            ));
+            if notes.len() == MAX_SHOWN {
+                break;
+            }
+        }
+        notes
+    }
+
+    /// Whether `error` says that a supertrait of a trait is not implemented where
+    /// another error in `all` says so of the trait itself, for the same type and the same
+    /// place in the code.
+    fn is_implied_by_another(&self, error: &FulfillmentError, all: &[&FulfillmentError]) -> bool {
+        let unsatisfied = |error: &FulfillmentError| {
+            if !matches!(error.kind, FulfillmentErrorKind::Unsatisfied) {
+                return None;
+            }
+            match self.table.resolve_predicate(&error.obligation.predicate) {
+                Predicate::Trait(predicate) => Some(predicate),
+                Predicate::Projection(_) => None,
+            }
+        };
+        let Some(predicate) = unsatisfied(error) else {
+            return false;
+        };
+        // The bound that asks for a supertrait is the one the trait declares.
+        let Some(bound_span) = error.obligation.cause.bound_spans().last().copied() else {
+            return false;
+        };
+        all.iter().any(|other| {
+            let Some(other_predicate) = unsatisfied(other) else {
+                return false;
+            };
+            other_predicate.self_type == predicate.self_type
+                && other_predicate.trait_.trait_() != predicate.trait_.trait_()
+                && other.obligation.cause.span().byte_range()
+                    == error.obligation.cause.span().byte_range()
+                && other_predicate
+                    .trait_
+                    .trait_()
+                    .syn_item()
+                    .supertraits
+                    .iter()
+                    .any(|supertrait| supertrait.span().byte_range() == bound_span.byte_range())
+        })
+    }
+}
+
+/// What is wrong when the trait of an operator that is written in the source is not
+/// implemented, in the words of the operator: `predicate` is what does not hold.
+fn operator_message(cause: &ObligationCause, predicate: &TraitPredicate) -> Option<String> {
+    let ObligationCause::Operator {
+        symbol: Some(symbol),
+        unary,
+        ..
+    } = cause
+    else {
+        return None;
+    };
+    let left = display_type(&predicate.self_type);
+    if *unary {
+        return Some(format!(
+            "cannot apply unary operator `{symbol}` to type `{left}`"
+        ));
+    }
+    let right = match predicate.trait_.params().first() {
+        Some(ParameterValue::Type(right)) => display_type(right),
+        _ => return None,
+    };
+    Some(match *symbol {
+        "+" => format!("cannot add `{right}` to `{left}`"),
+        "-" => format!("cannot subtract `{right}` from `{left}`"),
+        "*" => format!("cannot multiply `{left}` by `{right}`"),
+        "/" => format!("cannot divide `{left}` by `{right}`"),
+        "%" => format!("cannot calculate the remainder of `{left}` divided by `{right}`"),
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+            format!("can't compare `{left}` with `{right}`")
+        }
+        "&" | "|" | "^" | "<<" | ">>" => {
+            format!("no implementation for `{left} {symbol} {right}`")
+        }
+        _ => format!(
+            "binary assignment operation `{symbol}` cannot be applied to types `{left}` and `{right}`"
+        ),
+    })
 }
 
 /// `type_` as an error message shows it: what is not known is written `_`, and the type of

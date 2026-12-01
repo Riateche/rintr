@@ -313,12 +313,15 @@ fn fn_bound_doesnt_accept_fn_mut() {
      11 │     g(|v| {
         │       ─┬─
         │        ╰─── this closure implements `FnMut`, not `Fn`
+     12 │         x += 1;
+        │         ┬
+        │         ╰── closure is `FnMut` because it mutates the variable `x` here
         │
         ├─[ main.rs:11:7 ]
         │
       1 │ fn g<F: Fn(u32)>(f: F) {
         │         ───┬───
-        │            ╰───── required by this bound
+        │            ╰───── required by this bound in function `g`
     ────╯
     "
     );
@@ -348,33 +351,23 @@ fn fn_bound_doesnt_accept_fn_once() {
         }
         "#,
         @"
-    Error: 2 errors encountered
-            ╭─[ main.rs:11:4 ]
-            │
-         11 │ fn main() {
-            │    ──┬─
-            │      ╰─── multiple errors
-            │
-         13 │     g(|v| {
-            │       ─┬─
-            │        ╰─── expected a closure that implements the `Fn` trait, but this closure only implements `FnOnce`
-            │
-            ├─[ main.rs:11:4 ]
-            │
-          1 │ fn g<F: Fn(u32)>(f: F) {
-            │         ───┬───
-            │            ╰───── required by this bound
-            │
-         13 │     g(|v| {
-            │       ─┬─
-            │        ╰─── expected a closure that implements the `FnMut` trait, but this closure only implements `FnOnce`
-            │
-            ├─[ core.rs:999:9 ]
-            │
-            │         pub const trait Fn<Args: Tuple>: [const] FnMut<Args> {
-            │                                          ─────────┬─────────
-            │                                                   ╰─────────── required by this bound
-    ────────╯
+    Error: expected a closure that implements the `Fn` trait, but this closure only implements `FnOnce`
+        ╭─[ main.rs:13:7 ]
+        │
+     13 │     g(|v| {
+        │       ─┬─
+        │        ╰─── this closure implements `FnOnce`, not `Fn`
+        │
+     16 │         drop(x);
+        │              ┬
+        │              ╰── closure is `FnOnce` because it moves the variable `x` here
+        │
+        ├─[ main.rs:13:7 ]
+        │
+      1 │ fn g<F: Fn(u32)>(f: F) {
+        │         ───┬───
+        │            ╰───── required by this bound in function `g`
+    ────╯
     "
     );
 }
@@ -410,11 +403,15 @@ fn fn_mut_bound_doesnt_accept_fn_once() {
         │       ─┬─
         │        ╰─── this closure implements `FnOnce`, not `FnMut`
         │
+     16 │         drop(x);
+        │              ┬
+        │              ╰── closure is `FnOnce` because it moves the variable `x` here
+        │
         ├─[ main.rs:13:7 ]
         │
       1 │ fn g<F: FnMut(u32)>(f: F) {
         │         ─────┬────
-        │              ╰────── required by this bound
+        │              ╰────── required by this bound in function `g`
     ────╯
     "
     );
@@ -1995,7 +1992,7 @@ fn closure_with_wrong_parameter_count_for_bound() {
        │
      1 │ fn g<F: Fn(u32, u32)>(f: F) {
        │         ──────┬─────
-       │               ╰─────── required by this bound
+       │               ╰─────── required by this bound in function `g`
     ───╯
     "#
     );
@@ -2025,7 +2022,7 @@ fn closure_with_wrong_parameter_type_for_bound() {
        │
      1 │ fn g<F: Fn(u32) -> u32>(f: F) -> u32 {
        │         ───────┬──────
-       │                ╰──────── required by this bound
+       │                ╰──────── required by this bound in function `g`
     ───╯
     "#
     );

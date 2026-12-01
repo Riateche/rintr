@@ -8,6 +8,7 @@ use {
     },
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
+    syn::spanned::Spanned,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,6 +21,8 @@ pub enum LocalInitValue {
 pub struct Local {
     pub pattern: Pattern,
     pub type_ascription: Option<Type>,
+    /// Where the type is written, for a `let` in the source that has one.
+    pub type_ascription_span: Option<Span>,
     pub init_value: Option<LocalInitValue>,
     pub diverge: Option<Expression>,
     pub span: Span,
@@ -27,12 +30,14 @@ pub struct Local {
 
 impl Local {
     pub fn new(node: &scoped::Local, context: &mut AnalysisContext<'_>) -> Result<Self> {
-        let (pattern, type_ascription) = if let syn::Pat::Type(pat_type) = &*node.pat {
-            let type_ = context.parse_type(&pat_type.ty)?;
-            ((*pat_type.pat).clone(), Some(type_))
-        } else {
-            ((*node.pat).clone(), None)
-        };
+        let (pattern, type_ascription, type_ascription_span) =
+            if let syn::Pat::Type(pat_type) = &*node.pat {
+                let type_ = context.parse_type(&pat_type.ty)?;
+                let span = pat_type.ty.span().into_owned();
+                ((*pat_type.pat).clone(), Some(type_), Some(span))
+            } else {
+                ((*node.pat).clone(), None, None)
+            };
         // The bindings the pattern introduces are not in scope in the initializer or in
         // the `else` block of a `let ... else`: `let a = a + 1;` reads the `a` that previously
         // existed. The pattern is still built first, so that its bindings keep their
@@ -62,6 +67,7 @@ impl Local {
         Ok(Self {
             pattern,
             type_ascription,
+            type_ascription_span,
             init_value,
             diverge,
             span: node.span.clone(),
@@ -76,6 +82,7 @@ impl Local {
                 .as_ref()
                 .map(|type_| type_.substitute_params(context))
                 .transpose()?,
+            type_ascription_span: self.type_ascription_span.clone(),
             init_value: self
                 .init_value
                 .as_ref()

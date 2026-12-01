@@ -23,12 +23,15 @@ use {
         Context, Error, ErrorId, ErrorLevel, Result, bail,
         definitions::{MethodDefinition, TraitInstance, TraitPath},
         error::{VecErrorDetailExt, WithErrSpan},
-        infer::{ObligationCause, Predicate, Selection, SelectionContext, TraitPredicate},
+        infer::{
+            FulfillmentContext, Obligation, ObligationCause, Predicate, SelectionContext,
+            TraitPredicate,
+        },
         operators::{OperandMode, binary_op_to_trait, unary_op_to_trait},
         packages::{find_matching_method, find_matching_trait_method},
         type_::{NumericType, RefType, Type, UnresolvedAssociatedType},
         type_check::{
-            check::{Checker, CoercionSite, Expectation, display, display_type},
+            check::{Checker, CoercionSite, Expectation, OperatorUse, display, display_type},
             expression::Expression,
         },
         well_known::WELL_KNOWN,
@@ -56,6 +59,50 @@ const INTEGER_TYPES: &[Type] = &[
 
 /// Every type an unsuffixed float literal could turn out to have, the default first.
 const FLOAT_TYPES: &[Type] = &[Type::F64, Type::F16, Type::F32, Type::F128];
+
+/// The operator at `span`, which stands for a call that is not written as an operator
+/// of its own: a `*` that goes through `Deref` or an index.
+fn implicit(span: &Span) -> OperatorUse {
+    OperatorUse {
+        span: span.clone(),
+        symbol: None,
+        unary: false,
+    }
+}
+
+fn binary_op_symbol(op: &BinOp) -> &'static str {
+    match op {
+        BinOp::Add(_) => "+",
+        BinOp::Sub(_) => "-",
+        BinOp::Mul(_) => "*",
+        BinOp::Div(_) => "/",
+        BinOp::Rem(_) => "%",
+        BinOp::And(_) => "&&",
+        BinOp::Or(_) => "||",
+        BinOp::BitXor(_) => "^",
+        BinOp::BitAnd(_) => "&",
+        BinOp::BitOr(_) => "|",
+        BinOp::Shl(_) => "<<",
+        BinOp::Shr(_) => ">>",
+        BinOp::Eq(_) => "==",
+        BinOp::Lt(_) => "<",
+        BinOp::Le(_) => "<=",
+        BinOp::Ne(_) => "!=",
+        BinOp::Ge(_) => ">=",
+        BinOp::Gt(_) => ">",
+        BinOp::AddAssign(_) => "+=",
+        BinOp::SubAssign(_) => "-=",
+        BinOp::MulAssign(_) => "*=",
+        BinOp::DivAssign(_) => "/=",
+        BinOp::RemAssign(_) => "%=",
+        BinOp::BitXorAssign(_) => "^=",
+        BinOp::BitAndAssign(_) => "&=",
+        BinOp::BitOrAssign(_) => "|=",
+        BinOp::ShlAssign(_) => "<<=",
+        BinOp::ShrAssign(_) => ">>=",
+        _ => "?",
+    }
+}
 
 /// What the operands of a binary operator have to do with one another when both are of
 /// types the language itself has the operator for.
@@ -168,10 +215,11 @@ impl Checker<'_> {
         arguments: Vec<Expression>,
         prechecked: usize,
         span: &Span,
-        operation_span: &Span,
+        operator: OperatorUse,
     ) -> Result<(CallExpression, Type)> {
+        let operation_span = &operator.span.clone();
         let method = self.trait_method(path, name, operation_span)?;
-        self.operator = Some(operation_span.clone());
+        self.operator = Some(operator);
         let mut call = CallExpression::from_method(
             &method,
             arguments,
@@ -195,11 +243,15 @@ impl Checker<'_> {
             trait_: trait_.clone(),
         };
         let cause = ObligationCause::Expression { span: span.clone() };
+        // What the `impl` that applies requires is looked at as well: an array can be
+        // indexed by what a slice can be indexed by.
         let snapshot = self.table.snapshot();
-        let selection =
-            SelectionContext::new(&mut self.table, &self.oracle).select(&goal, &cause, 0);
+        let mut fulfillment = FulfillmentContext::new();
+        fulfillment.register(Obligation::new(Predicate::Trait(goal), cause, 0));
+        let mut selection = SelectionContext::new(&mut self.table, &self.oracle);
+        let errors = fulfillment.process(&mut selection);
         self.table.rollback_to(snapshot);
-        Ok(!matches!(selection?, Selection::None))
+        Ok(errors?.is_empty())
     }
 
     /// What `*value` is for a `value` of type `type_` that implements `Deref`. `None` when
@@ -438,6 +490,22 @@ impl Checker<'_> {
             // the value out.
             let by_value =
                 steps.is_empty() || self.definitions.is_copy(&current, &self.input.knowns);
+            if !by_value
+                && !current.is_inference_variable()
+                && self.find_method(&current, &e.method).is_ok()
+            {
+                bail!(Error::new(
+                    ErrorId::MoveFailed,
+                    &e.method,
+                    format!(
+                        "cannot move out of a value of type `{}` to call method `{}`",
+                        display_type(&current),
+                        e.method
+                    ),
+                    "the method takes `self`, and the value is behind a dereference",
+                    Self::ERROR_LEVEL,
+                ));
+            }
             let autorefs = by_value
                 .then_some(None)
                 .into_iter()
@@ -466,6 +534,11 @@ impl Checker<'_> {
                 match method {
                     Ok(method) => break 'probe Some((autoref, candidate_type, method)),
                     Err(error) => {
+                        // More than one method of this name applies here, and looking
+                        // further would only hide that.
+                        if error.id() == ErrorId::AmbiguousAssociatedItem {
+                            bail!(error);
+                        }
                         if reported_error {
                             // The same "no such item" is not said once per step.
                             error_details.add_details_filtering_first(
@@ -618,6 +691,8 @@ impl Checker<'_> {
         let op = e.op.clone();
         let operation_span = e.op.span().into_owned();
         let left_type = self.check_expr(&mut e.left, &Expectation::None)?;
+        let errors_before = self.error_count();
+        let failed_span = operation_span.clone();
         let left = (*e.left).clone();
         let right = (*e.right).clone();
         let arguments = match operand_mode {
@@ -636,7 +711,11 @@ impl Checker<'_> {
             arguments,
             1,
             &span,
-            &operation_span,
+            OperatorUse {
+                span: operation_span.clone(),
+                symbol: Some(binary_op_symbol(&op)),
+                unary: false,
+            },
         )?;
         let right_type = match (operand_mode, call.arguments.get(1)) {
             (OperandMode::ByRef, Some(right)) => match &right.kind {
@@ -647,6 +726,8 @@ impl Checker<'_> {
             (_, None) => bail!(Self::ERROR_LEVEL, "missing operand of a binary operator"),
         };
         expr.kind = call.into();
+        self.right_operands
+            .push((failed_span.clone(), right_type.clone()));
         let is_assignment = operand_mode == OperandMode::AssignInPlace;
         let result = self.enforce_builtin_binary(
             &op,
@@ -656,6 +737,13 @@ impl Checker<'_> {
             is_assignment,
             &span,
         );
+        // What the call of the operator's method said about the right operand is better
+        // said in terms of the operator: by the builtin rule here, or by the error about
+        // the operator's trait.
+        self.process_obligations()?;
+        if result.is_err() || self.operator_failed_after(errors_before, &failed_span) {
+            self.retract_mismatches_after(errors_before);
+        }
         self.report_error(result);
         Ok(output)
     }
@@ -742,7 +830,11 @@ impl Checker<'_> {
             vec![(*e.base).clone()],
             1,
             &span,
-            &operation_span,
+            OperatorUse {
+                span: operation_span,
+                symbol: Some(if is_negation { "-" } else { "!" }),
+                unary: true,
+            },
         )?;
         expr.kind = call.into();
         let operand_type = self.table.shallow_resolve(&operand_type);
@@ -926,8 +1018,14 @@ impl Checker<'_> {
             ));
         }
         let base = Expression::new_reference((*e.base).clone(), mutable);
-        let (call, output) =
-            self.trait_method_call(trait_path, method_name, vec![base], 1, &span, &span)?;
+        let (call, output) = self.trait_method_call(
+            trait_path,
+            method_name,
+            vec![base],
+            1,
+            &span,
+            implicit(&span),
+        )?;
         let reference = RefType::new(place_type, mutable).into();
         self.unify(&reference, &output, &span)?;
         *e.base = Expression {
@@ -982,8 +1080,14 @@ impl Checker<'_> {
             self.bind_place_operator(&mut base)?;
         }
         let arguments = vec![Expression::new_reference(base, mutable), (*e.index).clone()];
-        let (call, output) =
-            self.trait_method_call(trait_path, method_name, arguments, 2, &span, &bracket_span)?;
+        let (call, output) = self.trait_method_call(
+            trait_path,
+            method_name,
+            arguments,
+            2,
+            &span,
+            implicit(&bracket_span),
+        )?;
         let reference: Type = RefType::new(place_type, mutable).into();
         self.unify(&reference, &output, &span)?;
         // An index is not a bare call: it is a dereference of what the call returns, and

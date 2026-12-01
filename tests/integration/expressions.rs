@@ -483,7 +483,7 @@ fn binding_with_no_type_constraint() {
        │
      3 │     let x;
        │         ┬
-       │         ╰── cannot infer type
+       │         ╰── consider giving `x` an explicit type
     ───╯
     "
     );
