@@ -1,3 +1,4 @@
+mod derive;
 mod format_args;
 mod walk;
 
@@ -11,6 +12,7 @@ pub fn expand_macros(ast: &mut syn::File) -> Result<()> {
     for item in &mut ast.items {
         expand_macros_in_item(item)?;
     }
+    derive::expand_derives_in_items(&mut ast.items)?;
 
     Ok(())
 }

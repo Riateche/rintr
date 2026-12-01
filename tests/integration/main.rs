@@ -17,6 +17,7 @@ mod const_generics;
 mod core_tests;
 mod crates;
 mod deref;
+mod derive;
 mod drop;
 mod enum_;
 mod error;
