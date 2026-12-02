@@ -66,6 +66,9 @@ pub enum ExprKind {
     /// scope, so a body is a [`Block`] with no scope beside it.
     Block {
         label: Option<syn::Label>,
+        /// Whether this is an `unsafe { .. }` block, inside which unsafe operations are
+        /// allowed.
+        is_unsafe: bool,
         scope: ScopePath,
         block: Block,
     },

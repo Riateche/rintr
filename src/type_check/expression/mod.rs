@@ -55,7 +55,8 @@ pub use self::{
 };
 
 pub use self::deref::{
-    mutable_reborrow, reference_to_pointer, shared_reborrow, unsize_array_reference,
+    fn_pointer_to_unsafe, mutable_reborrow, reference_to_pointer, shared_reborrow,
+    unsize_array_reference,
 };
 
 // Every expression kind is named here to build `ExpressionKind`; the kinds themselves
@@ -169,9 +170,11 @@ impl Expression {
                 }
                 K::Block {
                     label,
+                    is_unsafe,
                     scope,
                     block,
-                } => BlockExpression::new(span, label.as_ref(), scope, block, context)?.into(),
+                } => BlockExpression::new(span, label.as_ref(), *is_unsafe, scope, block, context)?
+                    .into(),
                 K::Break { label, value } => {
                     BreakExpression::new(span, label.as_ref(), value.as_deref(), context)?.into()
                 }

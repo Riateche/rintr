@@ -574,6 +574,18 @@ fn pointer_cast(
         ));
     }
 
+    // Calling an `unsafe fn` needs an unsafe context, and a cast cannot take that away.
+    if let (Type::Fn(source_fn), Type::Fn(destination_fn)) = (source, destination)
+        && source_fn.is_unsafe()
+        && !destination_fn.is_unsafe()
+    {
+        return Err(invalid(
+            source,
+            destination,
+            "an `unsafe fn` cannot be cast to a safe function pointer",
+        ));
+    }
+
     if destination.is_pointer() || matches!(destination, Type::Fn(_)) {
         let destination_is_wide = destination.pointee().is_some_and(Type::is_unsized);
         // A raw pointer unsizes just as a reference does: `*const [T; N] as *const [T]` is a

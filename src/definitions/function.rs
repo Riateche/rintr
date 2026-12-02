@@ -372,7 +372,16 @@ impl FunctionDefinition {
             .to_knowns_with(&impl_or_trait_knowns);
 
         let params = Parameters::new(params, bounds);
-        let fn_type = FnType::new(arguments, return_type);
+        let is_unsafe = match item {
+            // An item of an `extern` block is unsafe to use unless it is declared `safe`.
+            FunctionItemKind::Foreign(item) => !matches!(item.sig.safety, syn::Safety::Safe(_)),
+            FunctionItemKind::Regular(_)
+            | FunctionItemKind::Associated(_)
+            | FunctionItemKind::TraitDefault(_) => {
+                matches!(item.sig().safety, syn::Safety::Unsafe(_))
+            }
+        };
+        let fn_type = FnType::new(arguments, return_type).with_unsafe(is_unsafe);
         let implementation = match item {
             // A bodiless declaration of a compiler intrinsic: `fn abort() -> !;`.
             FunctionItemKind::Regular(item) if item.block.is_none() => {
@@ -1204,5 +1213,6 @@ pub fn untuple_fn_trait_arguments(
             .chain(args.fields().iter().cloned())
             .collect(),
         fn_type.return_type().clone(),
-    ))
+    )
+    .with_unsafe(fn_type.is_unsafe()))
 }

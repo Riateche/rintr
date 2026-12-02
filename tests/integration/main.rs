@@ -67,6 +67,7 @@ mod tuples;
 mod type_alias;
 mod type_inference;
 mod unions;
+mod unsafety;
 mod visibility;
 
 #[test]

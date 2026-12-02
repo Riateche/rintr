@@ -1,9 +1,7 @@
 //! Tests for `union`.
 //!
-//! Three deliberate departures from `rustc` show up in the expectations here:
+//! Two deliberate departures from `rustc` show up in the expectations here:
 //!
-//! * `unsafe` is not tracked at all yet, so reading a union field or binding one in a pattern
-//!   needs no `unsafe` block. The tests write `unsafe` anyway.
 //! * Reading a union field wider than the one that was written reports an uninitialized
 //!   read, where in Rust it's undefined behavior. An aggregate
 //!   writes only the bytes of the named field, so other bytes have never been initialized.

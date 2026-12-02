@@ -292,6 +292,9 @@ impl InferTable {
                 )
             }
             (Type::Fn(expected_fn), Type::Fn(found_fn)) => {
+                if expected_fn.is_unsafe() != found_fn.is_unsafe() {
+                    return Err(self.mismatch(expected, found));
+                }
                 self.unify_type_lists(
                     expected_fn.arguments(),
                     found_fn.arguments(),

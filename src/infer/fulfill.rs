@@ -709,6 +709,7 @@ mod tests {
             }
             if goal.trait_.trait_() == &fn_once_item
                 && let Some(fn_) = goal.self_type.as_fn()
+                && !fn_.is_unsafe()
             {
                 return BuiltinAnswer::Holds(BuiltinImpl {
                     trait_: trait_(&fn_once_item, vec![tuple(fn_.arguments().to_vec())]),

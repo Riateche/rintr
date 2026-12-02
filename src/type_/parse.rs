@@ -139,11 +139,12 @@ pub fn syn_type_to_type(
             )
             .into())
         }
-        // A function pointer. `unsafe`, `extern "C"` and a `for<'a>` binder change nothing
-        // a `FnType` can hold: the value is an address either way, and calling through it
-        // reaches the definition that address names, not this signature. `...` is the one
-        // part that cannot be dropped silently -- a variadic takes its arguments outside the
-        // signature, so a `FnType` would misdescribe the call.
+        // A function pointer. `extern "C"` and a `for<'a>` binder change nothing a `FnType`
+        // can hold: the value is an address either way, and calling through it reaches the
+        // definition that address names, not this signature. `unsafe` is kept, since it
+        // decides whether a call needs an unsafe context. `...` cannot be dropped silently
+        // either -- a variadic takes its arguments outside the signature, so a `FnType`
+        // would misdescribe the call.
         syn::Type::FnPtr(type_) => {
             if let Some(variadic) = &type_.variadic {
                 return Err(unsupported(
@@ -179,7 +180,9 @@ pub fn syn_type_to_type(
                     error_level,
                 )?,
             };
-            Ok(FnType::new(arguments, return_type).into())
+            Ok(FnType::new(arguments, return_type)
+                .with_unsafe(type_.unsafety.is_some())
+                .into())
         }
         syn::Type::TraitObject(type_) => {
             syn_trait_object_to_type(context, scope_path, type_, knowns, error_level)

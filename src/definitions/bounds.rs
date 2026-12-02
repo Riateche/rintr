@@ -650,6 +650,7 @@ pub fn verify_builtin_bound(
             .and_then(|t| t.as_tuple())
     {
         if let Type::Fn(type_) = &type_
+            && !type_.is_unsafe()
             && type_.arguments().len() == trait_fn_args.fields().len()
             && type_
                 .arguments()

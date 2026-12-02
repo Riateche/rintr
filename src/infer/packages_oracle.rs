@@ -135,6 +135,10 @@ impl<'a> PackagesOracle<'a> {
     }
 
     fn callable_from_fn_pointer(goal: &TraitPredicate, fn_: &FnType) -> BuiltinAnswer {
+        // An `unsafe fn` cannot be called through the `Fn` traits, whose methods are safe.
+        if fn_.is_unsafe() {
+            return BuiltinAnswer::Refuted;
+        }
         BuiltinAnswer::Holds(Self::callable(
             goal,
             fn_.arguments().to_vec(),
