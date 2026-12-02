@@ -279,6 +279,24 @@ pub fn reference_to_pointer(base: &Expression, pointer: Type) -> Expression {
     }
 }
 
+/// `base`, a safe function pointer, as the `unsafe fn` pointer type `pointer` with the same
+/// signature. The address stands; only what a call through it requires changes.
+pub fn fn_pointer_to_unsafe(base: &Expression, pointer: Type) -> Expression {
+    Expression {
+        type_: pointer.clone(),
+        span: base.span.clone(),
+        kind: ExpressionKind::Cast(CastExpression {
+            base: Box::new(base.clone()),
+            destination_type: pointer,
+            action: Some(CastAction::Bits),
+            // A compiler-inserted cast: every span it carries is the expression it wraps.
+            destination_type_span: base.span.clone(),
+            as_span: base.span.clone(),
+            span: base.span.clone(),
+        }),
+    }
+}
+
 /// Coerce `&S` to `&dyn Tr`, and the `&mut`, `*const` and `*mut` variants.
 ///
 /// Rust calls this an unsizing coercion, like `&[T; N]` to `&[T]` -- but that one is a

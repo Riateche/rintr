@@ -314,6 +314,8 @@ pub enum ErrorId {
     InvalidRepr,
     GenericParamInConstOperation,
     NotDynCompatible,
+    UnsafeOperation,
+    UnsafeImplMismatch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

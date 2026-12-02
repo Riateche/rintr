@@ -6,8 +6,9 @@ use {
         type_check::{
             check::{context::Checker, expectation::Expectation},
             expression::{
-                Expression, ExpressionKind, coerce_pointer, coerce_unsize_to_dyn, mutable_reborrow,
-                reference_to_pointer, shared_reborrow, unsize_array_reference,
+                Expression, ExpressionKind, coerce_pointer, coerce_unsize_to_dyn,
+                fn_pointer_to_unsafe, mutable_reborrow, reference_to_pointer, shared_reborrow,
+                unsize_array_reference,
             },
         },
     },
@@ -54,7 +55,8 @@ impl Checker<'_> {
     ///
     /// In order: `!` becomes anything; types that can be made the same are; a `&mut T`
     /// becomes a `&T`; a reference is dereferenced or unsized until it fits; a reference or
-    /// a pointer becomes a raw pointer. A coercion that changes the value wraps `expr` in
+    /// a pointer becomes a raw pointer; a safe function becomes an `unsafe fn` pointer.
+    /// A coercion that changes the value wraps `expr` in
     /// the node that performs it. An error means that no coercion applies.
     pub fn coerce(
         &mut self,
@@ -119,6 +121,20 @@ impl Checker<'_> {
                     }
                 }
                 Err(self.mismatch_with_notes(&target_full, &found_full, &span))
+            }
+            (Type::Fn(found_fn), Type::Fn(target_fn)) => {
+                // A safe function is usable where an `unsafe fn` of the same signature is
+                // expected. Nothing goes the other way.
+                if target_fn.is_unsafe() && !found_fn.is_unsafe() {
+                    let found_as_unsafe: Type = found_fn.clone().with_unsafe(true).into();
+                    if !self.try_unify(&target_now, &found_as_unsafe) {
+                        return Err(self.mismatch(&target_now, &found_now, &span));
+                    }
+                    expr.type_ = self.table.resolve(&found_now);
+                    *expr = fn_pointer_to_unsafe(expr, self.table.resolve(&target_now));
+                    return Ok(());
+                }
+                self.unify(&target_now, &found_now, &span)
             }
             _ => self.unify(&target_now, &found_now, &span),
         }

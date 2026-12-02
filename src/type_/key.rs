@@ -39,6 +39,7 @@ pub enum TypeKey {
     Fn {
         arguments: Vec<TypeKey>,
         return_type: Box<TypeKey>,
+        is_unsafe: bool,
     },
     Ref(Box<TypeKey>),
     RefMut(Box<TypeKey>),
@@ -69,6 +70,7 @@ impl TypeKey {
             Type::Fn(type_) => TypeKey::Fn {
                 arguments: type_.arguments().iter().map(TypeKey::of).collect(),
                 return_type: Box::new(TypeKey::of(type_.return_type())),
+                is_unsafe: type_.is_unsafe(),
             },
             Type::Ref(type_) => {
                 let target = Box::new(TypeKey::of(type_.target()));
@@ -129,13 +131,16 @@ impl TypeKey {
                 TypeKey::Fn {
                     arguments: this_arguments,
                     return_type: this_return_type,
+                    is_unsafe: this_is_unsafe,
                 },
                 TypeKey::Fn {
                     arguments: other_arguments,
                     return_type: other_return_type,
+                    is_unsafe: other_is_unsafe,
                 },
             ) => {
-                this_arguments.len() == other_arguments.len()
+                this_is_unsafe == other_is_unsafe
+                    && this_arguments.len() == other_arguments.len()
                     && this_arguments
                         .iter()
                         .zip(other_arguments)
@@ -209,7 +214,9 @@ impl TypeKey {
             TypeKey::Fn {
                 arguments,
                 return_type,
+                is_unsafe,
             } => TypeKey::Fn {
+                is_unsafe: *is_unsafe,
                 arguments: arguments.iter().map(|a| a.erased_below(depth)).collect(),
                 return_type: Box::new(return_type.erased_below(depth)),
             },
@@ -237,6 +244,7 @@ impl TypeKey {
             TypeKey::Fn {
                 arguments,
                 return_type,
+                is_unsafe: _,
             } => Box::new(arguments.iter().chain(once(&**return_type))),
             TypeKey::Ref(target) | TypeKey::RefMut(target) | TypeKey::Pointer { target, .. } => {
                 Box::new(once(&**target))

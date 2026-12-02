@@ -28,8 +28,9 @@
 //!
 //! What `super let` also buys `rustc` is a temporary that outlives the block it is written
 //! in. A slot per argument needs no binding, so the expansion has nothing to escape and can
-//! be one expression. It is not wrapped in `unsafe { .. }` despite calling an
-//! `unsafe fn`: that block would end the template's temporary scope at its own brace. What
+//! be one expression. The call of the `unsafe fn` `Arguments::new` is wrapped in
+//! `unsafe { .. }`, and since that block would end a temporary scope at its own brace, the
+//! template and the argument array are built outside it, as the scrutinee of a `match`. What
 //! is left of the gap is lifetime extension: the template and the argument array are
 //! ordinary temporaries of the statement they appear in, so an `Arguments` handed straight
 //! to something that consumes it is fine, while one bound with `let` and used in a later
@@ -937,7 +938,7 @@ fn floor_char_boundary(text: &str, index: usize) -> usize {
     index
 }
 
-/// `unsafe { Arguments::new::<N, M>(&[..template..], &[..slots..]) }`.
+/// `match (&[..template..], &[..slots..]) { (t, s) => unsafe { Arguments::new::<N, M>(t, s) } }`.
 fn emit(format_args: &FormatArgs, template: &[TemplateByte], span: Span) -> TokenStream {
     // TODO: switch to byte string literal when it's supported
     let bytes = template.iter().map(|byte| byte_literal(*byte));
@@ -959,17 +960,20 @@ fn emit(format_args: &FormatArgs, template: &[TemplateByte], span: Span) -> Toke
     }
     let slots_len = Literal::usize_suffixed(slots.len());
 
-    // No `unsafe` block around the call, though `Arguments::new` is an `unsafe fn`: a block
-    // is a terminating temporary scope, so the template and the slot array would be dropped
-    // at its closing brace while the `Arguments` built from them still points into both.
-    // One expression leaves them to the enclosing statement instead, which is as long as the
-    // `super let` `rustc` uses here keeps them alive. Nothing in the interpreter checks
-    // unsafety, so the block buys nothing to weigh against that.
+    // The template and the slot array are the scrutinee of a `match` rather than arguments
+    // written inside the `unsafe` block: a block is a terminating temporary scope, so they
+    // would be dropped at its closing brace while the `Arguments` built from them still
+    // points into both. A scrutinee leaves them to the enclosing statement instead, which
+    // is as long as the `super let` `rustc` uses here keeps them alive.
     quote_spanned! { span =>
-        ::core::fmt::Arguments::new::<#template_len, #slots_len>(
-            &[#(#bytes),*],
-            &[#(#slots),*],
-        )
+        match (&[#(#bytes),*], &[#(#slots),*]) {
+            (__rintr_template, __rintr_slots) => unsafe {
+                ::core::fmt::Arguments::new::<#template_len, #slots_len>(
+                    __rintr_template,
+                    __rintr_slots,
+                )
+            },
+        }
     }
 }
 

@@ -226,6 +226,7 @@ pub fn build_expr(
             (
                 ExprKind::Block {
                     label: expr.label.clone(),
+                    is_unsafe: false,
                     scope,
                     block,
                 },
@@ -240,6 +241,7 @@ pub fn build_expr(
             (
                 ExprKind::Block {
                     label: None,
+                    is_unsafe: false,
                     scope,
                     block,
                 },
@@ -257,6 +259,7 @@ pub fn build_expr(
             (
                 ExprKind::Block {
                     label: None,
+                    is_unsafe: true,
                     scope,
                     block,
                 },

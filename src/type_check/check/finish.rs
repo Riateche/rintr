@@ -128,6 +128,12 @@ impl Checker<'_> {
         if has_variables(&tree, &locals)? {
             crate::bail!(Self::ERROR_LEVEL, "{UNTRACKED_VARIABLE}");
         }
+        // The closures are still where they were written, so each one is checked in the
+        // context it is written in.
+        self.check_unsafety(&tree)?;
+        if self.has_errors() {
+            return Err(self.combined_error());
+        }
         self.resolve_casts(&mut tree)?;
         install_closures(self.closure_env(), &mut tree, &plans, &|local| {
             locals

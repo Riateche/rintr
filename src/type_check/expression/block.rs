@@ -18,6 +18,8 @@ pub struct BlockExpression {
     pub scope: ScopePath,
     /// The label a `'a: { .. }` carries, which a `break 'a x` hands its value to.
     pub label: Option<syn::Label>,
+    /// Whether this is an `unsafe { .. }` block.
+    pub is_unsafe: bool,
     pub span: Span,
 }
 
@@ -25,6 +27,7 @@ impl BlockExpression {
     pub fn new(
         span: &Span,
         label: Option<&syn::Label>,
+        is_unsafe: bool,
         scope: &ScopePath,
         block: &scoped::Block,
         context: &mut AnalysisContext<'_>,
@@ -35,6 +38,7 @@ impl BlockExpression {
             block,
             scope: scope.clone(),
             label: label.cloned(),
+            is_unsafe,
             span: span.clone(),
         })
     }
@@ -44,6 +48,7 @@ impl BlockExpression {
             block: self.block.substitute_params(context)?,
             scope: self.scope.clone(),
             label: self.label.clone(),
+            is_unsafe: self.is_unsafe,
             span: self.span.clone(),
         })
     }

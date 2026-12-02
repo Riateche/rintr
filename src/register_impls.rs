@@ -1,8 +1,9 @@
 use {
     crate::{
+        bail,
         context::LoadContext,
         definitions::{InherentImpl, Knowns, TraitImpl},
-        error::{ErrorLevel, Result, unsupported},
+        error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
         scoped::ImplBlock,
         type_::syn_type_to_type,
@@ -71,6 +72,7 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
             ErrorLevel::Minimal,
         ) {
             Ok(trait_impl) => {
+                check_impl_unsafety(item_impl, &trait_impl)?;
                 tracing::trace!(
                     "registering impl {} for {}",
                     trait_impl.trait_instance(),
@@ -92,6 +94,15 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
         }
     } else {
         // Not trait impl, just regular impl.
+        if let Some(unsafe_token) = &item_impl.unsafety {
+            bail!(Error::new(
+                ErrorId::UnsafeImplMismatch,
+                unsafe_token,
+                "inherent impls cannot be unsafe",
+                "`unsafe` is not allowed on an inherent impl",
+                ErrorLevel::Detailed,
+            ));
+        }
         match InherentImpl::parse(
             context.definitions(),
             impl_scope_path,
@@ -115,4 +126,58 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
         }
     }
     Ok(())
+}
+
+/// An `unsafe trait` is implemented by an `unsafe impl`, and so is any trait by an `impl`
+/// with a `#[may_dangle]` parameter. No other `impl` is unsafe.
+///
+/// Unlike an `impl` that cannot be parsed, which is set aside until something needs it,
+/// this is an error of the program whether or not the `impl` is ever used.
+fn check_impl_unsafety(item_impl: &syn::ItemImpl, trait_impl: &TraitImpl) -> Result<()> {
+    let trait_ = trait_impl.trait_instance().trait_();
+    let may_dangle = item_impl.generics.params.iter().any(|param| {
+        let attrs = match param {
+            syn::GenericParam::Lifetime(param) => &param.attrs,
+            syn::GenericParam::Type(param) => &param.attrs,
+            syn::GenericParam::Const(param) => &param.attrs,
+        };
+        attrs.iter().any(|attr| attr.path().is_ident("may_dangle"))
+    });
+    match (&item_impl.unsafety, &trait_.syn_item().unsafety) {
+        (Some(unsafe_token), None) => {
+            if may_dangle {
+                return Ok(());
+            }
+            bail!(Error::new(
+                ErrorId::UnsafeImplMismatch,
+                unsafe_token,
+                format!("implementing the trait `{}` is not unsafe", trait_.ident()),
+                "`unsafe` is not allowed on an impl of a safe trait",
+                ErrorLevel::Detailed,
+            ))
+        }
+        (None, Some(_)) => bail!(Error::new(
+            ErrorId::UnsafeImplMismatch,
+            &item_impl.impl_token,
+            format!(
+                "the trait `{}` requires an `unsafe impl` declaration",
+                trait_.ident()
+            ),
+            "this impl of an unsafe trait is not declared `unsafe`",
+            ErrorLevel::Detailed,
+        )),
+        (None, None) => {
+            if may_dangle {
+                bail!(Error::new(
+                    ErrorId::UnsafeImplMismatch,
+                    &item_impl.impl_token,
+                    "requires an `unsafe impl` declaration due to `#[may_dangle]` attribute",
+                    "this impl with a `#[may_dangle]` parameter is not declared `unsafe`",
+                    ErrorLevel::Detailed,
+                ));
+            }
+            Ok(())
+        }
+        (Some(_), Some(_)) => Ok(()),
+    }
 }
