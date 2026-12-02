@@ -52,7 +52,7 @@ pub fn execute_drop_code(
         }
     }
     if let Some(drop_fn) = &memory_layout.drop_impl_method {
-        call_drop_impl(context, drop_fn, &memory, memory_layout.alignment, span)?;
+        call_drop_impl(context, drop_fn, &memory, span)?;
     }
     match &memory_layout.kind {
         MemoryLayoutKind::StructOrTuple(layout) => {
@@ -103,22 +103,14 @@ pub fn execute_drop_code(
 }
 
 /// Run `Drop::drop` on the value at `memory`, and nothing else: its fields are not dropped.
-///
-/// `alignment` stands in for the address of a value with no bytes, as in `Rvalue::Ref`.
 pub fn call_drop_impl(
     context: &mut ExecutionContext<'_, '_>,
     drop_fn: &MethodDefinition,
     memory: &MemoryRef,
-    alignment: usize,
     span: &Span,
 ) -> Result<()> {
     let drop_arg_memory = context.frame.drop_arg_memory()?;
-    // Never null, like any `&mut self`: see `Rvalue::Ref`.
-    let address = match memory.addr() {
-        0 => alignment,
-        address => address,
-    };
-    drop_arg_memory.store_value(&address)?;
+    drop_arg_memory.store_value(&memory.addr())?;
     call_function(
         context,
         drop_fn.as_function(),

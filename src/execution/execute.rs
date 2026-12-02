@@ -569,14 +569,7 @@ impl Rvalue {
                 context.frame.ensure_operand_initialized(place)?;
                 let (target, target_type) = place.resolve(body, context)?;
                 let word = size_of::<usize>();
-                let address = match target.addr() {
-                    // Memory with no bytes has no buffer, so no address of its own.
-                    // However, a reference cannot be null, so the alignment value
-                    // is used instead.
-                    0 => target_type.memory_layout(context.definitions)?.alignment,
-                    address => address,
-                };
-                memory.slice(..word)?.store_value(&address)?;
+                memory.slice(..word)?.store_value(&target.addr())?;
                 if let Some(pointee) = type_.pointee().filter(|pointee| pointee.is_unsized()) {
                     let metadata = pointer_metadata(pointee, &target_type, &target, span, context)?;
                     memory.slice(word..2 * word)?.store_value(&metadata)?;

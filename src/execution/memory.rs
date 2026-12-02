@@ -439,10 +439,21 @@ impl MemoryRef {
         })
     }
 
+    /// Where a discarded `()` goes: the output of a call whose result nobody reads.
+    ///
+    /// Its address is null, so it must never be a place that gets borrowed.
     pub fn empty() -> Self {
+        Self::zero_sized(0)
+    }
+
+    /// No bytes, at `addr`, for an address inside no live buffer.
+    ///
+    /// A zero-sized access is valid wherever the pointer points, so a dangling one -- what an
+    /// empty `Vec` holds -- still has to resolve to memory that reports the same address.
+    pub fn zero_sized(addr: usize) -> Self {
         MemoryRef {
             buffer: Arc::downgrade(&EMPTY_BUFFER.inner),
-            buffer_range: 0..0,
+            buffer_range: addr..addr,
             range: 0..0,
         }
     }
@@ -731,17 +742,33 @@ impl Memory {
         Ok(())
     }
 
+    /// The `size` bytes at `addr`, in the live buffer that holds them.
+    ///
+    /// No bytes are still somewhere: a zero-sized ref keeps both its address and the buffer
+    /// the address is in, one past the end included. Only when no live buffer holds the
+    /// address does it fall back to [`MemoryRef::zero_sized`], since a zero-sized access is
+    /// valid at a dangling address too.
     pub fn load_ref(&self, addr: usize, size: usize) -> Result<MemoryRef> {
-        let range = addr..addr + size;
         let inner = self.0.read();
-        if range.start == range.end {
-            return Ok(MemoryRef::empty());
+        let found = inner
+            .buffers
+            .range(..=addr)
+            .next_back()
+            .context(
+                ErrorLevel::Detailed,
+                "Memory::load_ref: pointer doesn't correspond to any live buffer",
+            )
+            .and_then(|(_, buffer)| {
+                let start = addr - buffer.range.start;
+                let end = start
+                    .checked_add(size)
+                    .context(ErrorLevel::Detailed, "memory: range out of bounds")?;
+                buffer.create_ref(start..end)
+            });
+        if size == 0 && found.is_err() {
+            return Ok(MemoryRef::zero_sized(addr));
         }
-        let (_, buffer) = inner.buffers.range(..=range.start).next_back().context(
-            ErrorLevel::Detailed,
-            "Memory::load_ref: pointer doesn't correspond to any live buffer",
-        )?;
-        buffer.create_ref(range.start - buffer.range.start..range.end - buffer.range.start)
+        found
     }
 
     pub fn register_function(&self, function: &FunctionDefinition) {
@@ -848,5 +875,48 @@ mod tests {
         let first = AlignedBuffer::new(0, 1).unwrap();
         let second = AlignedBuffer::new(0, 1).unwrap();
         assert_ne!(first.as_ptr().addr(), second.as_ptr().addr());
+    }
+
+    /// No bytes inside a buffer are still inside it: the ref keeps the address and the
+    /// buffer, at every offset up to one past the end.
+    #[test]
+    fn a_zero_sized_ref_keeps_its_address_and_buffer() {
+        let memory = Memory::new();
+        let buffer = memory.allocate_buffer(16, 8).unwrap();
+        let range = buffer.buffer().range().clone();
+        for addr in [range.start, range.start + 5, range.end] {
+            let loaded = memory.load_ref(addr, 0).unwrap();
+            assert_eq!(loaded.addr(), addr);
+            assert_eq!(loaded.len(), 0);
+            assert_eq!(loaded.buffer().unwrap().range(), &range);
+            assert!(Weak::ptr_eq(&loaded.buffer, &buffer.as_ref().buffer));
+        }
+    }
+
+    /// A dangling address is in no buffer, and a zero-sized ref to it still reports it.
+    #[test]
+    fn a_zero_sized_ref_to_a_dangling_address_keeps_the_address() {
+        let memory = Memory::new();
+        let loaded = memory.load_ref(8, 0).unwrap();
+        assert_eq!(loaded.addr(), 8);
+        assert_eq!(loaded.len(), 0);
+        assert!(loaded.is_initialized().unwrap());
+
+        // Freed memory is dangling as well.
+        let buffer = memory.allocate_buffer(16, 8).unwrap();
+        let addr = buffer.buffer().range().start;
+        drop(buffer);
+        assert_eq!(memory.load_ref(addr, 0).unwrap().addr(), addr);
+    }
+
+    #[test]
+    fn a_sized_ref_needs_a_live_buffer() {
+        let memory = Memory::new();
+        assert!(memory.load_ref(8, 1).is_err());
+        let buffer = memory.allocate_buffer(16, 8).unwrap();
+        let range = buffer.buffer().range().clone();
+        assert!(memory.load_ref(range.start, 16).is_ok());
+        assert!(memory.load_ref(range.start + 8, 16).is_err());
+        assert!(memory.load_ref(range.end, 1).is_err());
     }
 }
