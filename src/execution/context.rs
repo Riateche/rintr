@@ -105,12 +105,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             || Ok(FunctionDefinition::new_drop_code(type_.clone(), span)),
         )?;
         let drop_arg_memory = self.frame.drop_arg_memory()?;
-        // Never null, like any `&mut self`: see `Rvalue::Ref`.
-        let address = match memory.addr() {
-            0 => type_.memory_layout(self.definitions)?.alignment,
-            address => address,
-        };
-        drop_arg_memory.store_value(&address)?;
+        drop_arg_memory.store_value(&memory.addr())?;
         call_function(
             self,
             &drop_fn,
@@ -184,7 +179,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
                 .drop_impl_method
                 .as_ref()
                 .context(ErrorLevel::Detailed, "a box with no `Drop` impl")?;
-            return call_drop_impl(self, drop_fn, memory, memory_layout.alignment, span);
+            return call_drop_impl(self, drop_fn, memory, span);
         }
         if memory_layout.drop_impl_method.is_some() {
             if self.frame.is_place_initialized(place)? {

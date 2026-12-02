@@ -175,12 +175,7 @@ impl NewBindingPattern {
                     .with_err_span(&self.syn_repr.span());
                 }
             }
-            // Never null, like any reference: see `Rvalue::Ref`.
-            let address = match source_memory.addr() {
-                0 => source_type.memory_layout(context.definitions)?.alignment,
-                address => address,
-            };
-            memory.slice(..word)?.store_value(&address)?;
+            memory.slice(..word)?.store_value(&source_memory.addr())?;
             context.frame.set_initialized(self.local_id.clone())?;
         } else {
             memory.set_from(source_memory)?;
@@ -209,12 +204,7 @@ impl NewBindingPattern {
         let local_memory = context.frame.local_memory(&self.local_id)?;
         if self.is_by_ref() {
             let word = size_of::<usize>();
-            // Never null, like any reference: see `Rvalue::Ref`.
-            let address = match memory.addr() {
-                0 => item_type.memory_layout(context.definitions)?.alignment,
-                address => address,
-            };
-            local_memory.slice(..word)?.store_value(&address)?;
+            local_memory.slice(..word)?.store_value(&memory.addr())?;
             // A reference to a slice also says how many elements it covers.
             if matched_type.is_unsized() {
                 local_memory

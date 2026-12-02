@@ -860,3 +860,92 @@ fn tuple_of_references_in_match_scrutinee() {
         ",
     );
 }
+
+/// A zero-sized value has no bytes but it still has an address, and following a reference
+/// to it must land on that address rather than on a stand-in.
+#[test]
+fn reborrow_of_zero_sized_value_keeps_address() {
+    assert_output(
+        r#"
+        struct Empty;
+
+        fn address<T>(r: &T) -> usize {
+            r as *const T as usize
+        }
+
+        fn main() {
+            let unit = ();
+            let r = &unit;
+            let again = &*r;
+            println!("{}", address(again) == address(r));
+            println!("{}", address(again) != 0);
+
+            let empty = Empty;
+            let r = &empty;
+            let again = &*r;
+            println!("{}", address(again) == address(r));
+            let ref bound = *r;
+            println!("{}", address(bound) == address(r));
+
+            let units = [(); 3];
+            let all = &units;
+            println!("{}", address(&all[1]) == address(all));
+        }
+        "#,
+        "
+        true
+        true
+        true
+        true
+        true
+        ",
+    );
+}
+
+/// An empty slice still points into the array it was cut from.
+#[test]
+fn reborrow_of_empty_slice_keeps_address() {
+    assert_output(
+        r#"
+        fn main() {
+            let array = [1u8, 2, 3];
+            let empty = &array[1..1];
+            let again = &*empty;
+            println!("{}", again.len());
+            println!("{}", again.as_ptr() as usize == empty.as_ptr() as usize);
+            println!("{}", again.as_ptr() as usize == array.as_ptr() as usize + 1);
+        }
+        "#,
+        "
+        0
+        true
+        true
+        ",
+    );
+}
+
+/// An empty `Vec` points at no allocation, and its slice reports that same dangling address.
+#[test]
+fn reborrow_of_empty_vec_slice_keeps_address() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn main() {
+            let v: Vec<u32> = Vec::new();
+            let slice: &[u32] = &v;
+            let again = &*slice;
+            println!("{}", again.len());
+            println!("{}", again.as_ptr() as usize == v.as_ptr() as usize);
+            println!("{}", again.as_ptr().is_null());
+        }
+        "#,
+        "
+        0
+        true
+        false
+        ",
+    );
+}
