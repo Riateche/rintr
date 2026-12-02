@@ -38,6 +38,6 @@ pub fn override_rintr_builtins(context: &mut LoadContext) -> Result<()> {
         let text = String::from_utf8(text.load_bytes()?)
             .context(ErrorLevel::Detailed, "invalid UTF-8 in `str`")?;
         input.context.print_line(text, input.call_span)?;
-        Ok(MemoryRef::empty())
+        Ok(MemoryRef::unit())
     })
 }

@@ -64,7 +64,7 @@ pub fn override_type_info_intrinsics(context: &mut LoadContext) -> Result<()> {
     ] {
         override_fn(context, path, |input| {
             input.ensure_arg_count(1, 0)?;
-            Ok(MemoryRef::empty())
+            Ok(MemoryRef::unit())
         })?;
     }
 
@@ -87,7 +87,7 @@ fn assert_inhabited(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef
             input.context.error_level,
         ));
     }
-    Ok(MemoryRef::empty())
+    Ok(MemoryRef::unit())
 }
 
 /// Whether `type_` has no values at all: `!`, an enum with no variants, or anything that

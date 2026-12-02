@@ -115,7 +115,7 @@ pub fn call_drop_impl(
         context,
         drop_fn.as_function(),
         vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
-        &MemoryRef::empty(),
+        &MemoryRef::unit(),
         span,
         None,
     )?;

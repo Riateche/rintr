@@ -439,11 +439,13 @@ impl MemoryRef {
         })
     }
 
-    /// Where a discarded `()` goes: the output of a call whose result nobody reads.
+    /// Memory of a `()` that lives nowhere in particular: the output of a call returning
+    /// `()` that has no place to write it to.
     ///
-    /// Its address is null, so it must never be a place that gets borrowed.
-    pub fn empty() -> Self {
-        Self::zero_sized(0)
+    /// Only for a value whose type is exactly `()`. The address is the dangling one for
+    /// that type -- its alignment, which is 1 -- so it is non-null like any other place.
+    pub fn unit() -> Self {
+        Self::zero_sized(align_of::<()>())
     }
 
     /// No bytes, at `addr`, for an address inside no live buffer.

@@ -148,6 +148,15 @@ impl Stack {
         Ok(frame)
     }
 
+    /// Stack memory for a frame with no locals: no bytes, at the top of the stack.
+    ///
+    /// For the frame an execution starts from, which only exists so that the first real
+    /// call has a caller.
+    pub fn empty_frame_memory(&self) -> Result<MemoryRef> {
+        let top = self.free_stack_space_start_pos;
+        self.memory.buffer().create_ref(top..top)
+    }
+
     /// Release a frame, and with it anything still pushed on top of it.
     pub fn pop_frame(&mut self, frame: StackFrame) -> Result<()> {
         let retired = frame.previous_free_stack_space_start_pos..self.free_stack_space_start_pos;

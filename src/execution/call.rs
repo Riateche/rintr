@@ -6,6 +6,7 @@ use {
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::StdoutSink,
         definitions::{FunctionDefinition, FunctionImplementation},
+        ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
             CallFrame, CallerLocation, ExecutionContext, InitFlags, MemoryRef, Stack,
@@ -41,7 +42,7 @@ fn call_main_function_inner(
     // The first `CallFrame` is always empty. `Body::execute` builds the real one
     // from the body's own locals.
     let mut frame = CallFrame::new(
-        MemoryRef::empty(),
+        stack.empty_frame_memory()?,
         &locals_stack_memory,
         &local_types,
         &flags,
@@ -55,11 +56,17 @@ fn call_main_function_inner(
         stack: &mut stack,
         error_level: ErrorLevel::Detailed,
     };
+    // There is nowhere to put what an entry point returns, which is fine for `()` only.
+    ensure!(
+        function.fn_type().return_type() == &Type::UNIT,
+        ErrorLevel::Detailed,
+        "an entry point must return `()`"
+    );
     call_function(
         &mut execution_context,
         function,
         Vec::new(),
-        &MemoryRef::empty(),
+        &MemoryRef::unit(),
         function.ident().span(),
         None,
     )?;

@@ -157,7 +157,7 @@ fn copy(
         );
     }
     destination.set_from(&source)?;
-    Ok(MemoryRef::empty())
+    Ok(MemoryRef::unit())
 }
 
 /// `write_bytes(dst, val, count)`: set every byte of `count` values to `val`.
@@ -174,7 +174,7 @@ fn write_bytes(input: BuiltinFunctionInput<'_, '_, '_>, name: &str) -> Result<Me
         input.context,
     )?;
     destination.fill(value)?;
-    Ok(MemoryRef::empty())
+    Ok(MemoryRef::unit())
 }
 
 /// `read_via_copy(ptr)`: the value behind the pointer, copied out.
@@ -196,7 +196,7 @@ fn write(input: BuiltinFunctionInput<'_, '_, '_>, name: &str) -> Result<MemoryRe
     let pointee = type_param(&input, 0)?;
     let destination = pointed_memory(&input.arguments[0].value, pointee, 1, name, input.context)?;
     destination.set_from(&input.arguments[1].value)?;
-    Ok(MemoryRef::empty())
+    Ok(MemoryRef::unit())
 }
 
 /// `drop_in_place(to_drop)`: run the necessary drop actions for the value the pointer points at.
