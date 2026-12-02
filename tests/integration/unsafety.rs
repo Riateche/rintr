@@ -753,9 +753,6 @@ fn layout_constrained_type_initialization() {
             println!("{}", unsafe { x.0 });
         }
         "#,
-        // The toolchain the tests are checked with no longer has the attribute that the
-        // bundled `core` uses, so what it rejects is the attribute.
-        rustc: "cannot find attribute `rustc_layout_scalar_valid_range_start` in this scope",
         @"
     Error: initializing type with `rustc_layout_scalar_valid_range` attr is unsafe and requires unsafe block
        ╭─[ main.rs:7:13 ]
@@ -783,9 +780,6 @@ fn layout_constrained_field_mutation() {
             println!("{}", x.0);
         }
         "#,
-        // The toolchain the tests are checked with no longer has the attribute that the
-        // bundled `core` uses, so what it rejects is the attribute.
-        rustc: "cannot find attribute `rustc_layout_scalar_valid_range_start` in this scope",
         @"
     Error: mutation of layout constrained field is unsafe and requires unsafe block
        ╭─[ main.rs:8:5 ]
@@ -813,9 +807,6 @@ fn layout_constrained_field_mutable_borrow() {
             println!("{r}");
         }
         "#,
-        // The toolchain the tests are checked with no longer has the attribute that the
-        // bundled `core` uses, so what it rejects is the attribute.
-        rustc: "cannot find attribute `rustc_layout_scalar_valid_range_start` in this scope",
         @"
     Error: mutation of layout constrained field is unsafe and requires unsafe block
        ╭─[ main.rs:8:13 ]
