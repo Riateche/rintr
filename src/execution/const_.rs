@@ -36,7 +36,7 @@ pub fn execute_const_body(
     // The first `CallFrame` is always empty. `Body::execute` builds the real one
     // from the body's own locals.
     let mut frame = CallFrame::new(
-        MemoryRef::empty(),
+        stack.empty_frame_memory()?,
         &locals_stack_memory,
         &local_types,
         &flags,
@@ -182,7 +182,7 @@ fn initializer_value(
     let local_types = IndexMap::new();
     let flags = InitFlags::default();
     let mut frame = CallFrame::new(
-        MemoryRef::empty(),
+        stack.empty_frame_memory()?,
         &locals_stack_memory,
         &local_types,
         &flags,

@@ -110,7 +110,7 @@ impl<'a, 'b> ExecutionContext<'a, 'b> {
             self,
             &drop_fn,
             vec![(Cow::Borrowed(span), drop_arg_memory.clone())],
-            &MemoryRef::empty(),
+            &MemoryRef::unit(),
             span,
             None,
         )?;

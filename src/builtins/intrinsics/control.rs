@@ -53,7 +53,7 @@ pub fn override_control_intrinsics(
     // nothing here is what leaks the value.
     override_fn(context, "core::intrinsics::forget", |input| {
         input.ensure_arg_count(1, 1)?;
-        Ok(MemoryRef::empty())
+        Ok(MemoryRef::unit())
     })?;
     // `hint::unreachable_unchecked`, which promises control never arrives.
     override_fn(context, "core::intrinsics::unreachable", |input| {

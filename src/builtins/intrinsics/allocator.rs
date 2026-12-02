@@ -11,7 +11,7 @@ pub fn override_allocator_intrinsics(context: &mut LoadContext) -> Result<()> {
     override_fn(
         context,
         "alloc::alloc::__rust_no_alloc_shim_is_unstable_v2",
-        |_input| Ok(MemoryRef::empty()),
+        |_input| Ok(MemoryRef::unit()),
     )?;
 
     override_fn(context, "alloc::alloc::__rust_alloc", alloc)?;
@@ -37,7 +37,7 @@ fn dealloc(input: BuiltinFunctionInput<'_, '_, '_>) -> Result<MemoryRef> {
     input.ensure_arg_count(0, 3)?;
     let addr = input.arguments[0].value.load_value::<usize>()?;
     input.context.memory().deallocate_buffer_by_addr(addr)?;
-    Ok(MemoryRef::empty())
+    Ok(MemoryRef::unit())
 }
 
 /// Move an allocation to a new buffer of `new_size` bytes with the same alignment.
