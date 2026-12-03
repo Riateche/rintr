@@ -5,7 +5,7 @@ use {
         error::Result,
         execution::MemoryRef,
         packages::Definitions,
-        type_::{Type, load_pointee},
+        type_::{Region, RegionSlot, Type, load_pointee},
     },
     serde::{Deserialize, Serialize},
     std::fmt::{self, Display},
@@ -14,16 +14,29 @@ use {
 /// A shared (`&T`) or mutable (`&mut T`) reference.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RefType {
+    /// The lifetime. It takes no part in comparing or hashing the type: see [`RegionSlot`].
+    region: RegionSlot,
     target: Box<Type>,
     is_mutable: bool,
 }
 
 impl RefType {
+    /// A reference with an erased lifetime.
     pub fn new(target: Type, is_mutable: bool) -> Self {
         Self {
+            region: RegionSlot::default(),
             target: Box::new(target),
             is_mutable,
         }
+    }
+
+    pub fn with_region(mut self, region: Region) -> Self {
+        self.region = RegionSlot::new(region);
+        self
+    }
+
+    pub fn region(&self) -> Region {
+        self.region.region()
     }
 
     pub fn target(&self) -> &Type {
@@ -39,10 +52,10 @@ impl RefType {
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
-        Ok(Self::new(
-            self.target.substitute_params(context)?,
-            self.is_mutable,
-        ))
+        Ok(
+            Self::new(self.target.substitute_params(context)?, self.is_mutable)
+                .with_region(self.region()),
+        )
     }
 
     pub fn description_for_error(&self) -> String {

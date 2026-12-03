@@ -9,6 +9,7 @@ mod numeric;
 mod parse;
 mod pointer;
 mod ref_;
+mod region;
 mod slice;
 mod struct_;
 mod tuple;
@@ -27,6 +28,7 @@ pub use self::{
     parse::{syn_return_type_to_type, syn_type_to_type},
     pointer::PointerType,
     ref_::RefType,
+    region::{Region, RegionSlot},
     slice::SliceType,
     struct_::StructType,
     tuple::TupleType,
