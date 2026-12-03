@@ -85,7 +85,9 @@ pub(super) trait TypeMap {
             )
             .with_unsafe(fn_.is_unsafe())
             .into(),
-            Type::Ref(ref_) => RefType::new(self.map_type(ref_.target()), ref_.is_mutable()).into(),
+            Type::Ref(ref_) => RefType::new(self.map_type(ref_.target()), ref_.is_mutable())
+                .with_region(ref_.region())
+                .into(),
             Type::Pointer(pointer) => {
                 PointerType::new(self.map_type(pointer.target()), pointer.is_mutable()).into()
             }
