@@ -604,7 +604,7 @@ impl Checker<'_> {
             receiver = self.apply_autoderef_step(receiver, step, mutable, &receiver_span);
         }
         if let Some(is_mutable) = autoref {
-            receiver = Expression::new_reference(receiver, is_mutable);
+            receiver = Expression::new_two_phase_reference(receiver, is_mutable);
         }
 
         let method_ident = e.method.clone();
@@ -703,7 +703,9 @@ impl Checker<'_> {
             ],
             // The place is handed over by `&mut`, which is what the tree was built for:
             // the left operand is marked as a place that is written through.
-            OperandMode::AssignInPlace => vec![Expression::new_reference(left, true), right],
+            OperandMode::AssignInPlace => {
+                vec![Expression::new_two_phase_reference(left, true), right]
+            }
         };
         let (call, output) = self.trait_method_call(
             trait_path,

@@ -196,6 +196,8 @@ impl SynFn {
 /// A function body with every path resolved and every expression typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionBody {
+    /// The function this is the body of.
+    scope_path: ScopePath,
     locals: IndexMap<LocalId, Type>,
     block: Block,
     return_type: Type,
@@ -205,6 +207,7 @@ pub struct FunctionBody {
 
 impl FunctionBody {
     pub(super) fn new(
+        scope_path: ScopePath,
         locals: IndexMap<LocalId, Type>,
         return_type: Type,
         block: Block,
@@ -212,12 +215,18 @@ impl FunctionBody {
         syn_repr: SynFn,
     ) -> Self {
         Self {
+            scope_path,
             locals,
             return_type,
             block,
             knowns,
             syn_repr,
         }
+    }
+
+    #[allow(dead_code)] // Read by the borrow checker.
+    pub(super) fn scope_path(&self) -> &ScopePath {
+        &self.scope_path
     }
 
     pub fn parse(context: Definitions<'_>, input: &FunctionAnalysisInput) -> Result<Self> {

@@ -121,6 +121,12 @@ impl<'a> LoweringContext<'a> {
         local
     }
 
+    /// A fresh label, for a jump that lowering puts in itself.
+    pub fn new_label(&mut self, span: Span) -> Label {
+        self.next_temp_id += 1;
+        Label::generated(Ident::new(&format!("_if{}", self.next_temp_id), span))
+    }
+
     /// A fresh local to receive an argument bound by a pattern. Unlike a temporary, it lives
     /// as long as the function body.
     fn new_argument(&mut self, span: Span, type_: Type) -> LocalId {
@@ -317,17 +323,24 @@ impl<'a> LoweringContext<'a> {
         block: &Block,
         destination: Option<&Place>,
     ) -> Result<execution::Block> {
-        self.lower_statements(&block.statements, destination, Vec::new(), Vec::new())
+        self.lower_statements(
+            &block.statements,
+            destination,
+            Vec::new(),
+            Vec::new(),
+            block.close_brace.clone(),
+        )
     }
 
     /// Lower `statements` as a block that starts with the already lowered `out` and already
-    /// declared `declared`.
+    /// declared `declared`, and ends at `scope_end`.
     fn lower_statements(
         &mut self,
         statements: &[Statement],
         destination: Option<&Place>,
         mut out: Vec<execution::Statement>,
         mut declared: Vec<LocalId>,
+        scope_end: Span,
     ) -> Result<execution::Block> {
         let last_index = statements.len().checked_sub(1);
         for (index, statement) in statements.iter().enumerate() {
@@ -342,7 +355,7 @@ impl<'a> LoweringContext<'a> {
                 collect_bindings(&local.pattern, &mut declared);
             }
         }
-        Ok(execution::Block::new(out, declared))
+        Ok(execution::Block::new(out, declared, scope_end))
     }
 
     fn lower_statement(
@@ -366,6 +379,7 @@ impl<'a> LoweringContext<'a> {
             out.push(execution::Statement::TemporaryFrame {
                 statements: out_statements,
                 temporaries,
+                scope_end: statement.end_span(),
             });
         }
         Ok(())
@@ -413,7 +427,11 @@ impl<'a> LoweringContext<'a> {
                 );
                 let mut else_out = Vec::new();
                 diverge.lower_into(self, None, &mut else_out)?;
-                Some(execution::Block::new(else_out, vec![]))
+                Some(execution::Block::new(
+                    else_out,
+                    vec![],
+                    diverge.span.clone(),
+                ))
             }
             None => None,
         };
@@ -509,6 +527,7 @@ impl FunctionBody {
             prologue = vec![execution::Statement::TemporaryFrame {
                 statements: prologue,
                 temporaries,
+                scope_end: self.block().close_brace.clone(),
             }];
         }
 
@@ -518,6 +537,7 @@ impl FunctionBody {
             Some(&return_place),
             prologue,
             declared,
+            self.block().close_brace.clone(),
         )?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
@@ -562,7 +582,7 @@ impl ConstBody {
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
         let locals = ctx.locals();
-        let block = execution::Block::new(statements, temporaries);
+        let block = execution::Block::new(statements, temporaries, self.expression().span.clone());
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         execution::Body::new(
             self.syn_repr().primary_span().into_owned(),

@@ -106,6 +106,9 @@ pub fn coerce_reborrow(provided: &Expression) -> Option<Expression> {
 ///
 /// What [`coerce_reborrow`] builds, without its conditions: the caller has decided that the
 /// reborrow is wanted, and the pointee may still mention inference variables.
+///
+/// This is the reborrow of an argument, which makes it a two-phase borrow: in
+/// `f(r, r.len())` the arguments after it can still read through `r`.
 pub fn mutable_reborrow(provided: &Expression, provided_ref: &RefType) -> Expression {
     let span = provided.span.clone();
     let mut base = provided.clone();
@@ -122,7 +125,7 @@ pub fn mutable_reborrow(provided: &Expression, provided_ref: &RefType) -> Expres
         }
         .into(),
     };
-    Expression::new_reference(deref, true)
+    Expression::new_two_phase_reference(deref, true)
 }
 
 /// `r` -> `&*r` seen as a slice: a reference to the array `array` turned into a reference to

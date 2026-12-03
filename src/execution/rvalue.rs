@@ -52,7 +52,10 @@ pub enum Rvalue {
     /// Take the address of a place.
     Ref {
         place: Operand,
-        mutable: bool,
+        kind: BorrowKind,
+        /// The borrow expression itself, which is what a borrow error points at.
+        #[allow(dead_code)] // Read by the borrow checker.
+        span: Span,
     },
     Call {
         callee: Callee,
@@ -101,6 +104,41 @@ pub enum Rvalue {
     /// any other: reading it copies out of the static's memory, and writing or borrowing it
     /// reaches that memory itself.
     StaticAddress(StaticDefinition),
+}
+
+/// How an [`Rvalue::Ref`] borrows its place.
+///
+/// Execution takes the address the same way for all of them. The difference is what the
+/// borrow checker makes of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorrowKind {
+    /// `&place`
+    Shared,
+    /// `&mut place`
+    Mut {
+        /// The borrow only reserves the place until the reference is first used, and the
+        /// place can still be read in between. That is what allows `v.push(v.len())`: the
+        /// receiver is borrowed before the other arguments are evaluated.
+        ///
+        /// Set for the borrows `rustc` treats this way: the receiver of a method call, the
+        /// left side of an overloaded compound assignment, and a mutable reference
+        /// reborrowed to be passed as an argument.
+        #[allow(dead_code)] // Read by the borrow checker.
+        two_phase: bool,
+    },
+    /// `&raw const place`: a pointer, which the borrow checker does not track.
+    RawConst,
+    /// `&raw mut place`: a pointer, which the borrow checker does not track.
+    RawMut,
+}
+
+impl BorrowKind {
+    pub fn is_mutable(self) -> bool {
+        match self {
+            BorrowKind::Shared | BorrowKind::RawConst => false,
+            BorrowKind::Mut { .. } | BorrowKind::RawMut => true,
+        }
+    }
 }
 
 /// What a call calls.
@@ -170,9 +208,10 @@ impl Rvalue {
         Ok(match self {
             // Places carry no types: a local id, a list of positions, and a span.
             Rvalue::Place(operand) => Rvalue::Place(operand.substitute_params(context)?),
-            Rvalue::Ref { place, mutable } => Rvalue::Ref {
+            Rvalue::Ref { place, kind, span } => Rvalue::Ref {
                 place: place.clone(),
-                mutable: *mutable,
+                kind: *kind,
+                span: span.clone(),
             },
             Rvalue::Call {
                 callee,

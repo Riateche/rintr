@@ -5,6 +5,7 @@ use {
         scoped,
         type_check::{context::AnalysisContext, expression::Expression, local::Local},
     },
+    proc_macro2::Span,
     serde::{Deserialize, Serialize},
     syn::Token,
 };
@@ -42,6 +43,16 @@ impl Statement {
     #[allow(dead_code)]
     pub fn is_local(&self) -> bool {
         matches!(self, Self::Local(..))
+    }
+
+    /// Where the statement ends, which is where the temporaries it needed are dropped: its
+    /// `;` when the span of that is known, and otherwise the statement as a whole.
+    pub fn end_span(&self) -> Span {
+        match self {
+            Statement::Local(local) => local.span.clone(),
+            Statement::Expr(_, Some(semi)) => semi.spans[0].clone(),
+            Statement::Expr(expression, None) => expression.span.clone(),
+        }
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

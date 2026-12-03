@@ -373,9 +373,21 @@ impl Expression {
                 span: target.span.clone(),
                 is_mutable,
                 is_raw: false,
+                is_two_phase: false,
                 base: Box::new(target),
             }),
         }
+    }
+
+    /// [`new_reference`](Self::new_reference) for a borrow the compiler puts in on the way
+    /// to a call, where a `&mut` is a two-phase borrow: the other arguments are evaluated
+    /// after it is taken, and may still read `target`.
+    pub fn new_two_phase_reference(target: Expression, is_mutable: bool) -> Self {
+        let mut expression = Self::new_reference(target, is_mutable);
+        if let ExpressionKind::Reference(reference) = &mut expression.kind {
+            reference.is_two_phase = is_mutable;
+        }
+        expression
     }
 
     /// Mark this expression as a place that will be written through, so that any `*`
