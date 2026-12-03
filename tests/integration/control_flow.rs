@@ -49,7 +49,7 @@ fn if_else_joins() {
         "pick",
         @"
     0: entry -> 1
-    1: inspect c -> 2, 6
+    1: branch c -> 2, 6
     2: _low1 = 1 -> 3
     3: x = _low1 -> 4
     4: drop _low1 -> 5
@@ -85,7 +85,7 @@ fn if_without_else_can_skip_the_branch() {
         @"
     0: entry -> 1
     1: x = 1 -> 2
-    2: inspect c -> 3, 7
+    2: branch c -> 3, 7
     3: _low1 = 2 -> 4
     4: x = _low1 -> 5
     5: drop _low1 -> 6
@@ -132,7 +132,7 @@ fn loop_break_and_continue() {
     7: storage_dead _low2 -> 8
     8: drop _low1 -> 9
     9: storage_dead _low1 -> 10
-    10: inspect _low3 -> 11, 13
+    10: branch _low3 -> 11, 13
     11: drop _low3 -> 12
     12: storage_dead _low3 -> 48
     13: drop _low3 -> 14
@@ -156,7 +156,7 @@ fn loop_break_and_continue() {
     31: storage_dead _low8 -> 32
     32: drop _low7 -> 33
     33: storage_dead _low7 -> 34
-    34: inspect _low10 -> 35, 37
+    34: branch _low10 -> 35, 37
     35: drop _low10 -> 36
     36: storage_dead _low10 -> 2
     37: drop _low10 -> 38
@@ -239,7 +239,7 @@ fn while_loop() {
     8: storage_dead _low2 -> 9
     9: drop _low1 -> 10
     10: storage_dead _low1 -> 11
-    11: inspect _low3 -> 12, 27
+    11: branch _low3 -> 12, 27
     12: _low4 = &mut total -> 13
     13: _low5 = core::ops::arith::{impl}::add_assign(_low4, i) -> 14
     14: drop _low5 -> 15
@@ -316,7 +316,7 @@ fn jump_drops_every_scope_it_leaves() {
     12: storage_dead _low2 -> 13
     13: drop _low1 -> 14
     14: storage_dead _low1 -> 15
-    15: inspect _low4 -> 16, 26
+    15: branch _low4 -> 16, 26
     16: _low5 = 1 -> 17
     17: found = _low5 -> 18
     18: drop _low5 -> 19
@@ -339,7 +339,7 @@ fn jump_drops_every_scope_it_leaves() {
     35: storage_dead _low7 -> 36
     36: drop _low6 -> 37
     37: storage_dead _low6 -> 38
-    38: inspect _low9 -> 39, 45
+    38: branch _low9 -> 39, 45
     39: drop _low9 -> 40
     40: storage_dead _low9 -> 41
     41: drop b -> 42
@@ -358,7 +358,7 @@ fn jump_drops_every_scope_it_leaves() {
     54: storage_dead _low11 -> 55
     55: drop _low10 -> 56
     56: storage_dead _low10 -> 57
-    57: inspect _low13 -> 58, 62
+    57: branch _low13 -> 58, 62
     58: drop _low13 -> 59
     59: storage_dead _low13 -> 60
     60: drop b -> 61
@@ -402,7 +402,7 @@ fn return_drops_every_scope() {
     0: entry -> 1
     1: a = crate::S -> 2
     2: b = crate::S -> 3
-    3: inspect c -> 4, 11
+    3: branch c -> 4, 11
     4: _return = 1 -> 5
     5: drop b -> 6
     6: storage_dead b -> 7
@@ -444,7 +444,7 @@ fn labeled_block() {
         @"
     0: entry -> 1
     1: s = crate::S -> 2
-    2: inspect c -> 3, 6
+    2: branch c -> 3, 6
     3: x = 1 -> 4
     4: drop s -> 5
     5: storage_dead s -> 9
@@ -620,7 +620,7 @@ fn nothing_follows_a_call_that_never_returns() {
         @"
     0: entry -> 1
     1: x = 1 -> 2
-    2: inspect c -> 3, 4
+    2: branch c -> 3, 4
     3: _low1 = crate::stop()
     4: _return = x -> 5
     5: drop x -> 6

@@ -66,12 +66,18 @@ fn value_inaccessible_after_scope() {
         "#,
         rustc: "`c` does not live long enough",
         @r#"
-    Error: attempt to read uninitialized memory
-       ╭─[ main.rs:8:25 ]
+    Error: `c` does not live long enough
+       ╭─[ main.rs:6:13 ]
        │
+     6 │         b = &c;
+       │             ─┬
+       │              ╰── borrowed value does not live long enough
+     7 │     }
+       │     ┬
+       │     ╰── `c` dropped here while still borrowed
      8 │     println!("{}", 2.ne(b));
        │                         ┬
-       │                         ╰── uninitialized
+       │                         ╰── borrow later used here
     ───╯
     "#
     );

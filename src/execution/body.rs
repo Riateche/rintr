@@ -12,7 +12,7 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::cmp::max,
+    std::{cmp::max, collections::HashSet},
     syn::Ident,
 };
 
@@ -31,6 +31,9 @@ pub struct Body {
     frame_layout: Option<FrameLayout>,
     // TODO: remove?
     knowns: Knowns,
+    /// The locals lowering made up: temporaries, the locals that receive an argument bound
+    /// by a pattern, and the return place. The rest are variables of the source.
+    generated: HashSet<LocalId>,
 }
 
 impl Body {
@@ -141,7 +144,19 @@ impl Body {
             block,
             flags,
             knowns,
+            generated: HashSet::new(),
         })
+    }
+
+    /// Record which of the locals lowering made up.
+    pub fn with_generated_locals(mut self, generated: HashSet<LocalId>) -> Self {
+        self.generated = generated;
+        self
+    }
+
+    /// Whether `local` is one lowering made up, rather than a variable of the source.
+    pub fn is_generated(&self, local: &LocalId) -> bool {
+        self.generated.contains(local)
     }
 
     pub fn ident(&self) -> Option<&Ident> {
@@ -208,6 +223,7 @@ impl Body {
             // Places mention no types, so the flag table survives substitution unchanged.
             flags: self.flags.clone(),
             knowns,
+            generated: self.generated.clone(),
         })
     }
 

@@ -1,0 +1,942 @@
+//! Tests for the borrow checker: each error it reports, and next to it the nearest programs
+//! that have to be accepted.
+
+use crate::{assert_error, runner::assert_output};
+
+#[test]
+fn second_mutable_borrow_while_the_first_is_used_later() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let a = &mut x;
+            let b = &mut x;
+            *a = 2;
+            *b = 3;
+        }
+        "#,
+        @"
+    Error: cannot borrow `x` as mutable more than once at a time
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │     let b = &mut x;
+       │             ───┬──
+       │                ╰──── second mutable borrow occurs here
+       │
+       ├─[ main.rs:4:13 ]
+       │
+     3 │     let a = &mut x;
+       │             ───┬──
+       │                ╰──── first mutable borrow occurs here
+       │
+     5 │     *a = 2;
+       │     ───┬──
+       │        ╰──── first borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn mutable_borrow_while_borrowed_as_immutable() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let r = &x;
+            let m = &mut x;
+            *m = 2;
+            println!("{}", r);
+        }
+        "#,
+        @r#"
+    Error: cannot borrow `x` as mutable because it is also borrowed as immutable
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │     let m = &mut x;
+       │             ───┬──
+       │                ╰──── mutable borrow occurs here
+       │
+       ├─[ main.rs:4:13 ]
+       │
+     3 │     let r = &x;
+       │             ─┬
+       │              ╰── immutable borrow occurs here
+       │
+     6 │     println!("{}", r);
+       │     ───┬───
+       │        ╰───── immutable borrow later used here
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn immutable_borrow_while_borrowed_as_mutable() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let m = &mut x;
+            let r = &x;
+            *m = 2;
+            println!("{}", r);
+        }
+        "#,
+        @"
+    Error: cannot borrow `x` as immutable because it is also borrowed as mutable
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │     let r = &x;
+       │             ─┬
+       │              ╰── immutable borrow occurs here
+       │
+       ├─[ main.rs:4:13 ]
+       │
+     3 │     let m = &mut x;
+       │             ───┬──
+       │                ╰──── mutable borrow occurs here
+       │
+     5 │     *m = 2;
+       │     ───┬──
+       │        ╰──── mutable borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn use_while_mutably_borrowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let m = &mut x;
+            let y = x;
+            *m = 2;
+            println!("{}", y);
+        }
+        "#,
+        @"
+    Error: cannot use `x` because it was mutably borrowed
+       ╭─[ main.rs:4:13 ]
+       │
+     4 │     let y = x;
+       │             ┬
+       │             ╰── use of borrowed `x`
+       │
+       ├─[ main.rs:4:13 ]
+       │
+     3 │     let m = &mut x;
+       │             ───┬──
+       │                ╰──── `x` is borrowed here
+       │
+     5 │     *m = 2;
+       │     ───┬──
+       │        ╰──── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn move_while_borrowed() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn touch(_: &S) {}
+
+        fn main() {
+            let s = S;
+            let r = &s;
+            let t = s;
+            touch(r);
+            touch(&t);
+        }
+        "#,
+        @"
+    Error: cannot move out of `s` because it is borrowed
+       ╭─[ main.rs:8:13 ]
+       │
+     8 │     let t = s;
+       │             ┬
+       │             ╰── move out of `s` occurs here
+       │
+       ├─[ main.rs:8:13 ]
+       │
+     7 │     let r = &s;
+       │             ─┬
+       │              ╰── borrow of `s` occurs here
+       │
+     9 │     touch(r);
+       │           ┬
+       │           ╰── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn assign_while_borrowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let r = &x;
+            x = 2;
+            println!("{}", r);
+        }
+        "#,
+        @r#"
+    Error: cannot assign to `x` because it is borrowed
+       ╭─[ main.rs:4:5 ]
+       │
+     4 │     x = 2;
+       │     ──┬──
+       │       ╰──── `x` is assigned to here but it was already borrowed
+       │
+       ├─[ main.rs:4:5 ]
+       │
+     3 │     let r = &x;
+       │             ─┬
+       │              ╰── `x` is borrowed here
+       │
+     5 │     println!("{}", r);
+       │     ───┬───
+       │        ╰───── borrow later used here
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn reference_outlives_the_block_of_its_target() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn touch(_: &S) {}
+
+        fn main() {
+            let r;
+            {
+                let s = S;
+                r = &s;
+            }
+            touch(r);
+        }
+        "#,
+        @"
+    Error: `s` does not live long enough
+        ╭─[ main.rs:9:13 ]
+        │
+      9 │         r = &s;
+        │             ─┬
+        │              ╰── borrowed value does not live long enough
+     10 │     }
+        │     ┬
+        │     ╰── `s` dropped here while still borrowed
+     11 │     touch(r);
+        │           ┬
+        │           ╰── borrow later used here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn temporary_dropped_while_borrowed() {
+    assert_error!(
+        r#"
+        struct S;
+
+        fn make() -> S {
+            S
+        }
+
+        fn touch(_: &S) {}
+
+        fn main() {
+            let r;
+            r = &make();
+            touch(r);
+        }
+        "#,
+        @"
+    Error: temporary value dropped while borrowed
+        ╭─[ main.rs:11:9 ]
+        │
+     11 │     r = &make();
+        │         ───┬───┬
+        │            ╰────── creates a temporary value which is freed while still in use
+        │                │
+        │                ╰── temporary value is freed at the end of this statement
+     12 │     touch(r);
+        │           ┬
+        │           ╰── borrow later used here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn same_field_borrowed_twice() {
+    assert_error!(
+        r#"
+        struct P {
+            x: i32,
+            y: i32,
+        }
+
+        fn main() {
+            let mut p = P { x: 1, y: 2 };
+            let a = &mut p.x;
+            let b = &mut p.x;
+            *a = 3;
+            *b = 4;
+            println!("{}", p.y);
+        }
+        "#,
+        @"
+    Error: cannot borrow `p.x` as mutable more than once at a time
+        ╭─[ main.rs:9:13 ]
+        │
+      9 │     let b = &mut p.x;
+        │             ────┬───
+        │                 ╰───── second mutable borrow occurs here
+        │
+        ├─[ main.rs:9:13 ]
+        │
+      8 │     let a = &mut p.x;
+        │             ────┬───
+        │                 ╰───── first mutable borrow occurs here
+        │
+     10 │     *a = 3;
+        │     ───┬──
+        │        ╰──── first borrow later used here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn whole_borrowed_while_a_field_is() {
+    assert_error!(
+        r#"
+        struct P {
+            x: i32,
+        }
+
+        fn main() {
+            let mut p = P { x: 1 };
+            let a = &mut p.x;
+            let whole = &p;
+            *a = 3;
+            println!("{}", whole.x);
+        }
+        "#,
+        @"
+    Error: cannot borrow `p` as immutable because it is also borrowed as mutable
+       ╭─[ main.rs:8:17 ]
+       │
+     8 │     let whole = &p;
+       │                 ─┬
+       │                  ╰── immutable borrow occurs here
+       │
+       ├─[ main.rs:8:17 ]
+       │
+     7 │     let a = &mut p.x;
+       │             ────┬───
+       │                 ╰───── mutable borrow occurs here
+       │
+     9 │     *a = 3;
+       │     ───┬──
+       │        ╰──── mutable borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn reborrowed_twice_through_a_mutable_reference() {
+    assert_error!(
+        r#"
+        fn bump(r: &mut i32) {
+            let a = &mut *r;
+            let b = &mut *r;
+            *a = 1;
+            *b = 2;
+        }
+
+        fn main() {
+            let mut x = 0;
+            bump(&mut x);
+        }
+        "#,
+        @"
+    Error: cannot borrow `*r` as mutable more than once at a time
+       ╭─[ main.rs:3:13 ]
+       │
+     3 │     let b = &mut *r;
+       │             ───┬───
+       │                ╰───── second mutable borrow occurs here
+       │
+       ├─[ main.rs:3:13 ]
+       │
+     2 │     let a = &mut *r;
+       │             ───┬───
+       │                ╰───── first mutable borrow occurs here
+       │
+     4 │     *a = 1;
+       │     ───┬──
+       │        ╰──── first borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn borrow_carried_into_the_next_iteration() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let y = 2;
+            let mut r = &y;
+            let mut i = 0;
+            while i < 2 {
+                x = 3;
+                if i == 0 {
+                    r = &x;
+                }
+                i += 1;
+            }
+            println!("{}", r);
+        }
+        "#,
+        @r#"
+    Error: cannot assign to `x` because it is borrowed
+        ╭─[ main.rs:7:9 ]
+        │
+      7 │         x = 3;
+        │         ──┬──
+        │           ╰──── `x` is assigned to here but it was already borrowed
+        │
+      9 │             r = &x;
+        │                 ─┬
+        │                  ╰── `x` is borrowed here
+        │
+     13 │     println!("{}", r);
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn assign_while_borrowed_by_a_ref_binding() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut pair = (1, 2);
+            match pair {
+                (ref mut a, _) => {
+                    pair.0 = 5;
+                    *a = 6;
+                }
+            }
+        }
+        "#,
+        @"
+    Error: cannot assign to `pair.0` because it is borrowed
+       ╭─[ main.rs:5:13 ]
+       │
+     5 │             pair.0 = 5;
+       │             ─────┬────
+       │                  ╰────── `pair.0` is assigned to here but it was already borrowed
+       │
+       ├─[ main.rs:5:13 ]
+       │
+     4 │         (ref mut a, _) => {
+       │          ────┬────
+       │              ╰────── `pair.0` is borrowed here
+       │
+     6 │             *a = 6;
+       │             ───┬──
+       │                ╰──── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn assign_through_a_reference_that_is_borrowed() {
+    assert_error!(
+        r#"
+        fn set(r: &mut i32) {
+            let a = &*r;
+            *r = 1;
+            println!("{}", a);
+        }
+
+        fn main() {
+            let mut x = 0;
+            set(&mut x);
+        }
+        "#,
+        @r#"
+    Error: cannot assign to `*r` because it is borrowed
+       ╭─[ main.rs:3:5 ]
+       │
+     3 │     *r = 1;
+       │     ───┬──
+       │        ╰──── `*r` is assigned to here but it was already borrowed
+       │
+       ├─[ main.rs:3:5 ]
+       │
+     2 │     let a = &*r;
+       │             ─┬─
+       │              ╰─── `*r` is borrowed here
+       │
+     4 │     println!("{}", a);
+       │     ───┬───
+       │        ╰───── borrow later used here
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn reference_in_a_tuple_keeps_the_borrow() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let pair = (&x, 2);
+            x = 3;
+            println!("{}", pair.0);
+        }
+        "#,
+        @r#"
+    Error: cannot assign to `x` because it is borrowed
+       ╭─[ main.rs:4:5 ]
+       │
+     4 │     x = 3;
+       │     ──┬──
+       │       ╰──── `x` is assigned to here but it was already borrowed
+       │
+       ├─[ main.rs:4:5 ]
+       │
+     3 │     let pair = (&x, 2);
+       │                 ─┬
+       │                  ╰── `x` is borrowed here
+       │
+     5 │     println!("{}", pair.0);
+       │     ───┬───
+       │        ╰───── borrow later used here
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn mutable_borrows_one_after_another() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let a = &mut x;
+            *a = 2;
+            let b = &mut x;
+            *b = 3;
+            println!("{}", x);
+        }
+        "#,
+        "3",
+    );
+}
+
+#[test]
+fn borrow_ends_at_its_last_use() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let r = &x;
+            println!("{}", r);
+            let m = &mut x;
+            *m = 2;
+            x = 3;
+            println!("{}", x);
+        }
+        "#,
+        "
+        1
+        3
+        ",
+    );
+}
+
+#[test]
+fn shared_borrows_together() {
+    assert_output(
+        r#"
+        fn main() {
+            let x = 1;
+            let a = &x;
+            let b = &x;
+            let y = x;
+            println!("{} {} {}", a, b, y);
+        }
+        "#,
+        "1 1 1",
+    );
+}
+
+#[test]
+fn move_after_the_last_use_of_the_borrow() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        fn touch(s: &S) -> u32 {
+            s.0
+        }
+
+        fn main() {
+            let s = S(7);
+            let r = &s;
+            println!("{}", touch(r));
+            let t = s;
+            println!("{}", touch(&t));
+        }
+        "#,
+        "
+        7
+        7
+        ",
+    );
+}
+
+#[test]
+fn different_fields_borrowed_together() {
+    assert_output(
+        r#"
+        struct P {
+            x: i32,
+            y: i32,
+        }
+
+        fn main() {
+            let mut p = P { x: 1, y: 2 };
+            let a = &mut p.x;
+            let b = &mut p.y;
+            *a = 3;
+            *b = 4;
+            println!("{} {}", p.x, p.y);
+        }
+        "#,
+        "3 4",
+    );
+}
+
+#[test]
+fn different_tuple_fields_borrowed_together() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut pair = (1, 2);
+            let (a, b) = (&mut pair.0, &mut pair.1);
+            *a = 3;
+            *b = 4;
+            println!("{} {}", pair.0, pair.1);
+        }
+        "#,
+        "3 4",
+    );
+}
+
+#[test]
+fn receiver_is_only_reserved_while_arguments_are_evaluated() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn main() {
+            let mut v = Vec::new();
+            v.push(v.len());
+            v.push(v.len());
+            println!("{} {}", v[0], v[1]);
+        }
+        "#,
+        "0 1",
+    );
+}
+
+#[test]
+fn compound_assignment_reads_its_own_place() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 1;
+            x += x;
+            x += x + 1;
+            println!("{}", x);
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn reassigned_reference_lets_go_of_the_old_borrow() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut a = 1;
+            let mut b = 2;
+            let mut r = &mut a;
+            *r = 3;
+            r = &mut b;
+            a = 5;
+            *r = 4;
+            println!("{} {}", a, b);
+        }
+        "#,
+        "5 4",
+    );
+}
+
+#[test]
+fn borrow_renewed_in_every_iteration() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 0;
+            let mut i = 0;
+            while i < 3 {
+                let r = &mut x;
+                *r += i;
+                i += 1;
+            }
+            println!("{}", x);
+        }
+        "#,
+        "3",
+    );
+}
+
+#[test]
+fn borrow_not_used_on_the_path_that_assigns() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut a = 1;
+            let p = &mut a;
+            if *p > 5 {
+                a = 6;
+                return;
+            }
+            *p = 2;
+            println!("{}", a);
+        }
+        "#,
+        "2",
+    );
+}
+
+#[test]
+fn reference_to_a_value_that_lives_long_enough() {
+    assert_output(
+        r#"
+        fn main() {
+            let x = 1;
+            let r;
+            {
+                let y = &x;
+                r = y;
+            }
+            println!("{}", r);
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn temporary_lives_as_long_as_its_let() {
+    assert_output(
+        r#"
+        struct S(u32);
+
+        fn make() -> S {
+            S(3)
+        }
+
+        fn main() {
+            let r = &make();
+            let n = &5;
+            println!("{} {}", r.0, n);
+        }
+        "#,
+        "3 5",
+    );
+}
+
+#[test]
+fn reborrows_one_after_another() {
+    assert_output(
+        r#"
+        fn bump(r: &mut i32) {
+            let a = &mut *r;
+            *a += 1;
+            let b = &mut *r;
+            *b += 1;
+            *r += 1;
+        }
+
+        fn main() {
+            let mut x = 0;
+            bump(&mut x);
+            println!("{}", x);
+        }
+        "#,
+        "3",
+    );
+}
+
+#[test]
+fn ref_bindings_of_different_fields() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut pair = (1, 2);
+            let (ref mut a, ref mut b) = pair;
+            *a = 3;
+            *b = 4;
+            println!("{} {}", pair.0, pair.1);
+        }
+        "#,
+        "3 4",
+    );
+}
+
+#[test]
+fn matching_through_a_mutable_reference() {
+    assert_output(
+        r#"
+        fn swap(pair: &mut (i32, i32)) {
+            let (a, b) = pair;
+            let t = *a;
+            *a = *b;
+            *b = t;
+        }
+
+        fn main() {
+            let mut pair = (1, 2);
+            swap(&mut pair);
+            println!("{} {}", pair.0, pair.1);
+        }
+        "#,
+        "2 1",
+    );
+}
+
+#[test]
+fn raw_pointers_are_not_tracked() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut x = 1;
+            let p = &raw mut x;
+            x = 2;
+            unsafe {
+                *p += 1;
+            }
+            println!("{}", x);
+        }
+        "#,
+        "3",
+    );
+}
+
+/// `rustc` puts the `2` in a static, so the reference stays good. The borrow checker knows
+/// that and accepts the program; execution does not promote constants yet.
+// TODO: constant lifetime extension
+#[test]
+fn reference_to_a_constant_is_not_a_borrow_error() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut r = &1;
+            let c = *r > 0;
+            if c {
+                r = &2;
+            }
+            println!("{}", r);
+        }
+        "#,
+        rustc: ok,
+        @r#"
+    Error: attempt to read uninitialized memory
+            ╭─[ core.rs:999:9 ]
+            │
+            │                             f.pad_integral(*self >= 0, "",
+            │                                            ──┬──
+            │                                              ╰──── uninitialized
+    ────────╯
+    "#
+    );
+}
+
+#[test]
+fn temporaries_extended_by_let() {
+    assert_output(
+        r#"
+        struct D(u32);
+
+        impl Drop for D {
+            fn drop(&mut self) {
+                println!("drop {}", self.0);
+            }
+        }
+
+        struct Pair<'a> {
+            a: &'a D,
+            b: u32,
+        }
+
+        fn make(n: u32) -> D {
+            D(n)
+        }
+
+        fn main() {
+            let r = &make(1);
+            let field = &make(2).0;
+            let (x, y) = (&make(3), make(4));
+            let pair = Pair { a: &make(5), b: 6 };
+            let ref by_ref = make(7);
+            let block = { &make(8) };
+            make(9);
+            println!("{} {} {} {}", r.0, field, x.0, y.0);
+            println!("{} {} {} {}", pair.a.0, pair.b, by_ref.0, block.0);
+        }
+        "#,
+        "
+        drop 9
+        1 2 3 4
+        5 6 7 8
+        drop 8
+        drop 7
+        drop 5
+        drop 4
+        drop 3
+        drop 2
+        drop 1
+        ",
+    );
+}

@@ -19,7 +19,9 @@
 
 use {
     crate::{
-        Context, bail, ensure,
+        Context, bail,
+        borrow_check::check_body,
+        ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{self, Place},
         packages::Definitions,
@@ -28,6 +30,7 @@ use {
             ConstBody, FunctionBody, Label, LocalId,
             block::Block,
             collect_init_flags,
+            expression::{Expression, ExpressionKind},
             local::{Local, LocalInitValue},
             pattern::{Pattern, PatternKind},
             statement::Statement,
@@ -35,7 +38,10 @@ use {
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::fmt::Display,
+    std::{
+        collections::{HashMap, HashSet},
+        fmt::Display,
+    },
     syn::{Ident, spanned::Spanned},
 };
 
@@ -65,6 +71,14 @@ pub struct LoweringContext<'a> {
     /// A temporary belongs to the statement that needed it, so nested statements get their
     /// own scope and a temporary is dropped once, at the right boundary.
     temp_scopes: Vec<Vec<LocalId>>,
+    /// The expressions a `let` extends the temporary of, each with the position in
+    /// `extended_temporaries` of the statement the `let` is. See [`mark_extending`].
+    extended: HashMap<*const Expression, usize>,
+    /// Per statement being lowered, innermost last: the temporaries it made that outlive it,
+    /// and are dropped with the locals of the block it is in.
+    extended_temporaries: Vec<Vec<LocalId>>,
+    /// The locals made here rather than declared in the source.
+    generated: HashSet<LocalId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,13 +111,17 @@ impl<'a> LoweringContext<'a> {
             next_temp_id: 0,
             jump_frames: Vec::new(),
             return_place: Place::local(return_local.clone()),
-            return_local,
+            return_local: return_local.clone(),
             temp_scopes: Vec::new(),
+            extended: HashMap::new(),
+            extended_temporaries: Vec::new(),
+            generated: HashSet::from([return_local]),
         }
     }
 
-    pub fn locals(self) -> IndexMap<LocalId, Type> {
-        self.locals
+    /// Every local of the body with its type, and which of them were made by lowering.
+    pub fn into_locals(self) -> (IndexMap<LocalId, Type>, HashSet<LocalId>) {
+        (self.locals, self.generated)
     }
 
     pub fn return_place(&self) -> &Place {
@@ -115,6 +133,7 @@ impl<'a> LoweringContext<'a> {
         self.next_temp_id += 1;
         let local = LocalId::new(Ident::new(&format!("_low{}", self.next_temp_id), span));
         self.locals.insert(local.clone(), type_);
+        self.generated.insert(local.clone());
         if let Some(scope) = self.temp_scopes.last_mut() {
             scope.push(local.clone());
         }
@@ -133,6 +152,7 @@ impl<'a> LoweringContext<'a> {
         self.next_temp_id += 1;
         let local = LocalId::new(Ident::new(&format!("_arg{}", self.next_temp_id), span));
         self.locals.insert(local.clone(), type_);
+        self.generated.insert(local.clone());
         local
     }
 
@@ -141,6 +161,25 @@ impl<'a> LoweringContext<'a> {
     pub fn adopt_temp(&mut self, local: LocalId) {
         if let Some(scope) = self.temp_scopes.last_mut() {
             scope.push(local);
+        }
+    }
+
+    /// Keep the temporary `local`, made for the value of `expression`, to the end of the
+    /// block if a `let` extends it: move it out of the statement it would be dropped with.
+    pub fn extend_temporary(&mut self, expression: &Expression, local: &LocalId) {
+        let Some(&statement) = self.extended.get(&(expression as *const Expression)) else {
+            return;
+        };
+        for scope in self.temp_scopes.iter_mut().rev() {
+            // Not there for anything but a temporary: a variable is dropped by its block
+            // already.
+            if let Some(position) = scope.iter().position(|temporary| temporary == local) {
+                scope.remove(position);
+                if let Some(extended) = self.extended_temporaries.get_mut(statement) {
+                    extended.push(local.clone());
+                }
+                return;
+            }
         }
     }
 
@@ -343,14 +382,16 @@ impl<'a> LoweringContext<'a> {
         scope_end: Span,
     ) -> Result<execution::Block> {
         let last_index = statements.len().checked_sub(1);
+        // Locals declared here die here. Reverse declaration order, so a binding is dropped
+        // before anything it was built from -- such as a temporary its `let` extended, which
+        // is why those come before the bindings of the same statement.
         for (index, statement) in statements.iter().enumerate() {
             let is_last = Some(index) == last_index;
-            self.lower_statement(statement, is_last, destination, &mut out)?;
-        }
-
-        // Locals declared here die here. Reverse declaration order, so a binding is dropped
-        // before anything it was built from.
-        for statement in statements {
+            self.extended_temporaries.push(Vec::new());
+            let result = self.lower_statement(statement, is_last, destination, &mut out);
+            let extended = self.extended_temporaries.pop();
+            result?;
+            declared.extend(extended.into_iter().flatten());
             if let Statement::Local(local) = statement {
                 collect_bindings(&local.pattern, &mut declared);
             }
@@ -416,6 +457,20 @@ impl<'a> LoweringContext<'a> {
             LocalInitValue::Argument(_) => return Ok(()),
         };
 
+        if let Some(statement) = self.extended_temporaries.len().checked_sub(1) {
+            mark_extending(init, statement, &mut self.extended);
+            // A binding that borrows what it matches needs the matched value to stay.
+            let mut borrows = false;
+            local.pattern.for_each_pattern(&mut |pattern| {
+                if let PatternKind::NewBinding(binding) = pattern.kind() {
+                    borrows |= binding.is_by_ref();
+                }
+            });
+            if borrows {
+                mark_extended_operand(init, statement, &mut self.extended);
+            }
+        }
+
         // `let ... else` is refutable, so it always needs a `Bind` -- Rust rejects it for a
         // pattern that cannot fail.
         let else_block = match &local.diverge {
@@ -458,6 +513,64 @@ impl<'a> LoweringContext<'a> {
     pub fn definitions(&self) -> Definitions<'a> {
         self.definitions
     }
+}
+
+/// Mark the temporaries a `let` extends, given its initializer `expression`.
+///
+/// A temporary normally lasts until the end of its statement. One that the variable of a
+/// `let` would still point at after that -- `let r = &make();` -- lasts as long as the
+/// variable instead. Which ones those are is decided by the form of the initializer alone:
+/// the operand of a `&` that is the initializer itself, or is an element of a tuple, array or
+/// struct literal, the operand of a cast, or the value of a block that is.
+///
+/// Not covered: the base of an index expression, and the arguments of a tuple struct or
+/// variant constructor.
+fn mark_extending(
+    expression: &Expression,
+    statement: usize,
+    extended: &mut HashMap<*const Expression, usize>,
+) {
+    let mut mark = |expression: &Expression| mark_extending(expression, statement, extended);
+    match &expression.kind {
+        ExpressionKind::Reference(reference) => {
+            mark_extended_operand(&reference.base, statement, extended);
+            mark_extending(&reference.base, statement, extended);
+        }
+        ExpressionKind::Tuple(tuple) => tuple.fields.iter().for_each(mark),
+        ExpressionKind::Array(array) => array.elements.iter().for_each(mark),
+        ExpressionKind::StructOrVariant(literal) => {
+            literal.fields.iter().for_each(|field| mark(&field.value))
+        }
+        ExpressionKind::Cast(cast) => mark(&cast.base),
+        ExpressionKind::Unsize(unsize) => mark(&unsize.base),
+        ExpressionKind::Group(group) => mark(&group.inner),
+        ExpressionKind::Parenthesized(parenthesized) => mark(&parenthesized.inner),
+        ExpressionKind::Block(block) => {
+            if let Some(Statement::Expr(value, None)) = block.block.statements.last() {
+                mark(value);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Mark `expression` as one whose value has to outlive the `let` it is in, and with it
+/// whatever that value is a part of or is reached through.
+fn mark_extended_operand(
+    expression: &Expression,
+    statement: usize,
+    extended: &mut HashMap<*const Expression, usize>,
+) {
+    extended.insert(expression as *const Expression, statement);
+    let inner = match &expression.kind {
+        ExpressionKind::FieldAccess(access) => &access.base,
+        ExpressionKind::Unary(unary) => &unary.base,
+        ExpressionKind::Unsize(unsize) => &unsize.base,
+        ExpressionKind::Group(group) => &group.inner,
+        ExpressionKind::Parenthesized(parenthesized) => &parenthesized.inner,
+        _ => return,
+    };
+    mark_extended_operand(inner, statement, extended);
 }
 
 fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalId>) {
@@ -541,9 +654,9 @@ impl FunctionBody {
         )?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
-        let locals = ctx.locals();
+        let (locals, generated) = ctx.into_locals();
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
-        execution::Body::new(
+        let body = execution::Body::new(
             self.syn_repr().primary_span().into_owned(),
             self.syn_repr().ident().cloned(),
             locals,
@@ -553,7 +666,10 @@ impl FunctionBody {
             flags,
             self.knowns().clone(),
             context,
-        )
+        )?
+        .with_generated_locals(generated);
+        check_body(&body, self.scope_path(), self.knowns(), context)?;
+        Ok(body)
     }
 }
 
@@ -581,10 +697,10 @@ impl ConstBody {
         result?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
-        let locals = ctx.locals();
+        let (locals, generated) = ctx.into_locals();
         let block = execution::Block::new(statements, temporaries, self.expression().span.clone());
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
-        execution::Body::new(
+        let body = execution::Body::new(
             self.syn_repr().primary_span().into_owned(),
             self.syn_repr().ident().cloned(),
             locals,
@@ -594,6 +710,9 @@ impl ConstBody {
             flags,
             self.knowns().clone(),
             context,
-        )
+        )?
+        .with_generated_locals(generated);
+        check_body(&body, self.scope_path(), self.knowns(), context)?;
+        Ok(body)
     }
 }

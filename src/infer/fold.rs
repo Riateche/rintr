@@ -11,7 +11,7 @@ use crate::{
 /// An implementation says what becomes of a type in [`Self::map_type`], and calls
 /// [`Self::map_parts`] from there for a type it has nothing to say about itself, which
 /// sends each part of that type through `map_type` in turn.
-pub(super) trait TypeMap {
+pub trait TypeMap {
     fn map_type(&mut self, type_: &Type) -> Type;
 
     fn map_const(&mut self, value: &ConstParameterValue) -> ConstParameterValue {

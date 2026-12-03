@@ -240,8 +240,20 @@ pub enum ErrorId {
     ExpectedType,
     InvalidLiteral,
     MissingOperatorTraitImplementation,
-    BorrowFailed,
-    BorrowAfterDrop,
+    /// E0499
+    MutableBorrowTwice,
+    /// E0502
+    ConflictingBorrow,
+    /// E0503
+    UseWhileBorrowed,
+    /// E0505
+    MoveWhileBorrowed,
+    /// E0506
+    AssignWhileBorrowed,
+    /// E0597
+    DoesNotLiveLongEnough,
+    /// E0716
+    TemporaryDroppedWhileBorrowed,
     MoveFailed,
     DerefMutFailed,
     NoSuchField,

@@ -7,8 +7,6 @@ use {
     },
     std::{panic::resume_unwind, path::PathBuf, thread},
     syn::Ident,
-    tracing::level_filters::LevelFilter,
-    tracing_subscriber::EnvFilter,
 };
 
 /// The interpreter spends most of its startup inside the allocator: loading `core` and `alloc`
@@ -31,12 +29,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::builder()
-                .with_default_directive(LevelFilter::INFO.into())
-                .from_env()
-                .expect("invalid RUST_LOG env var"),
-        )
+        .with_env_filter(rintr::tracing::env_filter())
         .init();
 
     let handle = thread::Builder::new()

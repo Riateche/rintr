@@ -1,0 +1,125 @@
+//! What the checker needs to know about places: their types with regions, whether two of
+//! them overlap, and what to call them in a message.
+
+use {
+    crate::{
+        ErrorLevel,
+        borrow_check::regions::erase,
+        execution::{Body, Place, Projection, field_type_at},
+        packages::Definitions,
+        type_::Type,
+        type_check::LocalId,
+    },
+    indexmap::IndexMap,
+};
+
+/// The types of the places of a body, with the regions the checker gave them.
+pub struct PlaceTypes<'a> {
+    /// The type of every local, renumbered.
+    pub locals: IndexMap<LocalId, Type>,
+    pub definitions: Definitions<'a>,
+}
+
+impl PlaceTypes<'_> {
+    /// The type of what lives at `place`. `None` if nothing static says: a field of an enum
+    /// depends on the variant, and a body with generic parameters may name a type that is
+    /// not resolved far enough.
+    pub fn of_place(&self, place: &Place) -> Option<Type> {
+        self.of_prefix(place, place.projections.len())
+    }
+
+    /// The type of `place` cut after its first `length` projections.
+    pub fn of_prefix(&self, place: &Place, length: usize) -> Option<Type> {
+        let mut type_ = self.locals.get(&place.local)?.clone();
+        for projection in &place.projections[..length] {
+            type_ = self.project(&type_, projection)?;
+        }
+        Some(type_)
+    }
+
+    fn project(&self, type_: &Type, projection: &Projection) -> Option<Type> {
+        match projection {
+            Projection::Field { index, .. } => match type_ {
+                Type::Tuple(tuple) => tuple.fields().get(*index).cloned(),
+                Type::Array(array) => Some(array.item().clone()),
+                // The declared type of a field says nothing about regions yet, so what comes
+                // back has none. Its shape is still worth having: whether a place is behind
+                // a shared reference decides if a borrow of it is tracked at all.
+                Type::Struct(_) | Type::Union(_) => {
+                    field_type_at(&erase(type_), *index, self.definitions, ErrorLevel::Minimal)
+                        .ok()
+                        .map(|field| erase(&field))
+                }
+                _ => None,
+            },
+            Projection::Deref => type_.pointee().cloned(),
+            Projection::BoxDeref => type_.box_target().cloned(),
+            Projection::Index(_) => None,
+        }
+    }
+}
+
+/// How far into a place an access reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// The place itself, and not what its references and boxes lead to: an assignment
+    /// replaces a reference without touching what it pointed at.
+    Shallow,
+    /// The place and everything reachable from it.
+    Deep,
+}
+
+/// Whether an access to `accessed` touches what a borrow of `borrowed` covers.
+///
+/// A tracked borrow never goes through a shared reference or a raw pointer, so a `Deref` in
+/// `borrowed` is always of a `&mut`.
+pub fn places_conflict(borrowed: &Place, accessed: &Place, depth: Depth) -> bool {
+    if borrowed.local != accessed.local {
+        return false;
+    }
+    let mut borrowed_projections = borrowed.projections.iter();
+    for accessed_projection in &accessed.projections {
+        let Some(borrowed_projection) = borrowed_projections.next() else {
+            // The access is to a part of what is borrowed.
+            return true;
+        };
+        // Different fields are disjoint. So are two projections that should not be seen at
+        // the same position at all, which is the safe way to read a mismatch.
+        if borrowed_projection != accessed_projection {
+            return false;
+        }
+    }
+    // What is borrowed is the accessed place or a part of it. A shallow access stops at a
+    // reference or a box, so it does not reach a part behind one.
+    match depth {
+        Depth::Deep => true,
+        Depth::Shallow => !borrowed_projections
+            .any(|projection| matches!(projection, Projection::Deref | Projection::BoxDeref)),
+    }
+}
+
+/// The place as the source would write it, for a message. `None` for a place the source has
+/// no name for.
+pub fn describe(place: &Place, body: &Body) -> Option<String> {
+    if body.is_generated(&place.local) {
+        return None;
+    }
+    let mut output = place.local.ident().to_string();
+    let mut projections = place.projections.iter().peekable();
+    while let Some(projection) = projections.next() {
+        match projection {
+            Projection::Field { index, name } => match name {
+                Some(name) => output.push_str(&format!(".{name}")),
+                None => output.push_str(&format!(".{index}")),
+            },
+            Projection::Deref | Projection::BoxDeref => {
+                // A field is reached through a reference without writing the dereference.
+                if !matches!(projections.peek(), Some(Projection::Field { .. })) {
+                    output = format!("*{output}");
+                }
+            }
+            Projection::Index(_) => return None,
+        }
+    }
+    Some(output)
+}

@@ -1,0 +1,224 @@
+//! Borrow check errors.
+//!
+//! Polonius reports a node and a loan: the loan is live at the node, and the node does
+//! something the loan forbids. Which message that is depends on what the node does and on
+//! the kind of the loan. The last part of the story -- where the borrow is used afterwards,
+//! which is why it is still live -- is found by walking on from the node.
+
+use {
+    crate::{
+        Error, ErrorId, ErrorLevel, Result,
+        borrow_check::{
+            cfg::{Cfg, NodeId},
+            facts::{Access, AccessKind, Atoms, BodyFacts, Loan, LoanId, LoanKind, Origin, Point},
+            places::describe,
+        },
+        error::ResultCollector,
+        execution::Body,
+    },
+    polonius_engine::{Algorithm, Output},
+    proc_macro2::Span,
+    std::collections::{HashMap, HashSet, VecDeque},
+};
+
+/// Report the errors of a body that is known to have some.
+pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
+    // Run again, this time keeping which regions hold which loans where: that is what says
+    // where a borrow is used later.
+    let output = Output::compute(&facts.facts, Algorithm::Naive, true);
+    let mut errors: Vec<_> = output.errors.iter().collect();
+    errors.sort_by_key(|(point, _)| **point);
+
+    let mut collector = ResultCollector::new(ErrorLevel::Detailed, body.primary_span());
+    for (point, loans) in errors {
+        let node = point.node();
+        // One error per node: the loans it runs into are usually copies of one borrow.
+        let found = loans.iter().copied().min().and_then(|loan| {
+            let index = usize::from(loan);
+            let access = facts.invalidations.get(&(node, index))?;
+            Some((loan, &facts.loans[index], &facts.accesses[*access]))
+        });
+        let Some((id, loan, access)) = found else {
+            continue;
+        };
+        let later_use = later_use(cfg, facts, &output, node, id);
+        collector.add(Err(describe_error(body, loan, access, later_use.as_ref())));
+    }
+    collector.into()
+}
+
+/// Where the borrow behind `loan` is used after `from`: the nearest node that uses a variable
+/// the loan has reached.
+///
+/// The loan itself cannot be followed past `from`, since the node that runs into it is often
+/// the one that ends it. What is followed is the regions that hold it there, and the regions
+/// those flow into on the way.
+fn later_use(
+    cfg: &Cfg<'_>,
+    facts: &BodyFacts,
+    output: &Output<Atoms>,
+    from: NodeId,
+    loan: LoanId,
+) -> Option<Span> {
+    let mut holders: HashSet<Origin> = output
+        .origin_contains_loan_at
+        .get(&Point::start(from))
+        .into_iter()
+        .flatten()
+        .filter(|(_, loans)| loans.contains(&loan))
+        .map(|(origin, _)| *origin)
+        .collect();
+    let mut flows: HashMap<Point, Vec<(Origin, Origin)>> = HashMap::new();
+    for (longer, shorter, point) in &facts.facts.subset_base {
+        flows.entry(*point).or_default().push((*longer, *shorter));
+    }
+
+    let mut queue: VecDeque<NodeId> = cfg.nodes()[from.index()]
+        .successors
+        .iter()
+        .copied()
+        .collect();
+    let mut visited: HashSet<NodeId> = queue.iter().copied().collect();
+    while let Some(node) = queue.pop_front() {
+        for (variable, span) in &facts.uses[node.index()] {
+            let holds_loan = facts.regions[usize::from(*variable)]
+                .iter()
+                .any(|region| holders.contains(&(*region).into()));
+            if holds_loan {
+                return Some(span.clone());
+            }
+        }
+        if let Some(flows) = flows.get(&Point::mid(node)) {
+            // A node makes a handful of flows at most, and one may feed another.
+            for _ in 0..flows.len() {
+                for (longer, shorter) in flows {
+                    if holders.contains(longer) {
+                        holders.insert(*shorter);
+                    }
+                }
+            }
+        }
+        for successor in &cfg.nodes()[node.index()].successors {
+            if visited.insert(*successor) {
+                queue.push_back(*successor);
+            }
+        }
+    }
+    None
+}
+
+/// A place in a message: its name in backticks, or `value` for one the source has no name
+/// for.
+fn named(place: Option<&String>) -> String {
+    match place {
+        Some(place) => format!("`{place}`"),
+        None => "value".to_owned(),
+    }
+}
+
+fn describe_error(body: &Body, loan: &Loan, access: &Access, later_use: Option<&Span>) -> Error {
+    let accessed = describe(&access.place, body);
+    let accessed = named(accessed.as_ref());
+    let borrowed = describe(&loan.place, body);
+    let borrowed = named(borrowed.as_ref());
+    let is_mutable_loan = loan.kind != LoanKind::Shared;
+    let level = ErrorLevel::Detailed;
+    let mut later_use_label = "borrow later used here";
+
+    let error = match access.kind {
+        AccessKind::StorageDead => {
+            if body.is_generated(&loan.place.local) {
+                Error::new(
+                    ErrorId::TemporaryDroppedWhileBorrowed,
+                    &loan.span,
+                    "temporary value dropped while borrowed",
+                    "creates a temporary value which is freed while still in use",
+                    level,
+                )
+                .with_detail(
+                    &access.span,
+                    "temporary value is freed at the end of this statement",
+                )
+            } else {
+                Error::new(
+                    ErrorId::DoesNotLiveLongEnough,
+                    &loan.span,
+                    format!("{borrowed} does not live long enough"),
+                    "borrowed value does not live long enough",
+                    level,
+                )
+                .with_detail(
+                    &access.span,
+                    format!("{accessed} dropped here while still borrowed"),
+                )
+            }
+        }
+        AccessKind::Assign => Error::new(
+            ErrorId::AssignWhileBorrowed,
+            &access.span,
+            format!("cannot assign to {accessed} because it is borrowed"),
+            format!("{accessed} is assigned to here but it was already borrowed"),
+            level,
+        )
+        .with_detail(&loan.span, format!("{borrowed} is borrowed here")),
+        AccessKind::Move => Error::new(
+            ErrorId::MoveWhileBorrowed,
+            &access.span,
+            format!("cannot move out of {accessed} because it is borrowed"),
+            format!("move out of {accessed} occurs here"),
+            level,
+        )
+        .with_detail(&loan.span, format!("borrow of {borrowed} occurs here")),
+        AccessKind::Copy => Error::new(
+            ErrorId::UseWhileBorrowed,
+            &access.span,
+            format!("cannot use {accessed} because it was mutably borrowed"),
+            format!("use of borrowed {borrowed}"),
+            level,
+        )
+        .with_detail(&loan.span, format!("{borrowed} is borrowed here")),
+        AccessKind::SharedBorrow => {
+            later_use_label = "mutable borrow later used here";
+            Error::new(
+                ErrorId::ConflictingBorrow,
+                &access.span,
+                format!(
+                    "cannot borrow {accessed} as immutable because it is also borrowed as mutable"
+                ),
+                "immutable borrow occurs here",
+                level,
+            )
+            .with_detail(&loan.span, "mutable borrow occurs here")
+        }
+        AccessKind::MutBorrow => {
+            if is_mutable_loan {
+                later_use_label = "first borrow later used here";
+                Error::new(
+                    ErrorId::MutableBorrowTwice,
+                    &access.span,
+                    format!("cannot borrow {accessed} as mutable more than once at a time"),
+                    "second mutable borrow occurs here",
+                    level,
+                )
+                .with_detail(&loan.span, "first mutable borrow occurs here")
+            } else {
+                later_use_label = "immutable borrow later used here";
+                Error::new(
+                    ErrorId::ConflictingBorrow,
+                    &access.span,
+                    format!(
+                        "cannot borrow {accessed} as mutable because it is also borrowed as \
+                         immutable"
+                    ),
+                    "mutable borrow occurs here",
+                    level,
+                )
+                .with_detail(&loan.span, "immutable borrow occurs here")
+            }
+        }
+    };
+    match later_use {
+        Some(span) => error.with_detail(span, later_use_label),
+        None => error,
+    }
+}
