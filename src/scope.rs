@@ -5,7 +5,7 @@ use {
         import::{Imports, ResolvedGlobImport},
         namespace::{MacroNamespaceItem, Namespace, TypeNamespaceItem, ValueNamespaceItem},
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{Type, TypeParameter},
+        type_::{LifetimeParameter, Type, TypeParameter},
     },
     serde::{Deserialize, Serialize},
     syn::Ident,
@@ -120,6 +120,12 @@ pub struct Scope {
     /// (they cannot be imported or referred to by path, and they do not conflict with
     /// other type items with the same name), but they participate in name resolution.
     pub params: Vec<Parameter>,
+    /// Lifetime parameters introduced in this scope (e.g. `'a` for scope `impl<'a> {}`).
+    ///
+    /// Not among `params`: those are matched by position against the arguments an item is
+    /// given, and lifetime arguments are not kept. Lifetimes are a namespace of their own
+    /// anyway.
+    pub lifetime_params: Vec<LifetimeParameter>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,
     pub glob_imports: Vec<ResolvedGlobImport>,
@@ -136,6 +142,7 @@ impl Default for Scope {
             kind: ScopeKind::PackageRoot,
             self_type: None,
             params: Vec::new(),
+            lifetime_params: Vec::new(),
             child_scopes: Default::default(),
             type_namespace: Default::default(),
             value_namespace: Default::default(),
@@ -154,6 +161,7 @@ impl Scope {
             imports: Imports::new(),
             child_scopes: FastIndexMap::default(),
             self_type: None,
+            lifetime_params: Vec::new(),
             params: Vec::new(),
             type_namespace: Namespace::new(),
             value_namespace: Namespace::new(),
@@ -167,6 +175,12 @@ impl Scope {
             .iter()
             .filter_map(|p| p.as_type())
             .find(|t| t.ident() == name)
+    }
+
+    pub fn find_lifetime_param(&self, name: &Ident) -> Option<&LifetimeParameter> {
+        self.lifetime_params
+            .iter()
+            .find(|parameter| parameter.ident() == name)
     }
 
     pub fn find_const_param(&self, name: &Ident) -> Option<&ConstParameter> {

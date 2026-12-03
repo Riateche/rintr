@@ -8,6 +8,7 @@ use {
             EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
             ParameterValue, StructDefinition, StructOrVariantDefinition, SubstitutionContext,
             TraitInstance,
+            elision::elide_lifetimes,
             impl_trait::{impl_trait_param_ident, replace_impl_trait},
             parameter::Parameters,
             parse_requirements,
@@ -341,6 +342,8 @@ impl FunctionDefinition {
             &declared_knowns,
             error_level,
         )?;
+        let (arguments, return_type) =
+            elide_lifetimes(arguments, return_type, item.has_receiver_argument());
         let scope = context.item_graph.scope(fn_scope_path)?;
         let params = scope.params.clone();
         // The bounds an `impl Trait` was written with are requirements on the parameter it

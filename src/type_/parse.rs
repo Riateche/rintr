@@ -5,11 +5,43 @@ use {
         error::{ErrorLevel, Result, unsupported},
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
-        type_::{ArrayType, FnType, PointerType, RefType, TupleType, Type},
+        type_::{ArrayType, FnType, PointerType, RefType, Region, TupleType, Type},
         type_check::UnknownFactory,
     },
     syn::{Ident, spanned::Spanned},
 };
+
+/// What a lifetime written at `scope_path` is: `'static`, or a lifetime parameter of that
+/// scope or of one around it.
+///
+/// `'_`, and a name that no scope on the way declares, come back erased. The latter is a
+/// lifetime of a `for<'a>`, which is not kept, or an error in the program that is left for
+/// someone else to report: an erased region asks nothing of anyone.
+pub fn resolve_lifetime(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    lifetime: &syn::Lifetime,
+) -> Region {
+    if lifetime.ident == "static" {
+        return Region::Static;
+    }
+    if lifetime.ident == "_" {
+        return Region::Erased;
+    }
+    let mut current = Some(scope_path.clone());
+    while let Some(path) = current {
+        // The same rule as for type parameters: an item inside a body does not see the
+        // parameters of the function around it.
+        if scope_path.inherits_params_from(&path)
+            && let Ok(scope) = context.item_graph.scope(&path)
+            && let Some(parameter) = scope.find_lifetime_param(&lifetime.ident)
+        {
+            return Region::Param(parameter.clone());
+        }
+        current = path.parent();
+    }
+    Region::Erased
+}
 
 pub fn syn_type_to_type(
     context: Definitions<'_>,
@@ -121,7 +153,13 @@ pub fn syn_type_to_type(
                 unknown_factory,
                 error_level,
             )?;
-            Ok(RefType::new(target, reference.mutability.is_some()).into())
+            let region = match &reference.lifetime {
+                Some(lifetime) => resolve_lifetime(context, scope_path, lifetime),
+                None => Region::Erased,
+            };
+            Ok(RefType::new(target, reference.mutability.is_some())
+                .with_region(region)
+                .into())
         }
         syn::Type::Ptr(type_) => {
             let target = syn_type_to_type(

@@ -28,7 +28,7 @@ use {
         scope::{Scope, UnnamedScopeKind},
         scope_path::{EnumVariantPath, ScopePath, ScopePathComponent},
         scoped::{self, build_block, build_expr},
-        type_::{Type, TypeParameter},
+        type_::{LifetimeParameter, Type, TypeParameter},
     },
     std::sync::Arc,
     strum::IntoEnumIterator,
@@ -851,8 +851,11 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
     }
     for param in &generics.params {
         match param {
-            syn::GenericParam::Lifetime(_) => {
-                // TODO: support lifetime params
+            syn::GenericParam::Lifetime(param) => {
+                scope.lifetime_params.push(LifetimeParameter::new(
+                    scope.path.clone(),
+                    param.lifetime.ident.clone(),
+                ));
             }
             syn::GenericParam::Type(param) => {
                 let param = TypeParameter::new(
