@@ -17,6 +17,7 @@ mod coerce;
 mod context;
 mod expectation;
 mod finish;
+mod mutability;
 mod unsafety;
 
 pub use self::{

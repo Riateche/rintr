@@ -37,6 +37,7 @@ mod lowering;
 mod macros;
 mod matching;
 mod methods;
+mod mutability;
 mod nested_items;
 mod niche;
 mod operators;
