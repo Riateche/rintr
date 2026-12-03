@@ -7,7 +7,8 @@ use {
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext, TraitBound},
         type_::{
-            ClosureType, Type, UnresolvedAssociatedType, syn_return_type_to_type, syn_type_to_type,
+            ClosureType, Type, UnresolvedAssociatedType, check_lifetime_bounds, resolve_lifetime,
+            syn_return_type_to_type, syn_type_to_type,
         },
         well_known::WELL_KNOWN,
     },
@@ -195,7 +196,6 @@ fn parse_requirements_with_implicit_sized(
             }
             .into_knowns(),
         );
-        #[expect(clippy::single_match)]
         match bound {
             syn::TypeParamBound::Trait(bound) => {
                 ensure!(
@@ -286,10 +286,11 @@ fn parse_requirements_with_implicit_sized(
                 }
                 output.extend(alias_bindings);
             }
-            syn::TypeParamBound::Lifetime(_)
-            | syn::TypeParamBound::PreciseCapture(_)
-            | syn::TypeParamBound::Verbatim(_)
-            | _ => {}
+            // Not kept, but it has to name something.
+            syn::TypeParamBound::Lifetime(lifetime) => {
+                resolve_lifetime(context, scope_path, lifetime, error_level)?;
+            }
+            syn::TypeParamBound::PreciseCapture(_) | syn::TypeParamBound::Verbatim(_) | _ => {}
         }
     }
     if let Some(span) = implicit_sized
@@ -849,7 +850,9 @@ impl Bounds {
                         error_level,
                     )?);
                 }
-                syn::GenericParam::Lifetime(_) => {}
+                syn::GenericParam::Lifetime(param) => {
+                    check_lifetime_bounds(context, scope_path, &param.bounds, error_level)?;
+                }
                 syn::GenericParam::Const(_) => {}
             }
         }
@@ -861,7 +864,10 @@ impl Bounds {
                 .into_knowns(),
             );
             match item {
-                syn::WherePredicate::Lifetime(_) => {}
+                syn::WherePredicate::Lifetime(item) => {
+                    let lifetimes = [&item.lifetime].into_iter().chain(&item.bounds);
+                    check_lifetime_bounds(context, scope_path, lifetimes, error_level)?;
+                }
                 syn::WherePredicate::Type(item) => {
                     ensure!(
                         item.lifetimes.is_none(),

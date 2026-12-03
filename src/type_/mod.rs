@@ -25,7 +25,10 @@ pub use self::{
     function::FnType,
     key::TypeKey,
     numeric::{FloatType, IntegerType, IntegerValue, NumericType},
-    parse::{syn_return_type_to_type, syn_type_to_type},
+    parse::{
+        check_lifetime_bounds, missing_lifetime_specifier, resolve_lifetime,
+        syn_return_type_to_type, syn_type_to_type,
+    },
     pointer::PointerType,
     ref_::RefType,
     region::{LifetimeParameter, Region, RegionSlot, RegionVid},

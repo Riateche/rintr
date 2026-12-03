@@ -16,7 +16,9 @@ use {
             types::{ResolvedPath, SegmentContext},
         },
         scope_path::{ScopePath, ScopePathComponent},
-        type_::{EnumType, StructType, TupleType, Type, UnionType, syn_type_to_type},
+        type_::{
+            EnumType, StructType, TupleType, Type, UnionType, resolve_lifetime, syn_type_to_type,
+        },
         type_check::UnknownFactory,
         well_known::WELL_KNOWN,
     },
@@ -169,9 +171,17 @@ pub fn parse_param_values(
                 )?;
                 params.push(value.into());
             }
+            // Not kept, but it has to name something.
+            syn::GenericArgument::Lifetime(lifetime) => {
+                resolve_lifetime(
+                    context.definitions,
+                    context.scope_path,
+                    lifetime,
+                    context.error_level,
+                )?;
+            }
             // Ignore unsupported args for now.
-            syn::GenericArgument::Lifetime(_)
-            | syn::GenericArgument::AssocType(_)
+            syn::GenericArgument::AssocType(_)
             | syn::GenericArgument::AssocConst(_)
             | syn::GenericArgument::Constraint(_) => {}
             _ => {}

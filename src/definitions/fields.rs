@@ -4,7 +4,8 @@ use {
     crate::{
         bail,
         definitions::{
-            ConstParameterValue, Knowns, SubstitutionContext, evaluate_const_param_expr,
+            ConstParameterValue, Knowns, SubstitutionContext, elision::has_elided_lifetime,
+            evaluate_const_param_expr,
         },
         error::{Context, ErrorLevel, Result, WithErrSpan, unsupported},
         execution::MemoryRef,
@@ -14,7 +15,7 @@ use {
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePath,
-        type_::{NumericType, Type, syn_type_to_type},
+        type_::{NumericType, Type, missing_lifetime_specifier, syn_type_to_type},
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
@@ -310,6 +311,10 @@ impl FieldDefinition {
             None,
             error_level,
         )?;
+        // Nothing a field could take a lifetime from, so it has to be written.
+        if has_elided_lifetime(&type_) {
+            bail!(missing_lifetime_specifier(&item.ty, error_level));
+        }
         let valid_range = match pattern_type(&item.ty) {
             Some(pattern) => Some(
                 PatternRangeContext {
