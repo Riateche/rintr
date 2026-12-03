@@ -404,6 +404,7 @@ impl Statement {
             Statement::TemporaryFrame {
                 statements,
                 temporaries,
+                ..
             } => {
                 let result = execute_statements(statements, body, context);
                 for binding in temporaries.iter().rev() {

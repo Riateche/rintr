@@ -1445,27 +1445,22 @@ fn if_let_with_a_temporary_runs_else_after_the_frame() {
     fn get() -> u32 {
         let inner: u32;
         let _return: u32;
-        let _low1: core::option::Option<u32>;
-        let _low2: bool;
-        flags _low1.0;
+        let _low2: core::option::Option<u32>;
+        flags _low2.0;
 
-        {
-            _low2 = true;
+        '_if1: {
             {
-                _low1 = crate::make();
-                match _low1 {
+                _low2 = crate::make();
+                match _low2 {
                     Some (inner) => {
-                        _low2 = false;
                         _return = inner;
+                        break '_if1;
                     },
                     _ => {},
                 }
-                drop _low1;
+                drop _low2;
             }
-            if _low2 {
-                _return = 7u32;
-            }
-            drop _low2;
+            _return = 7u32;
         }
     }
     "
@@ -1498,18 +1493,16 @@ fn let_chain() {
         let x: u32;
         let y: u32;
         let _return: u32;
-        let _low1: bool;
         flags a.0, b.0;
 
-        {
-            _low1 = true;
+        '_if1: {
             match a {
                 Some (x) => {
                     if c {
                         match b {
                             Some (y) => {
-                                _low1 = false;
                                 v = y;
+                                break '_if1;
                             },
                             _ => {},
                         }
@@ -1517,10 +1510,7 @@ fn let_chain() {
                 },
                 _ => {},
             }
-            if _low1 {
-                v = 7u32;
-            }
-            drop _low1;
+            v = 7u32;
         }
         _return = v;
         drop v, c, b, a;

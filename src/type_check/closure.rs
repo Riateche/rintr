@@ -504,6 +504,7 @@ pub fn install_closure(
 
     // Construct desugared closure body.
     let body = FunctionBody::new(
+        fn_definition.fn_scope_path().clone(),
         closure_locals,
         return_type.clone(),
         Block {
@@ -713,6 +714,7 @@ fn create_closure_redirect_fn(
     };
 
     let body = FunctionBody::new(
+        fn_definition.fn_scope_path().clone(),
         closure_locals,
         closure_return_type.clone(),
         Block {

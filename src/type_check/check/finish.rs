@@ -159,6 +159,7 @@ impl Checker<'_> {
                     .return_type()
                     .clone();
                 FunctionBody::new(
+                    self.input.scope_path.clone(),
                     locals,
                     return_type,
                     block,
@@ -169,6 +170,7 @@ impl Checker<'_> {
             }
             (SynFnOrConst::Const(syn_repr), BlockOrExpression::Expression(expression)) => {
                 ConstBody::new(
+                    self.input.scope_path.clone(),
                     locals,
                     expression,
                     self.input.knowns.clone(),

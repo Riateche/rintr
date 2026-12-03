@@ -276,6 +276,7 @@ impl BodyDisplay<'_> {
             Statement::TemporaryFrame {
                 statements,
                 temporaries,
+                ..
             } => {
                 writeln!(f, "{{")?;
                 for statement in statements {
@@ -324,8 +325,8 @@ impl BodyDisplay<'_> {
     fn write_rvalue(&self, f: &mut fmt::Formatter<'_>, value: &Rvalue) -> fmt::Result {
         match value {
             Rvalue::Place(operand) => write!(f, "{}", self.operand(operand)),
-            Rvalue::Ref { place, mutable } => {
-                let mutable = if *mutable { "mut " } else { "" };
+            Rvalue::Ref { place, kind, .. } => {
+                let mutable = if kind.is_mutable() { "mut " } else { "" };
                 write!(f, "&{mutable}{}", self.operand(place))
             }
             Rvalue::Call {
@@ -517,7 +518,7 @@ mod tests {
         super::*,
         crate::{
             definitions::Knowns,
-            execution::{Block, InitFlags, InitFlagsBuilder, Statement},
+            execution::{Block, BorrowKind, InitFlags, InitFlagsBuilder, Statement},
         },
         proc_macro2::Span,
         syn::Ident,
@@ -529,6 +530,11 @@ mod tests {
 
     fn local(name: &str) -> LocalId {
         LocalId::new(ident(name))
+    }
+
+    /// A block with a placeholder span for its end.
+    fn block(statements: Vec<Statement>, temporaries: Vec<LocalId>) -> Block {
+        Block::new(statements, temporaries, Span::call_site())
     }
 
     /// An operand reading a place, with a placeholder span.
@@ -574,7 +580,7 @@ mod tests {
             locals.insert(local.clone(), type_.clone());
         }
         locals.insert(return_place.clone(), return_type);
-        let block = Block::new(statements, block_own_bindings);
+        let block = block(statements, block_own_bindings);
         let flags = flags(&locals);
         Body::new_for_test(
             ident(name),
@@ -661,7 +667,8 @@ mod tests {
                         place: operand(
                             Place::local(pair).project(Projection::named_field(1, ident("count"))),
                         ),
-                        mutable: true,
+                        kind: BorrowKind::Mut { two_phase: false },
+                        span: Span::call_site(),
                     },
                 ),
             ],
@@ -693,18 +700,15 @@ mod tests {
             vec![
                 Statement::If {
                     condition: operand(Place::local(cond.clone())),
-                    then_block: Block::new(
-                        vec![assign(Place::local(out.clone()), int("1u32"))],
-                        vec![],
-                    ),
-                    else_block: Some(Block::new(
+                    then_block: block(vec![assign(Place::local(out.clone()), int("1u32"))], vec![]),
+                    else_block: Some(block(
                         vec![assign(Place::local(out.clone()), int("2u32"))],
                         vec![],
                     )),
                 },
                 Statement::Loop {
                     label: None,
-                    body: Block::new(
+                    body: block(
                         vec![
                             assign(
                                 Place::local(ret),
@@ -721,19 +725,19 @@ mod tests {
                 // `while cond { continue; }` after lowering.
                 Statement::Loop {
                     label: None,
-                    body: Block::new(
+                    body: block(
                         vec![
                             assign(Place::local(cond.clone()), int("0u32")),
                             Statement::If {
                                 condition: operand(Place::local(cond)),
-                                then_block: Block::new(
+                                then_block: block(
                                     vec![Statement::Continue {
                                         label: None,
                                         span: Span::call_site(),
                                     }],
                                     vec![],
                                 ),
-                                else_block: Some(Block::new(
+                                else_block: Some(block(
                                     vec![Statement::Break {
                                         label: None,
                                         span: Span::call_site(),
@@ -797,7 +801,7 @@ mod tests {
                 ),
                 Statement::If {
                     condition: operand(Place::local(out.clone())),
-                    then_block: Block::new(
+                    then_block: block(
                         vec![assign(
                             Place::local(out),
                             Rvalue::Literal(syn::Lit::Bool(syn::LitBool::new(
@@ -875,7 +879,7 @@ mod tests {
             locals,
             vec![],
             return_place,
-            Block::default(),
+            Block::empty(Span::call_site()),
             flags,
             Knowns::empty(),
         )
@@ -898,7 +902,7 @@ mod tests {
             locals,
             vec![stray],
             return_place,
-            Block::default(),
+            Block::empty(Span::call_site()),
             flags,
             Knowns::empty(),
         )

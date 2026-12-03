@@ -73,9 +73,14 @@ pub enum Statement {
     Return {
         span: Span,
     },
+    /// Statements followed by the drop of the temporaries they needed.
     TemporaryFrame {
         statements: Vec<Statement>,
         temporaries: Vec<LocalId>,
+        /// Where the temporaries are dropped, for a diagnostic to point at: the end of the
+        /// statement or the construct they were made for.
+        #[allow(dead_code)] // Read by the borrow checker.
+        scope_end: Span,
     },
 }
 
@@ -214,12 +219,14 @@ impl Statement {
             Statement::TemporaryFrame {
                 statements,
                 temporaries,
+                scope_end,
             } => Statement::TemporaryFrame {
                 statements: statements
                     .iter()
                     .map(|s| s.substitute_params(context))
                     .collect::<Result<Vec<_>>>()?,
                 temporaries: temporaries.clone(),
+                scope_end: scope_end.clone(),
             },
         })
     }

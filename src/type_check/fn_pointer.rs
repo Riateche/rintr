@@ -147,6 +147,7 @@ pub fn fn_pointer_redirect_fn(
         return_type: span.clone(),
     };
     let body = FunctionBody::new(
+        definition.fn_scope_path().clone(),
         locals,
         fn_type.return_type().clone(),
         Block {

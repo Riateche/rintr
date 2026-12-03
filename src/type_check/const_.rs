@@ -26,6 +26,8 @@ use {
 /// A const body with every path resolved and every expression typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConstBody {
+    /// The const, static or const expression this is the body of.
+    scope_path: ScopePath,
     locals: IndexMap<LocalId, Type>,
     expression: Expression,
     knowns: Knowns,
@@ -34,12 +36,14 @@ pub struct ConstBody {
 
 impl ConstBody {
     pub fn new(
+        scope_path: ScopePath,
         locals: IndexMap<LocalId, Type>,
         expression: Expression,
         knowns: Knowns,
         syn_repr: SynConst,
     ) -> Self {
         Self {
+            scope_path,
             locals,
             expression,
             knowns,
@@ -64,6 +68,11 @@ impl ConstBody {
             bail!(ErrorLevel::Detailed, "expected const");
         };
         Ok(output)
+    }
+
+    #[allow(dead_code)] // Read by the borrow checker.
+    pub(super) fn scope_path(&self) -> &ScopePath {
+        &self.scope_path
     }
 
     pub(super) fn locals(&self) -> &IndexMap<LocalId, Type> {

@@ -15,6 +15,10 @@ pub struct ReferenceExpression {
     pub is_mutable: bool,
     /// `&raw const base` or `&raw mut base`: the same address, typed as a raw pointer.
     pub is_raw: bool,
+    /// A `&mut` that only reserves `base` until the reference is first used: see
+    /// [`BorrowKind::Mut`](crate::execution::BorrowKind::Mut). Never set for a borrow the
+    /// source spells out.
+    pub is_two_phase: bool,
     pub span: Span,
 }
 
@@ -35,6 +39,7 @@ impl ReferenceExpression {
             base: Box::new(base),
             is_mutable,
             is_raw,
+            is_two_phase: false,
             span: span.clone(),
         })
     }
@@ -44,6 +49,7 @@ impl ReferenceExpression {
             base: Box::new(self.base.substitute_params(context)?),
             is_mutable: self.is_mutable,
             is_raw: self.is_raw,
+            is_two_phase: self.is_two_phase,
             span: self.span.clone(),
         })
     }
