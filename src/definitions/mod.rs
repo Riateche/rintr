@@ -3,6 +3,7 @@
 mod bounds;
 mod const_;
 mod dyn_compat;
+mod elision;
 mod enum_;
 mod fields;
 mod function;

@@ -80,9 +80,9 @@ pub fn regions_in(type_: &Type) -> Vec<RegionVid> {
     type_.all_inner_types().filter_map(region_of).collect()
 }
 
-fn as_vid(region: Region) -> Option<RegionVid> {
+fn as_vid(region: &Region) -> Option<RegionVid> {
     match region {
-        Region::Var(vid) => Some(vid),
+        Region::Var(vid) => Some(*vid),
         _ => None,
     }
 }

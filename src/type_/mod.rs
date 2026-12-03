@@ -28,7 +28,7 @@ pub use self::{
     parse::{syn_return_type_to_type, syn_type_to_type},
     pointer::PointerType,
     ref_::RefType,
-    region::{Region, RegionSlot, RegionVid},
+    region::{LifetimeParameter, Region, RegionSlot, RegionVid},
     slice::SliceType,
     struct_::StructType,
     tuple::TupleType,
