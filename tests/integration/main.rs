@@ -14,6 +14,7 @@ mod builtins;
 mod casts;
 mod closures;
 mod const_generics;
+mod control_flow;
 mod core_tests;
 mod crates;
 mod deref;
