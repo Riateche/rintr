@@ -224,7 +224,6 @@ impl FunctionBody {
         }
     }
 
-    #[allow(dead_code)] // Read by the borrow checker.
     pub(super) fn scope_path(&self) -> &ScopePath {
         &self.scope_path
     }

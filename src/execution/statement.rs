@@ -79,7 +79,6 @@ pub enum Statement {
         temporaries: Vec<LocalId>,
         /// Where the temporaries are dropped, for a diagnostic to point at: the end of the
         /// statement or the construct they were made for.
-        #[allow(dead_code)] // Read by the borrow checker.
         scope_end: Span,
     },
 }

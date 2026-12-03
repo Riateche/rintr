@@ -85,6 +85,17 @@ impl PackageId {
         Self::new(format!("rintr://ephemeral/{crate_name}"), crate_name.into())
     }
 
+    /// Whether this is one of the packages every program is built on: the language prelude,
+    /// `core` or `alloc`.
+    pub fn is_base(&self) -> bool {
+        [
+            &*LANGUAGE_PRELUDE_PACKAGE_ID,
+            &*CORE_PACKAGE_ID,
+            &*ALLOC_PACKAGE_ID,
+        ]
+        .contains(&self)
+    }
+
     pub fn root_scope_path(&self) -> ScopePath {
         ScopePath::new_package_root(self.clone())
     }

@@ -9,6 +9,7 @@ mod assert;
 mod assignments;
 mod binding_modes;
 mod bool;
+mod borrow_check;
 mod boxed;
 mod builtins;
 mod casts;

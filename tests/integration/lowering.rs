@@ -1707,3 +1707,52 @@ fn unsizes_a_reference_to_a_trait_object() {
     "
     );
 }
+
+#[test]
+fn let_keeps_the_temporary_it_borrows() {
+    assert_body!(
+        r#"
+        struct S;
+
+        fn make() -> S {
+            S
+        }
+
+        fn touch(_: &S) {}
+
+        fn run() {
+            let kept = &make();
+            touch(&make());
+            touch(kept);
+        }
+
+        fn main() {}
+        "#,
+        "run",
+        @"
+    fn run() -> () {
+        let kept: &crate::S;
+        let _return: ();
+        let _low1: crate::S;
+        let _low2: crate::S;
+        let _low3: &crate::S;
+        let _low4: ();
+        let _low5: ();
+
+        _low1 = crate::make();
+        kept = &_low1;
+        {
+            _low2 = crate::make();
+            _low3 = &_low2;
+            _low4 = crate::touch(_low3);
+            drop _low4, _low3, _low2;
+        }
+        {
+            _low5 = crate::touch(kept);
+            drop _low5;
+        }
+        drop kept, _low1;
+    }
+    "
+    );
+}

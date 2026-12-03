@@ -10,7 +10,7 @@ use {
 /// Only the borrow checker uses this. Type inference, trait selection and execution treat two
 /// types that differ in their regions as the same type: see [`RegionSlot`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // Most variants are only built by the borrow checker.
+#[allow(dead_code)] // Some variants are not built yet.
 pub enum Region {
     /// Nothing is known: the lifetime was not written, or was not kept.
     #[default]

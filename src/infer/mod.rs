@@ -42,7 +42,7 @@ mod table;
 mod unify;
 
 pub use self::{
-    fold::{substitute, substitute_trait},
+    fold::{TypeMap, substitute, substitute_trait},
     fulfill::{FulfillmentContext, FulfillmentError, FulfillmentErrorKind},
     matcher::{Matcher, are_instances, is_instance},
     oracle::{BuiltinAnswer, BuiltinImpl, ImplHeader, ImplId, Oracle},

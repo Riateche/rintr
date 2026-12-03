@@ -33,6 +33,10 @@ use {
 pub struct NodeId(u32);
 
 impl NodeId {
+    pub fn new(index: usize) -> Self {
+        Self(index as u32)
+    }
+
     pub fn index(self) -> usize {
         self.0 as usize
     }
@@ -55,7 +59,6 @@ pub struct Node<'a> {
 ///
 /// The spans are for diagnostics: where the thing the node does is in the source.
 #[derive(Debug)]
-#[allow(dead_code)] // The spans are read by the borrow checker.
 pub enum NodeKind<'a> {
     /// Where the body starts: the arguments have their values and nothing else has one.
     Entry,
@@ -67,8 +70,10 @@ pub enum NodeKind<'a> {
         value: &'a Rvalue,
         span: &'a Span,
     },
-    /// Look at a value to decide where to go: the condition of an `if`, or what a `match` or
-    /// a `let` matches on, before any of its patterns is tried.
+    /// Read the condition of an `if` and go one way or the other.
+    Branch(&'a Operand),
+    /// What a `match` or a `let` matches on, before any of its patterns is tried. Nothing is
+    /// read yet: that is up to the patterns.
     Inspect(&'a Operand),
     /// A pattern matched `source`, and its bindings get their values.
     Bind {
@@ -79,13 +84,20 @@ pub enum NodeKind<'a> {
     /// are left.
     Guard(&'a Operand),
     /// Run the drop code of a local, if it still holds a value.
-    Drop { local: LocalId, scope_end: &'a Span },
+    Drop {
+        local: LocalId,
+        #[allow(dead_code)] // Not read until drops are checked.
+        scope_end: &'a Span,
+    },
     /// The local's storage is gone: nothing may refer to it any more.
     StorageDead { local: LocalId, scope_end: &'a Span },
     /// The top of a loop, where the end of its body and every `continue` lead back to.
     LoopHead,
     /// Leave the body. Has no successors.
-    Return { span: &'a Span },
+    Return {
+        #[allow(dead_code)] // Not read until returned references are checked.
+        span: &'a Span,
+    },
 }
 
 /// The control-flow graph of one body.
@@ -118,7 +130,6 @@ impl<'a> Cfg<'a> {
     }
 
     /// The nodes, the first being the entry. Every node can be reached from it.
-    #[allow(dead_code)] // Read by the borrow checker.
     pub fn nodes(&self) -> &[Node<'a>] {
         &self.nodes
     }
@@ -290,7 +301,7 @@ impl<'a> Builder<'a> {
                 then_block,
                 else_block,
             } => {
-                self.push(NodeKind::Inspect(condition));
+                self.push(NodeKind::Branch(condition));
                 let inspected = self.open.clone();
                 self.block(then_block)?;
                 let after_then = mem::replace(&mut self.open, inspected);
@@ -419,6 +430,9 @@ impl Display for CfgDisplay<'_> {
                     self.body.place(place),
                     self.body.rvalue(value)
                 )?,
+                NodeKind::Branch(operand) => {
+                    write!(f, "branch {}", self.body.place(&operand.place))?
+                }
                 NodeKind::Inspect(operand) => {
                     write!(f, "inspect {}", self.body.place(&operand.place))?
                 }

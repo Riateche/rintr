@@ -54,7 +54,6 @@ pub enum Rvalue {
         place: Operand,
         kind: BorrowKind,
         /// The borrow expression itself, which is what a borrow error points at.
-        #[allow(dead_code)] // Read by the borrow checker.
         span: Span,
     },
     Call {
@@ -123,7 +122,6 @@ pub enum BorrowKind {
         /// Set for the borrows `rustc` treats this way: the receiver of a method call, the
         /// left side of an overloaded compound assignment, and a mutable reference
         /// reborrowed to be passed as an argument.
-        #[allow(dead_code)] // Read by the borrow checker.
         two_phase: bool,
     },
     /// `&raw const place`: a pointer, which the borrow checker does not track.

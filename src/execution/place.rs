@@ -305,7 +305,7 @@ pub fn box_pointee(
 }
 
 /// The type of the field at `index`, for a struct, tuple or array.
-pub(super) fn field_type_at(
+pub fn field_type_at(
     type_: &Type,
     index: usize,
     context: Definitions<'_>,

@@ -15,7 +15,6 @@ pub struct Block {
     /// Where the block's scope ends, for a diagnostic about a value that is dropped there:
     /// the closing brace of a block the source has, and otherwise the construct this block
     /// was made for.
-    #[allow(dead_code)] // Read by the borrow checker.
     pub scope_end: Span,
 }
 

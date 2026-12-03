@@ -288,6 +288,9 @@ impl Expression {
                 Place::local(ctx.new_temp(span.clone(), self.type_.clone()))
             }
         };
+        if place.projections.is_empty() {
+            ctx.extend_temporary(self, &place.local);
+        }
         Ok(Operand::new(
             place,
             span,
@@ -565,8 +568,9 @@ impl ReferenceExpression {
             (false, false) => BorrowKind::Shared,
         };
         Ok(Lowered::Value(Rvalue::Ref {
-            // `&x` refers to `x` itself, but `&1` has to materialize the value first -- the
-            // temporary lives to the end of the statement, as it does in Rust.
+            // `&x` refers to `x` itself, but `&1` has to materialize the value first. The
+            // temporary lives to the end of the statement, or as long as the variable of the
+            // `let` it initializes.
             place: self.base.lower_operand(ctx, out)?,
             kind,
             span: self.span.clone(),
