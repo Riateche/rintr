@@ -33,6 +33,7 @@ mod index;
 mod integers;
 mod intrinsics;
 mod layout;
+mod lifetimes;
 mod literals;
 mod loops;
 mod lowering;

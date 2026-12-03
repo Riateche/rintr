@@ -3,7 +3,7 @@ use {
         Error, ErrorId, ScopePath,
         definitions::{Knowns, TraitInstance, evaluate_const_param_expr, resolve_trait_object},
         error::{ErrorLevel, Result, unsupported},
-        packages::Definitions,
+        packages::{BoundLifetimes, Definitions},
         path_resolver::{PathContext, ResolutionContext},
         type_::{ArrayType, FnType, PointerType, RefType, Region, TupleType, Type},
         type_check::UnknownFactory,
@@ -14,19 +14,25 @@ use {
 /// What a lifetime written at `scope_path` is: `'static`, or a lifetime parameter of that
 /// scope or of one around it.
 ///
-/// `'_`, and a name that no scope on the way declares, come back erased. The latter is a
-/// lifetime of a `for<'a>`, which is not kept, or an error in the program that is left for
-/// someone else to report: an erased region asks nothing of anyone.
+/// `'_` comes back erased, and so does a lifetime of a `for<'a>` around the type being
+/// parsed: those are not kept. A name that nothing declares is an error.
 pub fn resolve_lifetime(
     context: Definitions<'_>,
     scope_path: &ScopePath,
     lifetime: &syn::Lifetime,
-) -> Region {
+    error_level: ErrorLevel,
+) -> Result<Region> {
     if lifetime.ident == "static" {
-        return Region::Static;
+        return Ok(Region::Static);
     }
     if lifetime.ident == "_" {
-        return Region::Erased;
+        return Ok(Region::Erased);
+    }
+    if context
+        .bound_lifetimes
+        .is_some_and(|bound| bound.declares(&lifetime.ident))
+    {
+        return Ok(Region::Erased);
     }
     let mut current = Some(scope_path.clone());
     while let Some(path) = current {
@@ -36,11 +42,41 @@ pub fn resolve_lifetime(
             && let Ok(scope) = context.item_graph.scope(&path)
             && let Some(parameter) = scope.find_lifetime_param(&lifetime.ident)
         {
-            return Region::Param(parameter.clone());
+            return Ok(Region::Param(parameter.clone()));
         }
         current = path.parent();
     }
-    Region::Erased
+    Err(Error::new(
+        ErrorId::UndeclaredLifetime,
+        lifetime,
+        format!("use of undeclared lifetime name `{lifetime}`"),
+        "undeclared lifetime",
+        error_level,
+    ))
+}
+
+/// Check the lifetimes among `bounds`, as in `T: 'a + Trait`: each has to be declared.
+pub fn check_lifetime_bounds<'a>(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    bounds: impl IntoIterator<Item = &'a syn::Lifetime>,
+    error_level: ErrorLevel,
+) -> Result<()> {
+    for lifetime in bounds {
+        resolve_lifetime(context, scope_path, lifetime, error_level)?;
+    }
+    Ok(())
+}
+
+/// The error for a lifetime that is left out where it cannot be.
+pub fn missing_lifetime_specifier(span: &impl Spanned, level: ErrorLevel) -> Error {
+    Error::new(
+        ErrorId::MissingLifetimeSpecifier,
+        span,
+        "missing lifetime specifier",
+        "expected named lifetime parameter",
+        level,
+    )
 }
 
 pub fn syn_type_to_type(
@@ -154,7 +190,7 @@ pub fn syn_type_to_type(
                 error_level,
             )?;
             let region = match &reference.lifetime {
-                Some(lifetime) => resolve_lifetime(context, scope_path, lifetime),
+                Some(lifetime) => resolve_lifetime(context, scope_path, lifetime, error_level)?,
                 None => Region::Erased,
             };
             Ok(RefType::new(target, reference.mutability.is_some())
@@ -191,6 +227,18 @@ pub fn syn_type_to_type(
                     error_level,
                 ));
             }
+            // The lifetimes of a `for<'a>` are declared for the arguments and the result.
+            let bound_lifetimes;
+            let context = match &type_.lifetimes {
+                Some(lifetimes) => {
+                    bound_lifetimes = BoundLifetimes {
+                        lifetimes,
+                        outer: context.bound_lifetimes,
+                    };
+                    context.with_bound_lifetimes(&bound_lifetimes)
+                }
+                None => context,
+            };
             let arguments = type_
                 .inputs
                 .iter()
@@ -271,7 +319,11 @@ fn syn_trait_object_to_type(
     let mut principal: Option<(TraitInstance, &syn::Path)> = None;
     for bound in &type_.bounds {
         let syn::TypeParamBound::Trait(bound) = bound else {
-            // A lifetime bound, and `PreciseCapture`/`Verbatim`, which say nothing here.
+            // A lifetime bound says nothing here, but has to name something.
+            // `PreciseCapture`/`Verbatim` say nothing at all.
+            if let syn::TypeParamBound::Lifetime(lifetime) = bound {
+                resolve_lifetime(context, scope_path, lifetime, error_level)?;
+            }
             continue;
         };
         if bound.lifetimes.is_some() {

@@ -240,6 +240,10 @@ pub enum ErrorId {
     ExpectedType,
     InvalidLiteral,
     MissingOperatorTraitImplementation,
+    /// E0261
+    UndeclaredLifetime,
+    /// E0106
+    MissingLifetimeSpecifier,
     /// E0499
     MutableBorrowTwice,
     /// E0502

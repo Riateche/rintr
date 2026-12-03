@@ -1,0 +1,463 @@
+//! Tests for the two things checked about lifetimes as such: one that is used has to be
+//! declared, and one that cannot be left out has to be written. Both are checked where a type
+//! or a bound is parsed, so only for code that is used.
+
+use crate::{assert_error, runner::assert_output};
+
+#[test]
+fn undeclared_lifetime_in_signature() {
+    assert_error!(
+        r#"
+        fn first(x: &'a u8) -> u8 {
+            *x
+        }
+
+        fn main() {
+            println!("{}", first(&1));
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'a`
+       ╭─[ main.rs:1:14 ]
+       │
+     1 │ fn first(x: &'a u8) -> u8 {
+       │              ─┬
+       │               ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn undeclared_lifetime_in_field() {
+    assert_error!(
+        r#"
+        struct S {
+            r: &'a u8,
+        }
+
+        fn main() {
+            let s = S { r: &1 };
+            println!("{}", s.r);
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'a`
+       ╭─[ main.rs:2:9 ]
+       │
+     2 │     r: &'a u8,
+       │         ─┬
+       │          ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn undeclared_lifetime_in_body() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 1;
+            let r: &'a u8 = &x;
+            println!("{}", r);
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'a`
+       ╭─[ main.rs:3:13 ]
+       │
+     3 │     let r: &'a u8 = &x;
+       │             ─┬
+       │              ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn undeclared_lifetime_in_impl_header() {
+    assert_error!(
+        r#"
+        struct S<'a> {
+            r: &'a u8,
+        }
+
+        impl S<'b> {
+            fn get(&self) -> u8 {
+                *self.r
+            }
+        }
+
+        fn main() {
+            let s = S { r: &1 };
+            println!("{}", s.get());
+        }
+        "#,
+        rustc: "use of undeclared lifetime name `'b`",
+        @r#"
+    Error: no method `get` found for struct `crate::S` in the current scope
+        ╭─[ main.rs:13:22 ]
+        │
+     13 │     println!("{}", s.get());
+        │                      ─┬─
+        │                       ╰─── unresolved name
+        │
+        ├─[ main.rs:13:22 ]
+        │
+      5 │ impl S<'b> {
+        │ ──┬─   ─┬
+        │   ╰──────── note: this impl failed to parse
+        │         │
+        │         ╰── use of undeclared lifetime name `'b`
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn lifetime_of_for_ends_with_the_type() {
+    assert_error!(
+        r#"
+        fn apply(f: for<'a> fn(&'a u8) -> u8, x: &'a u8) -> u8 {
+            f(x)
+        }
+
+        fn read(x: &u8) -> u8 {
+            *x
+        }
+
+        fn main() {
+            println!("{}", apply(read, &1));
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'a`
+       ╭─[ main.rs:1:43 ]
+       │
+     1 │ fn apply(f: for<'a> fn(&'a u8) -> u8, x: &'a u8) -> u8 {
+       │                                           ─┬
+       │                                            ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn label_is_not_a_lifetime() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 1;
+            'a: loop {
+                let r: &'a u8 = &x;
+                println!("{}", r);
+                break 'a;
+            }
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'a`
+       ╭─[ main.rs:4:17 ]
+       │
+     4 │         let r: &'a u8 = &x;
+       │                 ─┬
+       │                  ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn undeclared_lifetime_in_bound() {
+    assert_error!(
+        r#"
+        fn keep<T: 'a>(x: T) -> T {
+            x
+        }
+
+        fn main() {
+            println!("{}", keep(1));
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'a`
+       ╭─[ main.rs:1:12 ]
+       │
+     1 │ fn keep<T: 'a>(x: T) -> T {
+       │            ─┬
+       │             ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn undeclared_lifetime_in_where_clause() {
+    assert_error!(
+        r#"
+        fn first<'a>(x: &'a u8) -> &'a u8
+        where
+            'a: 'b,
+        {
+            x
+        }
+
+        fn main() {
+            println!("{}", first(&1));
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'b`
+       ╭─[ main.rs:3:9 ]
+       │
+     3 │     'a: 'b,
+       │         ─┬
+       │          ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn undeclared_lifetime_argument() {
+    assert_error!(
+        r#"
+        struct S<'a> {
+            r: &'a u8,
+        }
+
+        fn read(s: S<'b>) -> u8 {
+            *s.r
+        }
+
+        fn main() {
+            println!("{}", read(S { r: &1 }));
+        }
+        "#,
+        @"
+    Error: use of undeclared lifetime name `'b`
+       ╭─[ main.rs:5:14 ]
+       │
+     5 │ fn read(s: S<'b>) -> u8 {
+       │              ─┬
+       │               ╰── undeclared lifetime
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_in_struct_field() {
+    assert_error!(
+        r#"
+        struct S {
+            r: &u8,
+        }
+
+        fn main() {
+            let s = S { r: &1 };
+            println!("{}", s.r);
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:2:8 ]
+       │
+     2 │     r: &u8,
+       │        ─┬─
+       │         ╰─── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_in_variant_field() {
+    assert_error!(
+        r#"
+        enum E {
+            A(u8),
+            B { r: Option<&u8> },
+        }
+
+        fn main() {
+            let e = E::A(1);
+            if let E::A(n) = e {
+                println!("{}", n);
+            }
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:3:12 ]
+       │
+     3 │     B { r: Option<&u8> },
+       │            ─────┬─────
+       │                 ╰─────── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_in_return_type_without_arguments() {
+    assert_error!(
+        r#"
+        fn make() -> &u8 {
+            &1
+        }
+
+        fn main() {
+            println!("{}", make());
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:1:14 ]
+       │
+     1 │ fn make() -> &u8 {
+       │              ─┬─
+       │               ╰─── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_in_return_type_with_two_candidates() {
+    assert_error!(
+        r#"
+        fn pick(a: &u8, b: &u8) -> &u8 {
+            if *a > *b { a } else { b }
+        }
+
+        fn main() {
+            println!("{}", pick(&1, &2));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:1:28 ]
+       │
+     1 │ fn pick(a: &u8, b: &u8) -> &u8 {
+       │                            ─┬─
+       │                             ╰─── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn declared_lifetimes_are_found() {
+    assert_output(
+        r#"
+        struct Holder<'h> {
+            r: &'h u8,
+            callback: fn(&u8) -> &u8,
+            other: for<'x> fn(&'x u8, &u8) -> &'x u8,
+        }
+
+        impl<'h> Holder<'h> {
+            fn get<'s>(&'s self, _unused: &'_ u8) -> &'h u8 {
+                self.r
+            }
+
+            fn longest<'a>(&self, a: &'a u8, b: &'a u8) -> &'a u8 {
+                if *a > *b { a } else { b }
+            }
+        }
+
+        trait Named<'n> {
+            fn name(&self) -> &'n str;
+        }
+
+        impl<'n> Named<'n> for Holder<'n> {
+            fn name(&self) -> &'n str {
+                "holder"
+            }
+        }
+
+        static GREETING: &'static str = "hello";
+
+        fn identity(x: &u8) -> &u8 {
+            x
+        }
+
+        fn first<'x>(a: &'x u8, _b: &u8) -> &'x u8 {
+            a
+        }
+
+        fn bounded<'long: 'short, 'short, T: 'long + Copy>(x: &'long T) -> &'short T
+        where
+            'long: 'short,
+            T: 'short,
+        {
+            x
+        }
+
+        fn main() {
+            let one = 1;
+            let two = 2;
+            let holder = Holder {
+                r: &one,
+                callback: identity,
+                other: first,
+            };
+            let annotated: &'static str = GREETING;
+            let mut count = 0;
+            'outer: loop {
+                loop {
+                    count += 1;
+                    if count == 3 {
+                        break 'outer;
+                    }
+                    continue 'outer;
+                }
+            }
+            println!("{} {}", holder.get(&two), holder.longest(&one, &two));
+            println!("{} {}", (holder.callback)(&two), (holder.other)(&one, &two));
+            println!("{} {} {}", holder.name(), annotated, count);
+            println!("{}", bounded(&one));
+        }
+        "#,
+        "
+        1 2
+        2 1
+        holder hello 3
+        1
+        ",
+    );
+}
+
+#[test]
+fn return_lifetime_can_come_from_an_argument_that_is_not_a_reference() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        fn unwrap(wrapper: Wrapper) -> &u8 {
+            wrapper.r
+        }
+
+        struct Owner {
+            value: u8,
+        }
+
+        impl Owner {
+            fn get(&self, _a: &u8, _b: &u8) -> &u8 {
+                &self.value
+            }
+        }
+
+        fn main() {
+            let one = 1;
+            let owner = Owner { value: 2 };
+            println!("{} {}", unwrap(Wrapper { r: &one }), owner.get(&one, &one));
+        }
+        "#,
+        "1 2",
+    );
+}

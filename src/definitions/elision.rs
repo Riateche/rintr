@@ -6,22 +6,32 @@
 //!
 //! A lifetime inside a function pointer or a trait object belongs to that type, not to the
 //! signature, and is left as it is.
+//!
+//! Where there is nothing to take a lifetime from -- the type of a field, or a return type
+//! the arguments do not decide -- leaving it out is an error.
 
 use crate::{
     infer::TypeMap,
     type_::{RefType, Region, Type},
 };
 
+/// A signature with the elision rules applied.
+pub struct Elided {
+    pub arguments: Vec<Type>,
+    pub return_type: Type,
+    /// The return type leaves out a lifetime that the references among the arguments do not
+    /// decide: there is none, or more than one and no `&self`.
+    ///
+    /// Whether that is an error depends on what else the arguments are. A lifetime can also
+    /// come from one that is not a reference, such as `Ref<'_, T>`, and the lifetimes of
+    /// such types are not kept.
+    pub is_return_type_undecided: bool,
+}
+
 /// Apply the elision rules to the argument types and the return type of a signature.
 ///
-/// What cannot be decided stays erased, which asks nothing of a caller. That includes a
-/// return type whose lifetime comes from an argument that is not a reference, such as
-/// `Ref<'_, T>`: the lifetimes of such types are not kept.
-pub fn elide_lifetimes(
-    arguments: Vec<Type>,
-    return_type: Type,
-    has_receiver: bool,
-) -> (Vec<Type>, Type) {
+/// What cannot be decided stays erased, which asks nothing of a caller.
+pub fn elide_lifetimes(arguments: Vec<Type>, return_type: Type, has_receiver: bool) -> Elided {
     let mut name = Replace::new(Region::Anon);
     let arguments: Vec<Type> = arguments
         .iter()
@@ -48,11 +58,29 @@ pub fn elide_lifetimes(
             _ => None,
         }
     });
-    let return_type = match output {
+    let mut elided_in_return_type = 0;
+    let return_type = match &output {
         Some(region) => Replace::new(|_| region.clone()).map_type(&return_type),
-        None => return_type,
+        None => {
+            let mut count = Replace::new(|_| Region::Erased);
+            count.map_type(&return_type);
+            elided_in_return_type = count.count;
+            return_type
+        }
     };
-    (arguments, return_type)
+    Elided {
+        arguments,
+        return_type,
+        is_return_type_undecided: elided_in_return_type > 0,
+    }
+}
+
+/// Whether `type_` has a reference that does not say its lifetime, leaving aside what is
+/// inside a function pointer or a trait object.
+pub fn has_elided_lifetime(type_: &Type) -> bool {
+    let mut count = Replace::new(|_| Region::Erased);
+    count.map_type(type_);
+    count.count > 0
 }
 
 /// Goes through the references of a type that belong to a signature, replacing each erased
@@ -131,7 +159,8 @@ mod tests {
     #[test]
     fn every_elided_argument_lifetime_is_its_own() {
         let nested = erased(erased(Type::U8));
-        let (arguments, _) = elide_lifetimes(vec![nested, erased(Type::U8)], Type::UNIT, false);
+        let Elided { arguments, .. } =
+            elide_lifetimes(vec![nested, erased(Type::U8)], Type::UNIT, false);
         assert_eq!(region_of(&arguments[0]), Region::Anon(0));
         let Type::Ref(outer) = &arguments[0] else {
             unreachable!()
@@ -142,31 +171,36 @@ mod tests {
 
     #[test]
     fn written_lifetimes_are_kept() {
-        let (arguments, return_type) = elide_lifetimes(
+        let Elided {
+            arguments,
+            return_type,
+            is_return_type_undecided,
+        } = elide_lifetimes(
             vec![reference(Region::Static, Type::U8)],
             reference(Region::Static, Type::U8),
             false,
         );
+        assert!(!is_return_type_undecided);
         assert_eq!(region_of(&arguments[0]), Region::Static);
         assert_eq!(region_of(&return_type), Region::Static);
     }
 
     #[test]
     fn return_type_takes_the_only_argument_lifetime() {
-        let (_, return_type) =
+        let Elided { return_type, .. } =
             elide_lifetimes(vec![erased(Type::U8), Type::U8], erased(Type::U8), false);
         assert_eq!(region_of(&return_type), Region::Anon(0));
 
         // The only one, even if it is written twice.
         let static_ = reference(Region::Static, Type::U8);
-        let (_, return_type) =
+        let Elided { return_type, .. } =
             elide_lifetimes(vec![static_.clone(), static_], erased(Type::U8), false);
         assert_eq!(region_of(&return_type), Region::Static);
     }
 
     #[test]
     fn return_type_takes_the_receiver_lifetime() {
-        let (_, return_type) = elide_lifetimes(
+        let Elided { return_type, .. } = elide_lifetimes(
             vec![erased(Type::U8), erased(Type::U8)],
             erased(Type::U8),
             true,
@@ -177,7 +211,7 @@ mod tests {
     #[test]
     fn return_type_stays_erased_when_arguments_do_not_decide() {
         // Two lifetimes and no receiver.
-        let (_, return_type) = elide_lifetimes(
+        let Elided { return_type, .. } = elide_lifetimes(
             vec![erased(Type::U8), erased(Type::U8)],
             erased(Type::U8),
             false,
@@ -185,11 +219,11 @@ mod tests {
         assert_eq!(region_of(&return_type), Region::Erased);
 
         // No lifetime at all.
-        let (_, return_type) = elide_lifetimes(vec![Type::U8], erased(Type::U8), false);
+        let Elided { return_type, .. } = elide_lifetimes(vec![Type::U8], erased(Type::U8), false);
         assert_eq!(region_of(&return_type), Region::Erased);
 
         // A receiver taken by value does not decide either.
-        let (_, return_type) = elide_lifetimes(
+        let Elided { return_type, .. } = elide_lifetimes(
             vec![Type::U8, erased(Type::U8), erased(Type::U8)],
             erased(Type::U8),
             true,
@@ -198,10 +232,39 @@ mod tests {
     }
 
     #[test]
+    fn says_when_the_return_type_is_left_undecided() {
+        let undecided = |arguments, return_type, has_receiver| {
+            elide_lifetimes(arguments, return_type, has_receiver).is_return_type_undecided
+        };
+        assert!(undecided(vec![], erased(Type::U8), false));
+        assert!(undecided(
+            vec![erased(Type::U8), erased(Type::U8)],
+            erased(Type::U8),
+            false
+        ));
+        assert!(!undecided(vec![erased(Type::U8)], erased(Type::U8), false));
+        assert!(!undecided(
+            vec![erased(Type::U8), erased(Type::U8)],
+            erased(Type::U8),
+            true
+        ));
+        // Nothing is left out.
+        assert!(!undecided(vec![], Type::U8, false));
+        assert!(!undecided(
+            vec![],
+            reference(Region::Static, Type::U8),
+            false
+        ));
+    }
+
+    #[test]
     fn lifetimes_of_a_function_pointer_are_not_the_signature_s() {
         let callback: Type = FnType::new(vec![erased(Type::U8)], Type::UNIT).into();
-        let (arguments, return_type) =
-            elide_lifetimes(vec![callback, erased(Type::U8)], erased(Type::U8), false);
+        let Elided {
+            arguments,
+            return_type,
+            ..
+        } = elide_lifetimes(vec![callback, erased(Type::U8)], erased(Type::U8), false);
         let Type::Fn(callback) = &arguments[0] else {
             unreachable!()
         };

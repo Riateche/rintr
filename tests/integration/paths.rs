@@ -647,7 +647,7 @@ fn lifetime_arguments_not_allowed() {
     assert_error!(
         r#"
         fn main() {
-            let x: u32<'a> = 1;
+            let x: u32<'static> = 1;
         }
         "#,
         rustc: "lifetime arguments are not allowed on builtin type `u32`",
@@ -655,9 +655,9 @@ fn lifetime_arguments_not_allowed() {
     Error: lifetime arguments are not allowed on primitive type `u32`
        ╭─[ main.rs:2:15 ]
        │
-     2 │     let x: u32<'a> = 1;
-       │               ──┬─
-       │                 ╰─── not allowed
+     2 │     let x: u32<'static> = 1;
+       │               ────┬────
+       │                   ╰────── not allowed
     ───╯
     "
     );
@@ -713,7 +713,7 @@ fn lifetime_arguments_not_allowed_on_module() {
             pub struct X;
         }
         fn main() {
-            let x: m<'a>::X = m::X;
+            let x: m<'static>::X = m::X;
         }
         "#,
         rustc: "lifetime arguments are not allowed on module `m`",
@@ -721,9 +721,9 @@ fn lifetime_arguments_not_allowed_on_module() {
     Error: lifetime arguments are not allowed on module `crate::m`
        ╭─[ main.rs:5:13 ]
        │
-     5 │     let x: m<'a>::X = m::X;
-       │             ──┬─
-       │               ╰─── not allowed
+     5 │     let x: m<'static>::X = m::X;
+       │             ────┬────
+       │                 ╰────── not allowed
     ───╯
     "
     );
