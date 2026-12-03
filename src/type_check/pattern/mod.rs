@@ -480,6 +480,11 @@ impl Pattern {
         &self.kind
     }
 
+    /// Whether the pattern follows references implicitly before it matches the value.
+    pub fn peels_any_reference(&self) -> bool {
+        !self.peeled_steps.is_empty()
+    }
+
     pub(super) fn kind_mut(&mut self) -> &mut PatternKind {
         &mut self.kind
     }

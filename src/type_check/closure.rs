@@ -838,6 +838,20 @@ fn promote_closure_call(
     Ok(())
 }
 
+/// Which of the `Fn` traits a call of a value of type `type_` goes through, if it is the
+/// type of a closure that is known by now.
+pub fn closure_kind(definitions: Definitions<'_>, type_: &Type) -> Result<Option<ClosureKind>> {
+    let Some(closure_scope_path) = closure_scope_path(type_) else {
+        return Ok(None);
+    };
+    Ok(definitions
+        .package_caches(closure_scope_path.package_id())?
+        .resolved_closures
+        .lock()
+        .get(&ClosureType::new(closure_scope_path.clone()))
+        .map(|resolved| resolved.kind))
+}
+
 /// The scope path of the closure `type_` denotes, in either of the two forms a closure type
 /// takes: [`Type::Closure`] before desugaring and the capture struct after it.
 fn closure_scope_path(type_: &Type) -> Option<&ScopePath> {

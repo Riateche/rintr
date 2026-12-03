@@ -61,6 +61,15 @@ impl SynPatIdent {
             SynPatIdent::Temporary(_) | SynPatIdent::Generated(_) => None,
         }
     }
+
+    /// Whether the binding is declared `mut`, so that what it holds can be mutated. A
+    /// `ref mut` binding is not: it holds a mutable reference that cannot be replaced.
+    pub fn is_declared_mutable(&self) -> bool {
+        match self {
+            SynPatIdent::PatIdent(pat) => pat.by_ref.is_none() && pat.mutability.is_some(),
+            SynPatIdent::Temporary(_) | SynPatIdent::Generated(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,6 +135,11 @@ impl NewBindingPattern {
 
     pub fn is_by_ref(&self) -> bool {
         self.by_ref_mutability().is_some()
+    }
+
+    /// Whether the binding is declared `mut`.
+    pub fn is_declared_mutable(&self) -> bool {
+        self.syn_repr.is_declared_mutable()
     }
 
     /// The type of the local this binding introduces, given the type of the value it

@@ -316,6 +316,7 @@ pub enum ErrorId {
     NotDynCompatible,
     UnsafeOperation,
     UnsafeImplMismatch,
+    NotMutable,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

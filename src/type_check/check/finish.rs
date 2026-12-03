@@ -135,6 +135,13 @@ impl Checker<'_> {
             return Err(self.combined_error());
         }
         self.resolve_casts(&mut tree)?;
+        // After the casts, so that a cast that is not possible is what gets reported for
+        // an operand that is also not mutable, and before the closures are moved out, so
+        // that what a closure captures is as mutable as it is declared.
+        self.check_mutability(&tree)?;
+        if self.has_errors() {
+            return Err(self.combined_error());
+        }
         install_closures(self.closure_env(), &mut tree, &plans, &|local| {
             locals
                 .get(local)
