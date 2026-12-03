@@ -26,6 +26,7 @@
 
 #![recursion_limit = "256"]
 
+mod borrow_check;
 mod builder;
 mod builtins;
 mod cache;
@@ -82,6 +83,7 @@ pub use crate::{
 
 use {
     crate::{
+        borrow_check::{Cfg, Unsupported},
         context::{InterpreterInner, StdoutSink},
         error::unsupported,
         execution::{StackConfig, call_main_function},
@@ -231,6 +233,26 @@ impl Interpreter {
     ///
     /// For inspecting and snapshot-testing the lowering. Not part of the interpreter's job.
     pub fn lowered_body(&self, package_id: &PackageId, name: &str) -> Result<String> {
+        self.with_lowered_body(package_id, name, |body| Ok(body.display().to_string()))
+    }
+
+    /// Lower a function of `package_id`'s root module and render the control-flow graph the
+    /// borrow checker builds from it, one node per line.
+    ///
+    /// For inspecting and snapshot-testing the graph. Not part of the interpreter's job.
+    pub fn control_flow_graph(&self, package_id: &PackageId, name: &str) -> Result<String> {
+        self.with_lowered_body(package_id, name, |body| match Cfg::build(body) {
+            Ok(cfg) => Ok(cfg.display().to_string()),
+            Err(Unsupported(reason)) => bail!(ErrorLevel::Detailed, "unsupported: {reason}"),
+        })
+    }
+
+    fn with_lowered_body<T>(
+        &self,
+        package_id: &PackageId,
+        name: &str,
+        f: impl FnOnce(&execution::Body) -> Result<T>,
+    ) -> Result<T> {
         let view = self.0.view(package_id)?;
         let definitions = self.0.definitions(&view, StackConfig::default());
         let scope_path = package_id.root_scope_path();
@@ -244,7 +266,7 @@ impl Interpreter {
         };
         let definition = item.definition(definitions, ErrorLevel::Detailed)?;
         let body = definition.lowered_body(definitions, ErrorLevel::Detailed)?;
-        Ok(body.display().to_string())
+        f(&body)
     }
 
     /// Run `package_id`'s `main`, or its tests if it was loaded as a test package.

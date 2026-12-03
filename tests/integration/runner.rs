@@ -366,20 +366,34 @@ fn hide_core_line_numbers(text: &str) -> String {
 /// be formatted as `rustfmt` formats it.
 #[track_caller]
 pub fn lowered_body(code: &str, fn_name: &str) -> String {
+    rendered_function(code, fn_name, Interpreter::lowered_body)
+}
+
+/// Load `code` and render the control-flow graph of `fn_name`, one node per line. The code
+/// has to be formatted as `rustfmt` formats it.
+#[track_caller]
+pub fn control_flow_graph(code: &str, fn_name: &str) -> String {
+    rendered_function(code, fn_name, Interpreter::control_flow_graph)
+}
+
+type RenderFunction = fn(&Interpreter, &PackageId, &str) -> Result<String>;
+
+#[track_caller]
+fn rendered_function(code: &str, fn_name: &str, render: RenderFunction) -> String {
     // Not built with `rustc`: there is no output to compare, only the formatting to check.
     let formatting = rustc::spawn(Project {
         build: false,
         run: false,
         ..Project::new(&strip_code_block(code))
     });
-    let body = with_large_stack(|| lowered_body_inner(code, fn_name));
+    let rendered = with_large_stack(|| rendered_function_inner(code, fn_name, render));
     if let Some(formatting) = formatting.wait_single() {
         formatting.check_format();
     }
-    body
+    rendered
 }
 
-fn lowered_body_inner(code: &str, fn_name: &str) -> String {
+fn rendered_function_inner(code: &str, fn_name: &str, render: RenderFunction) -> String {
     let code = strip_code_block(code);
     let interpreter = init(false);
     let package_id = unique_main_package_id();
@@ -406,8 +420,8 @@ fn lowered_body_inner(code: &str, fn_name: &str) -> String {
             false,
         )
         .expect("failed to load code");
-    match interpreter.lowered_body(&package_id, fn_name) {
-        Ok(body) => body,
+    match render(&interpreter, &package_id, fn_name) {
+        Ok(rendered) => rendered,
         Err(error) => with_thread_local_config_for_test(|| error.to_string()),
     }
 }
@@ -417,6 +431,14 @@ fn lowered_body_inner(code: &str, fn_name: &str) -> String {
 macro_rules! assert_body {
     ($code:literal, $fn_name:literal, @$snapshot:literal) => {
         $crate::assert_snapshot!($crate::runner::lowered_body($code, $fn_name), @$snapshot);
+    };
+}
+
+/// Assert on the control-flow graph the borrow checker builds for a function.
+#[macro_export]
+macro_rules! assert_cfg {
+    ($code:literal, $fn_name:literal, @$snapshot:literal) => {
+        $crate::assert_snapshot!($crate::runner::control_flow_graph($code, $fn_name), @$snapshot);
     };
 }
 

@@ -57,6 +57,7 @@ pub use self::{
     },
     context::ExecutionContext,
     drop_code::{call_drop_impl, execute_drop_code, find_drop_impl, find_drop_impl_fn},
+    format::BodyDisplay,
     frame_layout::FrameLayout,
     init_flags::{InitFlagId, InitFlags, InitFlagsBuilder},
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore, OwnedMemoryBuffer},

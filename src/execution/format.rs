@@ -19,7 +19,7 @@ use {
         },
         scope_path::{ScopePath, ScopePathComponent},
         type_::Type,
-        type_check::{Label, LocalId},
+        type_check::{Label, LocalId, Pattern},
     },
     indexmap::IndexMap,
     itertools::Itertools,
@@ -46,7 +46,7 @@ impl<'a> BodyDisplay<'a> {
         }
     }
 
-    fn name(&self, local: &LocalId) -> &str {
+    pub fn name(&self, local: &LocalId) -> &str {
         // A local missing from the table means the body was built inconsistently; say so
         // rather than rendering something that looks fine.
         self.names
@@ -408,8 +408,26 @@ impl BodyDisplay<'_> {
         self.place(&operand.place)
     }
 
+    /// Render an rvalue on its own, the way it reads on the right of an assignment.
+    pub fn rvalue<'b>(&'b self, value: &'b Rvalue) -> impl Display + 'b {
+        struct RvalueDisplay<'b>(&'b BodyDisplay<'b>, &'b Rvalue);
+
+        impl Display for RvalueDisplay<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.write_rvalue(f, self.1)
+            }
+        }
+
+        RvalueDisplay(self, value)
+    }
+
+    /// Render a pattern as the source wrote it.
+    pub fn pattern(&self, pattern: &Pattern) -> String {
+        syn_source(&pattern.syn_repr)
+    }
+
     /// Render a place, wrapping in parentheses only where a deref makes it ambiguous.
-    fn place(&self, place: &Place) -> String {
+    pub fn place(&self, place: &Place) -> String {
         let mut output = self.name(&place.local).to_owned();
         for projection in &place.projections {
             match projection {
