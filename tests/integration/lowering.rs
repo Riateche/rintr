@@ -1037,17 +1037,17 @@ fn index_assignment_borrows_the_place_mutably() {
         @"
     fn write(p: &mut crate::Pair) -> () {
         let _return: ();
-        let _low1: &mut crate::Pair;
-        let _low2: usize;
-        let _low3: &mut i64;
-        let _low4: i64;
+        let _low1: i64;
+        let _low2: &mut crate::Pair;
+        let _low3: usize;
+        let _low4: &mut i64;
 
         {
-            _low1 = &mut (*p);
-            _low2 = 1;
-            _low3 = crate::{impl}::index_mut(_low1, _low2);
-            _low4 = 3;
-            (*_low3) = _low4;
+            _low1 = 3;
+            _low2 = &mut (*p);
+            _low3 = 1;
+            _low4 = crate::{impl}::index_mut(_low2, _low3);
+            (*_low4) = _low1;
             drop _low4, _low3, _low2, _low1;
         }
         drop p;
@@ -1110,21 +1110,21 @@ fn mutable_index_through_deref_uses_deref_mut() {
         @"
     fn write(h: &mut crate::Holder) -> () {
         let _return: ();
-        let _low1: &mut crate::Holder;
-        let _low2: &mut crate::Pair;
+        let _low1: i64;
+        let _low2: &mut crate::Holder;
         let _low3: &mut crate::Pair;
-        let _low4: usize;
-        let _low5: &mut i64;
-        let _low6: i64;
+        let _low4: &mut crate::Pair;
+        let _low5: usize;
+        let _low6: &mut i64;
 
         {
-            _low1 = &mut (*h);
-            _low2 = crate::{impl}::deref_mut(_low1);
-            _low3 = &mut (*_low2);
-            _low4 = 0;
-            _low5 = crate::{impl}::index_mut(_low3, _low4);
-            _low6 = 9;
-            (*_low5) = _low6;
+            _low1 = 9;
+            _low2 = &mut (*h);
+            _low3 = crate::{impl}::deref_mut(_low2);
+            _low4 = &mut (*_low3);
+            _low5 = 0;
+            _low6 = crate::{impl}::index_mut(_low4, _low5);
+            (*_low6) = _low1;
             drop _low6, _low5, _low4, _low3, _low2, _low1;
         }
         drop h;

@@ -1,10 +1,13 @@
 //! Regions of the types in a body: giving each reference one of its own, and saying how the
 //! regions of two types have to relate when a value of one is used as the other.
 
-use crate::{
-    definitions::ParameterValue,
-    infer::TypeMap,
-    type_::{RefType, Region, RegionVid, Type},
+use {
+    crate::{
+        definitions::ParameterValue,
+        infer::TypeMap,
+        type_::{RefType, Region, RegionVid, Type, TypeParameter},
+    },
+    std::collections::HashMap,
 };
 
 /// The source of fresh region variables for one run of the checker.
@@ -26,6 +29,51 @@ impl RegionVids {
     /// them a meaning it could rely on.
     pub fn renumber(&mut self, type_: &Type) -> Type {
         Renumber(self).map_type(type_)
+    }
+}
+
+/// Turns a declared type into one of the checker's: every lifetime it names becomes a region
+/// variable, the same one wherever the same lifetime is named, and every type parameter in
+/// `arguments` becomes what it stands for.
+///
+/// Used twice. For the signature of the body being checked, `named` collects the lifetimes
+/// of the signature, which the body has to take as given. For the signature of a function
+/// the body calls, it is a table made for that one call: the caller chooses the lifetimes
+/// anew every time.
+pub struct Instantiate<'a> {
+    pub vids: &'a mut RegionVids,
+    /// The variable of each lifetime met so far.
+    pub named: &'a mut HashMap<Region, RegionVid>,
+    /// The types to put in place of type parameters. Their regions are kept as they are.
+    pub arguments: &'a HashMap<TypeParameter, Type>,
+}
+
+impl TypeMap for Instantiate<'_> {
+    fn map_type(&mut self, type_: &Type) -> Type {
+        match type_ {
+            Type::Ref(reference) => {
+                let vid = match reference.region() {
+                    // Nothing says what it is, so it is related to nothing.
+                    Region::Erased | Region::Var(_) => self.vids.fresh(),
+                    region => match self.named.get(region) {
+                        Some(vid) => *vid,
+                        None => {
+                            let vid = self.vids.fresh();
+                            self.named.insert(region.clone(), vid);
+                            vid
+                        }
+                    },
+                };
+                RefType::new(self.map_type(reference.target()), reference.is_mutable())
+                    .with_region(Region::Var(vid))
+                    .into()
+            }
+            Type::Parameter(parameter) => match self.arguments.get(parameter) {
+                Some(argument) => argument.clone(),
+                None => type_.clone(),
+            },
+            _ => self.map_parts(type_),
+        }
     }
 }
 

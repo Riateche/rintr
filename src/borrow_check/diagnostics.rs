@@ -9,7 +9,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result,
         borrow_check::{
-            cfg::{Cfg, NodeId},
+            cfg::{Cfg, NodeId, NodeKind},
             facts::{Access, AccessKind, Atoms, BodyFacts, Loan, LoanId, LoanKind, Origin, Point},
             places::describe,
         },
@@ -30,6 +30,7 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
     errors.sort_by_key(|(point, _)| **point);
 
     let mut collector = ResultCollector::new(ErrorLevel::Detailed, body.primary_span());
+    let mut reported: Vec<(Span, Span)> = Vec::new();
     for (point, loans) in errors {
         let node = point.node();
         // One error per node: the loans it runs into are usually copies of one borrow.
@@ -41,10 +42,75 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
         let Some((id, loan, access)) = found else {
             continue;
         };
+        // A two-phase borrow accesses its place twice, where it is reserved and where it is
+        // first used, and one conflict is one error.
+        let spans = (access.span.clone(), loan.span.clone());
+        if reported.contains(&spans) {
+            continue;
+        }
+        reported.push(spans);
+        let returned = returned_at(cfg, body, facts, &output, node, id);
         let later_use = later_use(cfg, facts, &output, node, id);
-        collector.add(Err(describe_error(body, loan, access, later_use.as_ref())));
+        collector.add(Err(describe_error(
+            body,
+            loan,
+            access,
+            returned.as_ref(),
+            later_use.as_ref(),
+        )));
     }
     collector.into()
+}
+
+/// If `loan` is still live at `node` because the body returns it, where the value that is
+/// returned was written.
+///
+/// A returned value is in the return place, and what the return place borrows is borrowed
+/// for a lifetime of the signature.
+fn returned_at(
+    cfg: &Cfg<'_>,
+    body: &Body,
+    facts: &BodyFacts,
+    output: &Output<Atoms>,
+    node: NodeId,
+    loan: LoanId,
+) -> Option<Span> {
+    let return_place = body.locals().get_index_of(body.return_place())?;
+    let held = output.origin_contains_loan_at.get(&Point::start(node))?;
+    let is_returned = facts.regions[return_place].iter().any(|region| {
+        facts.universal.contains(region)
+            && held
+                .get(&(*region).into())
+                .is_some_and(|loans| loans.contains(&loan))
+    });
+    if !is_returned {
+        return None;
+    }
+
+    // The nearest assignment of the return place on the way to `node`.
+    let mut predecessors = vec![Vec::new(); cfg.nodes().len()];
+    for (index, node) in cfg.nodes().iter().enumerate() {
+        for successor in &node.successors {
+            predecessors[successor.index()].push(NodeId::new(index));
+        }
+    }
+    let mut queue = VecDeque::from([node]);
+    let mut visited = HashSet::from([node]);
+    while let Some(node) = queue.pop_front() {
+        if let NodeKind::Assign { place, span, .. } = &cfg.nodes()[node.index()].kind
+            && place.projections.is_empty()
+            && place.local == *body.return_place()
+        {
+            return Some((*span).clone());
+        }
+        for predecessor in &predecessors[node.index()] {
+            if visited.insert(*predecessor) {
+                queue.push_back(*predecessor);
+            }
+        }
+    }
+    // Returned, though it is not clear from where: the borrow itself will have to do.
+    Some(facts.loans[usize::from(loan)].span.clone())
 }
 
 /// Where the borrow behind `loan` is used after `from`: the nearest node that uses a variable
@@ -107,6 +173,37 @@ fn later_use(
     None
 }
 
+/// The error for a value that is returned while it borrows something the body owns.
+fn describe_returned(body: &Body, loan: &Loan, borrowed: &str, returned: &Span) -> Error {
+    let local = &loan.place.local;
+    let owner = if body.is_generated(local) {
+        "temporary value".to_owned()
+    } else if body.arguments().contains(local) {
+        format!("function parameter `{}`", local.ident())
+    } else {
+        format!("local variable `{}`", local.ident())
+    };
+    // What is returned is the borrow itself, or something that holds it.
+    if *returned == loan.span {
+        Error::new(
+            ErrorId::ReturnsLocalReference,
+            returned,
+            format!("cannot return reference to {owner}"),
+            "returns a reference to data owned by the current function",
+            ErrorLevel::Detailed,
+        )
+    } else {
+        Error::new(
+            ErrorId::ReturnsLocalReference,
+            returned,
+            format!("cannot return value referencing {owner}"),
+            "returns a value referencing data owned by the current function",
+            ErrorLevel::Detailed,
+        )
+        .with_detail(&loan.span, format!("{borrowed} is borrowed here"))
+    }
+}
+
 /// A place in a message: its name in backticks, or `value` for one the source has no name
 /// for.
 fn named(place: Option<&String>) -> String {
@@ -116,7 +213,13 @@ fn named(place: Option<&String>) -> String {
     }
 }
 
-fn describe_error(body: &Body, loan: &Loan, access: &Access, later_use: Option<&Span>) -> Error {
+fn describe_error(
+    body: &Body,
+    loan: &Loan,
+    access: &Access,
+    returned: Option<&Span>,
+    later_use: Option<&Span>,
+) -> Error {
     let accessed = describe(&access.place, body);
     let accessed = named(accessed.as_ref());
     let borrowed = describe(&loan.place, body);
@@ -125,6 +228,11 @@ fn describe_error(body: &Body, loan: &Loan, access: &Access, later_use: Option<&
     let level = ErrorLevel::Detailed;
     let mut later_use_label = "borrow later used here";
 
+    if access.kind == AccessKind::StorageDead
+        && let Some(returned) = returned
+    {
+        return describe_returned(body, loan, &borrowed, returned);
+    }
     let error = match access.kind {
         AccessKind::StorageDead => {
             if body.is_generated(&loan.place.local) {

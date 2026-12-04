@@ -521,6 +521,7 @@ pub fn install_closure(
         },
         env.knowns.clone(),
         closure.spans.clone().into(),
+        None,
     );
     env.definitions
         .package_caches(closure.scope_path.package_id())?
@@ -728,6 +729,7 @@ fn create_closure_redirect_fn(
         },
         env.knowns.clone(),
         closure.spans.clone().into(),
+        None,
     );
     env.definitions
         .package_caches(closure.scope_path.package_id())?

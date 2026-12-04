@@ -151,13 +151,13 @@ impl Checker<'_> {
 
         Ok(match (&self.input.syn_repr, tree) {
             (SynFnOrConst::Fn(syn_repr), BlockOrExpression::Block(block)) => {
-                let return_type = self
+                let signature = self
                     .input
                     .type_
                     .as_fn()
                     .context(Self::ERROR_LEVEL, "function type must be fn")?
-                    .return_type()
                     .clone();
+                let return_type = signature.return_type().clone();
                 FunctionBody::new(
                     self.input.scope_path.clone(),
                     locals,
@@ -165,6 +165,7 @@ impl Checker<'_> {
                     block,
                     self.input.knowns.clone(),
                     syn_repr.clone(),
+                    Some(signature),
                 )
                 .into()
             }

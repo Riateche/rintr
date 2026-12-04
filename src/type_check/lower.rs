@@ -668,7 +668,13 @@ impl FunctionBody {
             context,
         )?
         .with_generated_locals(generated);
-        check_body(&body, self.scope_path(), self.knowns(), context)?;
+        check_body(
+            &body,
+            self.scope_path(),
+            self.knowns(),
+            self.signature(),
+            context,
+        )?;
         Ok(body)
     }
 }
@@ -712,7 +718,7 @@ impl ConstBody {
             context,
         )?
         .with_generated_locals(generated);
-        check_body(&body, self.scope_path(), self.knowns(), context)?;
+        check_body(&body, self.scope_path(), self.knowns(), None, context)?;
         Ok(body)
     }
 }

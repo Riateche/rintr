@@ -5,11 +5,11 @@
 //! and variables, and [Polonius](polonius_engine) works out from those where a loan is
 //! still live at a point that does something the loan forbids.
 //!
-//! What is checked so far is what can be seen inside one body, with references held
-//! directly in locals, tuples and arrays. Calls do not relate the regions of their arguments
-//! and results yet, and the regions inside a struct or an enum are not followed. Everything
-//! that is not modelled is left out in the direction that loses errors, never the one that
-//! makes them up.
+//! What is followed so far is references held directly in locals, tuples and arrays, through
+//! calls of declared functions, and out of the body through its own signature. The lifetime
+//! arguments of a struct or an enum are not kept, so a reference stored in one is lost.
+//! Everything that is not modelled is left out in the direction that loses errors, never
+//! the one that makes them up.
 //!
 //! Set `RINTR_BORROW_CHECK_STRICT=1` to fail on a body the checker cannot model at all,
 //! rather than leave it unchecked, and `RINTR_BORROW_CHECK_COMPARE=1` to run two of
@@ -26,7 +26,7 @@ pub use self::cfg::Cfg;
 use {
     crate::{
         ErrorLevel, Result, ScopePath, bail, definitions::Knowns, execution::Body,
-        packages::Definitions,
+        packages::Definitions, type_::FnType,
     },
     polonius_engine::{Algorithm, Output},
     std::{env, sync::LazyLock},
@@ -46,13 +46,15 @@ static STRICT: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_STRI
 static COMPARE: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_COMPARE"));
 
 /// Check the borrows of a lowered body, which was declared at `scope_path` under the bounds
-/// `knowns`.
+/// `knowns`. `signature` is what the function is declared as, if the body is a declared
+/// function's: its lifetimes are the ones the body cannot choose.
 ///
 /// The language prelude, `core` and `alloc` are not checked: they are known to be right.
 pub fn check_body(
     body: &Body,
     scope_path: &ScopePath,
     knowns: &Knowns,
+    signature: Option<&FnType>,
     definitions: Definitions<'_>,
 ) -> Result<()> {
     if scope_path.package_id().is_base() {
@@ -71,7 +73,7 @@ pub fn check_body(
             return Ok(());
         }
     };
-    let facts = facts::collect(&cfg, body, knowns, definitions);
+    let facts = facts::collect(&cfg, body, knowns, signature, definitions)?;
     // Nothing is borrowed, so nothing can go wrong.
     if facts.loans.is_empty() {
         return Ok(());
