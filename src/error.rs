@@ -254,6 +254,8 @@ pub enum ErrorId {
     MoveWhileBorrowed,
     /// E0506
     AssignWhileBorrowed,
+    /// E0515
+    ReturnsLocalReference,
     /// E0597
     DoesNotLiveLongEnough,
     /// E0716

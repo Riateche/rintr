@@ -247,14 +247,14 @@ fn static_is_a_place() {
         @"
     fn f() -> u32 {
         let _return: u32;
-        let _low1: *mut u32;
-        let _low2: u32;
+        let _low1: u32;
+        let _low2: *mut u32;
         let _low3: *mut u32;
 
         {
-            _low1 = &raw A;
-            _low2 = 2;
-            (*_low1) = _low2;
+            _low1 = 2;
+            _low2 = &raw A;
+            (*_low2) = _low1;
             drop _low2, _low1;
         }
         {

@@ -16,17 +16,20 @@
 
 use {
     crate::{
+        ErrorLevel, Result, bail,
         borrow_check::{
             cfg::{Cfg, NodeId, NodeKind},
             places::{Depth, PlaceTypes, places_conflict},
-            regions::{RegionVids, Variance, region_of, regions_in, relate},
+            regions::{Instantiate, RegionVids, Variance, region_of, regions_in, relate},
         },
-        definitions::Knowns,
+        definitions::{FunctionDefinition, Knowns, Parameter, ParameterValue, Parameters},
         execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
+        infer::TypeMap,
         packages::Definitions,
-        type_::{RegionVid, Type},
+        type_::{FnType, Region, RegionVid, Type},
         type_check::{LocalId, Pattern},
     },
+    indexmap::IndexMap,
     polonius_engine::{AllFacts, Atom, FactTypes},
     proc_macro2::Span,
     std::collections::{HashMap, HashSet},
@@ -161,20 +164,58 @@ pub struct BodyFacts {
     pub uses: Vec<Vec<(Variable, Span)>>,
     /// The regions in the type of each variable.
     pub regions: Vec<Vec<RegionVid>>,
+    /// The regions that outlive the body: the lifetimes of its signature, and `'static`.
+    pub universal: HashSet<RegionVid>,
 }
 
 pub fn collect(
     cfg: &Cfg<'_>,
     body: &Body,
     knowns: &Knowns,
+    signature: Option<&FnType>,
     definitions: Definitions<'_>,
-) -> BodyFacts {
+) -> Result<BodyFacts> {
     let mut vids = RegionVids::default();
-    let locals = body
+    let mut locals: IndexMap<LocalId, Type> = body
         .locals()
         .iter()
         .map(|(local, type_)| (local.clone(), vids.renumber(type_)))
         .collect();
+    // The lifetimes of the signature are not the body's to choose: whatever is borrowed for
+    // one of them stays borrowed after the body returns. `'static` is one of them in any
+    // body.
+    let mut universal = HashMap::from([(Region::Static, vids.fresh())]);
+    if let Some(signature) = signature {
+        if signature.arguments().len() != body.arguments().len() {
+            bail!(
+                ErrorLevel::Detailed,
+                "function is declared with {} arguments, but its body has {}",
+                signature.arguments().len(),
+                body.arguments().len()
+            );
+        }
+        let declared = body
+            .arguments()
+            .iter()
+            .zip(signature.arguments())
+            .chain([(body.return_place(), signature.return_type())]);
+        for (local, declared) in declared {
+            // The local is what the signature says it is, lifetimes aside. If not,
+            // something resolved the type further, and the local keeps regions of its own.
+            if body.local_type(local) != Some(declared) {
+                continue;
+            }
+            let type_ = Instantiate {
+                vids: &mut vids,
+                named: &mut universal,
+                arguments: &HashMap::new(),
+            }
+            .map_type(declared);
+            locals.insert(local.clone(), type_);
+        }
+    }
+    let static_region = universal[&Region::Static];
+    let universal: HashSet<RegionVid> = universal.into_values().collect();
     let mut collector = Collector {
         body,
         knowns,
@@ -183,7 +224,12 @@ pub fn collect(
             definitions,
         },
         vids,
-        facts: AllFacts::default(),
+        static_region,
+        facts: AllFacts {
+            universal_region: universal.iter().map(|region| (*region).into()).collect(),
+            ..AllFacts::default()
+        },
+        universal,
         loans: Vec::new(),
         accesses: Vec::new(),
         uses: vec![Vec::new(); cfg.nodes().len()],
@@ -205,7 +251,7 @@ pub fn collect(
         }
         collector.node(id, &node.kind);
     }
-    collector.finish()
+    Ok(collector.finish())
 }
 
 struct Collector<'a> {
@@ -213,6 +259,9 @@ struct Collector<'a> {
     knowns: &'a Knowns,
     types: PlaceTypes<'a>,
     vids: RegionVids,
+    /// The number of the `'static` region.
+    static_region: RegionVid,
+    universal: HashSet<RegionVid>,
     facts: AllFacts<Atoms>,
     loans: Vec<Loan>,
     accesses: Vec<Access>,
@@ -230,9 +279,21 @@ struct Collector<'a> {
 impl Collector<'_> {
     fn node(&mut self, id: NodeId, kind: &NodeKind<'_>) {
         match kind {
+            // The arguments go away with the call. Nothing else is left to go: every other
+            // local was dealt with on the way here.
+            NodeKind::Return { span } => {
+                for argument in self.body.arguments() {
+                    self.access(
+                        id,
+                        &Place::local(argument.clone()),
+                        Depth::Shallow,
+                        AccessKind::StorageDead,
+                        span,
+                    );
+                }
+            }
             NodeKind::Entry
             | NodeKind::LoopHead
-            | NodeKind::Return { .. }
             // Not an access yet: that takes knowing which locals have drop code to run.
             | NodeKind::Drop { .. } => {}
             NodeKind::Assign { place, value, span } => {
@@ -370,8 +431,6 @@ impl Collector<'_> {
                     ),
                 }
             }
-            // What a call does with the regions of its arguments and of its result is in the
-            // callee's signature, which is not looked at yet.
             Rvalue::Call {
                 callee, arguments, ..
             } => {
@@ -380,6 +439,11 @@ impl Collector<'_> {
                 }
                 for argument in arguments {
                     self.read(id, argument);
+                }
+                // What is called through a value or a vtable has no signature in sight, and
+                // relates nothing.
+                if let Callee::Function(definition) = callee {
+                    self.call(id, definition, arguments, destination_type.as_ref());
                 }
             }
             Rvalue::Aggregate { kind, operands, .. } => {
@@ -412,6 +476,55 @@ impl Collector<'_> {
             | Rvalue::FunctionPointer(_)
             | Rvalue::Const(_)
             | Rvalue::StaticAddress(_) => {}
+        }
+    }
+
+    /// A call relates the regions of its arguments and of its result the way the signature
+    /// of the callee says.
+    ///
+    /// The signature is the one the callee is declared with, and every call gets a copy of
+    /// its own: fresh regions for its lifetimes, and the type arguments of this call for its
+    /// type parameters. Each type argument gets regions of its own as well, so that `T` and
+    /// `U` are only related if the signature relates them.
+    fn call(
+        &mut self,
+        id: NodeId,
+        callee: &FunctionDefinition,
+        arguments: &[Operand],
+        destination: Option<&Type>,
+    ) {
+        let Some(signature) = callee.declared_signature() else {
+            return;
+        };
+        // The `Fn` traits are called with their arguments spread out.
+        if signature.arguments().len() != arguments.len() {
+            return;
+        }
+        let mut type_arguments = HashMap::new();
+        let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
+        for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
+            if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
+                type_arguments.insert(parameter.clone(), self.vids.renumber(value));
+            }
+        }
+        let mut lifetimes = HashMap::from([(Region::Static, self.static_region)]);
+        let mut instantiate = Instantiate {
+            vids: &mut self.vids,
+            named: &mut lifetimes,
+            arguments: &type_arguments,
+        };
+        let parameter_types: Vec<Type> = signature
+            .arguments()
+            .iter()
+            .map(|type_| instantiate.map_type(type_))
+            .collect();
+        let return_type = instantiate.map_type(signature.return_type());
+
+        for (argument, parameter_type) in arguments.iter().zip(&parameter_types) {
+            self.flow(id, &argument.place, Some(parameter_type));
+        }
+        if let Some(destination) = destination {
+            self.relate(id, &return_type, destination, Variance::Covariant);
         }
     }
 
@@ -626,6 +739,7 @@ impl Collector<'_> {
         }
 
         BodyFacts {
+            universal: self.universal,
             facts: self.facts,
             loans: self.loans,
             accesses: self.accesses,

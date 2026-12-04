@@ -156,6 +156,7 @@ pub fn fn_pointer_redirect_fn(
         },
         Knowns::EMPTY,
         SynFn::Closure(Arc::new(spans)),
+        None,
     );
     caches
         .function_bodies

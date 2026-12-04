@@ -203,6 +203,9 @@ pub struct FunctionBody {
     return_type: Type,
     knowns: Knowns,
     syn_repr: SynFn,
+    /// The signature of the function as it is declared, with its lifetimes. `None` for a
+    /// body that is not a declared function's: a closure, or a generated one.
+    signature: Option<FnType>,
 }
 
 impl FunctionBody {
@@ -213,6 +216,7 @@ impl FunctionBody {
         block: Block,
         knowns: Knowns,
         syn_repr: SynFn,
+        signature: Option<FnType>,
     ) -> Self {
         Self {
             scope_path,
@@ -221,7 +225,12 @@ impl FunctionBody {
             block,
             knowns,
             syn_repr,
+            signature,
         }
+    }
+
+    pub(super) fn signature(&self) -> Option<&FnType> {
+        self.signature.as_ref()
     }
 
     pub(super) fn scope_path(&self) -> &ScopePath {

@@ -241,6 +241,14 @@ struct FunctionDefinitionInner {
     implementation: FunctionImplementation,
     has_receiver_argument: bool,
     fn_type: FnType,
+    /// The signature as the source declares it, for a function that is declared in the
+    /// source: still in terms of its own generic parameters, whatever they have been
+    /// substituted with since, and with the lifetimes it was written with.
+    ///
+    /// Types that went through inference can carry regions picked up anywhere, so this is
+    /// the only place to read the lifetimes of a signature from.
+    #[serde(with = "serde_rc")]
+    declared_signature: Option<Arc<FnType>>,
     /// Definition scope. Used as the scope for the block when executing the function.
     fn_scope_path: ScopePath,
     /// Native implementation of the method.
@@ -443,6 +451,7 @@ impl FunctionDefinition {
                 .any(|a| a.path().is_ident("track_caller")),
             implementation,
             has_receiver_argument: item.has_receiver_argument(),
+            declared_signature: Some(Arc::new(fn_type.clone())),
             fn_type,
             fn_scope_path: fn_scope_path.clone(),
             builtin: None,
@@ -476,6 +485,7 @@ impl FunctionDefinition {
             is_test,
             is_track_caller: false,
             has_receiver_argument: false,
+            declared_signature: None,
             fn_type,
             fn_scope_path,
             builtin: None,
@@ -504,6 +514,7 @@ impl FunctionDefinition {
             is_track_caller: false,
             implementation: FunctionImplementation::DropCode(type_),
             has_receiver_argument: false,
+            declared_signature: None,
             fn_type,
             fn_scope_path: DROP_IN_PLACE_SCOPE_PATH.clone(),
             builtin: None,
@@ -558,6 +569,7 @@ impl FunctionDefinition {
             is_track_caller: false,
             implementation: FunctionImplementation::Closure(spans.full.clone()),
             has_receiver_argument: true,
+            declared_signature: None,
             fn_type: FnType::new(fn_args, return_type),
             fn_scope_path,
             builtin: None,
@@ -613,6 +625,7 @@ impl FunctionDefinition {
             is_track_caller: false,
             implementation: FunctionImplementation::Closure(span.clone()),
             has_receiver_argument: true,
+            declared_signature: None,
             fn_type: FnType::new(fn_args, fn_type.return_type().clone()),
             fn_scope_path,
             builtin: None,
@@ -655,6 +668,12 @@ impl FunctionDefinition {
 
     pub fn params(&self) -> &Parameters {
         &self.0.params
+    }
+
+    /// The signature as the source declares it: see the field. `None` for a function the
+    /// source does not declare, such as a closure or a constructor.
+    pub fn declared_signature(&self) -> Option<&FnType> {
+        self.0.declared_signature.as_deref()
     }
 
     pub fn impl_or_trait_params(&self) -> Option<&Parameters> {
@@ -764,6 +783,7 @@ impl FunctionDefinition {
             is_track_caller: self.0.is_track_caller,
             implementation: self.0.implementation.substitute_params(context)?,
             has_receiver_argument: self.0.has_receiver_argument,
+            declared_signature: self.0.declared_signature.clone(),
             fn_type: self.0.fn_type.substitute_params(context)?,
             fn_scope_path: self.0.fn_scope_path.clone(),
             builtin: self.0.builtin.clone(),

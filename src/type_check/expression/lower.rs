@@ -466,8 +466,10 @@ impl LoopExpression {
 
 impl AssignExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
-        // The left side must stay a place: writing through a copy of it would be a no-op.
-        let place = self.left.lower_place(ctx, out)?;
+        // The value is evaluated before the place it goes to, as the language says. In
+        // `a[i] = a[0]` the left side is a call that borrows `a` as mutable, and the right
+        // side has to be done reading `a` by then.
+        //
         // Parts of `self.right` may depend on `self.left` (e.g. `x = x + 1`).
         // We want to drop the previous value of the left side before assigning new value.
         // Computing `self.right` into a separate local ensures that dropping previous value
@@ -476,6 +478,8 @@ impl AssignExpression {
         // Note: auto-generated assignments are never self-referential.
         let temp = Place::local(ctx.new_temp(self.right.span.clone(), self.right.type_.clone()));
         self.right.lower_into(ctx, Some(&temp), out)?;
+        // The left side must stay a place: writing through a copy of it would be a no-op.
+        let place = self.left.lower_place(ctx, out)?;
         out.push(Statement::Assign {
             place,
             value: Rvalue::Place(Operand::new(
