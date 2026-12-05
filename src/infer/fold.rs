@@ -1,9 +1,12 @@
-use crate::{
-    definitions::{ConstParameterValue, ParamMapping, ParameterValue, TraitInstance},
-    type_::{
-        ArrayType, DynType, EnumType, FnType, PointerType, RefType, Region, StructType, TupleType,
-        Type, UnionType, UnresolvedAssociatedType,
+use {
+    crate::{
+        definitions::{ConstParameterValue, ParamMapping, ParameterValue, TraitInstance},
+        type_::{
+            ArrayType, DynType, EnumType, FnType, PointerType, RefType, Region, StructType,
+            TupleType, Type, UnionType, UnresolvedAssociatedType,
+        },
     },
+    std::convert::Infallible,
 };
 
 /// A rewrite of types that goes through a type part by part.
@@ -11,6 +14,10 @@ use crate::{
 /// An implementation says what becomes of a type in [`Self::map_type`], and calls
 /// [`Self::map_parts`] from there for a type it has nothing to say about itself, which
 /// sends each part of that type through `map_type` in turn.
+///
+/// What a rewrite can say something about is types, consts and regions. The other methods
+/// only take a type apart, which [`TryTypeMap`] does for both traits, and are not meant to
+/// be implemented.
 pub trait TypeMap {
     fn map_type(&mut self, type_: &Type) -> Type;
 
@@ -24,47 +31,131 @@ pub trait TypeMap {
         region.clone()
     }
 
-    fn map_regions(&mut self, regions: &[Region]) -> Vec<Region> {
-        regions
-            .iter()
-            .map(|region| self.map_region(region))
-            .collect()
-    }
-
     fn map_value(&mut self, value: &ParameterValue) -> ParameterValue {
-        match value {
-            ParameterValue::Type(type_) => ParameterValue::Type(self.map_type(type_)),
-            ParameterValue::Const(value) => ParameterValue::Const(self.map_const(value)),
-        }
-    }
-
-    fn map_values(&mut self, values: &[ParameterValue]) -> Vec<ParameterValue> {
-        values.iter().map(|value| self.map_value(value)).collect()
-    }
-
-    fn map_types(&mut self, types: &[Type]) -> Vec<Type> {
-        types.iter().map(|type_| self.map_type(type_)).collect()
+        infallible(Infallibly(self).try_map_value(value))
     }
 
     fn map_trait(&mut self, trait_: &TraitInstance) -> TraitInstance {
-        TraitInstance::new(trait_.trait_().clone(), self.map_values(trait_.params()))
+        infallible(Infallibly(self).try_map_trait(trait_))
     }
 
     fn map_projection(
         &mut self,
         projection: &UnresolvedAssociatedType,
     ) -> UnresolvedAssociatedType {
-        UnresolvedAssociatedType::new(
-            self.map_type(projection.self_type()),
-            self.map_trait(projection.trait_()),
-            projection.ident().clone(),
-        )
+        infallible(Infallibly(self).try_map_projection(projection))
     }
 
     /// `type_` rebuilt from its parts, each of them mapped. A type without parts is
     /// returned as it is.
     fn map_parts(&mut self, type_: &Type) -> Type {
-        match type_ {
+        infallible(Infallibly(self).try_map_parts(type_))
+    }
+}
+
+/// A [`TypeMap`] seen as a [`TryTypeMap`] that never fails.
+struct Infallibly<'a, M: ?Sized>(&'a mut M);
+
+impl<M: TypeMap + ?Sized> TryTypeMap for Infallibly<'_, M> {
+    type Error = Infallible;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type, Infallible> {
+        Ok(self.0.map_type(type_))
+    }
+
+    fn try_map_const(
+        &mut self,
+        value: &ConstParameterValue,
+    ) -> Result<ConstParameterValue, Infallible> {
+        Ok(self.0.map_const(value))
+    }
+
+    fn try_map_region(&mut self, region: &Region) -> Result<Region, Infallible> {
+        Ok(self.0.map_region(region))
+    }
+}
+
+fn infallible<T>(result: Result<T, Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+/// A [`TypeMap`] that can fail: the first part of a type that cannot be mapped ends the
+/// rewrite with its error.
+///
+/// As with [`TypeMap`], an implementation says what becomes of a type in
+/// [`Self::try_map_type`], and calls [`Self::try_map_parts`] from there for a type it has
+/// nothing to say about itself.
+pub trait TryTypeMap {
+    type Error;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type, Self::Error>;
+
+    fn try_map_const(
+        &mut self,
+        value: &ConstParameterValue,
+    ) -> Result<ConstParameterValue, Self::Error> {
+        Ok(value.clone())
+    }
+
+    /// What becomes of the region of a reference, or of a lifetime argument of a struct,
+    /// enum or union.
+    fn try_map_region(&mut self, region: &Region) -> Result<Region, Self::Error> {
+        Ok(region.clone())
+    }
+
+    fn try_map_regions(&mut self, regions: &[Region]) -> Result<Vec<Region>, Self::Error> {
+        regions
+            .iter()
+            .map(|region| self.try_map_region(region))
+            .collect()
+    }
+
+    fn try_map_value(&mut self, value: &ParameterValue) -> Result<ParameterValue, Self::Error> {
+        Ok(match value {
+            ParameterValue::Type(type_) => ParameterValue::Type(self.try_map_type(type_)?),
+            ParameterValue::Const(value) => ParameterValue::Const(self.try_map_const(value)?),
+        })
+    }
+
+    fn try_map_values(
+        &mut self,
+        values: &[ParameterValue],
+    ) -> Result<Vec<ParameterValue>, Self::Error> {
+        values
+            .iter()
+            .map(|value| self.try_map_value(value))
+            .collect()
+    }
+
+    fn try_map_types(&mut self, types: &[Type]) -> Result<Vec<Type>, Self::Error> {
+        types.iter().map(|type_| self.try_map_type(type_)).collect()
+    }
+
+    fn try_map_trait(&mut self, trait_: &TraitInstance) -> Result<TraitInstance, Self::Error> {
+        Ok(TraitInstance::new(
+            trait_.trait_().clone(),
+            self.try_map_values(trait_.params())?,
+        ))
+    }
+
+    fn try_map_projection(
+        &mut self,
+        projection: &UnresolvedAssociatedType,
+    ) -> Result<UnresolvedAssociatedType, Self::Error> {
+        Ok(UnresolvedAssociatedType::new(
+            self.try_map_type(projection.self_type())?,
+            self.try_map_trait(projection.trait_())?,
+            projection.ident().clone(),
+        ))
+    }
+
+    /// `type_` rebuilt from its parts, each of them mapped. A type without parts is
+    /// returned as it is.
+    fn try_map_parts(&mut self, type_: &Type) -> Result<Type, Self::Error> {
+        Ok(match type_ {
             Type::Numeric(_)
             | Type::Str
             | Type::Never
@@ -72,64 +163,66 @@ pub trait TypeMap {
             | Type::Infer
             | Type::Unknown(_)
             | Type::Closure(_) => type_.clone(),
-            Type::Slice(slice) => Type::new_slice(self.map_type(slice.item())),
-            Type::Array(array) => {
-                ArrayType::new(self.map_type(array.item()), self.map_const(array.length())).into()
-            }
-            Type::Tuple(tuple) => TupleType::new(self.map_types(tuple.fields())).into(),
+            Type::Slice(slice) => Type::new_slice(self.try_map_type(slice.item())?),
+            Type::Array(array) => ArrayType::new(
+                self.try_map_type(array.item())?,
+                self.try_map_const(array.length())?,
+            )
+            .into(),
+            Type::Tuple(tuple) => TupleType::new(self.try_map_types(tuple.fields())?).into(),
             Type::Enum(enum_) => {
-                let regions = self.map_regions(enum_.regions());
+                let regions = self.try_map_regions(enum_.regions())?;
                 EnumType::new(
                     enum_.enum_scope_path().clone(),
-                    self.map_values(enum_.params()),
+                    self.try_map_values(enum_.params())?,
                 )
                 .with_regions(regions)
                 .into()
             }
             Type::Struct(struct_) => {
-                let regions = self.map_regions(struct_.regions());
+                let regions = self.try_map_regions(struct_.regions())?;
                 StructType::new(
                     struct_.struct_scope_path().clone(),
-                    self.map_values(struct_.params()),
+                    self.try_map_values(struct_.params())?,
                 )
                 .with_regions(regions)
                 .into()
             }
             Type::Union(union_) => {
-                let regions = self.map_regions(union_.regions());
+                let regions = self.try_map_regions(union_.regions())?;
                 UnionType::new(
                     union_.union_scope_path().clone(),
-                    self.map_values(union_.params()),
+                    self.try_map_values(union_.params())?,
                 )
                 .with_regions(regions)
                 .into()
             }
             Type::Fn(fn_) => FnType::new(
-                self.map_types(fn_.arguments()),
-                self.map_type(fn_.return_type()),
+                self.try_map_types(fn_.arguments())?,
+                self.try_map_type(fn_.return_type())?,
             )
             .with_unsafe(fn_.is_unsafe())
             .into(),
             Type::Ref(ref_) => {
                 // Before the target: regions are met in the order they are written.
-                let region = self.map_region(ref_.region());
-                RefType::new(self.map_type(ref_.target()), ref_.is_mutable())
+                let region = self.try_map_region(ref_.region())?;
+                RefType::new(self.try_map_type(ref_.target())?, ref_.is_mutable())
                     .with_region(region)
                     .into()
             }
             Type::Pointer(pointer) => {
-                PointerType::new(self.map_type(pointer.target()), pointer.is_mutable()).into()
+                PointerType::new(self.try_map_type(pointer.target())?, pointer.is_mutable()).into()
             }
             Type::Dyn(dyn_) => {
-                let trait_ = self.map_trait(dyn_.trait_());
+                let trait_ = self.try_map_trait(dyn_.trait_())?;
                 let bindings: Vec<_> = dyn_
                     .bindings()
-                    .map(|(key, value)| (key.clone(), self.map_type(value)))
-                    .collect();
+                    .map(|(key, value)| Ok((key.clone(), self.try_map_type(value)?)))
+                    .collect::<Result<_, Self::Error>>()?;
                 DynType::new(trait_, bindings).into()
             }
-            Type::AssociatedType(projection) => self.map_projection(projection).into(),
-        }
+            Type::AssociatedType(projection) => self.try_map_projection(projection)?.into(),
+        })
     }
 }
 

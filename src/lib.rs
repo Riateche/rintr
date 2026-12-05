@@ -83,7 +83,7 @@ pub use crate::{
 
 use {
     crate::{
-        borrow_check::{Cfg, Unsupported},
+        borrow_check::Cfg,
         context::{InterpreterInner, StdoutSink},
         error::unsupported,
         execution::{StackConfig, call_main_function},
@@ -242,9 +242,8 @@ impl Interpreter {
     ///
     /// For inspecting and snapshot-testing the graph. Not part of the interpreter's job.
     pub fn control_flow_graph(&self, package_id: &PackageId, name: &str) -> Result<String> {
-        self.with_lowered_body(package_id, name, |body| match Cfg::build(body) {
-            Ok(cfg) => Ok(cfg.display().to_string()),
-            Err(Unsupported(reason)) => bail!(ErrorLevel::Detailed, "unsupported: {reason}"),
+        self.with_lowered_body(package_id, name, |body| {
+            Ok(Cfg::build(body)?.display().to_string())
         })
     }
 

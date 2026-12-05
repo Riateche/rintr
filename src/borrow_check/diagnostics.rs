@@ -7,7 +7,7 @@
 
 use {
     crate::{
-        Error, ErrorId, ErrorLevel, Result,
+        Error, ErrorId, ErrorLevel, Result, bail,
         borrow_check::{
             cfg::{Cfg, NodeId, NodeKind},
             facts::{
@@ -44,7 +44,10 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
             Some((loan, &facts.loans[index], &facts.accesses[*access]))
         });
         let Some((id, loan, access)) = found else {
-            continue;
+            bail!(
+                ErrorLevel::Detailed,
+                "borrow check error at node {node} has no access to blame"
+            );
         };
         // A two-phase borrow accesses its place twice, where it is reserved and where it is
         // first used, and one conflict is one error.

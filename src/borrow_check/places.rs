@@ -3,9 +3,10 @@
 
 use {
     crate::{
-        ErrorLevel,
+        ErrorLevel, Result,
         borrow_check::{
             adt::Adts,
+            lenient,
             regions::{RegionVids, erase},
         },
         execution::{Body, Place, Projection, field_type_at},
@@ -13,6 +14,7 @@ use {
         type_check::LocalId,
     },
     indexmap::IndexMap,
+    std::mem,
 };
 
 /// The types of the places of a body, with the regions the checker gave them.
@@ -29,45 +31,62 @@ impl PlaceTypes<'_> {
     /// The type of what lives at `place`. `None` if nothing static says: a field of an enum
     /// depends on the variant, and a body with generic parameters may name a type that is
     /// not resolved far enough.
-    pub fn of_place(&self, place: &Place) -> Option<Type> {
+    pub fn of_place(&self, place: &Place) -> Result<Option<Type>> {
         self.of_prefix(place, place.projections.len())
     }
 
     /// The type of `place` cut after its first `length` projections.
-    pub fn of_prefix(&self, place: &Place, length: usize) -> Option<Type> {
-        let mut type_ = self.locals.get(&place.local)?.clone();
+    pub fn of_prefix(&self, place: &Place, length: usize) -> Result<Option<Type>> {
+        let Some(mut type_) = self.locals.get(&place.local).cloned() else {
+            lenient("a local that has no type")?;
+            return Ok(None);
+        };
         for projection in &place.projections[..length] {
-            type_ = self.project(&type_, projection)?;
+            let Some(projected) = self.project(&type_, projection)? else {
+                let part = match projection {
+                    Projection::Field { .. } => "a field",
+                    Projection::Deref | Projection::BoxDeref => "what is behind",
+                    Projection::Index(_) => "an element",
+                };
+                lenient(format_args!("{part} of a place of type `{type_}`"))?;
+                return Ok(None);
+            };
+            type_ = projected;
         }
-        Some(type_)
+        Ok(Some(type_))
     }
 
     /// The type of a field of a struct, a union or a variant of an enum, of type `type_`.
-    pub fn field(&self, type_: &Type, variant: usize, index: usize) -> Option<Type> {
+    pub fn field(&self, type_: &Type, variant: usize, index: usize) -> Result<Option<Type>> {
         self.adts
             .field_type(&self.vids, self.static_region, type_, variant, index)
     }
 
-    fn project(&self, type_: &Type, projection: &Projection) -> Option<Type> {
-        match projection {
+    /// The type of the part of a value of type `type_` that `projection` leads to. `None`
+    /// if nothing says, which whoever asks leaves out.
+    fn project(&self, type_: &Type, projection: &Projection) -> Result<Option<Type>> {
+        Ok(match projection {
             Projection::Field { index, .. } => match type_ {
                 Type::Tuple(tuple) => tuple.fields().get(*index).cloned(),
                 Type::Array(array) => Some(array.item().clone()),
-                Type::Struct(_) | Type::Union(_) => self.field(type_, 0, *index).or_else(|| {
+                Type::Struct(_) | Type::Union(_) => match self.field(type_, 0, *index)? {
+                    Some(field) => Some(field),
                     // The declaration does not say it outright. The shape of the type is
                     // still worth having, without regions: whether a place is behind a
                     // shared reference decides if a borrow of it is tracked at all.
-                    let definitions = self.adts.definitions();
-                    field_type_at(&erase(type_), *index, definitions, ErrorLevel::Minimal)
-                        .ok()
-                        .map(|field| erase(&field))
-                }),
+                    None => {
+                        let definitions = self.adts.definitions();
+                        let field =
+                            field_type_at(&erase(type_), *index, definitions, ErrorLevel::Minimal);
+                        return Ok(field.ok().map(|field| erase(&field)));
+                    }
+                },
                 _ => None,
             },
             Projection::Deref => type_.pointee().cloned(),
             Projection::BoxDeref => type_.box_target().cloned(),
             Projection::Index(_) => None,
-        }
+        })
     }
 }
 
@@ -85,29 +104,32 @@ pub enum Depth {
 ///
 /// A tracked borrow never goes through a shared reference or a raw pointer, so a `Deref` in
 /// `borrowed` is always of a `&mut`.
-pub fn places_conflict(borrowed: &Place, accessed: &Place, depth: Depth) -> bool {
+pub fn places_conflict(borrowed: &Place, accessed: &Place, depth: Depth) -> Result<bool> {
     if borrowed.local != accessed.local {
-        return false;
+        return Ok(false);
     }
     let mut borrowed_projections = borrowed.projections.iter();
     for accessed_projection in &accessed.projections {
         let Some(borrowed_projection) = borrowed_projections.next() else {
             // The access is to a part of what is borrowed.
-            return true;
+            return Ok(true);
         };
         // Different fields are disjoint. So are two projections that should not be seen at
-        // the same position at all, which is the safe way to read a mismatch.
+        // the same position at all.
         if borrowed_projection != accessed_projection {
-            return false;
+            if mem::discriminant(borrowed_projection) != mem::discriminant(accessed_projection) {
+                lenient("two places that go on from the same place in different ways")?;
+            }
+            return Ok(false);
         }
     }
     // What is borrowed is the accessed place or a part of it. A shallow access stops at a
     // reference or a box, so it does not reach a part behind one.
-    match depth {
+    Ok(match depth {
         Depth::Deep => true,
         Depth::Shallow => !borrowed_projections
             .any(|projection| matches!(projection, Projection::Deref | Projection::BoxDeref)),
-    }
+    })
 }
 
 /// The place as the source would write it, for a message. `None` for a place the source has
