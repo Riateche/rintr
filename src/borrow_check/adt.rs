@@ -125,7 +125,7 @@ impl<'a> Adts<'a> {
         let fields = |fields: &FieldsDefinitionKind| -> Vec<Type> {
             fields.fields().map(|field| field.type_().clone()).collect()
         };
-        let (path, parameters, variants) = match type_ {
+        let (lifetimes, parameters, variants) = match type_ {
             Type::Struct(struct_) => {
                 if struct_.is_closure() {
                     let path = struct_.struct_scope_path();
@@ -156,7 +156,8 @@ impl<'a> Adts<'a> {
                     let item = self.definitions.item_graph.struct_item(path).ok()?;
                     let definition = item.definition(self.definitions, level).ok()?;
                     let parameters = definition.params().params().to_vec();
-                    (path, parameters, vec![fields(definition.fields())])
+                    let variants = vec![fields(definition.fields())];
+                    (item.lifetime_params().to_vec(), parameters, variants)
                 }
             }
             Type::Enum(enum_) => {
@@ -169,25 +170,21 @@ impl<'a> Adts<'a> {
                     .iter()
                     .map(|variant| fields(variant.fields()))
                     .collect();
-                (path, definition.params().params().to_vec(), variants)
+                let parameters = definition.params().params().to_vec();
+                (item.lifetime_params().to_vec(), parameters, variants)
             }
             Type::Union(union_) => {
                 let path = union_.union_scope_path();
                 let item = self.definitions.item_graph.union_item(path).ok()?;
                 let definition = item.definition(self.definitions, level).ok()?;
                 let parameters = definition.params().params().to_vec();
-                (path, parameters, vec![fields(definition.fields())])
+                let variants = vec![fields(definition.fields())];
+                (item.lifetime_params().to_vec(), parameters, variants)
             }
             _ => return None,
         };
-        let scope = self.definitions.item_graph.scope(path).ok()?;
         Some(Shape {
-            lifetimes: scope
-                .lifetime_params
-                .iter()
-                .cloned()
-                .map(Region::Param)
-                .collect(),
+            lifetimes: lifetimes.into_iter().map(Region::Param).collect(),
             parameters,
             variants,
         })

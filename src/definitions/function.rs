@@ -24,7 +24,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scoped::{self, ClosureSpans},
         type_::{
-            ClosureType, FnType, PointerType, StructType, TupleType, Type,
+            ClosureType, FnType, LifetimeParameter, PointerType, StructType, TupleType, Type,
             missing_lifetime_specifier, syn_return_type_to_type, syn_type_to_type,
         },
         type_check::{
@@ -109,6 +109,7 @@ struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
     params: Vec<Parameter>,
+    lifetime_params: Vec<LifetimeParameter>,
     /// The function's body, as built by scope initialization.
     ///
     /// `None` for a declaration without one: a `extern` block's function, or one parsed
@@ -134,12 +135,14 @@ impl FunctionItem {
     pub fn new(
         fn_scope_path: ScopePath,
         params: Vec<Parameter>,
+        lifetime_params: Vec<LifetimeParameter>,
         item: impl Into<FunctionItemKind>,
         body: Option<scoped::Block>,
     ) -> Self {
         Self(Arc::new(FunctionItemInner {
             fn_scope_path,
             params,
+            lifetime_params,
             item: item.into(),
             body: body.map(Arc::new),
         }))
@@ -151,6 +154,12 @@ impl FunctionItem {
 
     pub fn syn_generics(&self) -> &syn::Generics {
         &self.0.item.sig().generics
+    }
+
+    /// The lifetime parameters the function declares, in order.
+    #[allow(dead_code)]
+    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
+        &self.0.lifetime_params
     }
 
     pub fn fn_scope_path(&self) -> &ScopePath {

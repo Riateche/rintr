@@ -671,3 +671,65 @@ fn lifetime_argument_for_a_type_without_lifetime_parameters() {
     "
     );
 }
+
+#[test]
+fn too_many_lifetime_arguments_for_a_trait() {
+    assert_error!(
+        r#"
+        trait Source<'a> {
+            fn get(&self) -> &'a u8;
+        }
+
+        fn read<'a, S: Source<'a, 'a>>(source: &S) -> &'a u8 {
+            source.get()
+        }
+
+        impl<'a> Source<'a> for &'a u8 {
+            fn get(&self) -> &'a u8 {
+                self
+            }
+        }
+
+        fn main() {
+            println!("{}", read(&&1));
+        }
+        "#,
+        rustc: "trait takes 1 lifetime argument but 2 lifetime arguments were supplied",
+        @"
+    Error: expected 1 lifetime argument, provided 2
+       ╭─[ main.rs:5:22 ]
+       │
+     5 │ fn read<'a, S: Source<'a, 'a>>(source: &S) -> &'a u8 {
+       │                      ────┬───
+       │                          ╰───── invalid number of lifetime arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn too_few_lifetime_arguments_for_a_type_alias() {
+    assert_error!(
+        r#"
+        type Both<'a, 'b> = (&'a u8, &'b u8);
+
+        fn first<'a>(both: Both<'a>) -> &'a u8 {
+            both.0
+        }
+
+        fn main() {
+            println!("{}", first((&1, &2)));
+        }
+        "#,
+        rustc: "type alias takes 2 lifetime arguments but 1 lifetime argument was supplied",
+        @"
+    Error: expected 2 lifetime arguments, provided 1
+       ╭─[ main.rs:3:24 ]
+       │
+     3 │ fn first<'a>(both: Both<'a>) -> &'a u8 {
+       │                        ──┬─
+       │                          ╰─── invalid number of lifetime arguments
+    ───╯
+    "
+    );
+}

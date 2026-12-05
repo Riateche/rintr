@@ -111,18 +111,6 @@ pub struct GenericArguments {
     pub regions: Vec<Region>,
 }
 
-fn lifetime_parameter_count(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> usize {
-    definitions
-        .item_graph
-        .scope(item_scope_path)
-        .map_or(0, |scope| scope.lifetime_params.len())
-}
-
-/// The lifetime arguments of a struct, enum or union that is named without any.
-fn erased_regions(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> Vec<Region> {
-    vec![Region::Erased; lifetime_parameter_count(definitions, item_scope_path)]
-}
-
 /// Evaluate an explicit generic argument list against a declaration's parameters.
 ///
 /// Arguments are matched positionally: a slot declared `const` evaluates its argument as a
@@ -130,7 +118,7 @@ fn erased_regions(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> 
 /// defaults, so the result always has one value per declared parameter.
 ///
 /// `lifetime_count` is the number of lifetime parameters of the declaration, if it is a
-/// struct, an enum or a union: the lifetime arguments are either all written or all left
+/// type, a trait or a type alias: the lifetime arguments are either all written or all left
 /// out, and ones left out are erased. With `None` the lifetime arguments only have to name
 /// something.
 pub fn parse_param_values(
@@ -316,11 +304,7 @@ pub fn apply_generic_arguments(
     let output = match &resolved {
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
-                let lifetime_count = lifetime_parameter_count(
-                    ctx.interpreter
-                        .require_definitions(ctx.path, ctx.error_level)?,
-                    item.enum_scope_path(),
-                );
+                let lifetime_count = item.lifetime_params().len();
                 let GenericArguments {
                     values: new_args,
                     regions,
@@ -345,11 +329,7 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let lifetime_count = lifetime_parameter_count(
-                    ctx.interpreter
-                        .require_definitions(ctx.path, ctx.error_level)?,
-                    item.struct_scope_path(),
-                );
+                let lifetime_count = item.lifetime_params().len();
                 let GenericArguments {
                     values: new_args,
                     regions,
@@ -360,11 +340,7 @@ pub fn apply_generic_arguments(
                 ))
             }
             TypeNamespaceItemKind::Union(item) => {
-                let lifetime_count = lifetime_parameter_count(
-                    ctx.interpreter
-                        .require_definitions(ctx.path, ctx.error_level)?,
-                    item.union_scope_path(),
-                );
+                let lifetime_count = item.lifetime_params().len();
                 let GenericArguments {
                     values: new_args,
                     regions,
@@ -383,7 +359,14 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::Trait(item) => {
-                let arguments = parse_params(ctx, item.explicit_params(), None, Some(item))?.values;
+                let lifetime_count = item.lifetime_params().len();
+                let arguments = parse_params(
+                    ctx,
+                    item.explicit_params(),
+                    Some(lifetime_count),
+                    Some(item),
+                )?
+                .values;
                 ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
             }
             TypeNamespaceItemKind::TraitAlias(_) => {
@@ -394,7 +377,8 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let new_args = parse_params(ctx, item.params(), None, None)?.values;
+                let lifetime_count = item.lifetime_params().len();
+                let new_args = parse_params(ctx, item.params(), Some(lifetime_count), None)?.values;
                 ResolvedPath::Type(
                     type_alias_to_type_with_args(
                         ctx.interpreter
@@ -565,7 +549,8 @@ pub fn enum_to_type(
         };
         arguments.push(arg);
     }
-    let regions = erased_regions(ctx, item.enum_scope_path());
+    // Named without lifetime arguments.
+    let regions = vec![Region::Erased; item.lifetime_params().len()];
     Ok(EnumType::new(item.enum_scope_path().clone(), arguments).with_regions(regions))
 }
 
@@ -602,7 +587,8 @@ pub fn struct_to_type(
         };
         arguments.push(arg);
     }
-    let regions = erased_regions(ctx, item.struct_scope_path());
+    // Named without lifetime arguments.
+    let regions = vec![Region::Erased; item.lifetime_params().len()];
     Ok(StructType::new(item.struct_scope_path().clone(), arguments).with_regions(regions))
 }
 
@@ -639,7 +625,8 @@ pub fn union_to_type(
         };
         arguments.push(arg);
     }
-    let regions = erased_regions(ctx, item.union_scope_path());
+    // Named without lifetime arguments.
+    let regions = vec![Region::Erased; item.lifetime_params().len()];
     Ok(UnionType::new(item.union_scope_path().clone(), arguments).with_regions(regions))
 }
 

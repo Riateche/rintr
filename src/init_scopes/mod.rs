@@ -200,7 +200,10 @@ fn init_scopes_for_fn(
         ScopePathComponent::Function(item.sig().ident.clone()),
     )?;
     let fn_scope = context.packages.scope_mut(&fn_scope_path)?;
-    let params = register_fn_params(fn_scope, item.sig())?;
+    let RegisteredParams {
+        params,
+        lifetime_params,
+    } = register_fn_params(fn_scope, item.sig())?;
     prepare_const_args_in_signature(context, &fn_scope_path, item.sig())?;
     let visibility = parse_visibility(
         ItemGraph::new(&context.packages),
@@ -225,6 +228,7 @@ fn init_scopes_for_fn(
                 kind: ValueNamespaceItemKind::Function(FunctionItem::new(
                     fn_scope_path.clone(),
                     params,
+                    lifetime_params,
                     item,
                     body,
                 )),
@@ -276,7 +280,10 @@ fn init_scopes_for_non_impl_item(
                 .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
             let enum_scope = context.packages.scope_mut(&enum_scope_path)?;
-            let params = register_params(enum_scope, &item.generics)?;
+            let RegisteredParams {
+                params,
+                lifetime_params,
+            } = register_params(enum_scope, &item.generics)?;
             prepare_const_args_in_generics(context, &enum_scope_path, &item.generics)?;
             for variant in &item.variants {
                 prepare_const_args_in_fields(context, &enum_scope_path, &variant.fields)?;
@@ -301,6 +308,7 @@ fn init_scopes_for_non_impl_item(
                 kind: TypeNamespaceItemKind::Enum(EnumItem::new(
                     enum_scope_path.clone(),
                     params.clone(),
+                    lifetime_params,
                     item.clone(),
                     discriminants,
                 )),
@@ -492,7 +500,10 @@ fn init_scopes_for_non_impl_item(
             let struct_scope_path = context
                 .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
-            let generics = register_params(
+            let RegisteredParams {
+                params,
+                lifetime_params,
+            } = register_params(
                 context.packages.scope_mut(&struct_scope_path)?,
                 &item.generics,
             )?;
@@ -512,7 +523,8 @@ fn init_scopes_for_non_impl_item(
                     visibility: visibility.clone(),
                     kind: TypeNamespaceItemKind::Struct(StructItem::new(
                         struct_scope_path.clone(),
-                        generics.clone(),
+                        params.clone(),
+                        lifetime_params,
                         arc_item.clone(),
                     )),
                 },
@@ -527,7 +539,7 @@ fn init_scopes_for_non_impl_item(
                             kind: ValueNamespaceItemKind::Struct(StructValueItem::new(
                                 struct_scope_path,
                                 arc_item,
-                                generics.clone(),
+                                params.clone(),
                             )),
                         },
                     )?;
@@ -544,7 +556,10 @@ fn init_scopes_for_non_impl_item(
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let generics = register_params(
+            let RegisteredParams {
+                params: generics,
+                lifetime_params,
+            } = register_params(
                 context.packages.scope_mut(&trait_scope_path)?,
                 &item.generics,
             )?;
@@ -602,6 +617,7 @@ fn init_scopes_for_non_impl_item(
                     kind: TypeNamespaceItemKind::Trait(TraitItem::new(
                         trait_path,
                         generics,
+                        lifetime_params,
                         item.clone(),
                         scoped_items,
                     )),
@@ -618,7 +634,10 @@ fn init_scopes_for_non_impl_item(
             let trait_alias_scope_path = context
                 .packages
                 .add_scope(scope_path, ScopePathComponent::Trait(item.ident.clone()))?;
-            let params = register_params(
+            let RegisteredParams {
+                params,
+                lifetime_params,
+            } = register_params(
                 context.packages.scope_mut(&trait_alias_scope_path)?,
                 &item.generics,
             )?;
@@ -637,6 +656,7 @@ fn init_scopes_for_non_impl_item(
                     kind: TypeNamespaceItemKind::TraitAlias(TraitAliasItem::new(
                         trait_alias_scope_path,
                         params,
+                        lifetime_params,
                         Arc::new(item.clone()),
                     )),
                 },
@@ -653,7 +673,10 @@ fn init_scopes_for_non_impl_item(
                 &item.vis,
                 ErrorLevel::Detailed,
             )?;
-            let type_params = register_params(
+            let RegisteredParams {
+                params: type_params,
+                lifetime_params,
+            } = register_params(
                 context.packages.scope_mut(&type_alias_scope_path)?,
                 &item.generics,
             )?;
@@ -662,6 +685,7 @@ fn init_scopes_for_non_impl_item(
             let item = TypeAliasItem::new(
                 type_alias_scope_path.clone(),
                 type_params,
+                lifetime_params,
                 Arc::new(item.clone()),
             );
             context.packages.scope_mut(scope_path)?.type_namespace.add(
@@ -676,7 +700,10 @@ fn init_scopes_for_non_impl_item(
             let union_scope_path = context
                 .packages
                 .add_scope(scope_path, ScopePathComponent::Type(item.ident.clone()))?;
-            let params = register_params(
+            let RegisteredParams {
+                params,
+                lifetime_params,
+            } = register_params(
                 context.packages.scope_mut(&union_scope_path)?,
                 &item.generics,
             )?;
@@ -696,6 +723,7 @@ fn init_scopes_for_non_impl_item(
                     kind: TypeNamespaceItemKind::Union(UnionItem::new(
                         union_scope_path,
                         params,
+                        lifetime_params,
                         Arc::new(item.clone()),
                     )),
                 },
@@ -826,14 +854,23 @@ fn init_scopes_for_impl_item(
 /// A function has the parameters written in its angle brackets, and one more for each of
 /// its `impl Trait` arguments -- see [`impl_trait_params`]. The latter come last, after
 /// every parameter a caller can name.
-fn register_fn_params(scope: &mut Scope, signature: &syn::Signature) -> Result<Vec<Parameter>> {
-    let mut params = register_params(scope, &signature.generics)?;
-    params.extend(impl_trait_params(&scope.path, signature));
-    scope.params = params.clone();
-    Ok(params)
+fn register_fn_params(scope: &mut Scope, signature: &syn::Signature) -> Result<RegisteredParams> {
+    let mut registered = register_params(scope, &signature.generics)?;
+    registered
+        .params
+        .extend(impl_trait_params(&scope.path, signature));
+    scope.params = registered.params.clone();
+    Ok(registered)
 }
 
-fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Parameter>> {
+/// The generic parameters a declaration introduces.
+struct RegisteredParams {
+    /// The type and const parameters.
+    params: Vec<Parameter>,
+    lifetime_params: Vec<LifetimeParameter>,
+}
+
+fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<RegisteredParams> {
     ensure!(
         scope.params.is_empty(),
         ErrorLevel::Detailed,
@@ -877,5 +914,8 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
         }
     }
     scope.params = output.clone();
-    Ok(output)
+    Ok(RegisteredParams {
+        params: output,
+        lifetime_params: scope.lifetime_params.clone(),
+    })
 }
