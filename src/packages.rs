@@ -16,7 +16,7 @@ use {
         infer::{Matcher, are_instances, is_instance},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         package::{Package, PackageCaches},
-        package_config::PackageDependencyConfig,
+        package_config::{PackageConfig, PackageDependencyConfig},
         package_id::{LANGUAGE_PRELUDE_PACKAGE_ID, PackageId},
         scope::{Scope, UnnamedScopeId, UnnamedScopeKind},
         scope_path::{ScopePath, ScopePathComponent},
@@ -1965,6 +1965,11 @@ impl<'a> Definitions<'a> {
     /// Memoized definitions of one package's items.
     pub fn package_caches(&self, package_id: &PackageId) -> Result<&'a PackageCaches> {
         Ok(self.packages().package(package_id)?.caches())
+    }
+
+    /// What one package was loaded with.
+    pub fn package_config(&self, package_id: &PackageId) -> Result<&'a PackageConfig> {
+        Ok(self.packages().package(package_id)?.config())
     }
 
     /// The body of the anonymous const `expr`, written in `scope_path`.

@@ -257,6 +257,7 @@ pub fn register_language_prelude(context: &mut LoadContext) -> Result<()> {
             crate_name: Ident::new("_", Span::call_site()),
             overflow_checks: context.overflow_checks,
             test: false,
+            borrow_check: false,
             dependencies: Default::default(),
         },
         None,

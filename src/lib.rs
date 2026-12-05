@@ -211,6 +211,7 @@ impl Interpreter {
                 crate_name: Ident::new(package_id.display(), Span::call_site()),
                 overflow_checks: self.0.overflow_checks(),
                 test: false,
+                borrow_check: true,
                 dependencies: Default::default(),
             },
             None,

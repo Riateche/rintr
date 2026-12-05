@@ -11,6 +11,10 @@ pub struct PackageConfig {
     pub crate_name: Ident,
     pub overflow_checks: bool,
     pub test: bool,
+    /// Whether the bodies of this package are borrow checked. A body that the borrow checker
+    /// cannot check in full is rejected, so this is turned off for packages that are known
+    /// to be right and use more of the language than the checker supports.
+    pub borrow_check: bool,
     // We need BTreeMap for stable hash.
     pub dependencies: BTreeMap<String, PackageDependencyConfig>,
     // TODO: edition, features, env, ...
