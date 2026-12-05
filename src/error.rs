@@ -258,6 +258,8 @@ pub enum ErrorId {
     ReturnsLocalReference,
     /// E0597
     DoesNotLiveLongEnough,
+    /// E0713
+    BorrowInUseWhenDestructorRuns,
     /// E0716
     TemporaryDroppedWhileBorrowed,
     MoveFailed,

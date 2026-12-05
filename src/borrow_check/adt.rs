@@ -67,7 +67,7 @@ pub fn adt_regions(type_: &Type) -> Option<&[Region]> {
     }
 }
 
-fn adt_parts(type_: &Type) -> Option<(&ScopePath, &[ParameterValue], &[Region])> {
+pub fn adt_parts(type_: &Type) -> Option<(&ScopePath, &[ParameterValue], &[Region])> {
     match type_ {
         Type::Struct(struct_) => Some((
             struct_.struct_scope_path(),
@@ -249,6 +249,33 @@ impl<'a> Adts<'a> {
             parameters,
             variants,
         })
+    }
+
+    /// The types of all the fields of a value of type `type_`, in every variant it has.
+    /// `None` if one of them cannot be said, as [`Self::field_type`] has it.
+    pub fn field_types(
+        &self,
+        vids: &RegionVids,
+        static_region: RegionVid,
+        type_: &Type,
+    ) -> Result<Option<Vec<Type>>> {
+        let Some((path, _, _)) = adt_parts(type_) else {
+            lenient(format_args!("the fields of `{type_}`"))?;
+            return Ok(None);
+        };
+        let Some(shape) = self.shape(type_, path)? else {
+            return Ok(None);
+        };
+        let mut fields = Vec::new();
+        for (variant, declared) in shape.variants.iter().enumerate() {
+            for index in 0..declared.len() {
+                match self.field_type(vids, static_region, type_, variant, index)? {
+                    Some(field) => fields.push(field),
+                    None => return Ok(None),
+                }
+            }
+        }
+        Ok(Some(fields))
     }
 
     /// The type of a field of a value of type `type_`, which is a struct, enum or union as

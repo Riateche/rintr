@@ -115,6 +115,23 @@ impl SlicePattern {
         Some(position)
     }
 
+    /// Whether the pattern at `position` is the `..` or `name @ ..` element.
+    pub fn is_rest(&self, position: usize) -> bool {
+        self.rest_index == Some(position)
+    }
+
+    /// The index of the element the pattern at `position` matches, in a value whose length
+    /// is `length` if it is known before the match runs. `None` for the rest element, and
+    /// for an element after it in a value of unknown length.
+    pub fn static_element_index(&self, position: usize, length: Option<usize>) -> Option<usize> {
+        match self.rest_index {
+            Some(rest_index) if position >= rest_index => {
+                length.and_then(|length| self.element_index(position, length))
+            }
+            _ => Some(position),
+        }
+    }
+
     /// Report a matched type this pattern can never fit.
     ///
     /// Runs before the elements are resolved: the pass that reports errors stops at the first

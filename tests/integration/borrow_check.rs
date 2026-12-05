@@ -2140,3 +2140,604 @@ fn value_with_drop_code_that_is_gone_borrows_nothing() {
         "11114",
     );
 }
+
+#[test]
+fn box_content_borrowed_past_the_box() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::boxed::Box;
+
+        fn main() {
+            let r;
+            {
+                let b = Box::new(1);
+                r = &*b;
+            }
+            println!("{}", r);
+        }
+        "#,
+        @r#"
+    Error: `*b` does not live long enough
+        ╭─[ main.rs:9:13 ]
+        │
+      9 │         r = &*b;
+        │             ─┬─
+        │              ╰─── borrowed value does not live long enough
+     10 │     }
+        │     ┬
+        │     ╰── `b` dropped here while still borrowed
+     11 │     println!("{}", r);
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn box_reassigned_while_its_content_is_borrowed() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::boxed::Box;
+
+        fn main() {
+            let mut b = Box::new(1);
+            let r = &*b;
+            b = Box::new(2);
+            println!("{} {}", r, b);
+        }
+        "#,
+        @r#"
+    Error: cannot assign to `b` because it is borrowed
+       ╭─[ main.rs:8:5 ]
+       │
+     8 │     b = Box::new(2);
+       │     ───────┬───────
+       │            ╰───────── `b` is assigned to here but it was already borrowed
+       │
+       ├─[ main.rs:8:5 ]
+       │
+     7 │     let r = &*b;
+       │             ─┬─
+       │              ╰─── `*b` is borrowed here
+       │
+     9 │     println!("{} {}", r, b);
+       │     ───┬───
+       │        ╰───── borrow later used here
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn box_content_borrowed_until_the_box_is_gone() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::boxed::Box;
+
+        fn main() {
+            let mut b = Box::new(1);
+            let r = &*b;
+            println!("{}", r);
+            b = Box::new(2);
+            let m = &mut *b;
+            *m += 1;
+            println!("{}", b);
+        }
+        "#,
+        "1\n3",
+    );
+}
+
+#[test]
+fn value_with_drop_code_inside_a_tuple_outlives_what_it_borrows() {
+    assert_error!(
+        r#"
+        struct Guard<'a>(&'a u32);
+
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let _pair;
+            let x = 1;
+            _pair = (Guard(&x), 2);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:12:20 ]
+        │
+     12 │     _pair = (Guard(&x), 2);
+        │                    ─┬
+        │                     ╰── borrowed value does not live long enough
+     13 │ }
+        │ ┬
+        │ ╰── `x` dropped here while still borrowed
+        │ │
+        │ ╰── borrow might be used here, when `_pair` is dropped and runs the `Drop` code for type `(crate::Guard, i32)`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn value_with_drop_code_inside_a_vec_outlives_what_it_borrows() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        struct Guard<'a>(&'a u32);
+
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let mut guards = Vec::new();
+            let x = 1;
+            guards.push(Guard(&x));
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:16:23 ]
+        │
+     16 │     guards.push(Guard(&x));
+        │                       ─┬
+        │                        ╰── borrowed value does not live long enough
+     17 │ }
+        │ ┬
+        │ ╰── `x` dropped here while still borrowed
+        │ │
+        │ ╰── borrow might be used here, when `guards` is dropped and runs the `Drop` code for type `Vec`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn vec_of_references_may_outlive_what_they_borrow() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn main() {
+            let mut v = Vec::new();
+            let x = 1;
+            v.push(&x);
+            println!("{}", v[0]);
+        }
+        "#,
+        "1",
+    );
+}
+
+#[test]
+fn assignment_drops_a_value_that_outlived_what_it_borrows() {
+    assert_error!(
+        r#"
+        struct Guard<'a>(&'a u32);
+
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                println!("{}", self.0);
+            }
+        }
+
+        fn main() {
+            let y = 2;
+            let mut guard = Guard(&y);
+            {
+                let x = 1;
+                guard = Guard(&x);
+            }
+            guard = Guard(&y);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:14:23 ]
+        │
+     14 │         guard = Guard(&x);
+        │                       ─┬
+        │                        ╰── borrowed value does not live long enough
+     15 │     }
+        │     ┬
+        │     ╰── `x` dropped here while still borrowed
+     16 │     guard = Guard(&y);
+        │     ────────┬────────
+        │             ╰────────── borrow might be used here, when `guard` is dropped and runs the `Drop` code for type `Guard`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn value_with_drop_code_reassigned_in_a_loop() {
+    assert_output(
+        r#"
+        struct Guard<'a>(&'a mut u32);
+
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                *self.0 += 1;
+            }
+        }
+
+        fn main() {
+            let mut x = 0;
+            for _ in 0..3 {
+                let guard = Guard(&mut x);
+                *guard.0 += 10;
+            }
+            let mut y = 0;
+            let mut guard = Guard(&mut y);
+            guard = Guard(&mut x);
+            drop(guard);
+            println!("{} {}", x, y);
+        }
+        "#,
+        "34 1",
+    );
+}
+
+#[test]
+fn reborrow_through_a_value_with_drop_code_outlives_it() {
+    assert_error!(
+        r#"
+        struct Guard<'a>(&'a mut u32);
+
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                *self.0 += 1;
+            }
+        }
+
+        fn main() {
+            let mut x = 0;
+            let r;
+            {
+                let guard = Guard(&mut x);
+                r = &mut *guard.0;
+            }
+            *r = 5;
+        }
+        "#,
+        @"
+    Error: borrow may still be in use when destructor runs
+        ╭─[ main.rs:14:13 ]
+        │
+     14 │         r = &mut *guard.0;
+        │             ──────┬──────
+        │                   ╰──────── borrowed here
+     15 │     }
+        │     ┬
+        │     ╰── here, drop of `guard` needs exclusive access to `*guard.0`, because its type implements the `Drop` trait
+     16 │     *r = 5;
+        │     ───┬──
+        │        ╰──── borrow later used here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn reborrow_through_a_value_without_drop_code_outlives_it() {
+    assert_output(
+        r#"
+        struct Plain<'a>(&'a mut u32);
+
+        fn main() {
+            let mut x = 0;
+            let r;
+            {
+                let plain = Plain(&mut x);
+                r = &mut *plain.0;
+            }
+            *r = 5;
+            println!("{}", x);
+        }
+        "#,
+        "5",
+    );
+}
+
+#[test]
+fn match_on_a_mutably_borrowed_enum() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            let r = &mut value;
+            match value {
+                Some(_) => println!("some"),
+                None => println!("none"),
+            }
+            *r = None;
+        }
+        "#,
+        @"
+    Error: cannot use `value` because it was mutably borrowed
+       ╭─[ main.rs:4:11 ]
+       │
+     4 │     match value {
+       │           ──┬──
+       │             ╰──── use of borrowed `value`
+       │
+       ├─[ main.rs:4:11 ]
+       │
+     3 │     let r = &mut value;
+       │             ─────┬────
+       │                  ╰────── `value` is borrowed here
+       │
+     8 │     *r = None;
+       │     ────┬────
+       │         ╰────── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn match_with_a_literal_on_a_mutably_borrowed_value() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut value = 1;
+            let r = &mut value;
+            match value {
+                1 => println!("one"),
+                _ => println!("other"),
+            }
+            *r = 2;
+        }
+        "#,
+        @"
+    Error: cannot use `value` because it was mutably borrowed
+       ╭─[ main.rs:4:11 ]
+       │
+     4 │     match value {
+       │           ──┬──
+       │             ╰──── use of borrowed `value`
+       │
+       ├─[ main.rs:4:11 ]
+       │
+     3 │     let r = &mut value;
+       │             ─────┬────
+       │                  ╰────── `value` is borrowed here
+       │
+     8 │     *r = 2;
+       │     ───┬──
+       │        ╰──── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn match_on_a_value_borrowed_as_immutable() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut pair = (Some(1), 2);
+            let r = &pair;
+            match pair {
+                (Some(1), _) => println!("one"),
+                _ => println!("other"),
+            }
+            println!("{:?}", r);
+            let m = &mut pair.1;
+            match pair.0 {
+                Some(_) => *m += 1,
+                None => {}
+            }
+            println!("{:?}", pair);
+        }
+        "#,
+        "
+        one
+        (Some(1), 2)
+        (Some(1), 3)
+        ",
+    );
+}
+
+#[test]
+fn wildcard_pattern_does_not_read_a_borrowed_value() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            let r = &mut value;
+            match value {
+                _ => println!("any"),
+            }
+            *r = None;
+            println!("{:?}", value);
+        }
+        "#,
+        "
+        any
+        None
+        ",
+    );
+}
+
+#[test]
+fn two_fields_of_a_union_borrowed() {
+    assert_error!(
+        r#"
+        union Bits {
+            signed: i32,
+            unsigned: u32,
+        }
+
+        fn main() {
+            let mut bits = Bits { signed: -1 };
+            let signed = unsafe { &mut bits.signed };
+            let unsigned = unsafe { &bits.unsigned };
+            *signed = 1;
+            println!("{}", unsigned);
+        }
+        "#,
+        @"
+    Error: cannot borrow `bits` (via `bits.unsigned`) as immutable because it is also borrowed as mutable (via `bits.signed`)
+        ╭─[ main.rs:9:29 ]
+        │
+      9 │     let unsigned = unsafe { &bits.unsigned };
+        │                             ───────┬──────
+        │                                    ╰──────── immutable borrow occurs here
+        │
+        ├─[ main.rs:9:29 ]
+        │
+      8 │     let signed = unsafe { &mut bits.signed };
+        │                           ────────┬───────
+        │                                   ╰───────── mutable borrow occurs here
+        │
+     10 │     *signed = 1;
+        │     ─────┬─────
+        │          ╰─────── mutable borrow later used here
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn slice_pattern_binding_used_after_the_array_is_borrowed_again() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut array = [1, 2, 3];
+            let [ref mut first, ..] = array;
+            let whole = &mut array;
+            *first = 5;
+            whole[1] = 6;
+        }
+        "#,
+        @"
+    Error: cannot borrow `array` as mutable more than once at a time
+       ╭─[ main.rs:4:17 ]
+       │
+     4 │     let whole = &mut array;
+       │                 ─────┬────
+       │                      ╰────── second mutable borrow occurs here
+       │
+       ├─[ main.rs:4:17 ]
+       │
+     3 │     let [ref mut first, ..] = array;
+       │          ──────┬──────
+       │                ╰──────── first mutable borrow occurs here
+       │
+     5 │     *first = 5;
+       │     ─────┬────
+       │          ╰────── first borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn slice_pattern_binding_of_a_borrowed_slice() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut array = [1, 2, 3];
+            let last = match &mut array[..] {
+                [.., last] => last,
+                [] => return,
+            };
+            array = [0; 3];
+            *last = 5;
+        }
+        "#,
+        @"
+    Error: cannot assign to `array` because it is borrowed
+       ╭─[ main.rs:7:5 ]
+       │
+     7 │     array = [0; 3];
+       │     ───────┬──────
+       │            ╰──────── `array` is assigned to here but it was already borrowed
+       │
+       ├─[ main.rs:7:5 ]
+       │
+     3 │     let last = match &mut array[..] {
+       │                           ──┬──
+       │                             ╰──── `array` is borrowed here
+       │
+     8 │     *last = 5;
+       │     ────┬────
+       │         ╰────── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn slice_pattern_borrows_disjoint_elements() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut array = [1, 2, 3, 4];
+            let [ref mut first, ref mut second, ..] = array;
+            let [.., ref mut last] = array;
+            core::mem::swap(first, second);
+            *last += *first;
+            println!("{:?}", array);
+            let slice = &mut array[..];
+            if let [head, tail @ ..] = slice {
+                *head += tail.len();
+                tail[0] = 0;
+            }
+            println!("{:?}", array);
+        }
+        "#,
+        "
+        [2, 1, 3, 6]
+        [5, 0, 3, 6]
+        ",
+    );
+}
+
+#[test]
+fn reference_to_a_constant_with_interior_mutability_is_not_promoted() {
+    assert_error!(
+        r#"
+        use core::cell::Cell;
+
+        const COUNTER: Cell<u32> = Cell::new(0);
+
+        fn counter<'a>() -> &'a Cell<u32> {
+            &COUNTER
+        }
+
+        fn main() {
+            counter().set(1);
+        }
+        "#,
+        @"
+    Error: cannot return reference to temporary value
+       ╭─[ main.rs:6:5 ]
+       │
+     6 │     &COUNTER
+       │     ────┬───
+       │         ╰───── returns a reference to data owned by the current function
+    ───╯
+    "
+    );
+}

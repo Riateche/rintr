@@ -20,22 +20,20 @@ use {
         borrow_check::{
             adt::Adts,
             cfg::{Cfg, NodeId, NodeKind},
+            drop::DropImpls,
             lenient,
-            places::{Depth, PlaceTypes, places_conflict},
-            regions::{Instantiate, RegionVids, Variance, erase, region_of, regions_in, relate},
+            places::{Depth, Parent, PlaceTypes, TypedPlace, places_conflict},
+            regions::{Instantiate, RegionVids, Variance, region_of, regions_in, relate},
         },
         definitions::{
             FunctionDefinition, FunctionImplementation, Knowns, Parameter, ParameterValue,
             Parameters, StructOrVariantDefinition, StructVariantOrUnionDefinition,
         },
         error::WithErrSpan,
-        execution::{
-            AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue,
-            find_drop_impl,
-        },
+        execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
         infer::TryTypeMap,
         packages::Definitions,
-        type_::{FnType, Region, RegionVid, Type},
+        type_::{ArrayType, FnType, Region, RegionVid, Type},
         type_check::{LocalId, Pattern, PatternKind},
     },
     indexmap::IndexMap,
@@ -112,6 +110,8 @@ impl FactTypes for Atoms {
 /// A borrow of a place.
 pub struct Loan {
     pub place: Place,
+    /// What each projection of `place` goes into.
+    pub parents: Vec<Parent>,
     pub kind: LoanKind,
     pub origin: RegionVid,
     /// The borrow in the source.
@@ -145,7 +145,8 @@ pub enum AccessKind {
     SharedBorrow,
     MutBorrow,
     Assign,
-    StorageDead,
+    /// The value is dropped, or its storage goes away.
+    StorageDeadOrDrop,
 }
 
 impl AccessKind {
@@ -156,7 +157,7 @@ impl AccessKind {
             AccessKind::Move
             | AccessKind::MutBorrow
             | AccessKind::Assign
-            | AccessKind::StorageDead => true,
+            | AccessKind::StorageDeadOrDrop => true,
         }
     }
 }
@@ -234,25 +235,32 @@ pub fn collect(
             locals.insert(local.clone(), type_);
         }
     }
-    // Drop code can use what the value borrows, so a value that will be dropped keeps its
-    // borrows alive until then.
-    let locals_with_drop_code = body
-        .locals()
-        .iter()
-        .filter(|(_, type_)| has_drop_code(type_, knowns, definitions))
-        .map(|(local, _)| local.clone())
-        .collect();
     let static_region = universal[&Region::Static];
     let universal: HashSet<RegionVid> = universal.into_values().collect();
+    let types = PlaceTypes {
+        locals,
+        adts,
+        vids,
+        static_region,
+        drop_impls: DropImpls::default(),
+    };
+    // Drop code can use what the value borrows, so a value that will be dropped keeps those
+    // borrows alive until then.
+    let mut drop_regions = IndexMap::new();
+    for (local, type_) in &types.locals {
+        let regions = types
+            .drop_regions(type_, knowns)
+            .or_err_span(body.primary_span())?;
+        if !regions.is_empty() {
+            drop_regions.insert(local.clone(), regions);
+        }
+    }
+    let promoted =
+        promoted_temporaries(cfg, body, &types, knowns).or_err_span(body.primary_span())?;
     let mut collector = Collector {
         body,
         knowns,
-        types: PlaceTypes {
-            locals,
-            adts,
-            vids,
-            static_region,
-        },
+        types,
         facts: AllFacts {
             universal_region: universal.iter().map(|region| (*region).into()).collect(),
             ..AllFacts::default()
@@ -262,10 +270,10 @@ pub fn collect(
         accesses: Vec::new(),
         uses: vec![Vec::new(); cfg.nodes().len()],
         drops: vec![Vec::new(); cfg.nodes().len()],
-        locals_with_drop_code,
+        drop_regions,
         overwrites: HashMap::new(),
         two_phase: Vec::new(),
-        promoted: promoted_temporaries(cfg, body),
+        promoted,
     };
 
     for (index, node) in cfg.nodes().iter().enumerate() {
@@ -289,8 +297,9 @@ pub fn collect(
 
 /// A `&` or `&mut` of a place.
 struct Borrow<'a> {
-    place: &'a Place,
-    /// The type of the value at `place`.
+    place: TypedPlace,
+    /// The type of the value that is borrowed. It is not the type of `place` where the
+    /// place stands for more than is borrowed, as the whole slice does for one element.
     target: Option<Type>,
     is_mutable: bool,
     /// The temporary the reference goes to, if the borrow is a two-phase one.
@@ -306,10 +315,66 @@ struct Binding {
     /// The type of the value the binding matches, as type checking has it.
     matched_type: Type,
     span: Span,
-    /// Where the value is, if a place can say.
-    place: Option<Place>,
-    /// The type of the value with the regions it has at `place`.
+    matched: Matched,
+}
+
+/// What a pattern is matched against.
+#[derive(Clone)]
+struct Matched {
+    /// Where the value is. If `is_exact` is false, the value is a part of what is there
+    /// that the place cannot name: an element of a slice counted from its end, or a range
+    /// of elements. Whatever is done to the part is then taken as done to the whole.
+    place: TypedPlace,
+    /// The type of the value, with the regions it has there.
     type_: Option<Type>,
+    is_exact: bool,
+}
+
+impl Matched {
+    /// The part of the value that `projection` leads to, which is of type `type_`.
+    fn project(&self, projection: Projection, type_: Option<Type>) -> Self {
+        let place = if self.is_exact {
+            self.place.clone().project(projection, type_.clone())
+        } else {
+            self.place.clone()
+        };
+        Self {
+            place,
+            type_,
+            is_exact: self.is_exact,
+        }
+    }
+
+    /// A part of the value, of type `type_`, that no place names.
+    fn part(&self, type_: Option<Type>) -> Self {
+        Self {
+            place: self.place.clone(),
+            type_,
+            is_exact: false,
+        }
+    }
+
+    /// What a pattern has to look at to decide if it matches: `depth` is how far into the
+    /// value it looks.
+    fn test(&self, depth: Depth) -> Test {
+        Test {
+            place: self.place.clone(),
+            depth: if self.is_exact { depth } else { Depth::Deep },
+        }
+    }
+}
+
+/// A read of a place that a pattern makes to decide if it matches.
+struct Test {
+    place: TypedPlace,
+    depth: Depth,
+}
+
+/// What matching a pattern does.
+#[derive(Default)]
+struct PatternParts {
+    tests: Vec<Test>,
+    bindings: Vec<Binding>,
 }
 
 struct Collector<'a> {
@@ -322,11 +387,13 @@ struct Collector<'a> {
     accesses: Vec<Access>,
     uses: Vec<Vec<(Variable, Span)>>,
     drops: Vec<Vec<(Variable, Span)>>,
-    /// The locals whose type has drop code of its own that may use what the value borrows.
+    /// The locals whose drop may use what the value borrows, with the regions that have to
+    /// be alive for it.
     ///
     /// For these, and only these, Polonius is told where they get a value and where it is
-    /// moved out, so that it knows where there is still something to drop.
-    locals_with_drop_code: HashSet<LocalId>,
+    /// gone, so that it knows where there is still something to drop. A value that is moved
+    /// out in parts counts as still there, which keeps its borrows for longer than needed.
+    drop_regions: IndexMap<LocalId, Vec<RegionVid>>,
     /// The nodes after which a local no longer holds what it held: it is assigned as a whole,
     /// or its storage is gone. A loan of the local or of something reached through it ends
     /// there.
@@ -348,7 +415,7 @@ impl Collector<'_> {
                         id,
                         &Place::local(argument.clone()),
                         Depth::Shallow,
-                        AccessKind::StorageDead,
+                        AccessKind::StorageDeadOrDrop,
                         span,
                     )?;
                 }
@@ -359,13 +426,22 @@ impl Collector<'_> {
                 }
             }
             NodeKind::LoopHead => {}
-            // Running drop code is not an access to the local here, which loses the error
-            // for a borrow of it that is still alive. What the drop code may use is noted.
             NodeKind::Drop { local, scope_end } => {
-                if self.locals_with_drop_code.contains(local) {
-                    let variable = self.variable(local)?;
-                    self.facts.var_dropped_at.push((variable, Point::mid(id)));
-                    self.drops[id.index()].push((variable, (*scope_end).clone()));
+                // What `rustc` puts in a static is never dropped.
+                if self.promoted.contains(local) {
+                    return Ok(());
+                }
+                self.access(
+                    id,
+                    &Place::local(local.clone()),
+                    Depth::Drop,
+                    AccessKind::StorageDeadOrDrop,
+                    scope_end,
+                )?;
+                if self.dropped(id, local, scope_end)? {
+                    // Nothing is left to drop a second time.
+                    let path = Path(self.variable(local)?.0);
+                    self.facts.path_moved_at_base.push((path, Point::mid(id)));
                 }
             }
             NodeKind::Assign { place, value, span } => {
@@ -384,7 +460,7 @@ impl Collector<'_> {
                     id,
                     &Place::local(local.clone()),
                     Depth::Shallow,
-                    AccessKind::StorageDead,
+                    AccessKind::StorageDeadOrDrop,
                     scope_end,
                 )?;
                 self.overwrites.entry(local.clone()).or_default().push(id);
@@ -417,9 +493,21 @@ impl Collector<'_> {
         self.initialize(id, local)
     }
 
+    /// The value of the local is dropped, if it has one. Returns whether that is something
+    /// Polonius is told about.
+    fn dropped(&mut self, id: NodeId, local: &LocalId, span: &Span) -> Result<bool> {
+        if !self.drop_regions.contains_key(local) {
+            return Ok(false);
+        }
+        let variable = self.variable(local)?;
+        self.facts.var_dropped_at.push((variable, Point::mid(id)));
+        self.drops[id.index()].push((variable, span.clone()));
+        Ok(true)
+    }
+
     /// The local has a value to drop from here on.
     fn initialize(&mut self, id: NodeId, local: &LocalId) -> Result<()> {
-        if self.locals_with_drop_code.contains(local) {
+        if self.drop_regions.contains_key(local) {
             let path = Path(self.variable(local)?.0);
             self.facts
                 .path_assigned_at_base
@@ -436,14 +524,45 @@ impl Collector<'_> {
         kind: AccessKind,
         span: &Span,
     ) -> Result<()> {
-        // What a raw pointer leads to is not the checker's business.
-        if self.is_behind_raw_pointer(place)? {
+        // Only a dereference can lead behind a raw pointer, and only then are the types
+        // along the place worth working out.
+        let has_deref = place
+            .projections
+            .iter()
+            .any(|projection| matches!(projection, Projection::Deref));
+        if has_deref && is_behind_raw_pointer(&self.types.typed(place)?) {
             return Ok(());
         }
-        // A value with drop code of its own cannot be moved out of in parts.
+        self.add_access(id, place, depth, kind, span)
+    }
+
+    /// [`Self::access`] for a place whose types are known already.
+    fn access_typed(
+        &mut self,
+        id: NodeId,
+        place: &TypedPlace,
+        depth: Depth,
+        kind: AccessKind,
+        span: &Span,
+    ) -> Result<()> {
+        if is_behind_raw_pointer(place) {
+            return Ok(());
+        }
+        self.add_access(id, &place.place, depth, kind, span)
+    }
+
+    fn add_access(
+        &mut self,
+        id: NodeId,
+        place: &Place,
+        depth: Depth,
+        kind: AccessKind,
+        span: &Span,
+    ) -> Result<()> {
+        // Only a move of the whole value leaves nothing to drop.
         if kind == AccessKind::Move
             && place.projections.is_empty()
-            && self.locals_with_drop_code.contains(&place.local)
+            && self.drop_regions.contains_key(&place.local)
         {
             let path = Path(self.variable(&place.local)?.0);
             self.facts.path_moved_at_base.push((path, Point::mid(id)));
@@ -457,17 +576,6 @@ impl Collector<'_> {
             activates: None,
         });
         Ok(())
-    }
-
-    fn is_behind_raw_pointer(&self, place: &Place) -> Result<bool> {
-        for (index, projection) in place.projections.iter().enumerate() {
-            if matches!(projection, Projection::Deref)
-                && matches!(self.types.of_prefix(place, index)?, Some(Type::Pointer(_)))
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     /// Whether a value of `type_` is copied when it is read. `known` is what lowering
@@ -489,15 +597,16 @@ impl Collector<'_> {
         self.access(id, &operand.place, Depth::Deep, kind, &operand.span)
     }
 
-    /// A place is assigned.
+    /// A place is assigned: what it held is dropped, and the new value is written.
     fn write(&mut self, id: NodeId, place: &Place, span: &Span) -> Result<()> {
         if place.projections.is_empty() {
+            self.dropped(id, &place.local, span)?;
             self.define(id, &place.local)?;
         } else {
             // Writing a part of a local needs the rest of it, and whatever leads there.
             self.use_place(id, place, span)?;
         }
-        self.access(id, place, Depth::Shallow, AccessKind::Assign, span)
+        self.access(id, place, Depth::Drop, AccessKind::Assign, span)
     }
 
     /// What computing `value` reads and borrows, and how regions flow from it into
@@ -529,17 +638,21 @@ impl Collector<'_> {
                     BorrowKind::RawMut => {
                         self.access(id, &place.place, Depth::Deep, AccessKind::MutBorrow, span)?
                     }
-                    BorrowKind::Shared | BorrowKind::Mut { .. } => self.borrow(
-                        id,
-                        Borrow {
-                            place: &place.place,
-                            target: self.types.of_place(&place.place)?,
-                            is_mutable: kind.is_mutable(),
-                            reserved_for,
-                            span,
-                        },
-                        destination_type.as_ref(),
-                    )?,
+                    BorrowKind::Shared | BorrowKind::Mut { .. } => {
+                        let place = self.types.typed(&place.place)?;
+                        let target = place.type_().cloned();
+                        self.borrow(
+                            id,
+                            Borrow {
+                                place,
+                                target,
+                                is_mutable: kind.is_mutable(),
+                                reserved_for,
+                                span,
+                            },
+                            destination_type.as_ref(),
+                        )?
+                    }
                 }
             }
             Rvalue::Call {
@@ -730,21 +843,22 @@ impl Collector<'_> {
         } else {
             AccessKind::SharedBorrow
         };
-        self.access(id, place, Depth::Deep, kind, span)?;
+        self.access_typed(id, &place, Depth::Deep, kind, span)?;
 
         let region = self.types.vids.fresh();
-        if self.is_tracked(place)? {
+        if self.is_tracked(&place)? {
             let kind = match (is_mutable, reserved_for) {
                 (false, _) => LoanKind::Shared,
                 (true, None) => LoanKind::Mut,
                 (true, Some(_)) => LoanKind::Reserved,
             };
-            let loan = self.new_loan(id, place, kind, region, span);
+            let parents = self.parents(&place)?;
+            let loan = self.new_loan(id, &place.place, parents, kind, region, span);
             if let Some(temporary) = reserved_for {
                 self.two_phase.push((loan, temporary.clone()));
             }
         }
-        self.reborrow(id, place, region)?;
+        self.reborrow(id, &place, region)?;
 
         let destination = match destination {
             Some(Type::Ref(destination)) => destination,
@@ -774,6 +888,7 @@ impl Collector<'_> {
         &mut self,
         id: NodeId,
         place: &Place,
+        parents: Vec<Parent>,
         kind: LoanKind,
         origin: RegionVid,
         span: &Span,
@@ -781,6 +896,7 @@ impl Collector<'_> {
         let loan = self.loans.len();
         self.loans.push(Loan {
             place: place.clone(),
+            parents,
             kind,
             origin,
             span: span.clone(),
@@ -791,16 +907,29 @@ impl Collector<'_> {
         loan
     }
 
+    /// What each projection of `place` goes into.
+    fn parents(&self, place: &TypedPlace) -> Result<Vec<Parent>> {
+        let mut parents = Vec::with_capacity(place.place.projections.len());
+        for (index, projection) in place.place.projections.iter().enumerate() {
+            let parent = match (projection, place.parent(index)) {
+                (Projection::Field { .. }, Some(type_)) => self.types.parent(type_, self.knowns)?,
+                _ => Parent::default(),
+            };
+            parents.push(parent);
+        }
+        Ok(parents)
+    }
+
     /// Whether a borrow of `place` is a loan worth following.
     ///
     /// Not behind a shared reference: nothing can be done to what is there that the borrow
     /// would forbid, and the reference itself is kept alive by [`Self::reborrow`]. Not behind
     /// a raw pointer either. Where the type that would say is unknown, the loan is left out.
-    fn is_tracked(&self, place: &Place) -> Result<bool> {
-        for (index, projection) in place.projections.iter().enumerate() {
+    fn is_tracked(&self, place: &TypedPlace) -> Result<bool> {
+        for (index, projection) in place.place.projections.iter().enumerate() {
             let is_tracked = match projection {
                 Projection::Field { .. } | Projection::BoxDeref => true,
-                Projection::Deref => match self.types.of_prefix(place, index)? {
+                Projection::Deref => match place.parent(index) {
                     Some(Type::Ref(reference)) => reference.is_mutable(),
                     Some(Type::Pointer(_)) | None => false,
                     Some(type_) => {
@@ -808,10 +937,10 @@ impl Collector<'_> {
                         false
                     }
                 },
-                Projection::Index(_) => {
-                    lenient("a borrow of an element")?;
-                    false
-                }
+                Projection::Index(_) => bail!(
+                    ErrorLevel::Detailed,
+                    "borrow check met a place that indexes, which lowering does not make"
+                ),
             };
             if !is_tracked {
                 return Ok(false);
@@ -821,12 +950,12 @@ impl Collector<'_> {
     }
 
     /// A borrow of something behind a reference must not outlive that reference.
-    fn reborrow(&mut self, id: NodeId, place: &Place, region: RegionVid) -> Result<()> {
-        for (index, projection) in place.projections.iter().enumerate().rev() {
+    fn reborrow(&mut self, id: NodeId, place: &TypedPlace, region: RegionVid) -> Result<()> {
+        for (index, projection) in place.place.projections.iter().enumerate().rev() {
             if !matches!(projection, Projection::Deref) {
                 continue;
             }
-            let reference = match self.types.of_prefix(place, index)? {
+            let reference = match place.parent(index) {
                 Some(Type::Ref(reference)) => reference,
                 Some(Type::Pointer(_)) | None => break,
                 Some(type_) => {
@@ -835,7 +964,7 @@ impl Collector<'_> {
                 }
             };
             let is_mutable = reference.is_mutable();
-            match region_of(&Type::Ref(reference)) {
+            match region_of(&Type::Ref(reference.clone())) {
                 Some(through) => self.subset(id, through, region),
                 None => lenient("a reference that the checker gave no region")?,
             }
@@ -848,20 +977,27 @@ impl Collector<'_> {
         Ok(())
     }
 
-    /// A pattern matched `source`: every binding takes or borrows its part of it.
+    /// A pattern is matched against `source`: it reads what it has to look at to decide,
+    /// and if it matches, every binding takes or borrows its part of the value.
     fn bind(&mut self, id: NodeId, pattern: &Pattern, source: &Operand) -> Result<()> {
         self.use_place(id, &source.place, &source.span)?;
-        let type_ = self.types.of_place(&source.place)?;
-        let mut bindings = Vec::new();
-        self.bindings(pattern, Some(source.place.clone()), type_, &mut bindings)?;
-        for binding in bindings {
+        let place = self.types.typed(&source.place)?;
+        let matched = Matched {
+            type_: place.type_().cloned(),
+            place,
+            is_exact: true,
+        };
+        let mut parts = PatternParts::default();
+        self.pattern_parts(pattern, matched, &mut parts)?;
+        // All the patterns of a `match` look at one value, and a borrow that forbids it is
+        // one error, so what is blamed is the value and not each pattern.
+        for test in parts.tests {
+            self.access_typed(id, &test.place, test.depth, AccessKind::Copy, &source.span)?;
+        }
+        for binding in parts.bindings {
             self.define(id, &binding.local)?;
-            // Without a place there is nothing to say about where the value came from.
-            let Some(place) = binding.place else {
-                lenient("a binding of a part of a slice")?;
-                continue;
-            };
-            if binding.type_.is_none() {
+            let Matched { place, type_, .. } = binding.matched;
+            if type_.is_none() {
                 lenient("a binding of a value whose type is not known")?;
             }
             let local_type = self.types.locals.get(&binding.local).cloned();
@@ -869,8 +1005,8 @@ impl Collector<'_> {
                 Some(is_mutable) => self.borrow(
                     id,
                     Borrow {
-                        place: &place,
-                        target: binding.type_,
+                        place,
+                        target: type_,
                         is_mutable,
                         reserved_for: None,
                         span: &binding.span,
@@ -883,8 +1019,8 @@ impl Collector<'_> {
                     } else {
                         AccessKind::Move
                     };
-                    self.access(id, &place, Depth::Deep, kind, &binding.span)?;
-                    if let (Some(type_), Some(local_type)) = (binding.type_, local_type) {
+                    self.access_typed(id, &place, Depth::Deep, kind, &binding.span)?;
+                    if let (Some(type_), Some(local_type)) = (type_, local_type) {
                         self.relate(id, &type_, &local_type, Variance::Covariant)?;
                     }
                 }
@@ -893,100 +1029,137 @@ impl Collector<'_> {
         Ok(())
     }
 
-    /// Collect the bindings of `pattern`, which is matched against the value at `place`, of
-    /// type `type_`.
+    /// What is behind the reference that `matched` is.
+    fn deref(&self, matched: &Matched) -> Result<Matched> {
+        // The reference would have to outlive whatever borrows through it, and without a
+        // place nothing says that it is gone through.
+        if !matched.is_exact {
+            lenient("a pattern that looks through a reference in a part of a slice")?;
+        }
+        let target = matched
+            .type_
+            .as_ref()
+            .and_then(|type_| type_.pointee().cloned());
+        Ok(matched.project(Projection::Deref, target))
+    }
+
+    /// Collect what matching `pattern` against `matched` does: the reads that decide if it
+    /// matches, and its bindings.
     ///
     /// The places mirror the projections that matching the pattern builds. The types are
     /// followed along, which a place alone does not allow: the type of a field of an enum
     /// takes knowing the variant, and the pattern is what says it.
-    fn bindings(
+    fn pattern_parts(
         &self,
         pattern: &Pattern,
-        mut place: Option<Place>,
-        mut type_: Option<Type>,
-        out: &mut Vec<Binding>,
+        mut matched: Matched,
+        out: &mut PatternParts,
     ) -> Result<()> {
-        let deref = |place: Option<Place>, type_: Option<Type>| {
-            (
-                place.map(|place| place.project(Projection::Deref)),
-                type_.and_then(|type_| type_.pointee().cloned()),
-            )
-        };
         for _ in 0..pattern.peeled_reference_count() {
-            (place, type_) = deref(place, type_);
+            matched = self.deref(&matched)?;
         }
         match pattern.kind() {
             PatternKind::NewBinding(binding) => {
                 if let Some(subpattern) = binding.subpattern() {
-                    self.bindings(subpattern, place.clone(), type_.clone(), out)?;
+                    self.pattern_parts(subpattern, matched.clone(), out)?;
                 }
-                out.push(Binding {
+                out.bindings.push(Binding {
                     local: binding.local_id().clone(),
                     by_ref_mutability: binding.by_ref_mutability(),
                     matched_type: pattern.type_.clone(),
                     span: pattern.syn_repr.span().into_owned(),
-                    place,
-                    type_,
+                    matched,
                 });
             }
             PatternKind::StructOrVariant(struct_) => {
                 let variant = match &struct_.definition {
-                    StructVariantOrUnionDefinition::Variant(variant) => variant.index(),
+                    // Which variant is there is read from the value itself.
+                    StructVariantOrUnionDefinition::Variant(variant) => {
+                        out.tests.push(matched.test(Depth::Shallow));
+                        variant.index()
+                    }
                     StructVariantOrUnionDefinition::Struct(_)
                     | StructVariantOrUnionDefinition::Union(_) => 0,
                 };
                 for field in struct_.fields.fields() {
                     let index = field.field_definition.index();
                     let name = field.field_definition.ident().cloned();
-                    let place = place
-                        .clone()
-                        .map(|place| place.project(Projection::Field { index, name }));
-                    let type_ = match &type_ {
+                    let type_ = match &matched.type_ {
                         Some(type_) => self.types.field(type_, variant, index)?,
                         None => None,
                     };
-                    self.bindings(&field.pattern, place, type_, out)?;
+                    let field_matched = matched.project(Projection::Field { index, name }, type_);
+                    self.pattern_parts(&field.pattern, field_matched, out)?;
                 }
             }
             PatternKind::Tuple(tuple) => {
                 for (index, field) in tuple.fields.iter().enumerate() {
-                    let place = place
-                        .clone()
-                        .map(|place| place.project(Projection::Field { index, name: None }));
-                    let type_ = match &type_ {
+                    let type_ = match &matched.type_ {
                         Some(Type::Tuple(tuple)) => tuple.fields().get(index).cloned(),
-                        _ => None,
+                        Some(type_) => {
+                            lenient(format_args!("a tuple pattern matched with `{type_}`"))?;
+                            None
+                        }
+                        None => None,
                     };
-                    self.bindings(field, place, type_, out)?;
+                    let field_matched =
+                        matched.project(Projection::Field { index, name: None }, type_);
+                    self.pattern_parts(field, field_matched, out)?;
                 }
             }
             PatternKind::Or(or) => {
                 for case in &or.cases {
-                    self.bindings(case, place.clone(), type_.clone(), out)?;
+                    self.pattern_parts(case, matched.clone(), out)?;
                 }
             }
             PatternKind::Parenthesized(parenthesized) => {
-                self.bindings(&parenthesized.inner, place, type_, out)?
+                self.pattern_parts(&parenthesized.inner, matched, out)?
             }
             PatternKind::Reference(reference) => {
-                let (place, type_) = deref(place, type_);
-                self.bindings(&reference.inner, place, type_, out)?;
+                self.pattern_parts(&reference.inner, self.deref(&matched)?, out)?
             }
-            // Which elements a binding covers is not something a place says.
-            PatternKind::Slice(_) => {
-                let mut result = Ok(());
-                pattern.for_each_pattern(&mut |inner| {
-                    if result.is_ok() && matches!(inner.kind(), PatternKind::NewBinding(_)) {
-                        result = self.bindings(inner, None, None, out);
+            PatternKind::Slice(slice) => {
+                let (item, length) = match &matched.type_ {
+                    Some(Type::Array(array)) => (Some(array.item().clone()), array.length_value()),
+                    // How long a slice is decides if the pattern matches.
+                    Some(Type::Slice(slice)) => {
+                        out.tests.push(matched.test(Depth::Shallow));
+                        (Some(slice.item().clone()), None)
                     }
-                });
-                result?;
+                    Some(type_) => {
+                        lenient(format_args!("a slice pattern matched with `{type_}`"))?;
+                        (None, None)
+                    }
+                    None => (None, None),
+                };
+                for (position, element) in slice.elements.iter().enumerate() {
+                    let element_matched = if slice.is_rest(position) {
+                        // The elements left over, as many as there are: an array of them,
+                        // or a slice if what is matched is one.
+                        let type_ = match (&matched.type_, &item, &element.type_) {
+                            (Some(Type::Array(_)), Some(item), Type::Array(rest)) => {
+                                Some(ArrayType::new(item.clone(), rest.length().clone()).into())
+                            }
+                            (Some(type_ @ Type::Slice(_)), _, _) => Some(type_.clone()),
+                            _ => None,
+                        };
+                        matched.part(type_)
+                    } else {
+                        match slice.static_element_index(position, length) {
+                            Some(index) => {
+                                matched.project(Projection::unnamed_field(index), item.clone())
+                            }
+                            None => matched.part(item.clone()),
+                        }
+                    };
+                    self.pattern_parts(element, element_matched, out)?;
+                }
             }
-            PatternKind::Const(_)
-            | PatternKind::Literal(_)
-            | PatternKind::Range(_)
-            | PatternKind::Rest(_)
-            | PatternKind::Wild(_) => {}
+            // The value is compared with another one.
+            PatternKind::Const(_) | PatternKind::Literal(_) | PatternKind::Range(_) => {
+                out.tests.push(matched.test(Depth::Deep));
+            }
+            PatternKind::Rest(_) | PatternKind::Wild(_) => {}
         }
         Ok(())
     }
@@ -1032,13 +1205,10 @@ impl Collector<'_> {
             }
         }
 
-        for (index, local) in self.body.locals().keys().enumerate() {
-            if !self.locals_with_drop_code.contains(local) {
-                continue;
-            }
-            let variable = Variable(index);
+        for (local, drop_regions) in &self.drop_regions {
+            let variable = self.variable(local)?;
             self.facts.path_is_var.push((Path(variable.0), variable));
-            for region in &regions[variable.0] {
+            for region in drop_regions {
                 self.facts
                     .drop_of_var_derefs_origin
                     .push((variable, (*region).into()));
@@ -1080,6 +1250,7 @@ impl Collector<'_> {
                 continue;
             };
             let place = self.loans[loan].place.clone();
+            let parents = self.loans[loan].parents.clone();
             let span = self.loans[loan].span.clone();
             let origin = self.loans[loan].origin;
             self.accesses.push(Access {
@@ -1090,36 +1261,32 @@ impl Collector<'_> {
                 node: activation,
                 activates: Some(loan),
             });
-            self.new_loan(activation, &place, LoanKind::Mut, origin, &span);
+            self.new_loan(activation, &place, parents, LoanKind::Mut, origin, &span);
         }
         Ok(())
     }
 }
 
-/// Whether a value of type `type_` is dropped by code that may use what the value borrows:
-/// the type is a struct, enum or union with a `Drop` implementation.
-///
-/// A type that only has such a type inside it is left out. Its parts can be moved out one by
-/// one, and what is left to drop takes following each part. An implementation that promises
-/// not to use what it holds, with `#[may_dangle]`, is left out as well; such an
-/// implementation is an `unsafe impl`.
-fn has_drop_code(type_: &Type, knowns: &Knowns, definitions: Definitions<'_>) -> bool {
-    if !matches!(type_, Type::Struct(_) | Type::Enum(_) | Type::Union(_)) {
-        return false;
-    }
-    find_drop_impl(definitions, &erase(type_), knowns, ErrorLevel::Minimal)
-        .is_some_and(|drop_impl| drop_impl.syn_item().unsafety.is_none())
+fn is_behind_raw_pointer(place: &TypedPlace) -> bool {
+    let mut projections = place.place.projections.iter().enumerate();
+    projections.any(|(index, projection)| {
+        matches!(projection, Projection::Deref)
+            && matches!(place.parent(index), Some(Type::Pointer(_)))
+    })
 }
 
 /// The temporaries that hold a constant: `rustc` promotes such a value to a static, so a
 /// reference to it stays good after the statement that made it. `r = &5;` is the example.
 ///
 /// A temporary qualifies if it is assigned once, from a literal, a const or a function, or
-/// from a tuple, array, struct or cast of such temporaries, and nothing writes to it or
-/// borrows it as mutable afterwards. This is wider than what `rustc` promotes -- it does not
-/// look for drop code or interior mutability -- which loses an error rather than making
-/// one up.
-fn promoted_temporaries(cfg: &Cfg<'_>, body: &Body) -> HashSet<LocalId> {
+/// from a tuple, array, struct or cast of such temporaries, nothing writes to it or borrows
+/// it as mutable afterwards, and its type has no drop code and no interior mutability.
+fn promoted_temporaries(
+    cfg: &Cfg<'_>,
+    body: &Body,
+    types: &PlaceTypes<'_>,
+    knowns: &Knowns,
+) -> Result<HashSet<LocalId>> {
     let mut values: HashMap<&LocalId, Vec<&Rvalue>> = HashMap::new();
     let mut written: HashSet<&LocalId> = HashSet::new();
     for node in cfg.nodes() {
@@ -1174,11 +1341,17 @@ fn promoted_temporaries(cfg: &Cfg<'_>, body: &Body) -> HashSet<LocalId> {
         }
     }
 
-    values
-        .keys()
-        .filter(|local| is_constant(body, local, &values, &written, 0))
-        .map(|local| (*local).clone())
-        .collect()
+    let mut promoted = HashSet::new();
+    for (local, type_) in &types.locals {
+        if !values.contains_key(local) || !is_constant(body, local, &values, &written, 0) {
+            continue;
+        }
+        if types.needs_drop(type_, knowns)? || types.has_interior_mutability(type_, knowns)? {
+            continue;
+        }
+        promoted.insert(local.clone());
+    }
+    Ok(promoted)
 }
 
 /// Whether `loan`, at position `index`, forbids `access`.
@@ -1190,5 +1363,5 @@ fn forbids(loan: &Loan, index: usize, access: &Access) -> Result<bool> {
     if !access.kind.is_write() && matches!(loan.kind, LoanKind::Shared | LoanKind::Reserved) {
         return Ok(false);
     }
-    places_conflict(&loan.place, &access.place, access.depth)
+    places_conflict(&loan.place, &loan.parents, &access.place, access.depth)
 }
