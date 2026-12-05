@@ -3,8 +3,9 @@ use {
         bail,
         definitions::{
             ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
-            FunctionDefinition, ImplItemDefinition, Knowns, Parameters, StaticDefinition,
-            StructDefinition, StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
+            FunctionDefinition, ImplItemDefinition, Knowns, Parameter, Parameters,
+            StaticDefinition, StructDefinition, StructVariantOrUnionDefinition,
+            SubstitutionContext, TraitInstance,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
@@ -29,6 +30,13 @@ use {
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
+
+/// The generic parameters that a segment of a path in a type gives arguments for.
+pub struct SegmentGenerics {
+    pub lifetime_count: usize,
+    /// The type and const parameters. An implicit `Self` is left out.
+    pub params: Vec<Parameter>,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ResolutionContext<'a> {
@@ -63,6 +71,70 @@ impl<'a> ResolutionContext<'a> {
             unknown_factory,
             error_level: self.error_level,
         }
+    }
+
+    /// The generic parameters of what the segment at `index` of `path` names, leaving its
+    /// own generic arguments unread. `None` if that is nothing that takes generic
+    /// arguments in a type: a module, a type parameter, `Self`.
+    pub fn segment_generics(
+        self,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        index: usize,
+    ) -> Result<Option<SegmentGenerics>> {
+        let mut prefix = syn::Path {
+            leading_colon: path.leading_colon.clone(),
+            segments: path.segments.iter().take(index + 1).cloned().collect(),
+        };
+        if let Some(last) = prefix.segments.last_mut() {
+            last.arguments = syn::PathArguments::None;
+        }
+        // The segments before the position of a qualified path's type are the trait it is
+        // seen as, and resolve on their own.
+        let qself = qself.filter(|qself| index >= qself.position);
+        let resolved = resolve_path(&mut self.args(
+            qself,
+            &prefix,
+            NamespaceKind::Type,
+            PathContext::Regular,
+            None,
+        ))?;
+        let generics = |lifetime_count: usize, params: &[Parameter]| {
+            Some(SegmentGenerics {
+                lifetime_count,
+                params: params.to_vec(),
+            })
+        };
+        Ok(match resolved {
+            ResolvedPath::TypeNamespaceItem(item) => match item {
+                TypeNamespaceItemKind::Enum(item) => {
+                    generics(item.lifetime_params().len(), item.params())
+                }
+                TypeNamespaceItemKind::Struct(item) => {
+                    generics(item.lifetime_params().len(), item.params())
+                }
+                TypeNamespaceItemKind::Union(item) => {
+                    generics(item.lifetime_params().len(), item.params())
+                }
+                TypeNamespaceItemKind::Trait(item) => {
+                    generics(item.lifetime_params().len(), item.explicit_params())
+                }
+                TypeNamespaceItemKind::TraitAlias(item) => {
+                    generics(item.lifetime_params().len(), item.explicit_params())
+                }
+                TypeNamespaceItemKind::TypeAlias(item) => {
+                    generics(item.lifetime_params().len(), item.params())
+                }
+                TypeNamespaceItemKind::EnumVariant(_)
+                | TypeNamespaceItemKind::ExternCrate(_)
+                | TypeNamespaceItemKind::Module(_)
+                | TypeNamespaceItemKind::PrimitiveType(_) => None,
+            },
+            ResolvedPath::ImplItem(ImplItemDefinition::Type(item)) => {
+                generics(0, item.params().params())
+            }
+            _ => None,
+        })
     }
 
     /// Convert `syn::Path` (optionally with `syn::QSelf`) to `Type`.

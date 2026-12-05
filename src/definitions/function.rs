@@ -8,7 +8,7 @@ use {
             EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
             ParameterValue, StructDefinition, StructOrVariantDefinition, SubstitutionContext,
             TraitInstance,
-            elision::{Elided, elide_lifetimes},
+            elision::{Elided, check_elided_return_type, elide_lifetimes},
             impl_trait::{impl_trait_param_ident, replace_impl_trait},
             parameter::Parameters,
             parse_requirements,
@@ -20,12 +20,12 @@ use {
         global_caches::FunctionBodyInstantiation,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
-        path_resolver::PathContext,
+        path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
         scoped::{self, ClosureSpans},
         type_::{
             ClosureType, FnType, LifetimeParameter, PointerType, StructType, TupleType, Type,
-            missing_lifetime_specifier, syn_return_type_to_type, syn_type_to_type,
+            syn_return_type_to_type, syn_type_to_type,
         },
         type_check::{
             ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn, fn_pointer_redirect_fn,
@@ -359,22 +359,20 @@ impl FunctionDefinition {
             &declared_knowns,
             error_level,
         )?;
+        // A lifetime the return type leaves out has to come from somewhere.
+        check_elided_return_type(
+            ResolutionContext {
+                definitions: context,
+                scope_path: fn_scope_path,
+                knowns: &declared_knowns,
+                error_level,
+            },
+            item.sig(),
+        )?;
         let Elided {
             arguments,
             return_type,
-            is_return_type_undecided,
         } = elide_lifetimes(arguments, return_type, item.has_receiver_argument());
-        // A lifetime the return type leaves out has to come from somewhere. Only reported
-        // when every lifetime of the arguments is in sight: a receiver, an `impl Trait` or a
-        // trait object may bring one that is not.
-        if is_return_type_undecided
-            && !item.has_receiver_argument()
-            && impl_traits.is_empty()
-            && !arguments.iter().any(may_hide_lifetime)
-            && let syn::ReturnType::Type(_, return_type) = &item.sig().output
-        {
-            bail!(missing_lifetime_specifier(return_type, error_level));
-        }
         let scope = context.item_graph.scope(fn_scope_path)?;
         let params = scope.params.clone();
         // The bounds an `impl Trait` was written with are requirements on the parameter it
@@ -1191,21 +1189,6 @@ fn map_fn_params_to_trait_fn_params(
         mapping.insert_param_mapping(param.clone(), value.clone());
     }
     Ok(mapping)
-}
-
-/// Whether `type_` may mention a lifetime that is not in sight: one of a trait object, or of
-/// something that is not resolved far enough to say.
-fn may_hide_lifetime(type_: &Type) -> bool {
-    type_.all_inner_types().any(|inner| {
-        matches!(
-            inner,
-            Type::Dyn(_)
-                | Type::AssociatedType(_)
-                | Type::Closure(_)
-                | Type::Infer
-                | Type::Unknown(_)
-        )
-    })
 }
 
 /// The type of a method's `self` argument: written out after `self:`, or the `Self` or

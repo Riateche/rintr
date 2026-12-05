@@ -733,3 +733,311 @@ fn too_few_lifetime_arguments_for_a_type_alias() {
     "
     );
 }
+
+#[test]
+fn missing_lifetime_with_a_receiver_taken_by_value() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn get(self) -> &u8 {
+                self.r
+            }
+        }
+
+        fn main() {
+            println!("{}", Wrapper { r: &1 }.get());
+        }
+        "#,
+        rustc: "missing lifetime specifier",
+        @r#"
+    Error: no method `get` found for struct `crate::Wrapper` in the current scope
+        ╭─[ main.rs:12:38 ]
+        │
+     12 │     println!("{}", Wrapper { r: &1 }.get());
+        │                                      ─┬─
+        │                                       ╰─── unresolved name
+        │
+        ├─[ main.rs:12:38 ]
+        │
+      6 │     fn get(self) -> &u8 {
+        │        ─┬─          ─┬─
+        │         ╰──────────────── method `get` is unavailable:
+        │                      │
+        │                      ╰─── missing lifetime specifier
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn missing_lifetime_with_an_argument_of_type_self() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn of(wrapper: Self) -> &u8 {
+                wrapper.r
+            }
+        }
+
+        fn main() {
+            println!("{}", Wrapper::of(Wrapper { r: &1 }));
+        }
+        "#,
+        rustc: "missing lifetime specifier",
+        @r#"
+    Error: cannot find `of` in `crate::Wrapper`
+        ╭─[ main.rs:12:29 ]
+        │
+     12 │     println!("{}", Wrapper::of(Wrapper { r: &1 }));
+        │                             ─┬
+        │                              ╰── not found
+        │
+        ├─[ main.rs:12:29 ]
+        │
+      6 │     fn of(wrapper: Self) -> &u8 {
+        │        ─┬                   ─┬─
+        │         ╰──────────────────────── method `of` is unavailable:
+        │                              │
+        │                              ╰─── missing lifetime specifier
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn missing_lifetime_with_two_trait_objects_to_choose_from() {
+    assert_error!(
+        r#"
+        trait Number {
+            fn number(&self) -> &u8;
+        }
+
+        impl Number for u8 {
+            fn number(&self) -> &u8 {
+                self
+            }
+        }
+
+        fn pick(first: &dyn Number, _second: &dyn Number) -> &u8 {
+            first.number()
+        }
+
+        fn main() {
+            println!("{}", pick(&1, &2));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+        ╭─[ main.rs:11:54 ]
+        │
+     11 │ fn pick(first: &dyn Number, _second: &dyn Number) -> &u8 {
+        │                                                      ─┬─
+        │                                                       ╰─── expected named lifetime parameter
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_with_an_impl_trait_argument_without_lifetimes() {
+    assert_error!(
+        r#"
+        trait Number {
+            fn number(&self) -> u8;
+        }
+
+        impl Number for u8 {
+            fn number(&self) -> u8 {
+                *self
+            }
+        }
+
+        fn pick(_first: impl Number) -> &u8 {
+            &1
+        }
+
+        fn main() {
+            println!("{}", pick(1));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+        ╭─[ main.rs:11:33 ]
+        │
+     11 │ fn pick(_first: impl Number) -> &u8 {
+        │                                 ─┬─
+        │                                  ╰─── expected named lifetime parameter
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_with_a_type_alias_that_hides_a_static_reference() {
+    assert_error!(
+        r#"
+        type Fixed = &'static u8;
+
+        fn same(fixed: Fixed) -> &u8 {
+            fixed
+        }
+
+        fn main() {
+            println!("{}", same(&1));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:3:26 ]
+       │
+     3 │ fn same(fixed: Fixed) -> &u8 {
+       │                          ─┬─
+       │                           ╰─── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn elided_return_lifetime_comes_from_what_the_arguments_write() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> &'a u8;
+        }
+
+        impl<'a> Source<'a> for Wrapper<'a> {
+            fn get(&self) -> &'a u8 {
+                self.r
+            }
+        }
+
+        impl Wrapper<'_> {
+            fn typed_receiver(self: &Self, _other: &u8) -> &u8 {
+                self.r
+            }
+        }
+
+        fn hidden(wrapper: Wrapper) -> &u8 {
+            wrapper.r
+        }
+
+        fn from_trait_object<'a>(source: &'a dyn Source<'a>) -> &u8 {
+            source.get()
+        }
+
+        fn from_static(fixed: &'static u8) -> &u8 {
+            fixed
+        }
+
+        fn main() {
+            let one = 1;
+            println!("{}", Wrapper { r: &one }.typed_receiver(&2));
+            println!("{}", hidden(Wrapper { r: &one }));
+            println!("{}", from_trait_object(&Wrapper { r: &one }));
+            println!("{}", from_static(&1));
+        }
+        "#,
+        "
+        1
+        1
+        1
+        1
+        ",
+    );
+}
+
+#[test]
+fn lifetime_of_an_impl_trait_argument_is_not_one_to_return() {
+    assert_error!(
+        r#"
+        trait Source<'a> {
+            fn get(&self) -> &'a u8;
+        }
+
+        impl<'a> Source<'a> for &'a u8 {
+            fn get(&self) -> &'a u8 {
+                self
+            }
+        }
+
+        fn read<'a>(source: impl Source<'a>) -> &u8 {
+            source.get()
+        }
+
+        fn main() {
+            println!("{}", read(&1));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+        ╭─[ main.rs:11:41 ]
+        │
+     11 │ fn read<'a>(source: impl Source<'a>) -> &u8 {
+        │                                         ─┬─
+        │                                          ╰─── expected named lifetime parameter
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn const_argument_written_like_a_type_has_no_lifetime() {
+    assert_output(
+        r#"
+        struct Buffer<const N: usize> {
+            bytes: [u8; N],
+        }
+
+        fn first<const N: usize>(buffer: &Buffer<N>) -> &u8 {
+            &buffer.bytes[0]
+        }
+
+        fn main() {
+            println!("{}", first(&Buffer { bytes: [7, 8] }));
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn missing_lifetime_with_const_arguments_among_the_types() {
+    assert_error!(
+        r#"
+        struct Buffer<const N: usize> {
+            bytes: [u8; N],
+        }
+
+        fn first<const N: usize>(buffer: &Buffer<N>, _other: &Buffer<N>) -> &u8 {
+            &buffer.bytes[0]
+        }
+
+        fn main() {
+            let buffer = Buffer { bytes: [7, 8] };
+            println!("{}", first(&buffer, &buffer));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:5:69 ]
+       │
+     5 │ fn first<const N: usize>(buffer: &Buffer<N>, _other: &Buffer<N>) -> &u8 {
+       │                                                                     ─┬─
+       │                                                                      ╰─── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
