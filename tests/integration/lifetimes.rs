@@ -579,3 +579,95 @@ fn lifetime_argument_can_be_left_out_like_that_of_a_reference() {
         "1",
     );
 }
+
+#[test]
+fn too_few_lifetime_arguments() {
+    assert_error!(
+        r#"
+        struct Pair<'a, 'b> {
+            first: &'a u8,
+            second: &'b u8,
+        }
+
+        fn first<'a>(pair: Pair<'a>) -> &'a u8 {
+            pair.first
+        }
+
+        fn main() {
+            let pair = Pair {
+                first: &1,
+                second: &2,
+            };
+            println!("{}", first(pair));
+        }
+        "#,
+        rustc: "struct takes 2 lifetime arguments but 1 lifetime argument was supplied",
+        @"
+    Error: expected 2 lifetime arguments, provided 1
+       ╭─[ main.rs:6:24 ]
+       │
+     6 │ fn first<'a>(pair: Pair<'a>) -> &'a u8 {
+       │                        ──┬─
+       │                          ╰─── invalid number of lifetime arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn too_many_lifetime_arguments() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        fn unwrap<'a>(wrapper: Wrapper<'a, 'a>) -> &'a u8 {
+            wrapper.r
+        }
+
+        fn main() {
+            println!("{}", unwrap(Wrapper { r: &1 }));
+        }
+        "#,
+        rustc: "struct takes 1 lifetime argument but 2 lifetime arguments were supplied",
+        @"
+    Error: expected 1 lifetime argument, provided 2
+       ╭─[ main.rs:5:31 ]
+       │
+     5 │ fn unwrap<'a>(wrapper: Wrapper<'a, 'a>) -> &'a u8 {
+       │                               ────┬───
+       │                                   ╰───── invalid number of lifetime arguments
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_argument_for_a_type_without_lifetime_parameters() {
+    assert_error!(
+        r#"
+        struct Plain<T> {
+            value: T,
+        }
+
+        fn get<'a>(plain: Plain<'a, u8>) -> u8 {
+            plain.value
+        }
+
+        fn main() {
+            println!("{}", get(Plain { value: 1 }));
+        }
+        "#,
+        rustc: "struct takes 0 lifetime arguments but 1 lifetime argument was supplied",
+        @"
+    Error: expected 0 lifetime arguments, provided 1
+       ╭─[ main.rs:5:24 ]
+       │
+     5 │ fn get<'a>(plain: Plain<'a, u8>) -> u8 {
+       │                        ────┬───
+       │                            ╰───── invalid number of lifetime arguments
+    ───╯
+    "
+    );
+}
