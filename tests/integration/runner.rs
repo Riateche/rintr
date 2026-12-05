@@ -411,6 +411,7 @@ fn rendered_function_inner(code: &str, fn_name: &str, render: RenderFunction) ->
                 crate_name: Ident::new(package_id.display(), Span::call_site()),
                 overflow_checks: false,
                 test: false,
+                borrow_check: true,
                 dependencies: [("core".to_owned(), core), ("alloc".to_owned(), alloc)]
                     .into_iter()
                     .collect(),
@@ -622,6 +623,7 @@ fn try_execute_common_with_inner(
             crate_name: Ident::new(package_id.display(), Span::call_site()),
             overflow_checks,
             test,
+            borrow_check: true,
             dependencies: [
                 ("core".to_owned(), core_dependency_config),
                 ("alloc".to_owned(), alloc_dependency_config),

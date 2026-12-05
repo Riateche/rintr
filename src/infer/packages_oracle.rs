@@ -683,6 +683,7 @@ mod tests {
                             crate_name: Ident::new("crate", Span::call_site()),
                             overflow_checks: false,
                             test: false,
+                            borrow_check: true,
                             dependencies,
                         },
                         "main.rs",

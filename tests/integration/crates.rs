@@ -53,6 +53,7 @@ fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow:
             crate_name: Ident::new(dep1.display(), Span::call_site()),
             overflow_checks: false,
             test: false,
+            borrow_check: true,
             dependencies: [
                 ("core".to_owned(), core_dependency_config.clone()),
                 ("alloc".to_owned(), alloc_dependency_config.clone()),
@@ -73,6 +74,7 @@ fn execute_with_dependency_inner(dep_source: &str, main_source: &str) -> anyhow:
             crate_name: Ident::new(package_id.display(), Span::call_site()),
             overflow_checks: false,
             test: false,
+            borrow_check: true,
             dependencies: [
                 ("core".to_owned(), core_dependency_config),
                 ("alloc".to_owned(), alloc_dependency_config),

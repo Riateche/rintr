@@ -51,7 +51,8 @@ static COMPARE: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_COM
 /// `knowns`. `signature` is what the function is declared as, if the body is a declared
 /// function's: its lifetimes are the ones the body cannot choose.
 ///
-/// The language prelude, `core` and `alloc` are not checked: they are known to be right.
+/// Nothing is checked if the package the body is declared in has
+/// [`borrow_check`](crate::PackageConfig::borrow_check) turned off.
 pub fn check_body(
     body: &Body,
     scope_path: &ScopePath,
@@ -59,7 +60,8 @@ pub fn check_body(
     signature: Option<&FnType>,
     definitions: Definitions<'_>,
 ) -> Result<()> {
-    if scope_path.package_id().is_base() {
+    let config = definitions.package_config(scope_path.package_id())?;
+    if !config.borrow_check {
         return Ok(());
     }
     let cfg = match Cfg::build(body) {
