@@ -244,6 +244,8 @@ pub enum ErrorId {
     UndeclaredLifetime,
     /// E0106
     MissingLifetimeSpecifier,
+    /// E0382
+    BorrowOfMovedValue,
     /// E0499
     MutableBorrowTwice,
     /// E0502

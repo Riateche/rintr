@@ -2741,3 +2741,189 @@ fn reference_to_a_constant_with_interior_mutability_is_not_promoted() {
     "
     );
 }
+
+#[test]
+fn binding_and_its_subpattern_both_borrow_as_mutable() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            if let ref mut whole @ Some(ref mut inner) = value {
+                *inner += 1;
+                *whole = None;
+            }
+        }
+        "#,
+        @"
+    Error: cannot borrow value as mutable more than once at a time
+       ╭─[ main.rs:3:12 ]
+       │
+     3 │     if let ref mut whole @ Some(ref mut inner) = value {
+       │            ─────────────────┬─────────┬───────
+       │                             ╰─────────────────── value is mutably borrowed by `whole` here
+       │                                       │
+       │                                       ╰───────── value is mutably borrowed by `inner` here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn binding_borrows_as_mutable_and_its_subpattern_as_immutable() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            if let ref mut whole @ Some(ref inner) = value {
+                *whole = None;
+                println!("{}", inner);
+            }
+        }
+        "#,
+        @"
+    Error: cannot borrow value as immutable because it is also borrowed as mutable
+       ╭─[ main.rs:3:12 ]
+       │
+     3 │     if let ref mut whole @ Some(ref inner) = value {
+       │            ───────────────┬─────────┬─────
+       │                           ╰───────────────── value is mutably borrowed by `whole` here
+       │                                     │
+       │                                     ╰─────── value is borrowed by `inner` here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn binding_borrows_as_immutable_and_its_subpattern_as_mutable() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            if let ref whole @ Some(ref mut inner) = value {
+                *inner += 1;
+                println!("{:?}", whole);
+            }
+        }
+        "#,
+        @"
+    Error: cannot borrow value as mutable because it is also borrowed as immutable
+       ╭─[ main.rs:3:12 ]
+       │
+     3 │     if let ref whole @ Some(ref mut inner) = value {
+       │            ───────────────┬───────┬───────
+       │                           ╰───────────────── value is borrowed by `whole` here
+       │                                   │
+       │                                   ╰───────── value is mutably borrowed by `inner` here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn binding_borrows_and_its_subpattern_moves() {
+    assert_error!(
+        r#"
+        struct Token;
+
+        fn main() {
+            let value = Some(Token);
+            if let ref whole @ Some(inner) = value {
+                let _moved = inner;
+                let _borrowed = whole;
+            }
+        }
+        "#,
+        @"
+    Error: cannot move out of value because it is borrowed
+       ╭─[ main.rs:5:12 ]
+       │
+     5 │     if let ref whole @ Some(inner) = value {
+       │            ───────────┬───────┬───
+       │                       ╰───────────── value is borrowed by `whole` here
+       │                               │
+       │                               ╰───── value is moved into `inner` here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn binding_moves_and_its_subpattern_borrows() {
+    assert_error!(
+        r#"
+        struct Token;
+
+        fn main() {
+            let value = Some(Token);
+            if let whole @ Some(ref inner) = value {
+                let _moved = whole;
+                let _borrowed = inner;
+            }
+        }
+        "#,
+        @"
+    Error: borrow of moved value
+       ╭─[ main.rs:5:12 ]
+       │
+     5 │     if let whole @ Some(ref inner) = value {
+       │            ───────────┬─────┬─────
+       │                       ╰───────────── value moved into `whole` here
+       │                             │
+       │                             ╰─────── value borrowed here after move
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn binding_and_its_subpattern_that_do_not_conflict() {
+    assert_output(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            if let ref whole @ Some(ref inner) = value {
+                println!("{:?} {}", whole, inner);
+            }
+            if let whole @ Some(ref inner) = value {
+                println!("{:?} {}", whole, inner);
+            }
+            if let ref mut whole @ Some(_) = value {
+                *whole = None;
+            }
+            println!("{:?}", value);
+        }
+        "#,
+        "
+        Some(1) 1
+        Some(1) 1
+        None
+        ",
+    );
+}
+
+#[test]
+fn binding_copies_what_its_subpattern_borrows_as_mutable() {
+    assert_error!(
+        r#"
+        fn main() {
+            let mut value = Some(1);
+            if let whole @ Some(ref mut inner) = value {
+                *inner += 1;
+                println!("{:?}", whole);
+            }
+        }
+        "#,
+        @"
+    Error: cannot use `value` because it was mutably borrowed
+       ╭─[ main.rs:3:12 ]
+       │
+     3 │     if let whole @ Some(ref mut inner) = value {
+       │            ─────────────┬─────┬───────
+       │                         ╰─────────────── use of borrowed `value`
+       │                               │
+       │                               ╰───────── `value` is borrowed here
+    ───╯
+    "
+    );
+}

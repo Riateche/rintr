@@ -16,13 +16,13 @@
 
 use {
     crate::{
-        ErrorLevel, Result, bail,
+        Error, ErrorId, ErrorLevel, Result, bail,
         borrow_check::{
             adt::Adts,
             cfg::{Cfg, NodeId, NodeKind},
             drop::DropImpls,
             lenient,
-            places::{Depth, Parent, PlaceTypes, TypedPlace, places_conflict},
+            places::{Depth, Parent, PlaceTypes, TypedPlace, describe, places_conflict},
             regions::{Instantiate, RegionVids, Variance, region_of, regions_in, relate},
         },
         definitions::{
@@ -586,6 +586,12 @@ impl Collector<'_> {
                 && self.types.adts.definitions().is_copy(type_, self.knowns))
     }
 
+    /// Whether a binding that takes a value of `type_` copies it. Unlike for an operand,
+    /// lowering left no answer.
+    fn binding_is_copy(&self, type_: &Type) -> bool {
+        self.types.adts.definitions().is_copy(type_, self.knowns)
+    }
+
     /// An operand is read: copied, or moved out of its place.
     fn read(&mut self, id: NodeId, operand: &Operand) -> Result<()> {
         self.use_place(id, &operand.place, &operand.span)?;
@@ -1014,7 +1020,7 @@ impl Collector<'_> {
                     local_type.as_ref(),
                 )?,
                 None => {
-                    let kind = if self.is_copy(&binding.matched_type, false) {
+                    let kind = if self.binding_is_copy(&binding.matched_type) {
                         AccessKind::Copy
                     } else {
                         AccessKind::Move
@@ -1027,6 +1033,115 @@ impl Collector<'_> {
             }
         }
         Ok(())
+    }
+
+    /// `outer` is the binding of `name @ subpattern`, and `inner` are the bindings of the
+    /// subpattern: they take or borrow the same value, or parts of it, all at once.
+    ///
+    /// Polonius cannot see this. A loan only forbids what comes after it, and these all
+    /// happen in one node.
+    fn check_bindings_of_one_value(&self, outer: &Binding, inner: &[Binding]) -> Result<()> {
+        let level = ErrorLevel::Detailed;
+        let is_moved = |binding: &Binding| {
+            binding.by_ref_mutability.is_none() && !self.binding_is_copy(&binding.matched_type)
+        };
+        let with_mode = |by_ref_mutability: Option<bool>| -> Vec<&Binding> {
+            inner
+                .iter()
+                .filter(|binding| match by_ref_mutability {
+                    Some(_) => binding.by_ref_mutability == by_ref_mutability,
+                    None => is_moved(binding),
+                })
+                .collect()
+        };
+        let outer_name = outer.local.ident();
+        let Some(outer_is_mutable) = outer.by_ref_mutability else {
+            // A copy reads the value after the subpattern has borrowed it. `rustc` lets
+            // that pass if the borrow is never used, which nothing here can tell.
+            if !is_moved(outer) {
+                let Some(borrow) = with_mode(Some(true)).into_iter().next() else {
+                    return Ok(());
+                };
+                let place = match describe(&outer.matched.place.place, self.body) {
+                    Some(place) => format!("`{place}`"),
+                    None => "value".to_owned(),
+                };
+                bail!(
+                    Error::new(
+                        ErrorId::UseWhileBorrowed,
+                        &outer.span,
+                        format!("cannot use {place} because it was mutably borrowed"),
+                        format!("use of borrowed {place}"),
+                        level,
+                    )
+                    .with_detail(&borrow.span, format!("{place} is borrowed here"))
+                );
+            }
+            // A move of what is moved again is not a matter of borrows.
+            let borrows: Vec<_> = inner
+                .iter()
+                .filter(|binding| binding.by_ref_mutability.is_some())
+                .collect();
+            if borrows.is_empty() {
+                return Ok(());
+            }
+            let mut error = Error::new(
+                ErrorId::BorrowOfMovedValue,
+                &outer.span,
+                "borrow of moved value",
+                format!("value moved into `{outer_name}` here"),
+                level,
+            );
+            for binding in borrows {
+                error = error.with_detail(&binding.span, "value borrowed here after move");
+            }
+            bail!(error);
+        };
+        let (mutable, shared, moved) = (
+            with_mode(Some(true)),
+            with_mode(Some(false)),
+            with_mode(None),
+        );
+        let (id, message, conflicts) = if outer_is_mutable && !mutable.is_empty() {
+            (
+                ErrorId::MutableBorrowTwice,
+                "cannot borrow value as mutable more than once at a time",
+                mutable,
+            )
+        } else if outer_is_mutable && !shared.is_empty() {
+            (
+                ErrorId::ConflictingBorrow,
+                "cannot borrow value as immutable because it is also borrowed as mutable",
+                shared,
+            )
+        } else if !outer_is_mutable && !mutable.is_empty() {
+            (
+                ErrorId::ConflictingBorrow,
+                "cannot borrow value as mutable because it is also borrowed as immutable",
+                mutable,
+            )
+        } else if !moved.is_empty() {
+            (
+                ErrorId::MoveWhileBorrowed,
+                "cannot move out of value because it is borrowed",
+                moved,
+            )
+        } else {
+            return Ok(());
+        };
+        let label = |binding: &Binding| {
+            let name = binding.local.ident();
+            match binding.by_ref_mutability {
+                Some(true) => format!("value is mutably borrowed by `{name}` here"),
+                Some(false) => format!("value is borrowed by `{name}` here"),
+                None => format!("value is moved into `{name}` here"),
+            }
+        };
+        let mut error = Error::new(id, &outer.span, message, label(outer), level);
+        for binding in conflicts {
+            error = error.with_detail(&binding.span, label(binding));
+        }
+        bail!(error);
     }
 
     /// What is behind the reference that `matched` is.
@@ -1060,16 +1175,19 @@ impl Collector<'_> {
         }
         match pattern.kind() {
             PatternKind::NewBinding(binding) => {
+                let first_inner = out.bindings.len();
                 if let Some(subpattern) = binding.subpattern() {
                     self.pattern_parts(subpattern, matched.clone(), out)?;
                 }
-                out.bindings.push(Binding {
+                let binding = Binding {
                     local: binding.local_id().clone(),
                     by_ref_mutability: binding.by_ref_mutability(),
                     matched_type: pattern.type_.clone(),
                     span: pattern.syn_repr.span().into_owned(),
                     matched,
-                });
+                };
+                self.check_bindings_of_one_value(&binding, &out.bindings[first_inner..])?;
+                out.bindings.push(binding);
             }
             PatternKind::StructOrVariant(struct_) => {
                 let variant = match &struct_.definition {
