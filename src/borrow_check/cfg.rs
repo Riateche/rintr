@@ -16,7 +16,8 @@
 
 use {
     crate::{
-        borrow_check::Unsupported,
+        ErrorLevel, Result,
+        error::unsupported,
         execution::{Arm, Block, Body, BodyDisplay, Operand, Place, Rvalue, Statement},
         type_::Type,
         type_check::{Label, LocalId, Pattern},
@@ -93,6 +94,23 @@ pub enum NodeKind<'a> {
     Return { span: &'a Span },
 }
 
+impl NodeKind<'_> {
+    /// Where the node is in the source, if it is anywhere.
+    pub fn span(&self) -> Option<&Span> {
+        match self {
+            NodeKind::Entry | NodeKind::LoopHead => None,
+            NodeKind::Assign { span, .. } | NodeKind::Return { span } => Some(span),
+            NodeKind::Branch(operand) | NodeKind::Inspect(operand) | NodeKind::Guard(operand) => {
+                Some(&operand.span)
+            }
+            NodeKind::Bind { source, .. } => Some(&source.span),
+            NodeKind::Drop { scope_end, .. } | NodeKind::StorageDead { scope_end, .. } => {
+                Some(scope_end)
+            }
+        }
+    }
+}
+
 /// The control-flow graph of one body.
 pub struct Cfg<'a> {
     body: &'a Body,
@@ -100,7 +118,7 @@ pub struct Cfg<'a> {
 }
 
 impl<'a> Cfg<'a> {
-    pub fn build(body: &'a Body) -> Result<Self, Unsupported> {
+    pub fn build(body: &'a Body) -> Result<Self> {
         let mut builder = Builder {
             body,
             nodes: Vec::new(),
@@ -205,7 +223,7 @@ impl<'a> Builder<'a> {
         id
     }
 
-    fn block(&mut self, block: &'a Block) -> Result<(), Unsupported> {
+    fn block(&mut self, block: &'a Block) -> Result<()> {
         self.scoped(&block.statements, &block.temporaries, &block.scope_end)
     }
 
@@ -215,7 +233,7 @@ impl<'a> Builder<'a> {
         statements: &'a [Statement],
         temporaries: &'a [LocalId],
         scope_end: &'a Span,
-    ) -> Result<(), Unsupported> {
+    ) -> Result<()> {
         self.scopes.push(Scope {
             locals: temporaries.iter().rev().cloned().collect(),
             end: scope_end,
@@ -259,14 +277,20 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn target(&self, label: Option<&Label>, span: &Span) -> Result<usize, Unsupported> {
+    fn target(&self, label: Option<&Label>, span: &Span) -> Result<usize> {
         self.targets
             .iter()
             .rposition(|target| target.catches(label))
-            .ok_or_else(|| Unsupported(format!("a jump with no target at {span:?}")))
+            .ok_or_else(|| {
+                unsupported(
+                    span,
+                    "borrow check of a jump with no target",
+                    ErrorLevel::Detailed,
+                )
+            })
     }
 
-    fn statement(&mut self, statement: &'a Statement) -> Result<(), Unsupported> {
+    fn statement(&mut self, statement: &'a Statement) -> Result<()> {
         match statement {
             Statement::Assign { place, value, span } => {
                 self.push(NodeKind::Assign { place, value, span });
@@ -336,9 +360,11 @@ impl<'a> Builder<'a> {
             Statement::Continue { label, span } => {
                 let target = self.target(label.as_ref(), span)?;
                 let Some(head) = self.targets[target].loop_head else {
-                    return Err(Unsupported(format!(
-                        "`continue` aimed at a block at {span:?}"
-                    )));
+                    return Err(unsupported(
+                        span,
+                        "borrow check of a `continue` aimed at a block",
+                        ErrorLevel::Detailed,
+                    ));
                 };
                 self.leave_scopes(self.targets[target].scope_count, true);
                 self.connect_open_to(head);
@@ -357,7 +383,7 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    fn match_(&mut self, scrutinee: &'a Operand, arms: &'a [Arm]) -> Result<(), Unsupported> {
+    fn match_(&mut self, scrutinee: &'a Operand, arms: &'a [Arm]) -> Result<()> {
         self.push(NodeKind::Inspect(scrutinee));
         // Where an arm is tried from: the scrutinee, and every earlier guard that failed.
         let mut untested = self.open.clone();

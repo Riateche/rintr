@@ -3,9 +3,13 @@
 
 use {
     crate::{
-        borrow_check::adt::{Adts, adt_regions},
+        Error, Result,
+        borrow_check::{
+            adt::{Adts, adt_regions},
+            lenient,
+        },
         definitions::ParameterValue,
-        infer::TypeMap,
+        infer::{TryTypeMap, TypeMap},
         type_::{Region, RegionVid, Type, TypeParameter},
     },
     std::{cell::Cell, collections::HashMap},
@@ -29,8 +33,8 @@ impl RegionVids {
     ///
     /// Whatever regions the type came with are not kept: nothing before the checker gives
     /// them a meaning it could rely on.
-    pub fn renumber(&self, adts: &Adts<'_>, type_: &Type) -> Type {
-        Renumber { vids: self, adts }.map_type(type_)
+    pub fn renumber(&self, adts: &Adts<'_>, type_: &Type) -> Result<Type> {
+        Renumber { vids: self, adts }.try_map_type(type_)
     }
 }
 
@@ -52,13 +56,15 @@ pub struct Instantiate<'a, 'b> {
     pub arguments: &'a HashMap<TypeParameter, Type>,
 }
 
-impl TypeMap for Instantiate<'_, '_> {
-    fn map_type(&mut self, type_: &Type) -> Type {
+impl TryTypeMap for Instantiate<'_, '_> {
+    type Error = Error;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type> {
         match type_ {
-            Type::Parameter(parameter) => match self.arguments.get(parameter) {
+            Type::Parameter(parameter) => Ok(match self.arguments.get(parameter) {
                 Some(argument) => argument.clone(),
                 None => type_.clone(),
-            },
+            }),
             _ => {
                 let adts = self.adts;
                 adts.map_parts(self, type_)
@@ -66,7 +72,7 @@ impl TypeMap for Instantiate<'_, '_> {
         }
     }
 
-    fn map_region(&mut self, region: &Region) -> Region {
+    fn try_map_region(&mut self, region: &Region) -> Result<Region> {
         let vid = match region {
             // Nothing says what it is, so it is related to nothing.
             Region::Erased | Region::Var(_) => self.vids.fresh(),
@@ -79,7 +85,7 @@ impl TypeMap for Instantiate<'_, '_> {
                 }
             },
         };
-        Region::Var(vid)
+        Ok(Region::Var(vid))
     }
 }
 
@@ -88,14 +94,16 @@ struct Renumber<'a, 'b> {
     adts: &'a Adts<'b>,
 }
 
-impl TypeMap for Renumber<'_, '_> {
-    fn map_type(&mut self, type_: &Type) -> Type {
+impl TryTypeMap for Renumber<'_, '_> {
+    type Error = Error;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type> {
         let adts = self.adts;
         adts.map_parts(self, type_)
     }
 
-    fn map_region(&mut self, _region: &Region) -> Region {
-        Region::Var(self.vids.fresh())
+    fn try_map_region(&mut self, _region: &Region) -> Result<Region> {
+        Ok(Region::Var(self.vids.fresh()))
     }
 }
 
@@ -183,20 +191,17 @@ impl Variance {
 ///
 /// The two types are the same type as far as type checking goes. Where they still differ in
 /// shape -- a cast changed something, or one of them is not resolved as far as the other --
-/// nothing is asked. That is the safe way to be wrong: a relation that is missing loses an
-/// error, and one that should not be there makes one up.
+/// and there are regions on either side, what they ask of each other is left out.
 pub fn relate(
     adts: &Adts<'_>,
     from: &Type,
     to: &Type,
     variance: Variance,
     out: &mut Vec<(RegionVid, RegionVid)>,
-) {
+) -> Result<()> {
     match (from, to) {
         (Type::Ref(from), Type::Ref(to)) => {
-            if let (Some(from), Some(to)) = (as_vid(from.region()), as_vid(to.region())) {
-                relate_regions(from, to, variance, out);
-            }
+            relate_regions(from.region(), to.region(), variance, out)?;
             // What is behind a `&mut` can be replaced through it, so it has to be exactly
             // what both sides say it is.
             let target_variance = if from.is_mutable() && to.is_mutable() {
@@ -204,13 +209,16 @@ pub fn relate(
             } else {
                 variance
             };
-            relate(adts, from.target(), to.target(), target_variance, out);
+            relate(adts, from.target(), to.target(), target_variance, out)
         }
         (Type::Pointer(from), Type::Pointer(to)) => {
-            relate(adts, from.target(), to.target(), Variance::Invariant, out);
+            relate(adts, from.target(), to.target(), Variance::Invariant, out)
         }
-        (Type::Tuple(from), Type::Tuple(to)) => {
-            relate_all(adts, from.fields(), to.fields(), variance, out);
+        (Type::Tuple(from_), Type::Tuple(to_)) => {
+            if from_.fields().len() != to_.fields().len() {
+                return mismatch(from, to);
+            }
+            relate_all(adts, from_.fields(), to_.fields(), variance, out)
         }
         (Type::Array(from), Type::Array(to)) => relate(adts, from.item(), to.item(), variance, out),
         (Type::Slice(from), Type::Slice(to)) => relate(adts, from.item(), to.item(), variance, out),
@@ -218,69 +226,86 @@ pub fn relate(
         // Every type parameter is taken as covariant. Some are not, and treating those as
         // covariant asks for less than it should.
         (Type::Struct(from_), Type::Struct(to_)) => {
-            if from_.struct_scope_path() == to_.struct_scope_path() {
-                relate_lifetimes(adts, from, to, variance, out);
-                relate_values(adts, from_.params(), to_.params(), variance, out);
+            if from_.struct_scope_path() != to_.struct_scope_path() {
+                return mismatch(from, to);
             }
+            relate_lifetimes(adts, from, to, variance, out)?;
+            relate_values(adts, from_.params(), to_.params(), variance, out)
         }
         (Type::Enum(from_), Type::Enum(to_)) => {
-            if from_.enum_scope_path() == to_.enum_scope_path() {
-                relate_lifetimes(adts, from, to, variance, out);
-                relate_values(adts, from_.params(), to_.params(), variance, out);
+            if from_.enum_scope_path() != to_.enum_scope_path() {
+                return mismatch(from, to);
             }
+            relate_lifetimes(adts, from, to, variance, out)?;
+            relate_values(adts, from_.params(), to_.params(), variance, out)
         }
         (Type::Union(from_), Type::Union(to_)) => {
-            if from_.union_scope_path() == to_.union_scope_path() {
-                relate_lifetimes(adts, from, to, variance, out);
-                relate_values(adts, from_.params(), to_.params(), variance, out);
+            if from_.union_scope_path() != to_.union_scope_path() {
+                return mismatch(from, to);
             }
+            relate_lifetimes(adts, from, to, variance, out)?;
+            relate_values(adts, from_.params(), to_.params(), variance, out)
         }
-        (Type::Fn(from), Type::Fn(to)) => {
+        (Type::Fn(from_), Type::Fn(to_)) => {
+            if from_.arguments().len() != to_.arguments().len() {
+                return mismatch(from, to);
+            }
             relate_all(
                 adts,
-                from.arguments(),
-                to.arguments(),
+                from_.arguments(),
+                to_.arguments(),
                 variance.flipped(),
                 out,
-            );
-            relate(adts, from.return_type(), to.return_type(), variance, out);
+            )?;
+            relate(adts, from_.return_type(), to_.return_type(), variance, out)
         }
-        (Type::Dyn(from), Type::Dyn(to)) => {
-            if from.trait_().trait_().trait_path() == to.trait_().trait_().trait_path() {
-                let invariant = Variance::Invariant;
-                relate_values(
-                    adts,
-                    from.trait_().params(),
-                    to.trait_().params(),
-                    invariant,
-                    out,
-                );
-                relate_all(
-                    adts,
-                    from.binding_values(),
-                    to.binding_values(),
-                    invariant,
-                    out,
-                );
+        (Type::Dyn(from_), Type::Dyn(to_)) => {
+            if from_.trait_().trait_().trait_path() != to_.trait_().trait_().trait_path()
+                || from_.binding_values().len() != to_.binding_values().len()
+            {
+                return mismatch(from, to);
             }
+            let invariant = Variance::Invariant;
+            relate_values(
+                adts,
+                from_.trait_().params(),
+                to_.trait_().params(),
+                invariant,
+                out,
+            )?;
+            relate_all(
+                adts,
+                from_.binding_values(),
+                to_.binding_values(),
+                invariant,
+                out,
+            )
         }
-        _ => {}
+        _ => mismatch(from, to),
     }
 }
 
+/// Two types that cannot be related part by part. That is nothing to worry about if neither
+/// has a region in it.
+fn mismatch(from: &Type, to: &Type) -> Result<()> {
+    if regions_in(from).is_empty() && regions_in(to).is_empty() {
+        return Ok(());
+    }
+    lenient(format_args!("a value of type `{from}` used as `{to}`"))
+}
+
+/// Relate two lists of types of the same length, each to the one at its position.
 fn relate_all(
     adts: &Adts<'_>,
     from: &[Type],
     to: &[Type],
     variance: Variance,
     out: &mut Vec<(RegionVid, RegionVid)>,
-) {
-    if from.len() != to.len() {
-        return;
-    }
+) -> Result<()> {
     for (from, to) in from.iter().zip(to) {
-        relate(adts, from, to, variance, out);
+        relate(adts, from, to, variance, out)?;
     }
+    Ok(())
 }
 
 fn relate_values(
@@ -289,15 +314,16 @@ fn relate_values(
     to: &[ParameterValue],
     variance: Variance,
     out: &mut Vec<(RegionVid, RegionVid)>,
-) {
+) -> Result<()> {
     if from.len() != to.len() {
-        return;
+        return lenient("two types with a different number of generic arguments");
     }
     for (from, to) in from.iter().zip(to) {
         if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
-            relate(adts, from, to, variance, out);
+            relate(adts, from, to, variance, out)?;
         }
     }
+    Ok(())
 }
 
 /// Relate the lifetime arguments of two types that are the same struct, enum or union.
@@ -307,24 +333,38 @@ fn relate_lifetimes(
     to: &Type,
     variance: Variance,
     out: &mut Vec<(RegionVid, RegionVid)>,
-) {
+) -> Result<()> {
     let (Some(from_regions), Some(to_regions)) = (adt_regions(from), adt_regions(to)) else {
-        return;
+        return Ok(());
     };
-    let variances = adts.variances(from);
-    for ((from, to), inner) in from_regions.iter().zip(to_regions).zip(variances.iter()) {
-        if let (Some(from), Some(to), Some(inner)) = (as_vid(from), as_vid(to), inner) {
-            relate_regions(from, to, variance.then(*inner), out);
+    let variances = adts.variances(from)?;
+    if from_regions.len() != to_regions.len() || from_regions.len() != variances.len() {
+        return lenient(format_args!(
+            "`{from}`, whose lifetime arguments are not the ones it is declared with"
+        ));
+    }
+    for ((from_region, to_region), inner) in
+        from_regions.iter().zip(to_regions).zip(variances.iter())
+    {
+        match inner {
+            Some(inner) => relate_regions(from_region, to_region, variance.then(*inner), out)?,
+            None => lenient(format_args!(
+                "a lifetime of `{from}` that none of its fields is seen to use"
+            ))?,
         }
     }
+    Ok(())
 }
 
 fn relate_regions(
-    from: RegionVid,
-    to: RegionVid,
+    from: &Region,
+    to: &Region,
     variance: Variance,
     out: &mut Vec<(RegionVid, RegionVid)>,
-) {
+) -> Result<()> {
+    let (Some(from), Some(to)) = (as_vid(from), as_vid(to)) else {
+        return lenient("a lifetime that the checker gave no region");
+    };
     match variance {
         Variance::Covariant => out.push((from, to)),
         Variance::Contravariant => out.push((to, from)),
@@ -333,4 +373,5 @@ fn relate_regions(
             out.push((to, from));
         }
     }
+    Ok(())
 }

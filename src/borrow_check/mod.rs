@@ -12,9 +12,10 @@
 //! that is not modelled is left out in the direction that loses errors, never the one that
 //! makes them up.
 //!
-//! Set `RINTR_BORROW_CHECK_STRICT=1` to fail on a body the checker cannot model at all,
-//! rather than leave it unchecked, and `RINTR_BORROW_CHECK_COMPARE=1` to run two of
-//! Polonius's algorithms and panic where they disagree.
+//! Every place where something is left out goes through [`lenient`]. Set
+//! `RINTR_BORROW_CHECK_STRICT=1` to make each of them an error, so that a body only passes
+//! if all of it was checked, and `RINTR_BORROW_CHECK_COMPARE=1` to run two of Polonius's
+//! algorithms and panic where they disagree.
 
 mod adt;
 mod cfg;
@@ -27,18 +28,12 @@ pub use self::cfg::Cfg;
 
 use {
     crate::{
-        ErrorLevel, Result, ScopePath, bail, definitions::Knowns, execution::Body,
-        packages::Definitions, type_::FnType,
+        ErrorLevel, Result, ScopePath, bail, definitions::Knowns, error::unsupported_spanless,
+        execution::Body, packages::Definitions, type_::FnType,
     },
     polonius_engine::{Algorithm, Output},
-    std::{env, sync::LazyLock},
+    std::{env, fmt::Display, sync::LazyLock},
 };
-
-/// Something the borrow checker does not model.
-///
-/// A body it cannot model is left unchecked rather than checked wrongly.
-#[derive(Debug)]
-pub struct Unsupported(pub String);
 
 fn is_set(variable: &str) -> bool {
     env::var_os(variable).is_some_and(|value| value == "1")
@@ -46,6 +41,21 @@ fn is_set(variable: &str) -> bool {
 
 static STRICT: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_STRICT"));
 static COMPARE: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_COMPARE"));
+
+/// The checker does not model `what`, and goes on as if it was not there, which can only
+/// lose an error. With `RINTR_BORROW_CHECK_STRICT=1` this is an error instead.
+///
+/// The error has no span: whoever knows where in the source this is adds it.
+fn lenient(what: impl Display) -> Result<()> {
+    if *STRICT {
+        bail!(unsupported_spanless(
+            format_args!("borrow check of {what}"),
+            ErrorLevel::Detailed
+        ));
+    }
+    tracing::debug!("borrow check left out {what}");
+    Ok(())
+}
 
 /// Check the borrows of a lowered body, which was declared at `scope_path` under the bounds
 /// `knowns`. `signature` is what the function is declared as, if the body is a declared
@@ -66,14 +76,11 @@ pub fn check_body(
     }
     let cfg = match Cfg::build(body) {
         Ok(cfg) => cfg,
-        Err(Unsupported(reason)) => {
+        Err(error) => {
             if *STRICT {
-                bail!(
-                    ErrorLevel::Detailed,
-                    "borrow checker does not support `{scope_path}`: {reason}"
-                );
+                return Err(error);
             }
-            tracing::debug!("borrow check of `{scope_path}` skipped: {reason}");
+            tracing::debug!("borrow check of `{scope_path}` skipped: {error}");
             return Ok(());
         }
     };
