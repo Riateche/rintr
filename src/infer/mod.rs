@@ -129,6 +129,7 @@ mod test_utils {
                 ident: ident(name),
             },
             params,
+            Vec::new(),
             syn_item,
             AssociatedItems::default(),
         )
