@@ -123,8 +123,8 @@ pub struct Scope {
     /// Lifetime parameters introduced in this scope (e.g. `'a` for scope `impl<'a> {}`).
     ///
     /// Not among `params`: those are matched by position against the arguments an item is
-    /// given, and lifetime arguments are not kept. Lifetimes are a namespace of their own
-    /// anyway.
+    /// given, and lifetime arguments are kept apart from those. Lifetimes are a namespace
+    /// of their own anyway.
     pub lifetime_params: Vec<LifetimeParameter>,
     pub value_namespace: Namespace<ValueNamespaceItem>,
     pub macro_namespace: Namespace<MacroNamespaceItem>,

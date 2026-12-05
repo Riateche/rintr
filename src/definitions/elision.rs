@@ -12,7 +12,7 @@
 
 use crate::{
     infer::TypeMap,
-    type_::{RefType, Region, Type},
+    type_::{Region, Type},
 };
 
 /// A signature with the elision rules applied.
@@ -22,9 +22,8 @@ pub struct Elided {
     /// The return type leaves out a lifetime that the references among the arguments do not
     /// decide: there is none, or more than one and no `&self`.
     ///
-    /// Whether that is an error depends on what else the arguments are. A lifetime can also
-    /// come from one that is not a reference, such as `Ref<'_, T>`, and the lifetimes of
-    /// such types are not kept.
+    /// Whether that is an error depends on what else the arguments are: a lifetime can also
+    /// come from a type that does not show it here, such as a trait object.
     pub is_return_type_undecided: bool,
 }
 
@@ -83,8 +82,8 @@ pub fn has_elided_lifetime(type_: &Type) -> bool {
     count.count > 0
 }
 
-/// Goes through the references of a type that belong to a signature, replacing each erased
-/// region.
+/// Goes through the lifetimes of a type that belong to a signature -- of its references, and
+/// the lifetime arguments of its structs, enums and unions -- replacing each erased one.
 struct Replace<F, V> {
     /// The region for the erased one at this position, counting from zero.
     replacement: F,
@@ -114,32 +113,33 @@ impl<F: FnMut(u32) -> Region> Replace<F, fn(&Region)> {
 impl<F: FnMut(u32) -> Region, V: FnMut(&Region)> TypeMap for Replace<F, V> {
     fn map_type(&mut self, type_: &Type) -> Type {
         match type_ {
-            Type::Ref(reference) => {
-                let region = match reference.region() {
-                    Region::Erased => {
-                        let index = self.count;
-                        self.count += 1;
-                        (self.replacement)(index)
-                    }
-                    region => {
-                        (self.visit)(region);
-                        region.clone()
-                    }
-                };
-                RefType::new(self.map_type(reference.target()), reference.is_mutable())
-                    .with_region(region)
-                    .into()
-            }
             // Their lifetimes are their own.
             Type::Fn(_) | Type::Dyn(_) => type_.clone(),
             _ => self.map_parts(type_),
+        }
+    }
+
+    fn map_region(&mut self, region: &Region) -> Region {
+        match region {
+            Region::Erased => {
+                let index = self.count;
+                self.count += 1;
+                (self.replacement)(index)
+            }
+            region => {
+                (self.visit)(region);
+                region.clone()
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use {super::*, crate::type_::FnType};
+    use {
+        super::*,
+        crate::type_::{FnType, RefType},
+    };
 
     fn reference(region: Region, target: Type) -> Type {
         RefType::new(target, false).with_region(region).into()

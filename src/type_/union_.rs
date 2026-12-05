@@ -4,6 +4,7 @@ use {
         definitions::{Knowns, ParameterValue, SubstitutionContext, UnionDefinition},
         error::{ErrorLevel, Result},
         packages::Definitions,
+        type_::{Region, RegionSlots},
     },
     itertools::Itertools,
     serde::{Deserialize, Serialize},
@@ -14,6 +15,8 @@ use {
 pub struct UnionType {
     union_scope_path: ScopePath,
     params: Vec<ParameterValue>,
+    /// The lifetime arguments. See [`RegionSlots`].
+    regions: RegionSlots,
 }
 
 impl UnionType {
@@ -21,7 +24,17 @@ impl UnionType {
         Self {
             union_scope_path,
             params,
+            regions: RegionSlots::default(),
         }
+    }
+
+    pub fn with_regions(mut self, regions: Vec<Region>) -> Self {
+        self.regions = RegionSlots::new(regions);
+        self
+    }
+
+    pub fn regions(&self) -> &[Region] {
+        self.regions.regions()
     }
 
     pub fn union_scope_path(&self) -> &ScopePath {
@@ -47,7 +60,8 @@ impl UnionType {
                 .iter()
                 .map(|g| g.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-        ))
+        )
+        .with_regions(self.regions().to_vec()))
     }
 
     pub fn union_definition(

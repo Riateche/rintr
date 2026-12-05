@@ -17,7 +17,8 @@ use {
         },
         scope_path::{ScopePath, ScopePathComponent},
         type_::{
-            EnumType, StructType, TupleType, Type, UnionType, resolve_lifetime, syn_type_to_type,
+            EnumType, Region, StructType, TupleType, Type, UnionType, resolve_lifetime,
+            syn_type_to_type,
         },
         type_check::UnknownFactory,
         well_known::WELL_KNOWN,
@@ -92,6 +93,45 @@ pub fn parse_params(
             )])
         }
     }
+}
+
+/// The lifetime arguments written on the current segment for the struct, enum or union
+/// declared at `item_scope_path`: one for each lifetime parameter it declares. One that is
+/// left out, as all are in `Iter<T>`, is erased.
+fn parse_regions(ctx: &mut SegmentContext, item_scope_path: &ScopePath) -> Result<Vec<Region>> {
+    let definitions = ctx
+        .interpreter
+        .require_definitions(ctx.path, ctx.error_level)?;
+    let mut regions = Vec::new();
+    if let syn::PathArguments::AngleBracketed(arguments) = &ctx.segment.arguments {
+        for argument in &arguments.args {
+            if let syn::GenericArgument::Lifetime(lifetime) = argument {
+                regions.push(resolve_lifetime(
+                    definitions,
+                    ctx.original_scope_path,
+                    lifetime,
+                    ctx.error_level,
+                )?);
+            }
+        }
+    }
+    regions.resize(
+        lifetime_parameter_count(definitions, item_scope_path),
+        Region::Erased,
+    );
+    Ok(regions)
+}
+
+fn lifetime_parameter_count(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> usize {
+    definitions
+        .item_graph
+        .scope(item_scope_path)
+        .map_or(0, |scope| scope.lifetime_params.len())
+}
+
+/// The lifetime arguments of a struct, enum or union that is named without any.
+fn erased_regions(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> Vec<Region> {
+    vec![Region::Erased; lifetime_parameter_count(definitions, item_scope_path)]
 }
 
 /// Evaluate an explicit generic argument list against a declaration's parameters.
@@ -171,7 +211,7 @@ pub fn parse_param_values(
                 )?;
                 params.push(value.into());
             }
-            // Not kept, but it has to name something.
+            // Not a value of a parameter: see `parse_regions`. It still has to name something.
             syn::GenericArgument::Lifetime(lifetime) => {
                 resolve_lifetime(
                     context.definitions,
@@ -262,10 +302,10 @@ pub fn apply_generic_arguments(
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
                 let new_args = parse_params(ctx, item.params(), None)?;
-                ResolvedPath::Type(Type::Enum(EnumType::new(
-                    item.enum_scope_path().clone(),
-                    new_args,
-                )))
+                let regions = parse_regions(ctx, item.enum_scope_path())?;
+                ResolvedPath::Type(Type::Enum(
+                    EnumType::new(item.enum_scope_path().clone(), new_args).with_regions(regions),
+                ))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
                 let arguments = parse_params(ctx, item.enum_params(), None)?;
@@ -284,17 +324,18 @@ pub fn apply_generic_arguments(
             }
             TypeNamespaceItemKind::Struct(item) => {
                 let new_args = parse_params(ctx, item.params(), None)?;
-                ResolvedPath::Type(Type::Struct(StructType::new(
-                    item.struct_scope_path().clone(),
-                    new_args,
-                )))
+                let regions = parse_regions(ctx, item.struct_scope_path())?;
+                ResolvedPath::Type(Type::Struct(
+                    StructType::new(item.struct_scope_path().clone(), new_args)
+                        .with_regions(regions),
+                ))
             }
             TypeNamespaceItemKind::Union(item) => {
                 let new_args = parse_params(ctx, item.params(), None)?;
-                ResolvedPath::Type(Type::Union(UnionType::new(
-                    item.union_scope_path().clone(),
-                    new_args,
-                )))
+                let regions = parse_regions(ctx, item.union_scope_path())?;
+                ResolvedPath::Type(Type::Union(
+                    UnionType::new(item.union_scope_path().clone(), new_args).with_regions(regions),
+                ))
             }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
@@ -488,7 +529,8 @@ pub fn enum_to_type(
         };
         arguments.push(arg);
     }
-    Ok(EnumType::new(item.enum_scope_path().clone(), arguments))
+    let regions = erased_regions(ctx, item.enum_scope_path());
+    Ok(EnumType::new(item.enum_scope_path().clone(), arguments).with_regions(regions))
 }
 
 /// Construct a type from a struct type namespace item.
@@ -524,7 +566,8 @@ pub fn struct_to_type(
         };
         arguments.push(arg);
     }
-    Ok(StructType::new(item.struct_scope_path().clone(), arguments))
+    let regions = erased_regions(ctx, item.struct_scope_path());
+    Ok(StructType::new(item.struct_scope_path().clone(), arguments).with_regions(regions))
 }
 
 /// Construct a type from a union type namespace item.
@@ -560,7 +603,8 @@ pub fn union_to_type(
         };
         arguments.push(arg);
     }
-    Ok(UnionType::new(item.union_scope_path().clone(), arguments))
+    let regions = erased_regions(ctx, item.union_scope_path());
+    Ok(UnionType::new(item.union_scope_path().clone(), arguments).with_regions(regions))
 }
 
 /// Construct a type from a type alias type namespace item.

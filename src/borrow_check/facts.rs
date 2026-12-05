@@ -18,16 +18,23 @@ use {
     crate::{
         ErrorLevel, Result, bail,
         borrow_check::{
+            adt::Adts,
             cfg::{Cfg, NodeId, NodeKind},
             places::{Depth, PlaceTypes, places_conflict},
-            regions::{Instantiate, RegionVids, Variance, region_of, regions_in, relate},
+            regions::{Instantiate, RegionVids, Variance, erase, region_of, regions_in, relate},
         },
-        definitions::{FunctionDefinition, Knowns, Parameter, ParameterValue, Parameters},
-        execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
+        definitions::{
+            FunctionDefinition, FunctionImplementation, Knowns, Parameter, ParameterValue,
+            Parameters, StructOrVariantDefinition, StructVariantOrUnionDefinition,
+        },
+        execution::{
+            AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue,
+            find_drop_impl,
+        },
         infer::TypeMap,
         packages::Definitions,
         type_::{FnType, Region, RegionVid, Type},
-        type_check::{LocalId, Pattern},
+        type_check::{LocalId, Pattern, PatternKind},
     },
     indexmap::IndexMap,
     polonius_engine::{AllFacts, Atom, FactTypes},
@@ -162,6 +169,8 @@ pub struct BodyFacts {
     pub invalidations: HashMap<(NodeId, usize), usize>,
     /// The variables each node uses, with where in the source it does.
     pub uses: Vec<Vec<(Variable, Span)>>,
+    /// The variables each node drops, with where their scope ends.
+    pub drops: Vec<Vec<(Variable, Span)>>,
     /// The regions in the type of each variable.
     pub regions: Vec<Vec<RegionVid>>,
     /// The regions that outlive the body: the lifetimes of its signature, and `'static`.
@@ -175,11 +184,12 @@ pub fn collect(
     signature: Option<&FnType>,
     definitions: Definitions<'_>,
 ) -> Result<BodyFacts> {
-    let mut vids = RegionVids::default();
+    let vids = RegionVids::default();
+    let adts = Adts::new(definitions);
     let mut locals: IndexMap<LocalId, Type> = body
         .locals()
         .iter()
-        .map(|(local, type_)| (local.clone(), vids.renumber(type_)))
+        .map(|(local, type_)| (local.clone(), vids.renumber(&adts, type_)))
         .collect();
     // The lifetimes of the signature are not the body's to choose: whatever is borrowed for
     // one of them stays borrowed after the body returns. `'static` is one of them in any
@@ -206,7 +216,8 @@ pub fn collect(
                 continue;
             }
             let type_ = Instantiate {
-                vids: &mut vids,
+                vids: &vids,
+                adts: &adts,
                 named: &mut universal,
                 arguments: &HashMap::new(),
             }
@@ -214,6 +225,14 @@ pub fn collect(
             locals.insert(local.clone(), type_);
         }
     }
+    // Drop code can use what the value borrows, so a value that will be dropped keeps its
+    // borrows alive until then.
+    let locals_with_drop_code = body
+        .locals()
+        .iter()
+        .filter(|(_, type_)| has_drop_code(type_, knowns, definitions))
+        .map(|(local, _)| local.clone())
+        .collect();
     let static_region = universal[&Region::Static];
     let universal: HashSet<RegionVid> = universal.into_values().collect();
     let mut collector = Collector {
@@ -221,10 +240,10 @@ pub fn collect(
         knowns,
         types: PlaceTypes {
             locals,
-            definitions,
+            adts,
+            vids,
+            static_region,
         },
-        vids,
-        static_region,
         facts: AllFacts {
             universal_region: universal.iter().map(|region| (*region).into()).collect(),
             ..AllFacts::default()
@@ -233,6 +252,8 @@ pub fn collect(
         loans: Vec::new(),
         accesses: Vec::new(),
         uses: vec![Vec::new(); cfg.nodes().len()],
+        drops: vec![Vec::new(); cfg.nodes().len()],
+        locals_with_drop_code,
         overwrites: HashMap::new(),
         two_phase: Vec::new(),
         promoted: promoted_temporaries(cfg, body),
@@ -254,18 +275,46 @@ pub fn collect(
     Ok(collector.finish())
 }
 
+/// A `&` or `&mut` of a place.
+struct Borrow<'a> {
+    place: &'a Place,
+    /// The type of the value at `place`.
+    target: Option<Type>,
+    is_mutable: bool,
+    /// The temporary the reference goes to, if the borrow is a two-phase one.
+    reserved_for: Option<&'a LocalId>,
+    span: &'a Span,
+}
+
+/// A variable a pattern binds.
+struct Binding {
+    local: LocalId,
+    /// Whether it is a `ref` or a `ref mut` binding, and which.
+    by_ref_mutability: Option<bool>,
+    /// The type of the value the binding matches, as type checking has it.
+    matched_type: Type,
+    span: Span,
+    /// Where the value is, if a place can say.
+    place: Option<Place>,
+    /// The type of the value with the regions it has at `place`.
+    type_: Option<Type>,
+}
+
 struct Collector<'a> {
     body: &'a Body,
     knowns: &'a Knowns,
     types: PlaceTypes<'a>,
-    vids: RegionVids,
-    /// The number of the `'static` region.
-    static_region: RegionVid,
     universal: HashSet<RegionVid>,
     facts: AllFacts<Atoms>,
     loans: Vec<Loan>,
     accesses: Vec<Access>,
     uses: Vec<Vec<(Variable, Span)>>,
+    drops: Vec<Vec<(Variable, Span)>>,
+    /// The locals whose type has drop code of its own that may use what the value borrows.
+    ///
+    /// For these, and only these, Polonius is told where they get a value and where it is
+    /// moved out, so that it knows where there is still something to drop.
+    locals_with_drop_code: HashSet<LocalId>,
     /// The nodes after which a local no longer holds what it held: it is assigned as a whole,
     /// or its storage is gone. A loan of the local or of something reached through it ends
     /// there.
@@ -292,10 +341,22 @@ impl Collector<'_> {
                     );
                 }
             }
-            NodeKind::Entry
-            | NodeKind::LoopHead
-            // Not an access yet: that takes knowing which locals have drop code to run.
-            | NodeKind::Drop { .. } => {}
+            NodeKind::Entry => {
+                for argument in self.body.arguments() {
+                    self.initialize(id, argument);
+                }
+            }
+            NodeKind::LoopHead => {}
+            // Running drop code is not an access to the local here, which loses the error
+            // for a borrow of it that is still alive. What the drop code may use is noted.
+            NodeKind::Drop { local, scope_end } => {
+                if self.locals_with_drop_code.contains(local)
+                    && let Some(variable) = self.variable(local)
+                {
+                    self.facts.var_dropped_at.push((variable, Point::mid(id)));
+                    self.drops[id.index()].push((variable, (*scope_end).clone()));
+                }
+            }
             NodeKind::Assign { place, value, span } => {
                 self.rvalue(id, place, value);
                 self.write(id, place, span);
@@ -336,12 +397,34 @@ impl Collector<'_> {
             self.facts.var_defined_at.push((variable, Point::mid(id)));
         }
         self.overwrites.entry(local.clone()).or_default().push(id);
+        self.initialize(id, local);
+    }
+
+    /// The local has a value to drop from here on.
+    fn initialize(&mut self, id: NodeId, local: &LocalId) {
+        if self.locals_with_drop_code.contains(local)
+            && let Some(variable) = self.variable(local)
+        {
+            let path = Path(variable.0);
+            self.facts
+                .path_assigned_at_base
+                .push((path, Point::mid(id)));
+        }
     }
 
     fn access(&mut self, id: NodeId, place: &Place, depth: Depth, kind: AccessKind, span: &Span) {
         // What a raw pointer leads to is not the checker's business.
         if self.is_behind_raw_pointer(place) {
             return;
+        }
+        // A value with drop code of its own cannot be moved out of in parts.
+        if kind == AccessKind::Move
+            && place.projections.is_empty()
+            && self.locals_with_drop_code.contains(&place.local)
+            && let Some(variable) = self.variable(&place.local)
+        {
+            let path = Path(variable.0);
+            self.facts.path_moved_at_base.push((path, Point::mid(id)));
         }
         self.accesses.push(Access {
             place: place.clone(),
@@ -367,7 +450,9 @@ impl Collector<'_> {
     /// Whether a value of `type_` is copied when it is read. `known` is what lowering
     /// decided, which is right unless the answer takes the bounds of the body.
     fn is_copy(&self, type_: &Type, known: bool) -> bool {
-        known || (!self.knowns.is_empty() && self.types.definitions.is_copy(type_, self.knowns))
+        known
+            || (!self.knowns.is_empty()
+                && self.types.adts.definitions().is_copy(type_, self.knowns))
     }
 
     /// An operand is read: copied, or moved out of its place.
@@ -423,10 +508,13 @@ impl Collector<'_> {
                     }
                     BorrowKind::Shared | BorrowKind::Mut { .. } => self.borrow(
                         id,
-                        &place.place,
-                        kind.is_mutable(),
-                        reserved_for,
-                        span,
+                        Borrow {
+                            place: &place.place,
+                            target: self.types.of_place(&place.place),
+                            is_mutable: kind.is_mutable(),
+                            reserved_for,
+                            span,
+                        },
                         destination_type.as_ref(),
                     ),
                 }
@@ -461,7 +549,16 @@ impl Collector<'_> {
                             self.flow(id, &operand.place, Some(array.item()));
                         }
                     }
-                    // The regions of a struct, variant or union are not known yet.
+                    (AggregateKind::StructOrVariant(definition), Some(type_)) => {
+                        let variant = match definition {
+                            StructOrVariantDefinition::Struct(_) => 0,
+                            StructOrVariantDefinition::Variant(variant) => variant.index(),
+                        };
+                        self.construct(id, type_, variant, 0, operands);
+                    }
+                    (AggregateKind::Union { field_index, .. }, Some(type_)) => {
+                        self.construct(id, type_, 0, *field_index, operands);
+                    }
                     _ => {}
                 }
             }
@@ -494,6 +591,15 @@ impl Collector<'_> {
         destination: Option<&Type>,
     ) {
         let Some(signature) = callee.declared_signature() else {
+            // `Some(x)` and `Wrapper(x)` are calls as well.
+            let variant = match callee.implementation() {
+                FunctionImplementation::StructConstructor(_) => 0,
+                FunctionImplementation::VariantConstructor(variant) => variant.index(),
+                _ => return,
+            };
+            if let Some(destination) = destination {
+                self.construct(id, destination, variant, 0, arguments);
+            }
             return;
         };
         // The `Fn` traits are called with their arguments spread out.
@@ -504,12 +610,14 @@ impl Collector<'_> {
         let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
         for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
             if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
-                type_arguments.insert(parameter.clone(), self.vids.renumber(value));
+                let value = self.types.vids.renumber(&self.types.adts, value);
+                type_arguments.insert(parameter.clone(), value);
             }
         }
-        let mut lifetimes = HashMap::from([(Region::Static, self.static_region)]);
+        let mut lifetimes = HashMap::from([(Region::Static, self.types.static_region)]);
         let mut instantiate = Instantiate {
-            vids: &mut self.vids,
+            vids: &self.types.vids,
+            adts: &self.types.adts,
             named: &mut lifetimes,
             arguments: &type_arguments,
         };
@@ -528,6 +636,22 @@ impl Collector<'_> {
         }
     }
 
+    /// A struct, a variant of an enum or a union of type `type_` is made of `operands`,
+    /// which are its fields in the order they are declared, from the field `first` on.
+    fn construct(
+        &mut self,
+        id: NodeId,
+        type_: &Type,
+        variant: usize,
+        first: usize,
+        operands: &[Operand],
+    ) {
+        for (index, operand) in operands.iter().enumerate() {
+            let field = self.types.field(type_, variant, first + index);
+            self.flow(id, &operand.place, field.as_ref());
+        }
+    }
+
     /// The value at `source` goes to a place of type `destination`.
     fn flow(&mut self, id: NodeId, source: &Place, destination: Option<&Type>) {
         if let (Some(source), Some(destination)) = (self.types.of_place(source), destination) {
@@ -537,7 +661,7 @@ impl Collector<'_> {
 
     fn relate(&mut self, id: NodeId, from: &Type, to: &Type, variance: Variance) {
         let mut relations = Vec::new();
-        relate(from, to, variance, &mut relations);
+        relate(&self.types.adts, from, to, variance, &mut relations);
         for (longer, shorter) in relations {
             self.subset(id, longer, shorter);
         }
@@ -549,18 +673,15 @@ impl Collector<'_> {
             .push((longer.into(), shorter.into(), Point::mid(id)));
     }
 
-    /// `place` is borrowed, and the reference goes to a place of type `destination`.
-    ///
-    /// `reserved_for` is the temporary a two-phase borrow goes to.
-    fn borrow(
-        &mut self,
-        id: NodeId,
-        place: &Place,
-        is_mutable: bool,
-        reserved_for: Option<&LocalId>,
-        span: &Span,
-        destination: Option<&Type>,
-    ) {
+    /// A place is borrowed, and the reference goes to a place of type `destination`.
+    fn borrow(&mut self, id: NodeId, borrow: Borrow<'_>, destination: Option<&Type>) {
+        let Borrow {
+            place,
+            target,
+            is_mutable,
+            reserved_for,
+            span,
+        } = borrow;
         let kind = if is_mutable {
             AccessKind::MutBorrow
         } else {
@@ -568,7 +689,7 @@ impl Collector<'_> {
         };
         self.access(id, place, Depth::Deep, kind, span);
 
-        let region = self.vids.fresh();
+        let region = self.types.vids.fresh();
         if self.is_tracked(place) {
             let kind = match (is_mutable, reserved_for) {
                 (false, _) => LoanKind::Shared,
@@ -588,7 +709,7 @@ impl Collector<'_> {
         if let Some(destination) = region_of(&Type::Ref(destination.clone())) {
             self.subset(id, region, destination);
         }
-        if let Some(target) = self.types.of_place(place) {
+        if let Some(target) = target {
             let variance = if is_mutable {
                 Variance::Invariant
             } else {
@@ -663,37 +784,132 @@ impl Collector<'_> {
     /// A pattern matched `source`: every binding takes or borrows its part of it.
     fn bind(&mut self, id: NodeId, pattern: &Pattern, source: &Operand) {
         self.use_place(id, &source.place, &source.span);
+        let type_ = self.types.of_place(&source.place);
         let mut bindings = Vec::new();
-        pattern.for_each_binding_place(&source.place, &mut |binding, pattern, place| {
-            bindings.push((
-                binding.local_id().clone(),
-                binding.by_ref_mutability(),
-                pattern.type_.clone(),
-                pattern.syn_repr.span().into_owned(),
-                place.cloned(),
-            ));
-        });
-        for (local, by_ref, matched_type, span, place) in bindings {
-            self.define(id, &local);
+        self.bindings(pattern, Some(source.place.clone()), type_, &mut bindings);
+        for binding in bindings {
+            self.define(id, &binding.local);
             // Without a place there is nothing to say about where the value came from.
-            let Some(place) = place else {
+            let Some(place) = binding.place else {
                 continue;
             };
-            let local_type = self.types.locals.get(&local).cloned();
-            match by_ref {
-                Some(is_mutable) => {
-                    self.borrow(id, &place, is_mutable, None, &span, local_type.as_ref())
-                }
+            let local_type = self.types.locals.get(&binding.local).cloned();
+            match binding.by_ref_mutability {
+                Some(is_mutable) => self.borrow(
+                    id,
+                    Borrow {
+                        place: &place,
+                        target: binding.type_,
+                        is_mutable,
+                        reserved_for: None,
+                        span: &binding.span,
+                    },
+                    local_type.as_ref(),
+                ),
                 None => {
-                    let kind = if self.is_copy(&matched_type, false) {
+                    let kind = if self.is_copy(&binding.matched_type, false) {
                         AccessKind::Copy
                     } else {
                         AccessKind::Move
                     };
-                    self.access(id, &place, Depth::Deep, kind, &span);
-                    self.flow(id, &place, local_type.as_ref());
+                    self.access(id, &place, Depth::Deep, kind, &binding.span);
+                    if let (Some(type_), Some(local_type)) = (binding.type_, local_type) {
+                        self.relate(id, &type_, &local_type, Variance::Covariant);
+                    }
                 }
             }
+        }
+    }
+
+    /// Collect the bindings of `pattern`, which is matched against the value at `place`, of
+    /// type `type_`.
+    ///
+    /// The places mirror the projections that matching the pattern builds. The types are
+    /// followed along, which a place alone does not allow: the type of a field of an enum
+    /// takes knowing the variant, and the pattern is what says it.
+    fn bindings(
+        &self,
+        pattern: &Pattern,
+        mut place: Option<Place>,
+        mut type_: Option<Type>,
+        out: &mut Vec<Binding>,
+    ) {
+        let deref = |place: Option<Place>, type_: Option<Type>| {
+            (
+                place.map(|place| place.project(Projection::Deref)),
+                type_.and_then(|type_| type_.pointee().cloned()),
+            )
+        };
+        for _ in 0..pattern.peeled_reference_count() {
+            (place, type_) = deref(place, type_);
+        }
+        match pattern.kind() {
+            PatternKind::NewBinding(binding) => {
+                if let Some(subpattern) = binding.subpattern() {
+                    self.bindings(subpattern, place.clone(), type_.clone(), out);
+                }
+                out.push(Binding {
+                    local: binding.local_id().clone(),
+                    by_ref_mutability: binding.by_ref_mutability(),
+                    matched_type: pattern.type_.clone(),
+                    span: pattern.syn_repr.span().into_owned(),
+                    place,
+                    type_,
+                });
+            }
+            PatternKind::StructOrVariant(struct_) => {
+                let variant = match &struct_.definition {
+                    StructVariantOrUnionDefinition::Variant(variant) => variant.index(),
+                    StructVariantOrUnionDefinition::Struct(_)
+                    | StructVariantOrUnionDefinition::Union(_) => 0,
+                };
+                for field in struct_.fields.fields() {
+                    let index = field.field_definition.index();
+                    let name = field.field_definition.ident().cloned();
+                    let place = place
+                        .clone()
+                        .map(|place| place.project(Projection::Field { index, name }));
+                    let type_ = type_
+                        .as_ref()
+                        .and_then(|type_| self.types.field(type_, variant, index));
+                    self.bindings(&field.pattern, place, type_, out);
+                }
+            }
+            PatternKind::Tuple(tuple) => {
+                for (index, field) in tuple.fields.iter().enumerate() {
+                    let place = place
+                        .clone()
+                        .map(|place| place.project(Projection::Field { index, name: None }));
+                    let type_ = match &type_ {
+                        Some(Type::Tuple(tuple)) => tuple.fields().get(index).cloned(),
+                        _ => None,
+                    };
+                    self.bindings(field, place, type_, out);
+                }
+            }
+            PatternKind::Or(or) => {
+                for case in &or.cases {
+                    self.bindings(case, place.clone(), type_.clone(), out);
+                }
+            }
+            PatternKind::Parenthesized(parenthesized) => {
+                self.bindings(&parenthesized.inner, place, type_, out)
+            }
+            PatternKind::Reference(reference) => {
+                let (place, type_) = deref(place, type_);
+                self.bindings(&reference.inner, place, type_, out);
+            }
+            // Which elements a binding covers is not something a place says.
+            PatternKind::Slice(_) => pattern.for_each_pattern(&mut |inner| {
+                if matches!(inner.kind(), PatternKind::NewBinding(_)) {
+                    self.bindings(inner, None, None, out);
+                }
+            }),
+            PatternKind::Const(_)
+            | PatternKind::Literal(_)
+            | PatternKind::Range(_)
+            | PatternKind::Rest(_)
+            | PatternKind::Wild(_) => {}
         }
     }
 
@@ -738,7 +954,21 @@ impl Collector<'_> {
             }
         }
 
+        for (index, local) in self.body.locals().keys().enumerate() {
+            if !self.locals_with_drop_code.contains(local) {
+                continue;
+            }
+            let variable = Variable(index);
+            self.facts.path_is_var.push((Path(variable.0), variable));
+            for region in &regions[variable.0] {
+                self.facts
+                    .drop_of_var_derefs_origin
+                    .push((variable, (*region).into()));
+            }
+        }
+
         BodyFacts {
+            drops: self.drops,
             universal: self.universal,
             facts: self.facts,
             loans: self.loans,
@@ -787,6 +1017,21 @@ impl Collector<'_> {
             self.new_loan(activation, &place, LoanKind::Mut, origin, &span);
         }
     }
+}
+
+/// Whether a value of type `type_` is dropped by code that may use what the value borrows:
+/// the type is a struct, enum or union with a `Drop` implementation.
+///
+/// A type that only has such a type inside it is left out. Its parts can be moved out one by
+/// one, and what is left to drop takes following each part. An implementation that promises
+/// not to use what it holds, with `#[may_dangle]`, is left out as well; such an
+/// implementation is an `unsafe impl`.
+fn has_drop_code(type_: &Type, knowns: &Knowns, definitions: Definitions<'_>) -> bool {
+    if !matches!(type_, Type::Struct(_) | Type::Enum(_) | Type::Union(_)) {
+        return false;
+    }
+    find_drop_impl(definitions, &erase(type_), knowns, ErrorLevel::Minimal)
+        .is_some_and(|drop_impl| drop_impl.syn_item().unsafety.is_none())
 }
 
 /// The temporaries that hold a constant: `rustc` promotes such a value to a static, so a

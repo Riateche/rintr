@@ -41,7 +41,7 @@ pub use self::{
     init_flags::collect_init_flags,
     label::Label,
     literal::Literal,
-    pattern::Pattern,
+    pattern::{Pattern, PatternKind},
 };
 
 use {

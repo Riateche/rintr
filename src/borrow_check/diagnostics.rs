@@ -10,11 +10,15 @@ use {
         Error, ErrorId, ErrorLevel, Result,
         borrow_check::{
             cfg::{Cfg, NodeId, NodeKind},
-            facts::{Access, AccessKind, Atoms, BodyFacts, Loan, LoanId, LoanKind, Origin, Point},
+            facts::{
+                Access, AccessKind, Atoms, BodyFacts, Loan, LoanId, LoanKind, Origin, Point,
+                Variable,
+            },
             places::describe,
         },
         error::ResultCollector,
         execution::Body,
+        scope_path::ScopePathComponent,
     },
     polonius_engine::{Algorithm, Output},
     proc_macro2::Span,
@@ -113,6 +117,14 @@ fn returned_at(
     Some(facts.loans[usize::from(loan)].span.clone())
 }
 
+/// What keeps a borrow alive after the node that runs into it.
+enum LaterUse {
+    /// A variable that holds the borrow is used here.
+    Used(Span),
+    /// The variable holds the borrow when its scope ends here, and its drop code runs.
+    Dropped(Variable, Span),
+}
+
 /// Where the borrow behind `loan` is used after `from`: the nearest node that uses a variable
 /// the loan has reached.
 ///
@@ -125,7 +137,7 @@ fn later_use(
     output: &Output<Atoms>,
     from: NodeId,
     loan: LoanId,
-) -> Option<Span> {
+) -> Option<LaterUse> {
     let mut holders: HashSet<Origin> = output
         .origin_contains_loan_at
         .get(&Point::start(from))
@@ -146,12 +158,19 @@ fn later_use(
         .collect();
     let mut visited: HashSet<NodeId> = queue.iter().copied().collect();
     while let Some(node) = queue.pop_front() {
-        for (variable, span) in &facts.uses[node.index()] {
-            let holds_loan = facts.regions[usize::from(*variable)]
+        let holds_loan = |variable: &Variable| {
+            facts.regions[usize::from(*variable)]
                 .iter()
-                .any(|region| holders.contains(&(*region).into()));
-            if holds_loan {
-                return Some(span.clone());
+                .any(|region| holders.contains(&(*region).into()))
+        };
+        for (variable, span) in &facts.uses[node.index()] {
+            if holds_loan(variable) {
+                return Some(LaterUse::Used(span.clone()));
+            }
+        }
+        for (variable, span) in &facts.drops[node.index()] {
+            if holds_loan(variable) {
+                return Some(LaterUse::Dropped(*variable, span.clone()));
             }
         }
         if let Some(flows) = flows.get(&Point::mid(node)) {
@@ -218,7 +237,7 @@ fn describe_error(
     loan: &Loan,
     access: &Access,
     returned: Option<&Span>,
-    later_use: Option<&Span>,
+    later_use: Option<&LaterUse>,
 ) -> Error {
     let accessed = describe(&access.place, body);
     let accessed = named(accessed.as_ref());
@@ -326,7 +345,29 @@ fn describe_error(
         }
     };
     match later_use {
-        Some(span) => error.with_detail(span, later_use_label),
+        Some(LaterUse::Used(span)) => error.with_detail(span, later_use_label),
+        Some(LaterUse::Dropped(variable, span)) => {
+            let dropped = body
+                .locals()
+                .get_index(usize::from(*variable))
+                .map(|(local, type_)| {
+                    let name = match body.is_generated(local) {
+                        true => "a temporary".to_owned(),
+                        false => format!("`{}`", local.ident()),
+                    };
+                    let path = type_.type_scope_path();
+                    let type_name = match path.as_ref().and_then(|path| path.last()) {
+                        Some(ScopePathComponent::Type(name)) => name.to_string(),
+                        _ => type_.to_string(),
+                    };
+                    format!(
+                        ", when {name} is dropped and runs the `Drop` code for type `{type_name}`"
+                    )
+                })
+                .unwrap_or_default();
+            let label = later_use_label.replace("later used here", "might be used here");
+            error.with_detail(span, format!("{label}{dropped}"))
+        }
         None => error,
     }
 }

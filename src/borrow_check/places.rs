@@ -4,10 +4,12 @@
 use {
     crate::{
         ErrorLevel,
-        borrow_check::regions::erase,
+        borrow_check::{
+            adt::Adts,
+            regions::{RegionVids, erase},
+        },
         execution::{Body, Place, Projection, field_type_at},
-        packages::Definitions,
-        type_::Type,
+        type_::{RegionVid, Type},
         type_check::LocalId,
     },
     indexmap::IndexMap,
@@ -17,7 +19,10 @@ use {
 pub struct PlaceTypes<'a> {
     /// The type of every local, renumbered.
     pub locals: IndexMap<LocalId, Type>,
-    pub definitions: Definitions<'a>,
+    pub adts: Adts<'a>,
+    pub vids: RegionVids,
+    /// The number of the `'static` region.
+    pub static_region: RegionVid,
 }
 
 impl PlaceTypes<'_> {
@@ -37,19 +42,26 @@ impl PlaceTypes<'_> {
         Some(type_)
     }
 
+    /// The type of a field of a struct, a union or a variant of an enum, of type `type_`.
+    pub fn field(&self, type_: &Type, variant: usize, index: usize) -> Option<Type> {
+        self.adts
+            .field_type(&self.vids, self.static_region, type_, variant, index)
+    }
+
     fn project(&self, type_: &Type, projection: &Projection) -> Option<Type> {
         match projection {
             Projection::Field { index, .. } => match type_ {
                 Type::Tuple(tuple) => tuple.fields().get(*index).cloned(),
                 Type::Array(array) => Some(array.item().clone()),
-                // The declared type of a field says nothing about regions yet, so what comes
-                // back has none. Its shape is still worth having: whether a place is behind
-                // a shared reference decides if a borrow of it is tracked at all.
-                Type::Struct(_) | Type::Union(_) => {
-                    field_type_at(&erase(type_), *index, self.definitions, ErrorLevel::Minimal)
+                Type::Struct(_) | Type::Union(_) => self.field(type_, 0, *index).or_else(|| {
+                    // The declaration does not say it outright. The shape of the type is
+                    // still worth having, without regions: whether a place is behind a
+                    // shared reference decides if a borrow of it is tracked at all.
+                    let definitions = self.adts.definitions();
+                    field_type_at(&erase(type_), *index, definitions, ErrorLevel::Minimal)
                         .ok()
                         .map(|field| erase(&field))
-                }
+                }),
                 _ => None,
             },
             Projection::Deref => type_.pointee().cloned(),

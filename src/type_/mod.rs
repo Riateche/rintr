@@ -31,7 +31,7 @@ pub use self::{
     },
     pointer::PointerType,
     ref_::RefType,
-    region::{LifetimeParameter, Region, RegionSlot, RegionVid},
+    region::{LifetimeParameter, Region, RegionSlot, RegionSlots, RegionVid},
     slice::SliceType,
     struct_::StructType,
     tuple::TupleType,
