@@ -461,3 +461,121 @@ fn return_lifetime_can_come_from_an_argument_that_is_not_a_reference() {
         "1 2",
     );
 }
+
+#[test]
+fn missing_lifetime_argument_in_struct_field() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        struct Outer {
+            wrapper: Wrapper<'_>,
+        }
+
+        fn main() {
+            let outer = Outer {
+                wrapper: Wrapper { r: &1 },
+            };
+            println!("{}", outer.wrapper.r);
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:6:14 ]
+       │
+     6 │     wrapper: Wrapper<'_>,
+       │              ─────┬─────
+       │                   ╰─────── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_argument_in_return_type_without_arguments() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        fn make() -> Wrapper<'_> {
+            Wrapper { r: &1 }
+        }
+
+        fn main() {
+            println!("{}", make().r);
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:5:14 ]
+       │
+     5 │ fn make() -> Wrapper<'_> {
+       │              ─────┬─────
+       │                   ╰─────── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn missing_lifetime_with_a_reference_and_a_lifetime_argument_to_choose_from() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        fn pick(wrapper: Wrapper<'_>, _other: &u8) -> &u8 {
+            wrapper.r
+        }
+
+        fn main() {
+            println!("{}", pick(Wrapper { r: &1 }, &2));
+        }
+        "#,
+        @"
+    Error: missing lifetime specifier
+       ╭─[ main.rs:5:47 ]
+       │
+     5 │ fn pick(wrapper: Wrapper<'_>, _other: &u8) -> &u8 {
+       │                                               ─┬─
+       │                                                ╰─── expected named lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_argument_can_be_left_out_like_that_of_a_reference() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u8,
+        }
+
+        fn wrap(r: &u8) -> Wrapper<'_> {
+            Wrapper { r }
+        }
+
+        fn rewrap(wrapper: Wrapper) -> Wrapper {
+            Wrapper { r: wrapper.r }
+        }
+
+        impl Wrapper<'_> {
+            fn again(&self) -> Wrapper<'_> {
+                Wrapper { r: self.r }
+            }
+        }
+
+        fn main() {
+            let one = 1;
+            println!("{}", rewrap(wrap(&one)).again().r);
+        }
+        "#,
+        "1",
+    );
+}

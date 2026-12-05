@@ -5,16 +5,18 @@
 //! and variables, and [Polonius](polonius_engine) works out from those where a loan is
 //! still live at a point that does something the loan forbids.
 //!
-//! What is followed so far is references held directly in locals, tuples and arrays, through
-//! calls of declared functions, and out of the body through its own signature. The lifetime
-//! arguments of a struct or an enum are not kept, so a reference stored in one is lost.
-//! Everything that is not modelled is left out in the direction that loses errors, never
-//! the one that makes them up.
+//! What is followed is references held in locals, in tuples and arrays, in structs, enums
+//! and unions through their lifetime arguments, and in closures through what they capture;
+//! through calls of declared functions; and out of the body through its own signature. A
+//! value whose type has drop code keeps what it borrows until it is dropped. Everything
+//! that is not modelled is left out in the direction that loses errors, never the one that
+//! makes them up.
 //!
 //! Set `RINTR_BORROW_CHECK_STRICT=1` to fail on a body the checker cannot model at all,
 //! rather than leave it unchecked, and `RINTR_BORROW_CHECK_COMPARE=1` to run two of
 //! Polonius's algorithms and panic where they disagree.
 
+mod adt;
 mod cfg;
 mod diagnostics;
 mod facts;

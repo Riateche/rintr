@@ -10,7 +10,7 @@ use {
     syn::Ident,
 };
 
-/// The lifetime of a reference.
+/// A lifetime: of a reference, or a lifetime argument of a struct, enum or union.
 ///
 /// Only the borrow checker uses this. Type inference, trait selection and execution treat two
 /// types that differ in their regions as the same type: see [`RegionSlot`].
@@ -121,11 +121,53 @@ impl Serialize for RegionSlot {
     }
 }
 
+/// The lifetime arguments of a struct, enum or union type, in the order the lifetime
+/// parameters are declared.
+///
+/// Like a [`RegionSlot`], it compares equal to any other and hashes like any other, however
+/// many regions either holds. A type that was not written with its lifetimes, or was made
+/// up by type inference, has none here.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(transparent)]
+pub struct RegionSlots(Vec<Region>);
+
+impl RegionSlots {
+    pub fn new(regions: Vec<Region>) -> Self {
+        Self(regions)
+    }
+
+    pub fn regions(&self) -> &[Region] {
+        &self.0
+    }
+}
+
+impl PartialEq for RegionSlots {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for RegionSlots {}
+
+impl Hash for RegionSlots {
+    fn hash<H: Hasher>(&self, _state: &mut H) {}
+}
+
+impl Serialize for RegionSlots {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // As for a single slot: a region variable is not kept.
+        serializer.collect_seq(self.0.iter().map(|region| match region {
+            Region::Var(_) => &Region::Erased,
+            region => region,
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use {
         super::*,
-        crate::type_::{RefType, Type},
+        crate::type_::{RefType, StructType, Type},
         std::collections::HashSet,
     };
 
@@ -150,6 +192,30 @@ mod tests {
         };
         assert_eq!(reference.region(), &Region::Var(RegionVid(3)));
         assert_ne!(reference.region(), &Region::Erased);
+    }
+
+    #[test]
+    fn types_differing_in_lifetime_arguments_are_the_same_type() {
+        let path = ScopePath::new_package_root(crate::CORE_PACKAGE_ID.clone());
+        let plain: Type = StructType::new(path.clone(), Vec::new()).into();
+        let with_regions: Type = StructType::new(path, Vec::new())
+            .with_regions(vec![Region::Static, Region::Anon(1)])
+            .into();
+        assert_eq!(plain, with_regions);
+        let set: HashSet<Type> = [plain, with_regions.clone()].into_iter().collect();
+        assert_eq!(set.len(), 1);
+        let Type::Struct(struct_) = with_regions else {
+            unreachable!()
+        };
+        assert_eq!(struct_.regions(), [Region::Static, Region::Anon(1)]);
+    }
+
+    #[test]
+    fn region_variables_in_a_list_are_serialized_as_erased() {
+        let slots = RegionSlots::new(vec![Region::Var(RegionVid(3)), Region::Static]);
+        let bytes = postcard::to_stdvec(&slots).unwrap();
+        let slots = postcard::from_bytes::<RegionSlots>(&bytes).unwrap();
+        assert_eq!(slots.regions(), [Region::Erased, Region::Static]);
     }
 
     #[test]

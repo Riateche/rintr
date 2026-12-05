@@ -84,20 +84,13 @@ pub enum NodeKind<'a> {
     /// are left.
     Guard(&'a Operand),
     /// Run the drop code of a local, if it still holds a value.
-    Drop {
-        local: LocalId,
-        #[allow(dead_code)] // Not read until drops are checked.
-        scope_end: &'a Span,
-    },
+    Drop { local: LocalId, scope_end: &'a Span },
     /// The local's storage is gone: nothing may refer to it any more.
     StorageDead { local: LocalId, scope_end: &'a Span },
     /// The top of a loop, where the end of its body and every `continue` lead back to.
     LoopHead,
     /// Leave the body. Has no successors.
-    Return {
-        #[allow(dead_code)] // Not read until returned references are checked.
-        span: &'a Span,
-    },
+    Return { span: &'a Span },
 }
 
 /// The control-flow graph of one body.

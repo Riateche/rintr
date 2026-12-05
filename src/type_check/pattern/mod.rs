@@ -419,68 +419,9 @@ impl Pattern {
         }
     }
 
-    /// Visit every binding of this pattern together with the place it takes its value from
-    /// when the pattern matches a value at `base`.
-    ///
-    /// Mirrors the projections [`match_value`](Self::match_value) builds. The place is
-    /// `None` for a binding inside a slice pattern: which elements it covers is not something
-    /// a place says.
-    ///
-    /// `f` also receives the binding's pattern that stores the type of its value.
-    pub fn for_each_binding_place(
-        &self,
-        base: &Place,
-        f: &mut impl FnMut(&NewBindingPattern, &Pattern, Option<&Place>),
-    ) {
-        let mut place = base.clone();
-        for _ in &self.peeled_steps {
-            place = place.project(Projection::Deref);
-        }
-        match &self.kind {
-            PatternKind::NewBinding(pattern) => {
-                if let Some(subpattern) = pattern.subpattern() {
-                    subpattern.for_each_binding_place(&place, f);
-                }
-                f(pattern, self, Some(&place));
-            }
-            PatternKind::StructOrVariant(pattern) => {
-                for field in pattern.fields.fields() {
-                    let place = place.clone().project(Projection::Field {
-                        index: field.field_definition.index(),
-                        name: field.field_definition.ident().cloned(),
-                    });
-                    field.pattern.for_each_binding_place(&place, f);
-                }
-            }
-            PatternKind::Tuple(pattern) => {
-                for (index, field) in pattern.fields.iter().enumerate() {
-                    let place = place
-                        .clone()
-                        .project(Projection::Field { index, name: None });
-                    field.for_each_binding_place(&place, f);
-                }
-            }
-            PatternKind::Or(pattern) => {
-                for case in &pattern.cases {
-                    case.for_each_binding_place(&place, f);
-                }
-            }
-            PatternKind::Parenthesized(pattern) => pattern.inner.for_each_binding_place(&place, f),
-            PatternKind::Reference(pattern) => {
-                let place = place.project(Projection::Deref);
-                pattern.inner.for_each_binding_place(&place, f);
-            }
-            PatternKind::Slice(_) => self.for_each_pattern(&mut |pattern| {
-                if let PatternKind::NewBinding(binding) = pattern.kind() {
-                    f(binding, pattern, None);
-                }
-            }),
-            PatternKind::Const(_)
-            | PatternKind::Literal(_)
-            | PatternKind::Range(_)
-            | PatternKind::Rest(_)
-            | PatternKind::Wild(_) => {}
-        }
+    /// How many references are followed implicitly before the value is matched.
+    pub fn peeled_reference_count(&self) -> usize {
+        self.peeled_steps.len()
     }
 
     pub fn try_for_each_pattern(&self, f: &mut impl FnMut(&Pattern) -> Result<()>) -> Result<()> {

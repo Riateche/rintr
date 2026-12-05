@@ -357,13 +357,11 @@ impl FunctionDefinition {
         } = elide_lifetimes(arguments, return_type, item.has_receiver_argument());
         // A lifetime the return type leaves out has to come from somewhere. Only reported
         // when every lifetime of the arguments is in sight: a receiver, an `impl Trait` or a
-        // type with lifetime parameters of its own may bring one that is not kept.
+        // trait object may bring one that is not.
         if is_return_type_undecided
             && !item.has_receiver_argument()
             && impl_traits.is_empty()
-            && !arguments
-                .iter()
-                .any(|argument| may_hide_lifetime(context, argument))
+            && !arguments.iter().any(may_hide_lifetime)
             && let syn::ReturnType::Type(_, return_type) = &item.sig().output
         {
             bail!(missing_lifetime_specifier(return_type, error_level));
@@ -1186,25 +1184,18 @@ fn map_fn_params_to_trait_fn_params(
     Ok(mapping)
 }
 
-/// Whether `type_` may mention a lifetime that is not in sight: one of a type with lifetime
-/// parameters, which are not kept, or of something that is not resolved far enough to say.
-fn may_hide_lifetime(context: Definitions<'_>, type_: &Type) -> bool {
+/// Whether `type_` may mention a lifetime that is not in sight: one of a trait object, or of
+/// something that is not resolved far enough to say.
+fn may_hide_lifetime(type_: &Type) -> bool {
     type_.all_inner_types().any(|inner| {
-        let scope_path = match inner {
-            Type::Struct(struct_) => struct_.struct_scope_path(),
-            Type::Enum(enum_) => enum_.enum_scope_path(),
-            Type::Union(union_) => union_.union_scope_path(),
+        matches!(
+            inner,
             Type::Dyn(_)
-            | Type::AssociatedType(_)
-            | Type::Closure(_)
-            | Type::Infer
-            | Type::Unknown(_) => return true,
-            _ => return false,
-        };
-        context
-            .item_graph
-            .scope(scope_path)
-            .map_or(true, |scope| !scope.lifetime_params.is_empty())
+                | Type::AssociatedType(_)
+                | Type::Closure(_)
+                | Type::Infer
+                | Type::Unknown(_)
+        )
     })
 }
 

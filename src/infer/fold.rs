@@ -1,8 +1,8 @@
 use crate::{
     definitions::{ConstParameterValue, ParamMapping, ParameterValue, TraitInstance},
     type_::{
-        ArrayType, DynType, EnumType, FnType, PointerType, RefType, StructType, TupleType, Type,
-        UnionType, UnresolvedAssociatedType,
+        ArrayType, DynType, EnumType, FnType, PointerType, RefType, Region, StructType, TupleType,
+        Type, UnionType, UnresolvedAssociatedType,
     },
 };
 
@@ -16,6 +16,19 @@ pub trait TypeMap {
 
     fn map_const(&mut self, value: &ConstParameterValue) -> ConstParameterValue {
         value.clone()
+    }
+
+    /// What becomes of the region of a reference, or of a lifetime argument of a struct,
+    /// enum or union.
+    fn map_region(&mut self, region: &Region) -> Region {
+        region.clone()
+    }
+
+    fn map_regions(&mut self, regions: &[Region]) -> Vec<Region> {
+        regions
+            .iter()
+            .map(|region| self.map_region(region))
+            .collect()
     }
 
     fn map_value(&mut self, value: &ParameterValue) -> ParameterValue {
@@ -64,30 +77,46 @@ pub trait TypeMap {
                 ArrayType::new(self.map_type(array.item()), self.map_const(array.length())).into()
             }
             Type::Tuple(tuple) => TupleType::new(self.map_types(tuple.fields())).into(),
-            Type::Enum(enum_) => EnumType::new(
-                enum_.enum_scope_path().clone(),
-                self.map_values(enum_.params()),
-            )
-            .into(),
-            Type::Struct(struct_) => StructType::new(
-                struct_.struct_scope_path().clone(),
-                self.map_values(struct_.params()),
-            )
-            .into(),
-            Type::Union(union_) => UnionType::new(
-                union_.union_scope_path().clone(),
-                self.map_values(union_.params()),
-            )
-            .into(),
+            Type::Enum(enum_) => {
+                let regions = self.map_regions(enum_.regions());
+                EnumType::new(
+                    enum_.enum_scope_path().clone(),
+                    self.map_values(enum_.params()),
+                )
+                .with_regions(regions)
+                .into()
+            }
+            Type::Struct(struct_) => {
+                let regions = self.map_regions(struct_.regions());
+                StructType::new(
+                    struct_.struct_scope_path().clone(),
+                    self.map_values(struct_.params()),
+                )
+                .with_regions(regions)
+                .into()
+            }
+            Type::Union(union_) => {
+                let regions = self.map_regions(union_.regions());
+                UnionType::new(
+                    union_.union_scope_path().clone(),
+                    self.map_values(union_.params()),
+                )
+                .with_regions(regions)
+                .into()
+            }
             Type::Fn(fn_) => FnType::new(
                 self.map_types(fn_.arguments()),
                 self.map_type(fn_.return_type()),
             )
             .with_unsafe(fn_.is_unsafe())
             .into(),
-            Type::Ref(ref_) => RefType::new(self.map_type(ref_.target()), ref_.is_mutable())
-                .with_region(ref_.region().clone())
-                .into(),
+            Type::Ref(ref_) => {
+                // Before the target: regions are met in the order they are written.
+                let region = self.map_region(ref_.region());
+                RefType::new(self.map_type(ref_.target()), ref_.is_mutable())
+                    .with_region(region)
+                    .into()
+            }
             Type::Pointer(pointer) => {
                 PointerType::new(self.map_type(pointer.target()), pointer.is_mutable()).into()
             }
