@@ -32,11 +32,14 @@ use {
 /// `trait_` is the trait the segment resolved to (if any). Parenthesized arguments
 /// are sugar for the `Fn` family, and only the resolved trait can say whether this is one of
 /// them -- the name at the use site may be an alias or a trait of the user's own.
+///
+/// `lifetime_count` is as in [`parse_param_values`].
 pub fn parse_params(
     ctx: &mut SegmentContext,
     item_params: &[Parameter],
+    lifetime_count: Option<usize>,
     trait_: Option<&TraitItem>,
-) -> Result<Vec<ParameterValue>> {
+) -> Result<GenericArguments> {
     match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
             ErrorId::Internal,
@@ -57,6 +60,7 @@ pub fn parse_params(
             ctx.path_context,
             ctx.unknown_factory.as_deref_mut(),
             item_params,
+            lifetime_count,
             arguments,
         ),
         syn::PathArguments::Parenthesized(arguments) => {
@@ -88,38 +92,23 @@ pub fn parse_params(
                 )?);
             }
             // Note: return type bound is handled separately in `parse_associated_type_bindings`.
-            Ok(vec![ParameterValue::Type(
-                TupleType::new(parsed_arguments).into(),
-            )])
+            Ok(GenericArguments {
+                values: vec![ParameterValue::Type(
+                    TupleType::new(parsed_arguments).into(),
+                )],
+                regions: vec![Region::Erased; lifetime_count.unwrap_or(0)],
+            })
         }
     }
 }
 
-/// The lifetime arguments written on the current segment for the struct, enum or union
-/// declared at `item_scope_path`: one for each lifetime parameter it declares. One that is
-/// left out, as all are in `Iter<T>`, is erased.
-fn parse_regions(ctx: &mut SegmentContext, item_scope_path: &ScopePath) -> Result<Vec<Region>> {
-    let definitions = ctx
-        .interpreter
-        .require_definitions(ctx.path, ctx.error_level)?;
-    let mut regions = Vec::new();
-    if let syn::PathArguments::AngleBracketed(arguments) = &ctx.segment.arguments {
-        for argument in &arguments.args {
-            if let syn::GenericArgument::Lifetime(lifetime) = argument {
-                regions.push(resolve_lifetime(
-                    definitions,
-                    ctx.original_scope_path,
-                    lifetime,
-                    ctx.error_level,
-                )?);
-            }
-        }
-    }
-    regions.resize(
-        lifetime_parameter_count(definitions, item_scope_path),
-        Region::Erased,
-    );
-    Ok(regions)
+/// The generic arguments of an item, as [`parse_param_values`] reads them.
+pub struct GenericArguments {
+    /// One value per declared type or const parameter.
+    pub values: Vec<ParameterValue>,
+    /// The lifetime arguments. One per lifetime parameter if their number was given, and
+    /// the ones that were written otherwise.
+    pub regions: Vec<Region>,
 }
 
 fn lifetime_parameter_count(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> usize {
@@ -139,14 +128,21 @@ fn erased_regions(definitions: Definitions<'_>, item_scope_path: &ScopePath) -> 
 /// Arguments are matched positionally: a slot declared `const` evaluates its argument as a
 /// const value, every other slot as a type. Parameters left unprovided fall back to their
 /// defaults, so the result always has one value per declared parameter.
+///
+/// `lifetime_count` is the number of lifetime parameters of the declaration, if it is a
+/// struct, an enum or a union: the lifetime arguments are either all written or all left
+/// out, and ones left out are erased. With `None` the lifetime arguments only have to name
+/// something.
 pub fn parse_param_values(
     context: ResolutionContext<'_>,
     path_context: PathContext,
     mut unknown_factory: Option<&mut UnknownFactory>,
     item_params: &[Parameter],
+    lifetime_count: Option<usize>,
     arguments: &syn::AngleBracketedGenericArguments,
-) -> Result<Vec<ParameterValue>> {
+) -> Result<GenericArguments> {
     let mut params = Vec::<ParameterValue>::new();
+    let mut regions = Vec::<Region>::new();
     for argument in &arguments.args {
         // `None` once the arguments outrun the declaration: the arity check below reports
         // that, so don't mistake it for a slot that expects a type.
@@ -211,20 +207,36 @@ pub fn parse_param_values(
                 )?;
                 params.push(value.into());
             }
-            // Not a value of a parameter: see `parse_regions`. It still has to name something.
             syn::GenericArgument::Lifetime(lifetime) => {
-                resolve_lifetime(
+                regions.push(resolve_lifetime(
                     context.definitions,
                     context.scope_path,
                     lifetime,
                     context.error_level,
-                )?;
+                )?);
             }
             // Ignore unsupported args for now.
             syn::GenericArgument::AssocType(_)
             | syn::GenericArgument::AssocConst(_)
             | syn::GenericArgument::Constraint(_) => {}
             _ => {}
+        }
+    }
+    if let Some(lifetime_count) = lifetime_count {
+        if regions.is_empty() {
+            regions.resize(lifetime_count, Region::Erased);
+        } else if regions.len() != lifetime_count {
+            bail!(Error::new(
+                ErrorId::InvalidNumberOfGenericArguments,
+                arguments,
+                format!(
+                    "expected {lifetime_count} lifetime argument{}, provided {}",
+                    if lifetime_count == 1 { "" } else { "s" },
+                    regions.len()
+                ),
+                "invalid number of lifetime arguments",
+                context.error_level,
+            ));
         }
     }
     let min_generics = item_params.iter().filter(|t| !t.has_default()).count();
@@ -277,7 +289,10 @@ pub fn parse_param_values(
 
         new_values.push(param_value);
     }
-    Ok(new_values)
+    Ok(GenericArguments {
+        values: new_values,
+        regions,
+    })
 }
 
 /// Parse generic parameters of the current segment and output modified `ResolvedPath`.
@@ -301,14 +316,21 @@ pub fn apply_generic_arguments(
     let output = match &resolved {
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
-                let new_args = parse_params(ctx, item.params(), None)?;
-                let regions = parse_regions(ctx, item.enum_scope_path())?;
+                let lifetime_count = lifetime_parameter_count(
+                    ctx.interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?,
+                    item.enum_scope_path(),
+                );
+                let GenericArguments {
+                    values: new_args,
+                    regions,
+                } = parse_params(ctx, item.params(), Some(lifetime_count), None)?;
                 ResolvedPath::Type(Type::Enum(
                     EnumType::new(item.enum_scope_path().clone(), new_args).with_regions(regions),
                 ))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let arguments = parse_params(ctx, item.enum_params(), None)?;
+                let arguments = parse_params(ctx, item.enum_params(), None, None)?.values;
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
                     type_
@@ -323,16 +345,30 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let new_args = parse_params(ctx, item.params(), None)?;
-                let regions = parse_regions(ctx, item.struct_scope_path())?;
+                let lifetime_count = lifetime_parameter_count(
+                    ctx.interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?,
+                    item.struct_scope_path(),
+                );
+                let GenericArguments {
+                    values: new_args,
+                    regions,
+                } = parse_params(ctx, item.params(), Some(lifetime_count), None)?;
                 ResolvedPath::Type(Type::Struct(
                     StructType::new(item.struct_scope_path().clone(), new_args)
                         .with_regions(regions),
                 ))
             }
             TypeNamespaceItemKind::Union(item) => {
-                let new_args = parse_params(ctx, item.params(), None)?;
-                let regions = parse_regions(ctx, item.union_scope_path())?;
+                let lifetime_count = lifetime_parameter_count(
+                    ctx.interpreter
+                        .require_definitions(ctx.path, ctx.error_level)?,
+                    item.union_scope_path(),
+                );
+                let GenericArguments {
+                    values: new_args,
+                    regions,
+                } = parse_params(ctx, item.params(), Some(lifetime_count), None)?;
                 ResolvedPath::Type(Type::Union(
                     UnionType::new(item.union_scope_path().clone(), new_args).with_regions(regions),
                 ))
@@ -347,7 +383,7 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::Trait(item) => {
-                let arguments = parse_params(ctx, item.explicit_params(), Some(item))?;
+                let arguments = parse_params(ctx, item.explicit_params(), None, Some(item))?.values;
                 ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
             }
             TypeNamespaceItemKind::TraitAlias(_) => {
@@ -358,7 +394,7 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let new_args = parse_params(ctx, item.params(), None)?;
+                let new_args = parse_params(ctx, item.params(), None, None)?.values;
                 ResolvedPath::Type(
                     type_alias_to_type_with_args(
                         ctx.interpreter
@@ -377,7 +413,7 @@ pub fn apply_generic_arguments(
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
             )?;
-            let arguments = parse_params(ctx, params.params(), None)?;
+            let arguments = parse_params(ctx, params.params(), None, None)?.values;
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
@@ -425,7 +461,7 @@ pub fn apply_generic_arguments(
                 .params()
                 .map(|params| params.params())
                 .unwrap_or_default();
-            let arguments = parse_params(ctx, params, None)?;
+            let arguments = parse_params(ctx, params, None, None)?.values;
 
             match item {
                 ImplItemDefinition::Method(method) => {

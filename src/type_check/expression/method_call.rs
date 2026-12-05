@@ -68,9 +68,11 @@ impl MethodCallExpression {
             PathContext::Regular,
             Some(context.unknown_factory),
             params.params(),
+            None,
             turbofish,
         )
-        .or_err_span(&turbofish.span())?;
+        .or_err_span(&turbofish.span())?
+        .values;
 
         let mut mapping = ParamMapping::new();
         for (param, value) in params.params().iter().zip(&values) {
