@@ -20,6 +20,7 @@
 mod adt;
 mod cfg;
 mod diagnostics;
+mod drop;
 mod facts;
 mod places;
 mod regions;

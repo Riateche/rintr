@@ -17,7 +17,7 @@ use {
             places::describe,
         },
         error::ResultCollector,
-        execution::Body,
+        execution::{Body, Place, Projection},
         scope_path::ScopePathComponent,
     },
     polonius_engine::{Algorithm, Output},
@@ -235,6 +235,24 @@ fn named(place: Option<&String>) -> String {
     }
 }
 
+/// What two places have in common, if they go on from it in different ways.
+fn shared_prefix(first: &Place, second: &Place) -> Option<Place> {
+    let length = first
+        .projections
+        .iter()
+        .zip(&second.projections)
+        .take_while(|(first, second)| first == second)
+        .count();
+    if length == first.projections.len() || length == second.projections.len() {
+        return None;
+    }
+    let mut prefix = Place::local(first.local.clone());
+    for projection in &first.projections[..length] {
+        prefix = prefix.project(projection.clone());
+    }
+    Some(prefix)
+}
+
 fn describe_error(
     body: &Body,
     loan: &Loan,
@@ -246,18 +264,51 @@ fn describe_error(
     let accessed = named(accessed.as_ref());
     let borrowed = describe(&loan.place, body);
     let borrowed = named(borrowed.as_ref());
+    // Two places that part ways and still overlap are two fields of a union. What is
+    // borrowed twice is then the union, through one field and the other.
+    let union = shared_prefix(&loan.place, &access.place);
+    let (accessed, via_accessed, via_borrowed) = match &union {
+        Some(union) => (
+            named(describe(union, body).as_ref()),
+            format!(" (via {accessed})"),
+            format!(" (via {borrowed})"),
+        ),
+        None => (accessed, String::new(), String::new()),
+    };
     let is_mutable_loan = loan.kind != LoanKind::Shared;
     let level = ErrorLevel::Detailed;
     let mut later_use_label = "borrow later used here";
 
-    if access.kind == AccessKind::StorageDead
+    if access.kind == AccessKind::StorageDeadOrDrop
         && let Some(returned) = returned
     {
         return describe_returned(body, loan, &borrowed, returned);
     }
     let error = match access.kind {
-        AccessKind::StorageDead => {
-            if body.is_generated(&loan.place.local) {
+        AccessKind::StorageDeadOrDrop => {
+            // What is behind a reference is not gone with the value. It is drop code that
+            // goes there.
+            let is_behind_reference = loan
+                .place
+                .projections
+                .iter()
+                .any(|projection| matches!(projection, Projection::Deref));
+            if is_behind_reference {
+                Error::new(
+                    ErrorId::BorrowInUseWhenDestructorRuns,
+                    &loan.span,
+                    "borrow may still be in use when destructor runs",
+                    "borrowed here",
+                    level,
+                )
+                .with_detail(
+                    &access.span,
+                    format!(
+                        "here, drop of {accessed} needs exclusive access to {borrowed}, \
+                         because its type implements the `Drop` trait"
+                    ),
+                )
+            } else if body.is_generated(&loan.place.local) {
                 Error::new(
                     ErrorId::TemporaryDroppedWhileBorrowed,
                     &loan.span,
@@ -313,7 +364,8 @@ fn describe_error(
                 ErrorId::ConflictingBorrow,
                 &access.span,
                 format!(
-                    "cannot borrow {accessed} as immutable because it is also borrowed as mutable"
+                    "cannot borrow {accessed}{via_accessed} as immutable because it is also \
+                     borrowed as mutable{via_borrowed}"
                 ),
                 "immutable borrow occurs here",
                 level,
@@ -326,7 +378,10 @@ fn describe_error(
                 Error::new(
                     ErrorId::MutableBorrowTwice,
                     &access.span,
-                    format!("cannot borrow {accessed} as mutable more than once at a time"),
+                    format!(
+                        "cannot borrow {accessed}{via_accessed} as mutable more than once at \
+                         a time"
+                    ),
                     "second mutable borrow occurs here",
                     level,
                 )
@@ -337,8 +392,8 @@ fn describe_error(
                     ErrorId::ConflictingBorrow,
                     &access.span,
                     format!(
-                        "cannot borrow {accessed} as mutable because it is also borrowed as \
-                         immutable"
+                        "cannot borrow {accessed}{via_accessed} as mutable because it is also \
+                         borrowed as immutable{via_borrowed}"
                     ),
                     "mutable borrow occurs here",
                     level,
