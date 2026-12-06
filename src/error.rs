@@ -258,8 +258,12 @@ pub enum ErrorId {
     AssignWhileBorrowed,
     /// E0515
     ReturnsLocalReference,
+    /// E0521
+    BorrowedDataEscapes,
     /// E0597
     DoesNotLiveLongEnough,
+    /// No code: `rustc` reports it as a plain error.
+    LifetimeMayNotLiveLongEnough,
     /// E0713
     BorrowInUseWhenDestructorRuns,
     /// E0716

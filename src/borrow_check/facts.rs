@@ -16,24 +16,29 @@
 
 use {
     crate::{
-        Error, ErrorId, ErrorLevel, Result, bail,
+        Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
+            Ascription, Declared,
             adt::Adts,
             cfg::{Cfg, NodeId, NodeKind},
             drop::DropImpls,
             lenient,
             places::{Depth, Parent, PlaceTypes, TypedPlace, describe, places_conflict},
-            regions::{Instantiate, RegionVids, Variance, region_of, regions_in, relate},
+            regions::{
+                AllTheSame, Instantiate, RegionVids, Variance, names_lifetime, region_of,
+                regions_in, relate,
+            },
         },
         definitions::{
-            FunctionDefinition, FunctionImplementation, Knowns, Parameter, ParameterValue,
-            Parameters, StructOrVariantDefinition, StructVariantOrUnionDefinition,
+            FunctionDefinition, FunctionImplementation, Knowns, Outlives, Parameter,
+            ParameterValue, Parameters, StructOrVariantDefinition, StructVariantOrUnionDefinition,
         },
         error::WithErrSpan,
         execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
         infer::TryTypeMap,
         packages::Definitions,
-        type_::{ArrayType, FnType, Region, RegionVid, Type},
+        scope_path::ScopePathComponent,
+        type_::{ArrayType, Region, RegionVid, Type},
         type_check::{LocalId, Pattern, PatternKind},
     },
     indexmap::IndexMap,
@@ -176,17 +181,47 @@ pub struct BodyFacts {
     pub drops: Vec<Vec<(Variable, Span)>>,
     /// The regions in the type of each variable.
     pub regions: Vec<Vec<RegionVid>>,
-    /// The regions that outlive the body: the lifetimes of its signature, and `'static`.
-    pub universal: HashSet<RegionVid>,
+    /// The regions that outlive the body, with the lifetimes they stand for: those of its
+    /// signature, and `'static`.
+    pub universal: HashMap<RegionVid, Region>,
 }
 
-pub fn collect(
-    cfg: &Cfg<'_>,
-    body: &Body,
-    knowns: &Knowns,
-    signature: Option<&FnType>,
-    definitions: Definitions<'_>,
-) -> Result<BodyFacts> {
+/// What a body is checked from.
+#[derive(Clone, Copy)]
+pub struct Input<'a> {
+    pub body: &'a Body,
+    /// Where the body is declared.
+    pub scope_path: &'a ScopePath,
+    pub knowns: &'a Knowns,
+    pub declared: Declared<'a>,
+    pub ascriptions: &'a [Ascription],
+}
+
+/// The region variable that stands for a lifetime the body cannot choose, made on first
+/// use. `None` for a region that is not such a lifetime.
+fn universal_vid(
+    universal: &mut HashMap<Region, RegionVid>,
+    vids: &RegionVids,
+    region: &Region,
+) -> Option<RegionVid> {
+    match region {
+        Region::Erased | Region::Var(_) => None,
+        _ => Some(
+            *universal
+                .entry(region.clone())
+                .or_insert_with(|| vids.fresh()),
+        ),
+    }
+}
+
+pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) -> Result<BodyFacts> {
+    let Input {
+        body,
+        scope_path,
+        knowns,
+        declared,
+        ascriptions,
+    } = input;
     let vids = RegionVids::default();
     let adts = Adts::new(definitions);
     let mut locals: IndexMap<LocalId, Type> = body
@@ -195,48 +230,170 @@ pub fn collect(
         .map(|(local, type_)| Ok((local.clone(), vids.renumber(&adts, type_)?)))
         .collect::<Result<_>>()
         .or_err_span(body.primary_span())?;
-    // The lifetimes of the signature are not the body's to choose: whatever is borrowed for
-    // one of them stays borrowed after the body returns. `'static` is one of them in any
-    // body.
+    // The lifetimes that are written down are not the body's to choose: whatever is
+    // borrowed for one of them stays borrowed after the body returns. `'static` is one of
+    // them in any body.
     let mut universal = HashMap::from([(Region::Static, vids.fresh())]);
-    if let Some(signature) = signature {
-        if signature.arguments().len() != body.arguments().len() {
-            bail!(
-                ErrorLevel::Detailed,
-                "function is declared with {} arguments, but its body has {}",
-                signature.arguments().len(),
-                body.arguments().len()
-            );
-        }
-        let declared = body
-            .arguments()
-            .iter()
-            .zip(signature.arguments())
-            .chain([(body.return_place(), signature.return_type())]);
-        for (local, declared) in declared {
-            // The local is what the signature says it is, lifetimes aside. If not,
-            // something resolved the type further, and the local keeps regions of its own.
-            if body.local_type(local) != Some(declared) {
-                lenient(format_args!(
-                    "an argument or a result that is declared as `{declared}` and is of \
-                     another type in the body"
-                ))
+    let static_region = universal[&Region::Static];
+    // What the body may take as given about those lifetimes, as `(longer, shorter)`.
+    let mut known: Vec<(RegionVid, RegionVid)> = Vec::new();
+    // The types whose being well formed the body may rely on.
+    let mut given_types: Vec<Type> = Vec::new();
+    match declared {
+        Declared::Function(signature) => {
+            if signature.arguments().len() != body.arguments().len() {
+                bail!(
+                    ErrorLevel::Detailed,
+                    "function is declared with {} arguments, but its body has {}",
+                    signature.arguments().len(),
+                    body.arguments().len()
+                );
+            }
+            let declared = body
+                .arguments()
+                .iter()
+                .zip(signature.arguments())
+                .chain([(body.return_place(), signature.return_type())]);
+            for (local, declared) in declared {
+                // The local is what the signature says it is, lifetimes aside. If not,
+                // something resolved the type further, and the local keeps regions of its
+                // own.
+                if body.local_type(local) != Some(declared) {
+                    lenient(format_args!(
+                        "an argument or a result that is declared as `{declared}` and is of \
+                         another type in the body"
+                    ))
+                    .or_err_span(body.primary_span())?;
+                    continue;
+                }
+                let type_ = Instantiate {
+                    vids: &vids,
+                    adts: &adts,
+                    named: &mut universal,
+                    arguments: &HashMap::new(),
+                }
+                .try_map_type(declared)
                 .or_err_span(body.primary_span())?;
+                given_types.push(type_.clone());
+                locals.insert(local.clone(), type_);
+            }
+            // The bounds written on the function, and on the `impl` or the trait it is in.
+            let mut scopes = vec![scope_path.clone()];
+            if let Some(parent) = scope_path.parent()
+                && matches!(
+                    parent.last(),
+                    Some(ScopePathComponent::Impl(_) | ScopePathComponent::Trait(_))
+                )
+            {
+                // The type an `impl` is for is well formed in all of it.
+                let self_type = definitions
+                    .item_graph
+                    .scope(&parent)
+                    .or_err_span(body.primary_span())?
+                    .self_type
+                    .clone();
+                if let Some(self_type) = self_type {
+                    let self_type = Instantiate {
+                        vids: &vids,
+                        adts: &adts,
+                        named: &mut universal,
+                        arguments: &HashMap::new(),
+                    }
+                    .try_map_type(&self_type)
+                    .or_err_span(body.primary_span())?;
+                    given_types.push(self_type);
+                }
+                scopes.push(parent);
+            }
+            for scope in &scopes {
+                let outlives = definitions
+                    .scope_outlives(scope, knowns, ErrorLevel::Detailed)
+                    .or_err_span(body.primary_span())?;
+                for outlives in outlives {
+                    match outlives {
+                        Outlives::Region(longer, shorter) => {
+                            let longer = universal_vid(&mut universal, &vids, &longer);
+                            let shorter = universal_vid(&mut universal, &vids, &shorter);
+                            known.extend(longer.zip(shorter));
+                        }
+                        Outlives::Type(bounded, shorter) => {
+                            let Some(shorter) = universal_vid(&mut universal, &vids, &shorter)
+                            else {
+                                continue;
+                            };
+                            let bounded = Instantiate {
+                                vids: &vids,
+                                adts: &adts,
+                                named: &mut universal,
+                                arguments: &HashMap::new(),
+                            }
+                            .try_map_type(&bounded)
+                            .or_err_span(body.primary_span())?;
+                            let longer = regions_in(&bounded);
+                            known.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                        }
+                    }
+                }
+            }
+        }
+        Declared::Const => {
+            let return_place = body.return_place();
+            if let Some(type_) = body.local_type(return_place) {
+                let type_ = AllTheSame {
+                    adts: &adts,
+                    region: static_region,
+                }
+                .try_map_type(type_)
+                .or_err_span(body.primary_span())?;
+                locals.insert(return_place.clone(), type_);
+            }
+        }
+        Declared::Nothing => {}
+    }
+    // A local whose type is written with lifetimes has those lifetimes. Lowering did not
+    // keep them, so they are put back here.
+    for ascription in ascriptions {
+        if !names_lifetime(&ascription.type_) {
+            continue;
+        }
+        let local = match &ascription.local {
+            Some(local) if body.local_type(local) == Some(&ascription.type_) => local,
+            _ => {
+                lenient(format_args!(
+                    "a `let` with the type `{}`, which is not the type of a variable of \
+                     its own",
+                    ascription.type_
+                ))
+                .or_err_span(&ascription.span)?;
                 continue;
             }
-            let type_ = Instantiate {
-                vids: &vids,
-                adts: &adts,
-                named: &mut universal,
-                arguments: &HashMap::new(),
-            }
-            .try_map_type(declared)
-            .or_err_span(body.primary_span())?;
-            locals.insert(local.clone(), type_);
+        };
+        let type_ = Instantiate {
+            vids: &vids,
+            adts: &adts,
+            named: &mut universal,
+            arguments: &HashMap::new(),
         }
+        .try_map_type(&ascription.type_)
+        .or_err_span(&ascription.span)?;
+        locals.insert(local.clone(), type_);
     }
-    let static_region = universal[&Region::Static];
-    let universal: HashSet<RegionVid> = universal.into_values().collect();
+    for type_ in &given_types {
+        adts.implied_outlives(&vids, static_region, knowns, type_, &mut known)
+            .or_err_span(body.primary_span())?;
+    }
+    let universal: HashMap<RegionVid, Region> = universal
+        .into_iter()
+        .map(|(region, vid)| (vid, region))
+        .collect();
+    // Only what is known of the lifetimes themselves is of use, and `'static` outlives
+    // them all.
+    known.retain(|(longer, shorter)| {
+        universal.contains_key(longer) && universal.contains_key(shorter)
+    });
+    known.extend(universal.keys().map(|region| (static_region, *region)));
+    known.sort();
+    known.dedup();
     let types = PlaceTypes {
         locals,
         adts,
@@ -262,7 +419,11 @@ pub fn collect(
         knowns,
         types,
         facts: AllFacts {
-            universal_region: universal.iter().map(|region| (*region).into()).collect(),
+            universal_region: universal.keys().map(|region| (*region).into()).collect(),
+            known_placeholder_subset: known
+                .iter()
+                .map(|(longer, shorter)| ((*longer).into(), (*shorter).into()))
+                .collect(),
             ..AllFacts::default()
         },
         universal,
@@ -381,7 +542,7 @@ struct Collector<'a> {
     body: &'a Body,
     knowns: &'a Knowns,
     types: PlaceTypes<'a>,
-    universal: HashSet<RegionVid>,
+    universal: HashMap<RegionVid, Region>,
     facts: AllFacts<Atoms>,
     loans: Vec<Loan>,
     accesses: Vec<Access>,
@@ -830,6 +991,9 @@ impl Collector<'_> {
     }
 
     fn subset(&mut self, id: NodeId, longer: RegionVid, shorter: RegionVid) {
+        if longer == shorter {
+            return;
+        }
         self.facts
             .subset_base
             .push((longer.into(), shorter.into(), Point::mid(id)));
@@ -1331,6 +1495,16 @@ impl Collector<'_> {
                     .drop_of_var_derefs_origin
                     .push((variable, (*region).into()));
             }
+        }
+
+        // A lifetime the body cannot choose holds a loan of its own, which nothing in the
+        // body makes: where that loan turns up in another such lifetime, the first was
+        // taken for the second.
+        let mut universal: Vec<RegionVid> = self.universal.keys().copied().collect();
+        universal.sort();
+        for (index, region) in universal.into_iter().enumerate() {
+            let loan = LoanId(self.loans.len() + index);
+            self.facts.placeholder.push((region.into(), loan));
         }
 
         Ok(BodyFacts {

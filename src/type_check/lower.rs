@@ -20,7 +20,7 @@
 use {
     crate::{
         Context, bail,
-        borrow_check::check_body,
+        borrow_check::{Ascription, Declared, check_body},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{self, Place},
@@ -79,6 +79,8 @@ pub struct LoweringContext<'a> {
     extended_temporaries: Vec<Vec<LocalId>>,
     /// The locals made here rather than declared in the source.
     generated: HashSet<LocalId>,
+    /// The types written in `let` statements, for the borrow checker.
+    ascriptions: Vec<Ascription>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,12 +118,17 @@ impl<'a> LoweringContext<'a> {
             extended: HashMap::new(),
             extended_temporaries: Vec::new(),
             generated: HashSet::from([return_local]),
+            ascriptions: Vec::new(),
         }
     }
 
     /// Every local of the body with its type, and which of them were made by lowering.
     pub fn into_locals(self) -> (IndexMap<LocalId, Type>, HashSet<LocalId>) {
         (self.locals, self.generated)
+    }
+
+    fn take_ascriptions(&mut self) -> Vec<Ascription> {
+        std::mem::take(&mut self.ascriptions)
     }
 
     pub fn return_place(&self) -> &Place {
@@ -497,10 +504,29 @@ impl<'a> LoweringContext<'a> {
             && let PatternKind::NewBinding(binding) = local.pattern.kind()
             && !binding.is_by_ref()
         {
+            if let Some(type_) = &local.type_ascription {
+                self.ascriptions.push(Ascription {
+                    local: Some(binding.local_id().clone()),
+                    type_: type_.clone(),
+                    span: local.span.clone(),
+                });
+            }
             let place = Place::local(binding.local_id().clone());
             return init.lower_into(self, Some(&place), out);
         }
         let source = init.lower_operand(self, out)?;
+        if let Some(type_) = &local.type_ascription {
+            // The type is that of the value the pattern takes apart. If that value is in
+            // a place of its own, the type is the place's. A place the source names has
+            // a type already.
+            let is_own =
+                source.place.projections.is_empty() && self.generated.contains(&source.place.local);
+            self.ascriptions.push(Ascription {
+                local: is_own.then(|| source.place.local.clone()),
+                type_: type_.clone(),
+                span: local.span.clone(),
+            });
+        }
         let pattern = local.pattern.lower(self, out)?;
         out.push(execution::Statement::Bind {
             pattern: Box::new(pattern),
@@ -654,6 +680,7 @@ impl FunctionBody {
         )?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
+        let ascriptions = ctx.take_ascriptions();
         let (locals, generated) = ctx.into_locals();
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
         let body = execution::Body::new(
@@ -668,11 +695,16 @@ impl FunctionBody {
             context,
         )?
         .with_generated_locals(generated);
+        let declared = match self.signature() {
+            Some(signature) => Declared::Function(signature),
+            None => Declared::Nothing,
+        };
         check_body(
             &body,
             self.scope_path(),
             self.knowns(),
-            self.signature(),
+            declared,
+            &ascriptions,
             context,
         )?;
         Ok(body)
@@ -703,6 +735,7 @@ impl ConstBody {
         result?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
+        let ascriptions = ctx.take_ascriptions();
         let (locals, generated) = ctx.into_locals();
         let block = execution::Block::new(statements, temporaries, self.expression().span.clone());
         let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
@@ -718,7 +751,14 @@ impl ConstBody {
             context,
         )?
         .with_generated_locals(generated);
-        check_body(&body, self.scope_path(), self.knowns(), None, context)?;
+        check_body(
+            &body,
+            self.scope_path(),
+            self.knowns(),
+            Declared::Const,
+            &ascriptions,
+            context,
+        )?;
         Ok(body)
     }
 }
