@@ -4,10 +4,16 @@
 //! A closure is a struct of its captures here, and has no lifetimes written anywhere. Every
 //! lifetime in the types of its captures counts as a lifetime parameter of it, in the order
 //! they come.
+//!
+//! Which way a type varies in a lifetime or in a type parameter follows from how its fields
+//! use them, and a field can be of a type that is declared in terms of the first one. So the
+//! variances of all the types that are reached from one are worked out together: each
+//! starts as not used at all, and the fields are gone through again and again, until that
+//! brings nothing new.
 
 use {
     crate::{
-        Error, ErrorLevel, Result, ScopePath,
+        Error, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
             lenient,
             regions::{Instantiate, RegionVids, Variance, as_vid, regions_in},
@@ -16,12 +22,10 @@ use {
         infer::TryTypeMap,
         packages::Definitions,
         type_::{ClosureType, LifetimeParameter, Region, RegionVid, Type, TypeParameter},
+        well_known::WELL_KNOWN,
     },
-    std::{
-        cell::RefCell,
-        collections::{HashMap, HashSet},
-        rc::Rc,
-    },
+    indexmap::IndexMap,
+    std::{cell::RefCell, collections::HashMap, rc::Rc},
 };
 
 /// What is written where a struct, enum or union is declared, or what a closure captures.
@@ -49,12 +53,62 @@ struct Shape {
     variants: Vec<Vec<Type>>,
 }
 
+/// Which way a struct, enum or union varies in each of its lifetimes, and in each of its
+/// generic parameters, in the order a type gives values for them.
+///
+/// One that no field uses is invariant, which asks for the most. The compiler does not
+/// let a type be declared with one of those anyway.
+#[derive(Debug, Default)]
+pub struct Variances {
+    pub lifetimes: Vec<Variance>,
+    pub parameters: Vec<Variance>,
+}
+
+/// [`Variances`] while they are being worked out. `None` is not used so far.
+#[derive(Debug, Clone, PartialEq)]
+struct Estimate {
+    lifetimes: Vec<Option<Variance>>,
+    parameters: Vec<Option<Variance>>,
+}
+
+impl Estimate {
+    fn unused(shape: &Shape) -> Self {
+        Self {
+            lifetimes: vec![None; shape.lifetimes.len()],
+            parameters: vec![None; shape.parameters.len()],
+        }
+    }
+}
+
+impl From<&Variances> for Estimate {
+    fn from(variances: &Variances) -> Self {
+        Self {
+            lifetimes: variances.lifetimes.iter().copied().map(Some).collect(),
+            parameters: variances.parameters.iter().copied().map(Some).collect(),
+        }
+    }
+}
+
+/// The types whose variances are being worked out together, with what is known so far.
+type Estimates = IndexMap<ScopePath, (Rc<Shape>, Estimate)>;
+
+fn join(known: &mut Option<Variance>, variance: Variance) {
+    *known = Some(match *known {
+        None => variance,
+        Some(known) => {
+            if known == variance {
+                known
+            } else {
+                Variance::Invariant
+            }
+        }
+    });
+}
+
 pub struct Adts<'a> {
     definitions: Definitions<'a>,
-    shapes: RefCell<HashMap<ScopePath, Option<Rc<Shape>>>>,
-    variances: RefCell<HashMap<ScopePath, Rc<Vec<Option<Variance>>>>>,
-    /// The types whose variances are being worked out.
-    in_progress: RefCell<HashSet<ScopePath>>,
+    shapes: RefCell<HashMap<ScopePath, Rc<Shape>>>,
+    variances: RefCell<HashMap<ScopePath, Rc<Variances>>>,
 }
 
 /// The lifetime arguments of a struct, enum or union type.
@@ -95,7 +149,6 @@ impl<'a> Adts<'a> {
             definitions,
             shapes: RefCell::default(),
             variances: RefCell::default(),
-            in_progress: RefCell::default(),
         }
     }
 
@@ -130,32 +183,21 @@ impl<'a> Adts<'a> {
             return Ok(None);
         };
         let shape = self.shape(type_, path)?;
-        Ok(Some(shape.map_or(0, |shape| shape.lifetimes.len())))
+        Ok(Some(shape.lifetimes.len()))
     }
 
-    /// The declaration of `type_`, which is at `path`. `None` if it cannot be read, which
-    /// is left out.
-    fn shape(&self, type_: &Type, path: &ScopePath) -> Result<Option<Rc<Shape>>> {
-        let known = self.shapes.borrow().get(path).cloned();
-        let shape = match known {
-            Some(shape) => shape,
-            None => {
-                let shape = self.calculate_shape(type_)?.map(Rc::new);
-                self.shapes.borrow_mut().insert(path.clone(), shape.clone());
-                shape
-            }
-        };
-        if shape.is_none() {
-            lenient(format_args!("`{type_}`, whose declaration cannot be read"))?;
+    /// The declaration of `type_`, a struct, enum or union that is declared at `path`.
+    fn shape(&self, type_: &Type, path: &ScopePath) -> Result<Rc<Shape>> {
+        if let Some(shape) = self.shapes.borrow().get(path) {
+            return Ok(shape.clone());
         }
+        let shape = Rc::new(self.calculate_shape(type_)?);
+        self.shapes.borrow_mut().insert(path.clone(), shape.clone());
         Ok(shape)
     }
 
-    fn calculate_shape(&self, type_: &Type) -> Result<Option<Shape>> {
-        let Some(declaration) = self.declaration(type_) else {
-            return Ok(None);
-        };
-        let (lifetimes, parameters, variants) = match declaration {
+    fn calculate_shape(&self, type_: &Type) -> Result<Shape> {
+        let (lifetimes, parameters, variants) = match self.declaration(type_)? {
             Declaration::Adt {
                 lifetimes,
                 parameters,
@@ -182,17 +224,16 @@ impl<'a> Adts<'a> {
                 (lifetimes, parameters, vec![captures])
             }
         };
-        Ok(Some(Shape {
+        Ok(Shape {
             lifetimes,
             parameters,
             variants,
-        }))
+        })
     }
 
-    /// What the declaration of `type_` says, as it is written. `None` if `type_` is not a
-    /// struct, enum or union, or its declaration cannot be read.
-    fn declaration(&self, type_: &Type) -> Option<Declaration> {
-        let level = ErrorLevel::Minimal;
+    /// What the declaration of `type_`, a struct, enum or union, says, as it is written.
+    fn declaration(&self, type_: &Type) -> Result<Declaration> {
+        let level = ErrorLevel::Detailed;
         let fields = |fields: &FieldsDefinitionKind| -> Vec<Type> {
             fields.fields().map(|field| field.type_().clone()).collect()
         };
@@ -201,21 +242,25 @@ impl<'a> Adts<'a> {
                 if struct_.is_closure() {
                     let path = struct_.struct_scope_path();
                     let definition = {
-                        let caches = self.definitions.package_caches(path.package_id()).ok()?;
+                        let caches = self.definitions.package_caches(path.package_id())?;
                         let closures = caches.resolved_closures.lock();
-                        closures
-                            .get(&ClosureType::new(path.clone()))?
-                            .struct_definition
-                            .clone()
+                        let Some(closure) = closures.get(&ClosureType::new(path.clone())) else {
+                            bail!(
+                                ErrorLevel::Detailed,
+                                "borrow check met the closure `{type_}` before its body was \
+                                 checked"
+                            );
+                        };
+                        closure.struct_definition.clone()
                     };
-                    return Some(Declaration::Closure {
+                    return Ok(Declaration::Closure {
                         parameters: definition.params().params().to_vec(),
                         captures: fields(definition.fields()),
                     });
                 } else {
                     let path = struct_.struct_scope_path();
-                    let item = self.definitions.item_graph.struct_item(path).ok()?;
-                    let definition = item.definition(self.definitions, level).ok()?;
+                    let item = self.definitions.item_graph.struct_item(path)?;
+                    let definition = item.definition(self.definitions, level)?;
                     let parameters = definition.params().params().to_vec();
                     let variants = vec![fields(definition.fields())];
                     (item.lifetime_params().to_vec(), parameters, variants)
@@ -223,8 +268,8 @@ impl<'a> Adts<'a> {
             }
             Type::Enum(enum_) => {
                 let path = enum_.enum_scope_path();
-                let item = self.definitions.item_graph.enum_item(path).ok()?;
-                let definition = item.definition(self.definitions, level).ok()?;
+                let item = self.definitions.item_graph.enum_item(path)?;
+                let definition = item.definition(self.definitions, level)?;
                 let mut variants = definition.variants();
                 variants.sort_by_key(|variant| variant.index());
                 let variants = variants
@@ -236,15 +281,18 @@ impl<'a> Adts<'a> {
             }
             Type::Union(union_) => {
                 let path = union_.union_scope_path();
-                let item = self.definitions.item_graph.union_item(path).ok()?;
-                let definition = item.definition(self.definitions, level).ok()?;
+                let item = self.definitions.item_graph.union_item(path)?;
+                let definition = item.definition(self.definitions, level)?;
                 let parameters = definition.params().params().to_vec();
                 let variants = vec![fields(definition.fields())];
                 (item.lifetime_params().to_vec(), parameters, variants)
             }
-            _ => return None,
+            _ => bail!(
+                ErrorLevel::Detailed,
+                "borrow check asked for the declaration of `{type_}`, which has none"
+            ),
         };
-        Some(Declaration::Adt {
+        Ok(Declaration::Adt {
             lifetimes,
             parameters,
             variants,
@@ -263,9 +311,7 @@ impl<'a> Adts<'a> {
             lenient(format_args!("the fields of `{type_}`"))?;
             return Ok(None);
         };
-        let Some(shape) = self.shape(type_, path)? else {
-            return Ok(None);
-        };
+        let shape = self.shape(type_, path)?;
         let mut fields = Vec::new();
         for (variant, declared) in shape.variants.iter().enumerate() {
             for index in 0..declared.len() {
@@ -297,9 +343,7 @@ impl<'a> Adts<'a> {
             lenient(format_args!("a field of `{type_}`"))?;
             return Ok(None);
         };
-        let Some(shape) = self.shape(type_, path)? else {
-            return Ok(None);
-        };
+        let shape = self.shape(type_, path)?;
         let declared = shape
             .variants
             .get(variant)
@@ -371,9 +415,7 @@ impl<'a> Adts<'a> {
                     if regions_in(inner).is_empty() || in_progress.contains(path) {
                         continue;
                     }
-                    let Some(shape) = self.shape(inner, path)? else {
-                        continue;
-                    };
+                    let shape = self.shape(inner, path)?;
                     let (mut named, arguments) =
                         instantiation(&shape, values, regions, static_region);
                     let level = ErrorLevel::Detailed;
@@ -424,69 +466,121 @@ impl<'a> Adts<'a> {
         Ok(())
     }
 
-    /// Which way each lifetime of `type_` varies. `None` for one that no field uses.
-    ///
-    /// A type parameter is taken as covariant wherever it is used, and a type that is part
-    /// of its own declaration as not using its lifetimes there. Both ask for less than the
-    /// exact answer would.
-    pub fn variances(&self, type_: &Type) -> Result<Rc<Vec<Option<Variance>>>> {
+    /// Which way `type_`, a struct, enum or union, varies in its lifetimes and its generic
+    /// parameters.
+    pub fn variances(&self, type_: &Type) -> Result<Rc<Variances>> {
         let Some((path, _, _)) = adt_parts(type_) else {
-            return Ok(Rc::default());
+            bail!(
+                ErrorLevel::Detailed,
+                "borrow check asked for the variances of `{type_}`, which has none"
+            );
         };
         if let Some(variances) = self.variances.borrow().get(path) {
             return Ok(variances.clone());
         }
-        let Some(shape) = self.shape(type_, path)? else {
-            return Ok(Rc::default());
-        };
-        let mut variances = vec![None; shape.lifetimes.len()];
-        if !self.in_progress.borrow_mut().insert(path.clone()) {
-            if !variances.is_empty() {
-                lenient(format_args!(
-                    "the lifetimes of `{type_}`, which is a part of its own declaration"
-                ))?;
+        let mut estimates = Estimates::new();
+        let shape = self.shape(type_, path)?;
+        let unused = Estimate::unused(&shape);
+        estimates.insert(path.clone(), (shape, unused));
+        loop {
+            let mut is_changed = false;
+            // Going through the fields of one type can add the types of those fields at
+            // the end, which are then gone through in the same round.
+            let mut index = 0;
+            while let Some((path, (shape, known))) = estimates.get_index(index) {
+                let (path, shape, known) = (path.clone(), shape.clone(), known.clone());
+                let mut estimate = Estimate::unused(&shape);
+                for field in shape.variants.iter().flatten() {
+                    let variance = Variance::Covariant;
+                    self.field_variances(field, variance, &shape, &mut estimate, &mut estimates)?;
+                }
+                // These two say what they are without a field that would: a marker stands
+                // for a value of the type it names, and what is in a cell can be replaced
+                // through a shared reference to it.
+                if path == WELL_KNOWN.types.phantom_data {
+                    estimate.parameters.fill(Some(Variance::Covariant));
+                }
+                if path == WELL_KNOWN.types.unsafe_cell {
+                    estimate.parameters.fill(Some(Variance::Invariant));
+                }
+                if estimate != known {
+                    is_changed = true;
+                    estimates.insert(path, (shape, estimate));
+                }
+                index += 1;
             }
-            return Ok(Rc::new(variances));
+            if !is_changed {
+                break;
+            }
         }
-        let fields = shape.variants.iter().flatten().try_for_each(|field| {
-            self.field_variances(field, Variance::Covariant, &shape.lifetimes, &mut variances)
-        });
-        self.in_progress.borrow_mut().remove(path);
-        fields?;
-        let variances = Rc::new(variances);
-        self.variances
-            .borrow_mut()
-            .insert(path.clone(), variances.clone());
-        Ok(variances)
+        let mut variances = self.variances.borrow_mut();
+        for (path, (_, estimate)) in estimates {
+            let settle = |estimate: Vec<Option<Variance>>| {
+                let settled = estimate.into_iter();
+                settled
+                    .map(|variance| variance.unwrap_or(Variance::Invariant))
+                    .collect()
+            };
+            let settled = Variances {
+                lifetimes: settle(estimate.lifetimes),
+                parameters: settle(estimate.parameters),
+            };
+            variances.insert(path, Rc::new(settled));
+        }
+        match variances.get(path) {
+            Some(variances) => Ok(variances.clone()),
+            None => bail!(
+                ErrorLevel::Detailed,
+                "borrow check did not work out the variances of `{type_}`"
+            ),
+        }
     }
 
-    /// Note in `out` how the lifetimes `names` are used in `type_`, which is itself used
-    /// with `variance`.
+    /// What is known so far of the variances of `type_`, a struct, enum or union that is
+    /// declared at `path`. A type that is met for the first time joins `estimates`.
+    fn estimate(
+        &self,
+        type_: &Type,
+        path: &ScopePath,
+        estimates: &mut Estimates,
+    ) -> Result<Estimate> {
+        if let Some(variances) = self.variances.borrow().get(path) {
+            return Ok(Estimate::from(&**variances));
+        }
+        if let Some((_, estimate)) = estimates.get(path) {
+            return Ok(estimate.clone());
+        }
+        let shape = self.shape(type_, path)?;
+        let unused = Estimate::unused(&shape);
+        estimates.insert(path.clone(), (shape, unused.clone()));
+        Ok(unused)
+    }
+
+    /// Note in `out` how the lifetimes and the parameters of the declaration `shape` are
+    /// used in `type_`, the type of a field or a part of it, which is itself used with
+    /// `variance`.
     fn field_variances(
         &self,
         type_: &Type,
         variance: Variance,
-        names: &[Region],
-        out: &mut [Option<Variance>],
+        shape: &Shape,
+        out: &mut Estimate,
+        estimates: &mut Estimates,
     ) -> Result<()> {
-        let mut note = |region: &Region, variance: Variance| {
-            if let Some(index) = names.iter().position(|name| name == region) {
-                out[index] = Some(match out[index] {
-                    None => variance,
-                    Some(known) if known == variance => known,
-                    Some(_) => Variance::Invariant,
-                });
+        fn note_region(shape: &Shape, out: &mut Estimate, region: &Region, variance: Variance) {
+            if let Some(index) = shape.lifetimes.iter().position(|name| name == region) {
+                join(&mut out.lifetimes[index], variance);
             }
-        };
+        }
         match type_ {
             Type::Ref(reference) => {
-                note(reference.region(), variance);
+                note_region(shape, out, reference.region(), variance);
                 let target = if reference.is_mutable() {
                     Variance::Invariant
                 } else {
                     variance
                 };
-                self.field_variances(reference.target(), target, names, out)?;
+                self.field_variances(reference.target(), target, shape, out, estimates)?;
             }
             Type::Pointer(pointer) => {
                 let target = if pointer.is_mutable() {
@@ -494,55 +588,77 @@ impl<'a> Adts<'a> {
                 } else {
                     variance
                 };
-                self.field_variances(pointer.target(), target, names, out)?;
+                self.field_variances(pointer.target(), target, shape, out, estimates)?;
             }
             Type::Tuple(tuple) => {
                 for field in tuple.fields() {
-                    self.field_variances(field, variance, names, out)?;
+                    self.field_variances(field, variance, shape, out, estimates)?;
                 }
             }
-            Type::Array(array) => self.field_variances(array.item(), variance, names, out)?,
-            Type::Slice(slice) => self.field_variances(slice.item(), variance, names, out)?,
+            Type::Array(array) => {
+                self.field_variances(array.item(), variance, shape, out, estimates)?
+            }
+            Type::Slice(slice) => {
+                self.field_variances(slice.item(), variance, shape, out, estimates)?
+            }
             Type::Fn(fn_) => {
                 for argument in fn_.arguments() {
-                    self.field_variances(argument, variance.flipped(), names, out)?;
+                    self.field_variances(argument, variance.flipped(), shape, out, estimates)?;
                 }
-                self.field_variances(fn_.return_type(), variance, names, out)?;
-            }
-            Type::Dyn(dyn_) => {
-                let values = dyn_.trait_().params().iter();
-                let types = values.filter_map(|value| match value {
-                    ParameterValue::Type(type_) => Some(type_),
-                    ParameterValue::Const(_) => None,
-                });
-                for part in types.chain(dyn_.binding_values()) {
-                    self.field_variances(part, Variance::Invariant, names, out)?;
-                }
+                self.field_variances(fn_.return_type(), variance, shape, out, estimates)?;
             }
             Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
-                let Some((_, values, regions)) = adt_parts(type_) else {
+                let Some((path, values, regions)) = adt_parts(type_) else {
                     return Ok(());
                 };
-                let inner = self.variances(type_)?;
-                for (region, inner) in regions.iter().zip(inner.iter()) {
+                let inner = self.estimate(type_, path, estimates)?;
+                for (region, inner) in regions.iter().zip(&inner.lifetimes) {
                     if let Some(inner) = inner {
-                        note(region, variance.then(*inner));
+                        note_region(shape, out, region, variance.then(*inner));
                     }
                 }
-                for value in values {
-                    if let ParameterValue::Type(value) = value {
-                        self.field_variances(value, variance, names, out)?;
+                for (value, inner) in values.iter().zip(&inner.parameters) {
+                    if let (ParameterValue::Type(value), Some(inner)) = (value, inner) {
+                        let variance = variance.then(*inner);
+                        self.field_variances(value, variance, shape, out, estimates)?;
                     }
                 }
             }
-            Type::Numeric(_)
-            | Type::Str
-            | Type::Never
-            | Type::Parameter(_)
-            | Type::Infer
-            | Type::Unknown(_)
-            | Type::Closure(_)
-            | Type::AssociatedType(_) => {}
+            Type::Parameter(parameter) => {
+                let index = shape.parameters.iter().position(|declared| match declared {
+                    Parameter::Type(declared) => declared == parameter,
+                    Parameter::Const(_) => false,
+                });
+                if let Some(index) = index {
+                    join(&mut out.parameters[index], variance);
+                }
+            }
+            // What a trait makes of its arguments is not to be seen from here, so whatever
+            // is in these has to stay exactly what it is.
+            Type::Dyn(_) | Type::AssociatedType(_) | Type::Closure(_) => {
+                for inner in type_.all_inner_types() {
+                    match inner {
+                        Type::Ref(reference) => {
+                            note_region(shape, out, reference.region(), Variance::Invariant)
+                        }
+                        Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
+                            for region in adt_regions(inner).into_iter().flatten() {
+                                note_region(shape, out, region, Variance::Invariant);
+                            }
+                        }
+                        Type::Parameter(_) => {
+                            let variance = Variance::Invariant;
+                            self.field_variances(inner, variance, shape, out, estimates)?;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Type::Numeric(_) | Type::Str | Type::Never => {}
+            Type::Infer | Type::Unknown(_) => bail!(
+                ErrorLevel::Detailed,
+                "borrow check met a field whose declared type is not known"
+            ),
         }
         Ok(())
     }

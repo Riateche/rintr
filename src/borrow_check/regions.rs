@@ -3,9 +3,9 @@
 
 use {
     crate::{
-        Error, Result, ScopePath,
+        Error, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
-            adt::{Adts, adt_regions},
+            adt::{Adts, adt_parts, adt_regions},
             lenient,
         },
         definitions::ParameterValue,
@@ -241,8 +241,8 @@ impl Variance {
 /// `(longer, shorter)` pairs: everything borrowed for `longer` is also borrowed for `shorter`.
 ///
 /// The two types are the same type as far as type checking goes. Where they still differ in
-/// shape -- a cast changed something, or one of them is not resolved as far as the other --
-/// and there are regions on either side, what they ask of each other is left out.
+/// shape -- one of them is not resolved as far as the other -- and there are regions on
+/// either side, what they ask of each other is left out.
 pub fn relate(
     adts: &Adts<'_>,
     from: &Type,
@@ -251,6 +251,12 @@ pub fn relate(
     out: &mut Vec<(RegionVid, RegionVid)>,
 ) -> Result<()> {
     match (from, to) {
+        // There is never a value of this type to be used as anything.
+        (Type::Never, _) => Ok(()),
+        (Type::Infer | Type::Unknown(_), _) | (_, Type::Infer | Type::Unknown(_)) => bail!(
+            ErrorLevel::Detailed,
+            "borrow check met a value of type `{from}` used as `{to}`, one of which is not known"
+        ),
         (Type::Ref(from), Type::Ref(to)) => {
             relate_regions(from.region(), to.region(), variance, out)?;
             // What is behind a `&mut` can be replaced through it, so it has to be exactly
@@ -263,7 +269,12 @@ pub fn relate(
             relate(adts, from.target(), to.target(), target_variance, out)
         }
         (Type::Pointer(from), Type::Pointer(to)) => {
-            relate(adts, from.target(), to.target(), Variance::Invariant, out)
+            let target_variance = if from.is_mutable() || to.is_mutable() {
+                Variance::Invariant
+            } else {
+                variance
+            };
+            relate(adts, from.target(), to.target(), target_variance, out)
         }
         (Type::Tuple(from_), Type::Tuple(to_)) => {
             if from_.fields().len() != to_.fields().len() {
@@ -273,29 +284,25 @@ pub fn relate(
         }
         (Type::Array(from), Type::Array(to)) => relate(adts, from.item(), to.item(), variance, out),
         (Type::Slice(from), Type::Slice(to)) => relate(adts, from.item(), to.item(), variance, out),
+        // An array is used as a slice behind a reference or a pointer that is unsized.
         (Type::Array(from), Type::Slice(to)) => relate(adts, from.item(), to.item(), variance, out),
-        // Every type parameter is taken as covariant. Some are not, and treating those as
-        // covariant asks for less than it should.
         (Type::Struct(from_), Type::Struct(to_)) => {
             if from_.struct_scope_path() != to_.struct_scope_path() {
                 return mismatch(from, to);
             }
-            relate_lifetimes(adts, from, to, variance, out)?;
-            relate_values(adts, from_.params(), to_.params(), variance, out)
+            relate_arguments(adts, from, to, variance, out)
         }
         (Type::Enum(from_), Type::Enum(to_)) => {
             if from_.enum_scope_path() != to_.enum_scope_path() {
                 return mismatch(from, to);
             }
-            relate_lifetimes(adts, from, to, variance, out)?;
-            relate_values(adts, from_.params(), to_.params(), variance, out)
+            relate_arguments(adts, from, to, variance, out)
         }
         (Type::Union(from_), Type::Union(to_)) => {
             if from_.union_scope_path() != to_.union_scope_path() {
                 return mismatch(from, to);
             }
-            relate_lifetimes(adts, from, to, variance, out)?;
-            relate_values(adts, from_.params(), to_.params(), variance, out)
+            relate_arguments(adts, from, to, variance, out)
         }
         (Type::Fn(from_), Type::Fn(to_)) => {
             if from_.arguments().len() != to_.arguments().len() {
@@ -312,18 +319,18 @@ pub fn relate(
         }
         (Type::Dyn(from_), Type::Dyn(to_)) => {
             if from_.trait_().trait_().trait_path() != to_.trait_().trait_().trait_path()
+                || from_.trait_().params().len() != to_.trait_().params().len()
                 || from_.binding_values().len() != to_.binding_values().len()
             {
                 return mismatch(from, to);
             }
             let invariant = Variance::Invariant;
-            relate_values(
-                adts,
-                from_.trait_().params(),
-                to_.trait_().params(),
-                invariant,
-                out,
-            )?;
+            let values = from_.trait_().params().iter().zip(to_.trait_().params());
+            for (from, to) in values {
+                if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
+                    relate(adts, from, to, invariant, out)?;
+                }
+            }
             relate_all(
                 adts,
                 from_.binding_values(),
@@ -332,7 +339,29 @@ pub fn relate(
                 out,
             )
         }
-        _ => mismatch(from, to),
+        // These have no parts that are related one by one. Two of them that are the same
+        // type and hold no lifetime ask for nothing.
+        (
+            Type::Numeric(_)
+            | Type::Str
+            | Type::Parameter(_)
+            | Type::AssociatedType(_)
+            | Type::Closure(_),
+            _,
+        )
+        | (
+            Type::Ref(_)
+            | Type::Pointer(_)
+            | Type::Tuple(_)
+            | Type::Array(_)
+            | Type::Slice(_)
+            | Type::Struct(_)
+            | Type::Enum(_)
+            | Type::Union(_)
+            | Type::Fn(_)
+            | Type::Dyn(_),
+            _,
+        ) => mismatch(from, to),
     }
 }
 
@@ -359,49 +388,40 @@ fn relate_all(
     Ok(())
 }
 
-fn relate_values(
-    adts: &Adts<'_>,
-    from: &[ParameterValue],
-    to: &[ParameterValue],
-    variance: Variance,
-    out: &mut Vec<(RegionVid, RegionVid)>,
-) -> Result<()> {
-    if from.len() != to.len() {
-        return lenient("two types with a different number of generic arguments");
-    }
-    for (from, to) in from.iter().zip(to) {
-        if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
-            relate(adts, from, to, variance, out)?;
-        }
-    }
-    Ok(())
-}
-
-/// Relate the lifetime arguments of two types that are the same struct, enum or union.
-fn relate_lifetimes(
+/// Relate the lifetime arguments and the type arguments of two types that are the same
+/// struct, enum or union, each the way the declaration uses it.
+fn relate_arguments(
     adts: &Adts<'_>,
     from: &Type,
     to: &Type,
     variance: Variance,
     out: &mut Vec<(RegionVid, RegionVid)>,
 ) -> Result<()> {
-    let (Some(from_regions), Some(to_regions)) = (adt_regions(from), adt_regions(to)) else {
+    let (Some((_, from_values, from_regions)), Some((_, to_values, to_regions))) =
+        (adt_parts(from), adt_parts(to))
+    else {
         return Ok(());
     };
     let variances = adts.variances(from)?;
-    if from_regions.len() != to_regions.len() || from_regions.len() != variances.len() {
-        return lenient(format_args!(
-            "`{from}`, whose lifetime arguments are not the ones it is declared with"
-        ));
-    }
-    for ((from_region, to_region), inner) in
-        from_regions.iter().zip(to_regions).zip(variances.iter())
+    if from_regions.len() != variances.lifetimes.len()
+        || to_regions.len() != variances.lifetimes.len()
+        || from_values.len() != variances.parameters.len()
+        || to_values.len() != variances.parameters.len()
     {
-        match inner {
-            Some(inner) => relate_regions(from_region, to_region, variance.then(*inner), out)?,
-            None => lenient(format_args!(
-                "a lifetime of `{from}` that none of its fields is seen to use"
-            ))?,
+        bail!(
+            ErrorLevel::Detailed,
+            "borrow check met `{from}` used as `{to}`, whose arguments are not the ones the \
+             type is declared with"
+        );
+    }
+    let regions = from_regions.iter().zip(to_regions);
+    for ((from, to), inner) in regions.zip(&variances.lifetimes) {
+        relate_regions(from, to, variance.then(*inner), out)?;
+    }
+    let values = from_values.iter().zip(to_values);
+    for ((from, to), inner) in values.zip(&variances.parameters) {
+        if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
+            relate(adts, from, to, variance.then(*inner), out)?;
         }
     }
     Ok(())
