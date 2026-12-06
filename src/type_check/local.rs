@@ -25,6 +25,9 @@ pub struct Local {
     pub type_ascription_span: Option<Span>,
     pub init_value: Option<LocalInitValue>,
     pub diverge: Option<Expression>,
+    /// Whether this is a `super let`, whose variables outlive the block it is in: see
+    /// [`SUPER_LET_ATTRIBUTE`](scoped::SUPER_LET_ATTRIBUTE).
+    pub is_super: bool,
     pub span: Span,
 }
 
@@ -70,6 +73,7 @@ impl Local {
             type_ascription_span,
             init_value,
             diverge,
+            is_super: node.is_super,
             span: node.span.clone(),
         })
     }
@@ -98,6 +102,7 @@ impl Local {
                 .as_ref()
                 .map(|diverge| diverge.substitute_params(context))
                 .transpose()?,
+            is_super: self.is_super,
             span: self.span.clone(),
         })
     }

@@ -131,6 +131,7 @@ pub fn fn_pointer_redirect_fn(
             arguments,
             operation_span: span.clone(),
             has_implicit_receiver: false,
+            is_place_operator: false,
             span: span.clone(),
         }),
         type_: fn_type.return_type().clone(),

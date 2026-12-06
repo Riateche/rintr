@@ -261,6 +261,35 @@ fn value_that_needs_drop_is_not_promoted() {
 }
 
 /// Nor is the result of a call, whatever it returns.
+/// The field is a constant, but it is a part of a value that has to be dropped, which a
+/// promoted value never is.
+#[test]
+fn field_of_a_value_that_needs_drop_is_not_promoted() {
+    assert_output(
+        r#"
+        struct D(u32);
+
+        impl Drop for D {
+            fn drop(&mut self) {
+                println!("drop {}", self.0);
+            }
+        }
+
+        fn main() {
+            let field = &D(1).0;
+            println!("{}", D(2).0);
+            println!("{}", field);
+        }
+        "#,
+        "
+        2
+        drop 2
+        1
+        drop 1
+        ",
+    );
+}
+
 #[test]
 fn result_of_a_call_is_not_promoted() {
     assert_error!(

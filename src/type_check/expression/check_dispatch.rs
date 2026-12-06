@@ -1020,7 +1020,7 @@ impl Checker<'_> {
             ));
         }
         let base = Expression::new_reference((*e.base).clone(), mutable);
-        let (call, output) = self.trait_method_call(
+        let (mut call, output) = self.trait_method_call(
             trait_path,
             method_name,
             vec![base],
@@ -1028,6 +1028,7 @@ impl Checker<'_> {
             &span,
             implicit(&span),
         )?;
+        call.is_place_operator = true;
         let reference = RefType::new(place_type, mutable).into();
         self.unify(&reference, &output, &span)?;
         *e.base = Expression {
@@ -1082,7 +1083,7 @@ impl Checker<'_> {
             self.bind_place_operator(&mut base)?;
         }
         let arguments = vec![Expression::new_reference(base, mutable), (*e.index).clone()];
-        let (call, output) = self.trait_method_call(
+        let (mut call, output) = self.trait_method_call(
             trait_path,
             method_name,
             arguments,
@@ -1090,6 +1091,7 @@ impl Checker<'_> {
             &span,
             implicit(&bracket_span),
         )?;
+        call.is_place_operator = true;
         let reference: Type = RefType::new(place_type, mutable).into();
         self.unify(&reference, &output, &span)?;
         // An index is not a bare call: it is a dereference of what the call returns, and

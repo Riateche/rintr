@@ -482,6 +482,7 @@ pub fn install_closure(
             // Adjust index for `self` argument.
             init_value: Some(LocalInitValue::Argument(pos + 1)),
             diverge: None,
+            is_super: false,
             span: argument.syn_repr.span().into_owned(),
         };
         arg_locals.push(local);
@@ -706,6 +707,7 @@ fn create_closure_redirect_fn(
             operation_span: closure.spans.or1_token.span.clone(),
             // The receiver is this redirect's own `self`, not something a caller wrote.
             has_implicit_receiver: true,
+            is_place_operator: false,
             span: closure.spans.or1_token.span.clone(),
         }),
         type_: closure_return_type.clone(),
