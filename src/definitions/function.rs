@@ -745,11 +745,32 @@ impl FunctionDefinition {
                 .map(|params| params.values().to_vec())
                 .unwrap_or_default(),
         };
-        context.definitions.global_caches.functions.get_or_compute(
+        // The key is the same whatever lifetimes are written in the values, as types are
+        // the same type whatever their lifetimes. So what is kept is made without them, and
+        // every use gets the ones it wrote: the borrow checker reads them there.
+        let has_regions = params.has_regions()
+            || new_impl_or_trait_params
+                .as_ref()
+                .is_some_and(Parameters::has_regions);
+        let mut output = context.definitions.global_caches.functions.get_or_compute(
             &key,
             context.error_level,
-            || self.substitute_params_inner(context, params, new_impl_or_trait_params),
-        )
+            || {
+                self.substitute_params_inner(
+                    context,
+                    params.without_regions(),
+                    new_impl_or_trait_params
+                        .as_ref()
+                        .map(Parameters::without_regions),
+                )
+            },
+        )?;
+        if has_regions {
+            let inner = Arc::make_mut(&mut output.0);
+            inner.params = params;
+            inner.impl_or_trait_params = new_impl_or_trait_params;
+        }
+        Ok(output)
     }
 
     /// The part of [`Self::substitute_params_only`] whose result the key covers.

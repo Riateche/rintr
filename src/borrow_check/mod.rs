@@ -76,7 +76,8 @@ pub enum Declared<'a> {
     Nothing,
 }
 
-/// A type written in a `let`.
+/// A type written in the body, where it names a lifetime: in a `let`, after an `as`, for
+/// an argument of a closure.
 #[derive(Debug, Clone)]
 pub struct Ascription {
     /// The local that holds the value the type is written for. `None` if the value is in
@@ -87,7 +88,7 @@ pub struct Ascription {
 }
 
 /// Check the borrows of a lowered body, which was declared at `scope_path` under the bounds
-/// `knowns`. `ascriptions` are the types written in its `let` statements, whose lifetimes
+/// `knowns`. `ascriptions` are the types written in it for its locals, whose lifetimes
 /// lowering does not keep.
 ///
 /// Nothing is checked if the package the body is declared in has

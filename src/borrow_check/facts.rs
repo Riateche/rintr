@@ -25,8 +25,8 @@ use {
             lenient,
             places::{Depth, Parent, PlaceTypes, TypedPlace, describe, places_conflict},
             regions::{
-                AllTheSame, Instantiate, RegionVids, Variance, names_lifetime, region_of,
-                regions_in, relate,
+                AllTheSame, Instantiate, RegionVids, Variance, Written, region_of, regions_in,
+                relate,
             },
         },
         definitions::{
@@ -353,26 +353,23 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
     // A local whose type is written with lifetimes has those lifetimes. Lowering did not
     // keep them, so they are put back here.
     for ascription in ascriptions {
-        if !names_lifetime(&ascription.type_) {
-            continue;
-        }
         let local = match &ascription.local {
             Some(local) if body.local_type(local) == Some(&ascription.type_) => local,
             _ => {
                 lenient(format_args!(
-                    "a `let` with the type `{}`, which is not the type of a variable of \
-                     its own",
+                    "the written type `{}`, which is not the type of a variable of its \
+                     own",
                     ascription.type_
                 ))
                 .or_err_span(&ascription.span)?;
                 continue;
             }
         };
-        let type_ = Instantiate {
+        let type_ = Written {
             vids: &vids,
             adts: &adts,
             named: &mut universal,
-            arguments: &HashMap::new(),
+            scope_path,
         }
         .try_map_type(&ascription.type_)
         .or_err_span(&ascription.span)?;
@@ -382,18 +379,6 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         adts.implied_outlives(&vids, static_region, knowns, type_, &mut known)
             .or_err_span(body.primary_span())?;
     }
-    let universal: HashMap<RegionVid, Region> = universal
-        .into_iter()
-        .map(|(region, vid)| (vid, region))
-        .collect();
-    // Only what is known of the lifetimes themselves is of use, and `'static` outlives
-    // them all.
-    known.retain(|(longer, shorter)| {
-        universal.contains_key(longer) && universal.contains_key(shorter)
-    });
-    known.extend(universal.keys().map(|region| (static_region, *region)));
-    known.sort();
-    known.dedup();
     let types = PlaceTypes {
         locals,
         adts,
@@ -418,15 +403,10 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         body,
         knowns,
         types,
-        facts: AllFacts {
-            universal_region: universal.keys().map(|region| (*region).into()).collect(),
-            known_placeholder_subset: known
-                .iter()
-                .map(|(longer, shorter)| ((*longer).into(), (*shorter).into()))
-                .collect(),
-            ..AllFacts::default()
-        },
+        scope_path,
+        facts: AllFacts::default(),
         universal,
+        known,
         loans: Vec::new(),
         accesses: Vec::new(),
         uses: vec![Vec::new(); cfg.nodes().len()],
@@ -541,8 +521,14 @@ struct PatternParts {
 struct Collector<'a> {
     body: &'a Body,
     knowns: &'a Knowns,
+    /// Where the body is declared.
+    scope_path: &'a ScopePath,
     types: PlaceTypes<'a>,
-    universal: HashMap<RegionVid, Region>,
+    /// The region of each lifetime the body cannot choose. A type written in the body can
+    /// name one that the signature does not, so this grows as the body is gone through.
+    universal: HashMap<Region, RegionVid>,
+    /// What the body may take as given about its regions, as `(longer, shorter)`.
+    known: Vec<(RegionVid, RegionVid)>,
     facts: AllFacts<Atoms>,
     loans: Vec<Loan>,
     accesses: Vec<Access>,
@@ -900,7 +886,8 @@ impl Collector<'_> {
     /// The signature is the one the callee is declared with, and every call gets a copy of
     /// its own: fresh regions for its lifetimes, and the type arguments of this call for its
     /// type parameters. Each type argument gets regions of its own as well, so that `T` and
-    /// `U` are only related if the signature relates them.
+    /// `U` are only related if the signature relates them. The exception is a lifetime the
+    /// source names in a type argument, as in `Vec::<&'a str>::new()`, which is that one.
     fn call(
         &mut self,
         id: NodeId,
@@ -928,7 +915,13 @@ impl Collector<'_> {
         let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
         for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
             if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
-                let value = self.types.vids.renumber(&self.types.adts, value)?;
+                let value = Written {
+                    vids: &self.types.vids,
+                    adts: &self.types.adts,
+                    named: &mut self.universal,
+                    scope_path: self.scope_path,
+                }
+                .try_map_type(value)?;
                 type_arguments.insert(parameter.clone(), value);
             }
         }
@@ -1497,19 +1490,40 @@ impl Collector<'_> {
             }
         }
 
+        let universal: HashMap<RegionVid, Region> = self
+            .universal
+            .into_iter()
+            .map(|(region, vid)| (vid, region))
+            .collect();
+        // Only what is known of the lifetimes themselves is of use, and `'static` outlives
+        // them all.
+        let static_region = self.types.static_region;
+        let mut known = self.known;
+        known.retain(|(longer, shorter)| {
+            universal.contains_key(longer) && universal.contains_key(shorter)
+        });
+        known.extend(universal.keys().map(|region| (static_region, *region)));
+        known.sort();
+        known.dedup();
+        for (longer, shorter) in known {
+            self.facts
+                .known_placeholder_subset
+                .push((longer.into(), shorter.into()));
+        }
         // A lifetime the body cannot choose holds a loan of its own, which nothing in the
         // body makes: where that loan turns up in another such lifetime, the first was
         // taken for the second.
-        let mut universal: Vec<RegionVid> = self.universal.keys().copied().collect();
-        universal.sort();
-        for (index, region) in universal.into_iter().enumerate() {
+        let mut regions_given: Vec<RegionVid> = universal.keys().copied().collect();
+        regions_given.sort();
+        for (index, region) in regions_given.into_iter().enumerate() {
             let loan = LoanId(self.loans.len() + index);
+            self.facts.universal_region.push(region.into());
             self.facts.placeholder.push((region.into(), loan));
         }
 
         Ok(BodyFacts {
             drops: self.drops,
-            universal: self.universal,
+            universal,
             facts: self.facts,
             loans: self.loans,
             accesses: self.accesses,

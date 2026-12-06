@@ -2,7 +2,7 @@ use {
     super::fold::TypeMap,
     crate::{
         definitions::{ConstParameterValue, ParamMapping, UnknownConstParamValue},
-        infer::VarOrigin,
+        infer::{VarOrigin, erase_regions},
         type_::{NumericType, Type, UnknownType, UnresolvedAssociatedType},
         type_check::UnknownFactory,
     },
@@ -120,6 +120,8 @@ pub struct InferTable {
     /// What to revert on a rollback. Only recorded while a snapshot is open.
     undo_log: Vec<Update>,
     open_snapshots: usize,
+    /// See [`Self::keep_regions`].
+    keeps_regions: bool,
 }
 
 impl Default for InferTable {
@@ -141,7 +143,15 @@ impl InferTable {
             projections: HashMap::new(),
             undo_log: Vec::new(),
             open_snapshots: 0,
+            keeps_regions: false,
         }
+    }
+
+    /// Let a variable keep the lifetimes of the type it is resolved to, which
+    /// [`Self::bind_type`] drops otherwise. This is for a table that takes apart a type
+    /// the source wrote, where the lifetimes are the ones written.
+    pub(super) fn keep_regions(&mut self) {
+        self.keeps_regions = true;
     }
 
     /// A new variable that can turn out to be any type.
@@ -352,7 +362,17 @@ impl InferTable {
     }
 
     /// Resolve the unbound type variable `var` to `value`.
+    ///
+    /// The lifetimes in `value` are not kept. A variable is the same type as `value`, but
+    /// not for the same lifetimes: it stands where a value of that type is used again, for
+    /// as long as it is used there. So a lifetime that is left in a type that inference
+    /// worked on is one the source wrote there.
     pub(super) fn bind_type(&mut self, var: VarId, kind: VarKind, value: Type) {
+        let value = if self.keeps_regions {
+            value
+        } else {
+            erase_regions(&value)
+        };
         self.bind(var, kind, Binding::Type(value));
     }
 

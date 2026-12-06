@@ -14,6 +14,7 @@ use {
         definitions::{Knowns, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
+        infer::{erase_regions, has_regions},
         packages::Definitions,
         path_resolver::PathContext,
         type_::{Type, TypeParameter, syn_type_to_type},
@@ -467,6 +468,25 @@ impl<'a> SubstitutionContext<'a> {
 }
 
 impl Parameters {
+    /// Whether a lifetime is written in one of the values.
+    pub fn has_regions(&self) -> bool {
+        self.values.iter().any(|value| match value {
+            ParameterValue::Type(type_) => has_regions(type_),
+            ParameterValue::Const(_) => false,
+        })
+    }
+
+    /// The same parameters, with the lifetimes in their values erased.
+    pub fn without_regions(&self) -> Self {
+        let mut output = self.clone();
+        for value in &mut output.values {
+            if let ParameterValue::Type(type_) = value {
+                *type_ = erase_regions(type_);
+            }
+        }
+        output
+    }
+
     pub fn empty() -> Self {
         Self::new(Vec::new(), Bounds::empty())
     }

@@ -86,6 +86,14 @@ impl Matcher {
         matcher
     }
 
+    /// Solve for values with the lifetimes they have in what is matched against. They are
+    /// dropped otherwise, as inference does: this is for matching against a type the
+    /// source wrote.
+    pub fn keeping_regions(mut self) -> Self {
+        self.table.keep_regions();
+        self
+    }
+
     fn add_variables_of(&mut self, type_: &Type) {
         for inner in type_.all_inner_types() {
             if self.vars.types().contains_key(inner) {

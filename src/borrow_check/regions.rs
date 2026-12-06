@@ -3,13 +3,13 @@
 
 use {
     crate::{
-        Error, Result,
+        Error, Result, ScopePath,
         borrow_check::{
             adt::{Adts, adt_regions},
             lenient,
         },
         definitions::ParameterValue,
-        infer::{TryTypeMap, TypeMap},
+        infer::{TryTypeMap, erase_regions},
         type_::{Region, RegionVid, Type, TypeParameter},
     },
     std::{cell::Cell, collections::HashMap},
@@ -89,6 +89,50 @@ impl TryTypeMap for Instantiate<'_, '_> {
     }
 }
 
+/// Turns a type that is written in the body into one of the checker's: in a `let`, after
+/// an `as`, between the angle brackets of a path, for an argument of a closure.
+///
+/// A lifetime that is named there is `'static` or one that is declared around the body,
+/// and becomes the region of that lifetime. Every other one becomes a region of its own:
+/// it was left out, or it came with a type that was written somewhere else, where its
+/// lifetimes mean something else.
+pub struct Written<'a, 'b> {
+    pub vids: &'a RegionVids,
+    pub adts: &'a Adts<'b>,
+    /// The variable of each lifetime the body cannot choose that was met so far.
+    pub named: &'a mut HashMap<Region, RegionVid>,
+    /// Where the body is declared.
+    pub scope_path: &'a ScopePath,
+}
+
+impl TryTypeMap for Written<'_, '_> {
+    type Error = Error;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type> {
+        let adts = self.adts;
+        adts.map_parts(self, type_)
+    }
+
+    fn try_map_region(&mut self, region: &Region) -> Result<Region> {
+        let is_in_scope = match region {
+            Region::Static => true,
+            Region::Param(parameter) => parameter
+                .declaration_scope_path()
+                .is_ancestor_of(self.scope_path),
+            Region::Erased | Region::Anon(_) | Region::Bound(_) | Region::Var(_) => false,
+        };
+        let vid = if is_in_scope {
+            *self
+                .named
+                .entry(region.clone())
+                .or_insert_with(|| self.vids.fresh())
+        } else {
+            self.vids.fresh()
+        };
+        Ok(Region::Var(vid))
+    }
+}
+
 struct Renumber<'a, 'b> {
     vids: &'a RegionVids,
     adts: &'a Adts<'b>,
@@ -126,34 +170,13 @@ impl TryTypeMap for AllTheSame<'_, '_> {
     }
 }
 
-/// Whether `type_` names a lifetime: `'static`, or one that is declared somewhere.
-pub fn names_lifetime(type_: &Type) -> bool {
-    let is_named = |region: &Region| !matches!(region, Region::Erased | Region::Var(_));
-    type_.all_inner_types().any(|inner| match inner {
-        Type::Ref(reference) => is_named(reference.region()),
-        _ => adt_regions(inner).into_iter().flatten().any(is_named),
-    })
-}
-
 /// `type_` with every region erased.
 ///
 /// Anything that is handed to the rest of the interpreter goes through this first. Types
 /// compare equal whatever their regions are, so a cache keyed by a type would keep the
 /// region variables of whichever body asked first and hand them to every other one.
 pub fn erase(type_: &Type) -> Type {
-    Erase.map_type(type_)
-}
-
-struct Erase;
-
-impl TypeMap for Erase {
-    fn map_type(&mut self, type_: &Type) -> Type {
-        self.map_parts(type_)
-    }
-
-    fn map_region(&mut self, _region: &Region) -> Region {
-        Region::Erased
-    }
+    erase_regions(type_)
 }
 
 /// The region variable of a reference type.
