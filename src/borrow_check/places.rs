@@ -3,18 +3,20 @@
 
 use {
     crate::{
-        ErrorLevel, Result, bail,
+        ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
             adt::Adts,
             drop::DropImpls,
             lenient,
             regions::{RegionVids, erase},
         },
+        definitions::Knowns,
         execution::{Body, Place, Projection, field_type_at},
-        type_::{RegionVid, Type},
+        type_::{Region, RegionVid, Type},
         type_check::LocalId,
     },
     indexmap::IndexMap,
+    std::{cell::RefCell, collections::HashMap},
 };
 
 /// The types of the places of a body, with the regions the checker gave them.
@@ -26,6 +28,14 @@ pub struct PlaceTypes<'a> {
     /// The number of the `'static` region.
     pub static_region: RegionVid,
     pub drop_impls: DropImpls,
+    /// Where the body is declared.
+    pub scope_path: &'a ScopePath,
+    /// The bounds the body is checked under.
+    pub knowns: &'a Knowns,
+    /// The region of each lifetime the body cannot choose: `'static`, and those declared
+    /// around the body that were met so far. A type written in the body or in a bound can
+    /// name one that the signature does not, so this grows as the body is gone through.
+    pub universal: RefCell<HashMap<Region, RegionVid>>,
 }
 
 /// A place, and the type of what is there after each number of its projections.
@@ -114,8 +124,10 @@ impl PlaceTypes<'_> {
 
     /// The type of a field of a struct, a union or a variant of an enum, of type `type_`.
     pub fn field(&self, type_: &Type, variant: usize, index: usize) -> Result<Option<Type>> {
-        self.adts
-            .field_type(&self.vids, self.static_region, type_, variant, index)
+        let field = self
+            .adts
+            .field_type(&self.vids, self.static_region, type_, variant, index)?;
+        field.map(|field| self.normalize(&field)).transpose()
     }
 
     /// The type of the part of a value of type `type_` that `projection` leads to. `None`

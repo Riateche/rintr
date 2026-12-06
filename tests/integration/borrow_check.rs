@@ -3829,3 +3829,206 @@ fn variances_that_let_a_value_through() {
         ",
     );
 }
+
+#[test]
+fn item_of_an_iterator_keeps_the_collection_borrowed() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn main() {
+            let mut values = Vec::new();
+            values.push(1);
+            let first = values.iter().next();
+            values.push(2);
+            println!("{}", first.unwrap());
+        }
+        "#,
+        @r#"
+    Error: cannot borrow `values` as mutable because it is also borrowed as immutable
+        ╭─[ main.rs:9:5 ]
+        │
+      9 │     values.push(2);
+        │     ───┬──
+        │        ╰──── mutable borrow occurs here
+        │
+        ├─[ main.rs:9:5 ]
+        │
+      8 │     let first = values.iter().next();
+        │                 ───┬──
+        │                    ╰──── immutable borrow occurs here
+        │
+     10 │     println!("{}", first.unwrap());
+        │                    ──┬──
+        │                      ╰──── immutable borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn indexed_element_keeps_the_collection_borrowed() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn main() {
+            let mut values = Vec::new();
+            values.push(1);
+            let first = &values[0];
+            values.push(2);
+            println!("{}", first);
+        }
+        "#,
+        @r#"
+    Error: cannot borrow `values` as mutable because it is also borrowed as immutable
+        ╭─[ main.rs:9:5 ]
+        │
+      9 │     values.push(2);
+        │     ───┬──
+        │        ╰──── mutable borrow occurs here
+        │
+        ├─[ main.rs:9:5 ]
+        │
+      8 │     let first = &values[0];
+        │                  ───┬──
+        │                     ╰──── immutable borrow occurs here
+        │
+     10 │     println!("{}", first);
+        │     ───┬───
+        │        ╰───── immutable borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn field_of_an_associated_type_keeps_what_it_borrows() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        struct Holder<I: Iterator> {
+            item: Option<I::Item>,
+            rest: I,
+        }
+
+        fn hold<I: Iterator>(mut rest: I) -> Holder<I> {
+            let item = rest.next();
+            Holder { item, rest }
+        }
+
+        fn main() {
+            let mut values = Vec::new();
+            values.push(1);
+            let holder = hold(values.iter());
+            let item = holder.item;
+            values.push(3);
+            println!("{} {}", item.unwrap(), holder.rest.count());
+        }
+        "#,
+        @r#"
+    Error: cannot borrow `values` as mutable because it is also borrowed as immutable
+        ╭─[ main.rs:20:5 ]
+        │
+     20 │     values.push(3);
+        │     ───┬──
+        │        ╰──── mutable borrow occurs here
+        │
+        ├─[ main.rs:20:5 ]
+        │
+     18 │     let holder = hold(values.iter());
+        │                       ───┬──
+        │                          ╰──── immutable borrow occurs here
+        │
+     21 │     println!("{} {}", item.unwrap(), holder.rest.count());
+        │                       ──┬─
+        │                         ╰─── immutable borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn item_named_by_a_bound_returned_as_static() {
+    assert_error!(
+        r#"
+        fn first<'a, I: Iterator<Item = &'a u32>>(mut items: I) -> &'static u32 {
+            items.next().unwrap()
+        }
+
+        fn main() {
+            let values = [1, 2];
+            println!("{}", first(values.iter()));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:2:5 ]
+       │
+     2 │     items.next().unwrap()
+       │     ──────────┬──────────
+       │               ╰──────────── this requires that `'a` must outlive `'static`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn associated_types_that_carry_a_borrow() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        struct Holder<I: Iterator> {
+            item: Option<I::Item>,
+            rest: I,
+        }
+
+        fn hold<I: Iterator>(mut rest: I) -> Holder<I> {
+            let item = rest.next();
+            Holder { item, rest }
+        }
+
+        fn first<'a, I: Iterator<Item = &'a u32>>(mut items: I) -> &'a u32 {
+            items.next().unwrap()
+        }
+
+        fn total<'a, I: IntoIterator<Item = &'a u32>>(items: I) -> u32 {
+            let mut total = 0;
+            for item in items {
+                total += *item;
+            }
+            total
+        }
+
+        fn main() {
+            let mut values = Vec::new();
+            values.push(1);
+            values.push(2);
+            let one = *values.iter().next().unwrap();
+            let two = values[1];
+            values.push(one + two);
+            println!("{} {}", first(values.iter()), total(&values));
+            let holder = hold(values.iter());
+            let item = holder.item;
+            println!("{} {}", item.unwrap(), holder.rest.count());
+            values[0] = 4;
+            println!("{}", values[0]);
+        }
+        "#,
+        "
+        1 6
+        1 2
+        4
+        ",
+    );
+}

@@ -228,8 +228,7 @@ impl PlaceTypes<'_> {
                     return Ok(());
                 }
                 let fields =
-                    self.adts
-                        .field_types(&self.vids, self.static_region, type_)?;
+                    self.field_types(type_)?;
                 let Some(fields) = fields else {
                     out.extend(regions_in(type_));
                     return Ok(());
@@ -317,9 +316,7 @@ impl PlaceTypes<'_> {
                 if in_progress.contains(path) {
                     return Ok(false);
                 }
-                let fields = self
-                    .adts
-                    .field_types(&self.vids, self.static_region, type_)?;
+                let fields = self.field_types(type_)?;
                 let Some(fields) = fields else {
                     return Ok(true);
                 };

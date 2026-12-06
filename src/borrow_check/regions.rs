@@ -339,6 +339,22 @@ pub fn relate(
                 out,
             )
         }
+        // An associated type that nothing decides is only ever the same as itself, and
+        // nothing says how it uses what it is made from.
+        (Type::AssociatedType(from_), Type::AssociatedType(to_)) => {
+            if from != to {
+                return mismatch(from, to);
+            }
+            let invariant = Variance::Invariant;
+            relate(adts, from_.self_type(), to_.self_type(), invariant, out)?;
+            let values = from_.trait_().params().iter().zip(to_.trait_().params());
+            for (from, to) in values {
+                if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
+                    relate(adts, from, to, invariant, out)?;
+                }
+            }
+            Ok(())
+        }
         // These have no parts that are related one by one. Two of them that are the same
         // type and hold no lifetime ask for nothing.
         (

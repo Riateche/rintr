@@ -16,9 +16,10 @@ use {
         Error, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
             lenient,
+            places::PlaceTypes,
             regions::{Instantiate, RegionVids, Variance, as_vid, regions_in},
         },
-        definitions::{FieldsDefinitionKind, Knowns, Outlives, Parameter, ParameterValue},
+        definitions::{FieldsDefinitionKind, Outlives, Parameter, ParameterValue},
         infer::TryTypeMap,
         packages::Definitions,
         type_::{ClosureType, LifetimeParameter, Region, RegionVid, Type, TypeParameter},
@@ -299,38 +300,13 @@ impl<'a> Adts<'a> {
         })
     }
 
-    /// The types of all the fields of a value of type `type_`, in every variant it has.
-    /// `None` if one of them cannot be said, as [`Self::field_type`] has it.
-    pub fn field_types(
-        &self,
-        vids: &RegionVids,
-        static_region: RegionVid,
-        type_: &Type,
-    ) -> Result<Option<Vec<Type>>> {
-        let Some((path, _, _)) = adt_parts(type_) else {
-            lenient(format_args!("the fields of `{type_}`"))?;
-            return Ok(None);
-        };
-        let shape = self.shape(type_, path)?;
-        let mut fields = Vec::new();
-        for (variant, declared) in shape.variants.iter().enumerate() {
-            for index in 0..declared.len() {
-                match self.field_type(vids, static_region, type_, variant, index)? {
-                    Some(field) => fields.push(field),
-                    None => return Ok(None),
-                }
-            }
-        }
-        Ok(Some(fields))
-    }
-
     /// The type of a field of a value of type `type_`, which is a struct, enum or union as
     /// the checker has it: with a region variable for each of its lifetimes. `variant` is
     /// zero for a struct or a union.
     ///
     /// This is the type the field is declared with, speaking of the lifetimes and the type
-    /// arguments of `type_`. `None` if that cannot be said without working out an
-    /// associated type.
+    /// arguments of `type_`. An associated type in it is not worked out: see
+    /// [`PlaceTypes::field`].
     pub fn field_type(
         &self,
         vids: &RegionVids,
@@ -361,109 +337,7 @@ impl<'a> Adts<'a> {
             arguments: &arguments,
         }
         .try_map_type(declared)?;
-        let is_worked_out = !field
-            .all_inner_types()
-            .any(|inner| matches!(inner, Type::AssociatedType(_)));
-        if !is_worked_out {
-            lenient(format_args!(
-                "a field of `{type_}` whose type has an associated type in it"
-            ))?;
-            return Ok(None);
-        }
         Ok(Some(field))
-    }
-
-    /// What `type_` being a type at all says about its regions, as `(longer, shorter)`
-    /// pairs: what a reference points at outlives the reference, and a struct, enum or
-    /// union brings the bounds it is declared with and those of its fields.
-    ///
-    /// The body of a function takes these as given for the types of its signature.
-    pub fn implied_outlives(
-        &self,
-        vids: &RegionVids,
-        static_region: RegionVid,
-        knowns: &Knowns,
-        type_: &Type,
-        out: &mut Vec<(RegionVid, RegionVid)>,
-    ) -> Result<()> {
-        self.add_implied_outlives(vids, static_region, knowns, type_, &mut Vec::new(), out)
-    }
-
-    fn add_implied_outlives(
-        &self,
-        vids: &RegionVids,
-        static_region: RegionVid,
-        knowns: &Knowns,
-        type_: &Type,
-        in_progress: &mut Vec<ScopePath>,
-        out: &mut Vec<(RegionVid, RegionVid)>,
-    ) -> Result<()> {
-        for inner in type_.all_inner_types() {
-            match inner {
-                Type::Ref(reference) => {
-                    if let Some(shorter) = as_vid(reference.region()) {
-                        let longer = regions_in(reference.target());
-                        out.extend(longer.into_iter().map(|longer| (longer, shorter)));
-                    }
-                }
-                Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
-                    let Some((path, values, regions)) = adt_parts(inner) else {
-                        continue;
-                    };
-                    // A type that borrows nothing has nothing to say. One that is a part
-                    // of itself has said it already.
-                    if regions_in(inner).is_empty() || in_progress.contains(path) {
-                        continue;
-                    }
-                    let shape = self.shape(inner, path)?;
-                    let (mut named, arguments) =
-                        instantiation(&shape, values, regions, static_region);
-                    let level = ErrorLevel::Detailed;
-                    for outlives in self.definitions.scope_outlives(path, knowns, level)? {
-                        match outlives {
-                            Outlives::Region(longer, shorter) => {
-                                if let (Some(longer), Some(shorter)) =
-                                    (named.get(&longer), named.get(&shorter))
-                                {
-                                    out.push((*longer, *shorter));
-                                }
-                            }
-                            Outlives::Type(bounded, shorter) => {
-                                let Some(shorter) = named.get(&shorter).copied() else {
-                                    continue;
-                                };
-                                let bounded = Instantiate {
-                                    vids,
-                                    adts: self,
-                                    named: &mut named,
-                                    arguments: &arguments,
-                                }
-                                .try_map_type(&bounded)?;
-                                let longer = regions_in(&bounded);
-                                out.extend(longer.into_iter().map(|longer| (longer, shorter)));
-                            }
-                        }
-                    }
-                    let Some(fields) = self.field_types(vids, static_region, inner)? else {
-                        continue;
-                    };
-                    in_progress.push(path.clone());
-                    for field in &fields {
-                        self.add_implied_outlives(
-                            vids,
-                            static_region,
-                            knowns,
-                            field,
-                            in_progress,
-                            out,
-                        )?;
-                    }
-                    in_progress.pop();
-                }
-                _ => {}
-            }
-        }
-        Ok(())
     }
 
     /// Which way `type_`, a struct, enum or union, varies in its lifetimes and its generic
@@ -659,6 +533,109 @@ impl<'a> Adts<'a> {
                 ErrorLevel::Detailed,
                 "borrow check met a field whose declared type is not known"
             ),
+        }
+        Ok(())
+    }
+}
+
+impl PlaceTypes<'_> {
+    /// The types of all the fields of a value of type `type_`, in every variant it has.
+    /// `None` if one of them cannot be said, as [`Self::field`] has it.
+    pub fn field_types(&self, type_: &Type) -> Result<Option<Vec<Type>>> {
+        let Some((path, _, _)) = adt_parts(type_) else {
+            lenient(format_args!("the fields of `{type_}`"))?;
+            return Ok(None);
+        };
+        let shape = self.adts.shape(type_, path)?;
+        let mut fields = Vec::new();
+        for (variant, declared) in shape.variants.iter().enumerate() {
+            for index in 0..declared.len() {
+                match self.field(type_, variant, index)? {
+                    Some(field) => fields.push(field),
+                    None => return Ok(None),
+                }
+            }
+        }
+        Ok(Some(fields))
+    }
+
+    /// What `type_` being a type at all says about its regions, as `(longer, shorter)`
+    /// pairs: what a reference points at outlives the reference, and a struct, enum or
+    /// union brings the bounds it is declared with and those of its fields.
+    ///
+    /// The body of a function takes these as given for the types of its signature.
+    pub fn implied_outlives(
+        &self,
+        type_: &Type,
+        out: &mut Vec<(RegionVid, RegionVid)>,
+    ) -> Result<()> {
+        self.add_implied_outlives(type_, &mut Vec::new(), out)
+    }
+
+    fn add_implied_outlives(
+        &self,
+        type_: &Type,
+        in_progress: &mut Vec<ScopePath>,
+        out: &mut Vec<(RegionVid, RegionVid)>,
+    ) -> Result<()> {
+        for inner in type_.all_inner_types() {
+            match inner {
+                Type::Ref(reference) => {
+                    if let Some(shorter) = as_vid(reference.region()) {
+                        let longer = regions_in(reference.target());
+                        out.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                    }
+                }
+                Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
+                    let Some((path, values, regions)) = adt_parts(inner) else {
+                        continue;
+                    };
+                    // A type that borrows nothing has nothing to say. One that is a part
+                    // of itself has said it already.
+                    if regions_in(inner).is_empty() || in_progress.contains(path) {
+                        continue;
+                    }
+                    let shape = self.adts.shape(inner, path)?;
+                    let (mut named, arguments) =
+                        instantiation(&shape, values, regions, self.static_region);
+                    let level = ErrorLevel::Detailed;
+                    let definitions = self.adts.definitions;
+                    for outlives in definitions.scope_outlives(path, self.knowns, level)? {
+                        match outlives {
+                            Outlives::Region(longer, shorter) => {
+                                if let (Some(longer), Some(shorter)) =
+                                    (named.get(&longer), named.get(&shorter))
+                                {
+                                    out.push((*longer, *shorter));
+                                }
+                            }
+                            Outlives::Type(bounded, shorter) => {
+                                let Some(shorter) = named.get(&shorter).copied() else {
+                                    continue;
+                                };
+                                let bounded = Instantiate {
+                                    vids: &self.vids,
+                                    adts: &self.adts,
+                                    named: &mut named,
+                                    arguments: &arguments,
+                                }
+                                .try_map_type(&bounded)?;
+                                let longer = regions_in(&bounded);
+                                out.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                            }
+                        }
+                    }
+                    let Some(fields) = self.field_types(inner)? else {
+                        continue;
+                    };
+                    in_progress.push(path.clone());
+                    for field in &fields {
+                        self.add_implied_outlives(field, in_progress, out)?;
+                    }
+                    in_progress.pop();
+                }
+                _ => {}
+            }
         }
         Ok(())
     }
