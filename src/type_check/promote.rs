@@ -150,10 +150,21 @@ fn qualifs(expression: &Expression, types: &TypeQualifs<'_>) -> Result<Option<Qu
                 access.kind,
                 Some(FieldAccessKind::Struct(_) | FieldAccessKind::Tuple(_))
             );
-            if is_union || qualifs(&access.base, types)?.is_none() {
+            if is_union {
                 return Ok(None);
             }
-            of_type()
+            let Some(base) = qualifs(&access.base, types)? else {
+                return Ok(None);
+            };
+            // The value the field is in is dropped whole, so a destructor anywhere in it
+            // counts: it would never run for a value that is kept. What can be written
+            // to through a reference to the field is the field alone.
+            let field = types.of_type(&expression.type_)?;
+            Ok(Some(Qualifs {
+                needs_drop: base.needs_drop,
+                has_interior_mutability: base.has_interior_mutability
+                    && field.has_interior_mutability,
+            }))
         }
         ExpressionKind::Reference(reference) => borrow_qualifs(reference, types),
         // `*&value` is `value`, which the borrow has checked to be free of everything.

@@ -988,6 +988,118 @@ fn temporaries_extended_through_constructors_and_branches() {
 }
 
 #[test]
+fn temporaries_behind_dereferences_are_extended() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use {
+            alloc::{boxed::Box, string::String},
+            core::ops::{Deref, DerefMut},
+        };
+
+        struct D(u32);
+
+        impl Drop for D {
+            fn drop(&mut self) {
+                println!("drop {}", self.0);
+            }
+        }
+
+        struct Holder {
+            inner: D,
+        }
+
+        impl Deref for Holder {
+            type Target = D;
+
+            fn deref(&self) -> &D {
+                &self.inner
+            }
+        }
+
+        impl DerefMut for Holder {
+            fn deref_mut(&mut self) -> &mut D {
+                &mut self.inner
+            }
+        }
+
+        fn hold(n: u32) -> Holder {
+            Holder { inner: D(n) }
+        }
+
+        fn main() {
+            let explicit = &*hold(1);
+            let coerced: &D = &hold(2);
+            let field = &hold(3).0;
+            let written = &mut *hold(4);
+            written.0 += 10;
+            let boxed = &Box::new(hold(5)).inner;
+            let text: &str = &String::from("text");
+            let part = &String::from("whole")[1..];
+            hold(6);
+            println!("{} {} {}", explicit.0, coerced.0, field);
+            println!("{} {} {} {}", written.0, boxed.0, text, part);
+        }
+        "#,
+        "
+        drop 6
+        1 2 3
+        14 5 text hole
+        drop 5
+        drop 14
+        drop 3
+        drop 2
+        drop 1
+        ",
+    );
+}
+
+#[test]
+fn written_call_of_deref_does_not_extend_its_receiver() {
+    assert_error!(
+        r#"
+        use core::ops::Deref;
+
+        struct Holder {
+            inner: u32,
+        }
+
+        impl Deref for Holder {
+            type Target = u32;
+
+            fn deref(&self) -> &u32 {
+                &self.inner
+            }
+        }
+
+        fn hold(inner: u32) -> Holder {
+            Holder { inner }
+        }
+
+        fn main() {
+            let value = &*hold(1).deref();
+            println!("{}", value);
+        }
+        "#,
+        @r#"
+    Error: temporary value dropped while borrowed
+        ╭─[ main.rs:20:19 ]
+        │
+     20 │     let value = &*hold(1).deref();
+        │     ───────────────┬─┬────────────
+        │                    │ ╰────────────── creates a temporary value which is freed while still in use
+        │                    │
+        │                    ╰──────────────── temporary value is freed at the end of this statement
+     21 │     println!("{}", value);
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
 fn element_borrowed_while_the_vector_grows() {
     assert_error!(
         r#"

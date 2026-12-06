@@ -19,22 +19,16 @@
 //!
 //! One deliberate difference from `rustc`: slots are ordered by argument, not by first use.
 //! `rustc` orders them by first use so that placeholders consume slots in sequence and the
-//! template needs no explicit indices, and keeps evaluation in source order by binding the
-//! arguments to a tuple first -- with `super let`, which is not syntax we can emit. A slot
-//! per argument in source order needs no binding at all: the array literal evaluates each
-//! `&argument` once, in source order. The cost is an `arg_index` field wherever a
-//! placeholder reaches backwards, which the decoder reads either way; the two encodings
-//! agree byte-for-byte on everything else, which is what makes the oracle above useful.
+//! template needs no explicit indices. The cost of a slot per argument in source order is
+//! an `arg_index` field wherever a placeholder reaches backwards, which the decoder reads
+//! either way; the two encodings agree byte-for-byte on everything else, which is what
+//! makes the oracle above useful.
 //!
-//! What `super let` also buys `rustc` is a temporary that outlives the block it is written
-//! in. A slot per argument needs no binding, so the expansion has nothing to escape and can
-//! be one expression. The call of the `unsafe fn` `Arguments::new` is wrapped in
-//! `unsafe { .. }`, and since that block would end a temporary scope at its own brace, the
-//! template and the argument array are built outside it, as the scrutinee of a `match`. What
-//! is left of the gap is lifetime extension: the template and the argument array are
-//! ordinary temporaries of the statement they appear in, so an `Arguments` handed straight
-//! to something that consumes it is fine, while one bound with `let` and used in a later
-//! statement refers to temporaries already dropped. This limitation can be removed in the future.
+//! `rustc` binds the arguments and the slot array with `super let`, so that both outlive
+//! the block of the expansion: an `Arguments` bound with `let` stays usable in later
+//! statements, and one handed straight to something lasts to the end of that statement.
+//! `super let` syntax cannot be parsed here yet, so the expansion uses
+//! [`SUPER_LET_ATTRIBUTE`] on an ordinary `let`.
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +37,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, WithErrSpan, bail,
         error::{Context, unsupported},
+        scoped::SUPER_LET_ATTRIBUTE,
     },
     proc_macro2::{Ident, Literal, Span, TokenStream},
     quote::quote_spanned,
@@ -469,15 +464,10 @@ impl FormatStringParser<'_> {
         // The value claims its slot before the counts claim theirs, which is the order
         // `rustc` numbers them in -- it matters when one argument supplies both, as the
         // single argument of `{:0$}` does.
-        let range = start..self.pos;
-        self.use_argument(
-            placeholder.argument,
-            Slot::Value(placeholder.formatter),
-            range.clone(),
-        )?;
+        self.use_argument(placeholder.argument, Slot::Value(placeholder.formatter));
         for count in [placeholder.width, placeholder.precision] {
             if let Some(Count::Argument(argument)) = count {
-                self.use_argument(argument, Slot::Count, range.clone())?;
+                self.use_argument(argument, Slot::Count);
             }
         }
         Ok(placeholder)
@@ -729,37 +719,14 @@ impl FormatStringParser<'_> {
 
     /// Record that a placeholder refers to `argument` in the way `slot` describes, and
     /// reserve a slot for it if that way is new.
-    fn use_argument(&mut self, argument: usize, slot: Slot, range: Range<usize>) -> Result<()> {
+    ///
+    /// An argument can have any number of slots: it is evaluated once, into a binding
+    /// that every slot refers to.
+    fn use_argument(&mut self, argument: usize, slot: Slot) {
         let argument = &mut self.arguments[argument];
-        if argument.slots.contains(&slot) {
-            return Ok(());
+        if !argument.slots.contains(&slot) {
+            argument.slots.push(slot);
         }
-        // A second slot means the argument expression is written twice, once per slot, and
-        // Rust evaluates a macro argument once. A path or a literal can be repeated without
-        // anyone being able to tell; anything else would have to be bound to a temporary
-        // first, and there is nowhere to put one that outlives the `Arguments`.
-        if !argument.slots.is_empty()
-            && !matches!(argument.expr, syn::Expr::Path(_) | syn::Expr::Lit(_))
-        {
-            let span = argument.span.clone();
-            bail!(
-                unsupported(
-                    &span,
-                    "argument used by two placeholders that format it differently; \
-                     bind it to a variable first",
-                    ErrorLevel::Detailed,
-                )
-                .with_details(&[crate::error::ErrorDetail::new(
-                    ErrorId::Unsupported,
-                    &self.span(range),
-                    "this placeholder needs a second copy of it",
-                    None,
-                    ErrorLevel::Detailed,
-                )])
-            );
-        }
-        argument.slots.push(slot);
-        Ok(())
     }
 
     /// Every written-out argument has to be used, because every slot needs a formatting
@@ -938,41 +905,63 @@ fn floor_char_boundary(text: &str, index: usize) -> usize {
     index
 }
 
-/// `match (&[..template..], &[..slots..]) { (t, s) => unsafe { Arguments::new::<N, M>(t, s) } }`.
+/// Expands `format_args!` to:
+///
+/// ```ignore
+/// {
+///     super let args = (&a, &b);
+///     super let slots = [Argument::new_display(args.0), Argument::new_debug(args.1)];
+///     unsafe { Arguments::new::<N, M>(&[..template..], &slots) }
+/// }
+/// ```
+///
+/// The arguments are bound first, so each is evaluated once and in source order however
+/// many slots it fills. Both bindings are `super let`: the `Arguments` points into them,
+/// so they have to outlive the block, for as long as the `Arguments` itself is kept.
+/// Each `&a` is extended the same way, which is what keeps a temporary `a` is in.
 fn emit(format_args: &FormatArgs, template: &[TemplateByte], span: Span) -> TokenStream {
     // TODO: switch to byte string literal when it's supported
     let bytes = template.iter().map(|byte| byte_literal(*byte));
     let template_len = Literal::usize_suffixed(template.len());
 
     let mut slots = Vec::new();
-    for argument in &format_args.arguments {
+    for (index, argument) in format_args.arguments.iter().enumerate() {
+        let index = Literal::usize_unsuffixed(index);
         for slot in &argument.slots {
-            let expr = &argument.expr;
             let constructor = match slot {
                 Slot::Value(formatter) => formatter.constructor(),
                 Slot::Count => "from_usize",
             };
             let constructor = Ident::new(constructor, span.clone());
             slots.push(quote_spanned! { span =>
-                ::core::fmt::rintr_rt::Argument::#constructor(&(#expr))
+                ::core::fmt::rintr_rt::Argument::#constructor(__rintr_args.#index)
             });
         }
     }
     let slots_len = Literal::usize_suffixed(slots.len());
 
-    // The template and the slot array are the scrutinee of a `match` rather than arguments
-    // written inside the `unsafe` block: a block is a terminating temporary scope, so they
-    // would be dropped at its closing brace while the `Arguments` built from them still
-    // points into both. A scrutinee leaves them to the enclosing statement instead, which
-    // is as long as the `super let` `rustc` uses here keeps them alive.
+    // Nothing to bind, and both arrays are constants.
+    if slots.is_empty() {
+        return quote_spanned! { span =>
+            unsafe {
+                ::core::fmt::Arguments::new::<#template_len, #slots_len>(&[#(#bytes),*], &[])
+            }
+        };
+    }
+    let super_let = Ident::new(SUPER_LET_ATTRIBUTE, span.clone());
+    let arguments = format_args.arguments.iter().map(|argument| &argument.expr);
     quote_spanned! { span =>
-        match (&[#(#bytes),*], &[#(#slots),*]) {
-            (__rintr_template, __rintr_slots) => unsafe {
+        {
+            #[#super_let]
+            let __rintr_args = (#(&(#arguments),)*);
+            #[#super_let]
+            let __rintr_slots = [#(#slots),*];
+            unsafe {
                 ::core::fmt::Arguments::new::<#template_len, #slots_len>(
-                    __rintr_template,
-                    __rintr_slots,
+                    &[#(#bytes),*],
+                    &__rintr_slots,
                 )
-            },
+            }
         }
     }
 }

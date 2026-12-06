@@ -36,6 +36,10 @@ pub struct CallExpression {
     /// Only the argument-count diagnostic reads this, so that it counts the arguments the
     /// caller actually wrote.
     pub has_implicit_receiver: bool,
+    /// Whether this is the call a `*a` or an `a[i]` stands for, rather than one that is
+    /// written. Such a call is a part of the place expression it was put in for: a
+    /// temporary that `a` is in lasts as long as the place has to.
+    pub is_place_operator: bool,
     pub span: Span,
 }
 
@@ -55,6 +59,7 @@ impl CallExpression {
                 .collect::<Result<_>>()?,
             operation_span: func_span.clone(),
             has_implicit_receiver: false,
+            is_place_operator: false,
             span: span.clone(),
         })
     }
@@ -98,6 +103,7 @@ impl CallExpression {
             arguments,
             operation_span: operation_span.clone(),
             has_implicit_receiver,
+            is_place_operator: false,
             span: span.clone(),
         })
     }
@@ -237,6 +243,7 @@ impl CallExpression {
                 .collect::<Result<Vec<_>>>()?,
             operation_span: self.operation_span.clone(),
             has_implicit_receiver: self.has_implicit_receiver,
+            is_place_operator: self.is_place_operator,
             span: self.span.clone(),
         })
     }

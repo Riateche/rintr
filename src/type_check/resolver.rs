@@ -172,6 +172,7 @@ pub(super) fn build_body(
                         type_ascription_span: None,
                         init_value: Some(LocalInitValue::Argument(pos)),
                         diverge: None,
+                        is_super: false,
                         span: pat_type.span().into_owned(),
                     };
                     arg_locals.push(local);
@@ -241,6 +242,7 @@ pub fn create_argument_local(
         type_ascription_span: None,
         init_value: Some(LocalInitValue::Argument(position)),
         diverge: None,
+        is_super: false,
         span,
     }
 }

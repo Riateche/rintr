@@ -39,7 +39,6 @@ use {
             statement::Statement,
             visit::{Node, visit},
         },
-        well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -73,6 +72,20 @@ enum Extension {
     /// The initializer of a const or a static. There is nothing for the temporary to go
     /// away with, so it lasts for the rest of the program.
     Initializer,
+    /// A `super let` in a block that no `let` extends. The temporary lasts as long as
+    /// those of the statement the block is in, which are at this position in
+    /// `temp_scopes`.
+    Statement(usize),
+}
+
+/// What [`mark_extending`] found.
+#[derive(Debug, Default)]
+struct Extended {
+    /// The expressions whose temporary is extended, each with what extends it.
+    operands: HashMap<*const Expression, Extension>,
+    /// The blocks whose value is extended: what extends it also keeps the variables of a
+    /// `super let` in the block.
+    blocks: HashMap<*const Block, Extension>,
 }
 
 pub struct LoweringContext<'a> {
@@ -92,9 +105,8 @@ pub struct LoweringContext<'a> {
     /// A temporary belongs to the statement that needed it, so nested statements get their
     /// own scope and a temporary is dropped once, at the right boundary.
     temp_scopes: Vec<Vec<LocalId>>,
-    /// The expressions whose temporary is extended, each with what extends it. See
-    /// [`mark_extending`].
-    extended: HashMap<*const Expression, Extension>,
+    /// The temporaries that are extended. See [`mark_extending`].
+    extended: Extended,
     /// Per statement being lowered, innermost last: the temporaries it made that outlive it,
     /// and are dropped with the locals of the block it is in.
     extended_temporaries: Vec<Vec<LocalId>>,
@@ -141,7 +153,7 @@ impl<'a> LoweringContext<'a> {
             return_place: Place::local(return_local.clone()),
             return_local: return_local.clone(),
             temp_scopes: Vec::new(),
-            extended: HashMap::new(),
+            extended: Extended::default(),
             extended_temporaries: Vec::new(),
             generated: HashSet::from([return_local]),
             ascriptions: Vec::new(),
@@ -210,29 +222,77 @@ impl<'a> LoweringContext<'a> {
         }
     }
 
-    /// Keep the temporary `local`, made for the value of `expression`, to the end of the
-    /// block if a `let` extends it: move it out of the statement it would be dropped with.
+    /// Keep the temporary `local`, made for the value of `expression`, for as long as
+    /// what extends it says, if anything does: move it out of the statement it would be
+    /// dropped with.
     pub fn extend_temporary(&mut self, expression: &Expression, local: &LocalId) {
-        let Some(Extension::Let(statement)) = self.extension(expression) else {
+        let Some(extension) = self.extension(expression) else {
             return;
         };
-        for scope in self.temp_scopes.iter_mut().rev() {
-            // Not there for anything but a temporary: a variable is dropped by its block
-            // already.
-            if let Some(position) = scope.iter().position(|temporary| temporary == local) {
-                scope.remove(position);
-                if let Some(extended) = self.extended_temporaries.get_mut(statement) {
-                    extended.push(local.clone());
+        // Not in any scope for anything but a temporary: a variable is dropped by its
+        // block already.
+        let found = self
+            .temp_scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, scope)| {
+                let position = scope.iter().position(|temporary| temporary == local)?;
+                Some((index, position))
+            });
+        let Some((scope, position)) = found else {
+            return;
+        };
+        match extension {
+            Extension::Let(_) => {}
+            // It is there, or in a scope that lasts longer still.
+            Extension::Statement(target) => {
+                if scope <= target {
+                    return;
                 }
-                return;
             }
+            // Such a temporary is not a local at all: see `hoist`.
+            Extension::Initializer => return,
+        }
+        self.temp_scopes[scope].remove(position);
+        self.keep_local(extension, local.clone());
+    }
+
+    /// Have `local` dropped when `extension` is dropped. Returns it if `extension` does
+    /// not keep locals.
+    fn keep_local(&mut self, extension: Extension, local: LocalId) -> Option<LocalId> {
+        let kept = match extension {
+            Extension::Let(statement) => self.extended_temporaries.get_mut(statement),
+            Extension::Statement(scope) => self.temp_scopes.get_mut(scope),
+            Extension::Initializer => None,
+        };
+        match kept {
+            Some(kept) => {
+                kept.push(local);
+                None
+            }
+            None => Some(local),
         }
     }
 
     fn extension(&self, expression: &Expression) -> Option<Extension> {
         self.extended
+            .operands
             .get(&(expression as *const Expression))
             .copied()
+    }
+
+    /// What keeps the variables of a `super let` of `block`, if they are to outlive it.
+    fn super_extension(&self, block: &Block) -> Option<Extension> {
+        match self.extended.blocks.get(&(block as *const Block)) {
+            Some(Extension::Initializer) => None,
+            Some(extension) => Some(*extension),
+            // The value of the block is a temporary of the statement the block is in.
+            None => {
+                let scope = self.temp_scopes.len().checked_sub(1)?;
+                Some(Extension::Statement(scope))
+            }
+        }
     }
 
     /// Whether `reference` borrows a constant, which [`Self::hoist`] is to keep.
@@ -494,9 +554,11 @@ impl<'a> LoweringContext<'a> {
         block: &Block,
         destination: Option<&Place>,
     ) -> Result<execution::Block> {
+        let super_extension = self.super_extension(block);
         self.lower_statements(
             &block.statements,
             destination,
+            super_extension,
             Vec::new(),
             Vec::new(),
             block.close_brace.clone(),
@@ -505,10 +567,14 @@ impl<'a> LoweringContext<'a> {
 
     /// Lower `statements` as a block that starts with the already lowered `out` and already
     /// declared `declared`, and ends at `scope_end`.
+    ///
+    /// `super_extension` is what keeps the variables of a `super let` among them. Without
+    /// it, such a `let` is like any other.
     fn lower_statements(
         &mut self,
         statements: &[Statement],
         destination: Option<&Place>,
+        super_extension: Option<Extension>,
         mut out: Vec<execution::Statement>,
         mut declared: Vec<LocalId>,
         scope_end: Span,
@@ -519,13 +585,35 @@ impl<'a> LoweringContext<'a> {
         // is why those come before the bindings of the same statement.
         for (index, statement) in statements.iter().enumerate() {
             let is_last = Some(index) == last_index;
+            // What keeps the variables of this statement, if the block does not.
+            let mut outer = None;
+            if let Statement::Local(local) = statement
+                && local.is_super
+            {
+                outer = super_extension;
+            }
             self.extended_temporaries.push(Vec::new());
-            let result = self.lower_statement(statement, is_last, destination, &mut out);
+            let result = self.lower_statement(statement, is_last, destination, outer, &mut out);
             let extended = self.extended_temporaries.pop();
             result?;
             declared.extend(extended.into_iter().flatten());
             if let Statement::Local(local) = statement {
-                collect_bindings(&local.pattern, &mut declared);
+                let mut bindings = Vec::new();
+                collect_bindings(&local.pattern, &mut bindings);
+                // Only the expansion of a macro has a `super let`, so its variables are
+                // nothing the source names: to a message they are temporaries.
+                if local.is_super {
+                    self.generated.extend(bindings.iter().cloned());
+                }
+                match outer {
+                    Some(outer) => {
+                        let left = bindings
+                            .into_iter()
+                            .filter_map(|binding| self.keep_local(outer, binding));
+                        declared.extend(left.collect::<Vec<_>>());
+                    }
+                    None => declared.extend(bindings),
+                }
             }
         }
         Ok(execution::Block::new(out, declared, scope_end))
@@ -536,13 +624,19 @@ impl<'a> LoweringContext<'a> {
         statement: &Statement,
         is_last: bool,
         destination: Option<&Place>,
+        outer: Option<Extension>,
         out: &mut Vec<execution::Statement>,
     ) -> Result<()> {
+        // A `super let` whose variables outlive the block is not a statement of the block
+        // as far as temporaries go: they are those of the statement the block is in.
+        if outer.is_some() {
+            return self.lower_statement_inner(statement, is_last, destination, outer, out);
+        }
         // Temporaries live until the end of the statement that created them.
         self.push_temp_scope();
         let mut out_statements = Vec::new();
         let result =
-            self.lower_statement_inner(statement, is_last, destination, &mut out_statements);
+            self.lower_statement_inner(statement, is_last, destination, outer, &mut out_statements);
         let temporaries = self.pop_temp_scope();
         result?;
         let temporaries = temporaries?;
@@ -563,10 +657,11 @@ impl<'a> LoweringContext<'a> {
         statement: &Statement,
         is_last: bool,
         destination: Option<&Place>,
+        outer: Option<Extension>,
         out: &mut Vec<execution::Statement>,
     ) -> Result<()> {
         match statement {
-            Statement::Local(local) => self.lower_local(local, out),
+            Statement::Local(local) => self.lower_local(local, outer, out),
             Statement::Expr(expression, semi) => {
                 // The trailing expression of a block is its value; anything else runs for
                 // its effects, and whatever it produces is discarded.
@@ -577,7 +672,14 @@ impl<'a> LoweringContext<'a> {
         }
     }
 
-    fn lower_local(&mut self, local: &Local, out: &mut Vec<execution::Statement>) -> Result<()> {
+    /// Lower a `let`. `outer` is what keeps its variables if it is a `super let`, and so
+    /// what the temporaries its initializer extends are kept by as well.
+    fn lower_local(
+        &mut self,
+        local: &Local,
+        outer: Option<Extension>,
+        out: &mut Vec<execution::Statement>,
+    ) -> Result<()> {
         let Some(init) = &local.init_value else {
             // A `let x;` with no initializer binds nothing yet; the assignment that
             // initializes it is a separate statement.
@@ -589,8 +691,8 @@ impl<'a> LoweringContext<'a> {
             LocalInitValue::Argument(_) => return Ok(()),
         };
 
-        if let Some(statement) = self.extended_temporaries.len().checked_sub(1) {
-            let statement = Extension::Let(statement);
+        let own = self.extended_temporaries.len().checked_sub(1);
+        if let Some(statement) = outer.or(own.map(Extension::Let)) {
             mark_extending(init, statement, &mut self.extended);
             // A binding that borrows what it matches needs the matched value to stay.
             let mut borrows = false;
@@ -670,11 +772,10 @@ impl<'a> LoweringContext<'a> {
 /// the initializer itself, or is an element of a tuple, array or struct literal, an
 /// argument of a tuple struct or variant constructor, the operand of a cast, or the value
 /// of a block, of a branch of an `if` or of an arm of a `match` that is.
-fn mark_extending(
-    expression: &Expression,
-    extension: Extension,
-    extended: &mut HashMap<*const Expression, Extension>,
-) {
+///
+/// A block whose value is extended is recorded as well: the variables of a `super let` in
+/// it are kept by the same thing, and so is what the initializer of that `let` extends.
+fn mark_extending(expression: &Expression, extension: Extension, extended: &mut Extended) {
     let mut mark = |expression: &Expression| mark_extending(expression, extension, extended);
     match &expression.kind {
         ExpressionKind::Reference(reference) => {
@@ -712,16 +813,19 @@ fn mark_extending(
         ExpressionKind::Group(group) => mark(&group.inner),
         ExpressionKind::Parenthesized(parenthesized) => mark(&parenthesized.inner),
         ExpressionKind::Block(block) => {
-            if let Some(value) = block_value(&block.block) {
-                mark(value);
+            let block = &block.block;
+            extended.blocks.insert(block as *const Block, extension);
+            if let Some(value) = block_value(block) {
+                mark_extending(value, extension, extended);
             }
         }
         ExpressionKind::If(if_) => {
+            extended.blocks.insert(&if_.then as *const Block, extension);
             if let Some(value) = block_value(&if_.then) {
-                mark(value);
+                mark_extending(value, extension, extended);
             }
             if let Some(else_) = &if_.else_ {
-                mark(else_);
+                mark_extending(else_, extension, extended);
             }
         }
         ExpressionKind::Match(match_) => match_.arms.iter().for_each(|arm| mark(&arm.body)),
@@ -739,12 +843,10 @@ fn block_value(block: &Block) -> Option<&Expression> {
 
 /// Mark `expression` as one whose value has to outlive the statement it is in, and with it
 /// whatever that value is a part of or is reached through.
-fn mark_extended_operand(
-    expression: &Expression,
-    extension: Extension,
-    extended: &mut HashMap<*const Expression, Extension>,
-) {
-    extended.insert(expression as *const Expression, extension);
+fn mark_extended_operand(expression: &Expression, extension: Extension, extended: &mut Extended) {
+    extended
+        .operands
+        .insert(expression as *const Expression, extension);
     let inner = match &expression.kind {
         ExpressionKind::FieldAccess(access) => &access.base,
         ExpressionKind::Unary(unary) => &unary.base,
@@ -752,17 +854,11 @@ fn mark_extended_operand(
         ExpressionKind::Reference(reference) => &reference.base,
         ExpressionKind::Group(group) => &group.inner,
         ExpressionKind::Parenthesized(parenthesized) => &parenthesized.inner,
-        // `base[index]` is `*Index::index(&base, index)`.
+        // `base[index]` is `*Index::index(&base, index)`, and `*base` is
+        // `*Deref::deref(&base)` for a `base` that is not a reference.
+        // A call of `index` or `deref` that is written is a call like any other.
         ExpressionKind::Call(call) => {
-            let ExpressionKind::FunctionPointer(callable) = &call.callable.kind else {
-                return;
-            };
-            let traits = &WELL_KNOWN.traits;
-            let is_index = callable.definition.trait_instance().is_some_and(|trait_| {
-                let path = trait_.trait_().trait_path();
-                path == &traits.index || path == &traits.index_mut
-            });
-            if !is_index {
+            if !call.is_place_operator {
                 return;
             }
             let Some(base) = call.arguments.first() else {
@@ -891,6 +987,7 @@ impl FunctionBody {
         let block = ctx.lower_statements(
             &self.block().statements[argument_count..],
             Some(&return_place),
+            None,
             prologue,
             declared,
             self.block().close_brace.clone(),

@@ -35,8 +35,8 @@ use {
         scope::UnnamedScopeKind,
         scope_path::ScopePath,
         scoped::{
-            Arm, Block, Condition, Expr, ExprKind, FieldValue, Local, Stmt, Subcondition,
-            UnsupportedExpr,
+            Arm, Block, Condition, Expr, ExprKind, FieldValue, Local, SUPER_LET_ATTRIBUTE, Stmt,
+            Subcondition, UnsupportedExpr,
         },
     },
     proc_macro2::Span,
@@ -152,6 +152,10 @@ fn build_stmt(
                     .and_then(|init| init.diverge.as_ref())
                     .map(|(_else, diverge)| build_expr(context, scope_path, diverge))
                     .transpose()?,
+                is_super: local
+                    .attrs
+                    .iter()
+                    .any(|attribute| attribute.path().is_ident(SUPER_LET_ATTRIBUTE)),
             }))
         }
         // An item declares something and evaluates to nothing: scope initialization gives it

@@ -61,35 +61,32 @@ fn placeholder_builds_a_template() {
         "show",
         @"
     fn show(x: u32) -> () {
-        let __rintr_template: &[u8; 10];
-        let __rintr_slots: &[core::fmt::rt::Argument; 1];
+        let __rintr_args: (&u32,);
+        let __rintr_slots: [core::fmt::rt::Argument; 1];
         let _return: ();
-        let _low1: *const [u8; 10];
-        let _low2: &[u8; 10];
-        let _low3: &u32;
-        let _low4: core::fmt::rt::Argument;
-        let _low5: [core::fmt::rt::Argument; 1];
+        let _low1: core::fmt::Arguments;
+        let _low2: &u32;
+        let _low3: core::fmt::rt::Argument;
+        let _low4: *const [u8; 10];
+        let _low5: &[u8; 10];
         let _low6: &[core::fmt::rt::Argument; 1];
-        let _low7: (&[u8; 10], &[core::fmt::rt::Argument; 1]);
-        let _low8: core::fmt::Arguments;
-        let _low9: ();
-        flags _low7.0, _low7.1;
+        let _low7: ();
+        flags __rintr_args.0;
 
         {
-            _low1 = &raw promoted0;
-            _low2 = &(*_low1);
-            _low3 = &x;
-            _low4 = core::fmt::rt::{impl}::new_display(_low3);
-            _low5 = [_low4];
-            _low6 = &_low5;
-            _low7 = (_low2, _low6);
-            match _low7 {
-                (__rintr_template , __rintr_slots) => {
-                    _low8 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
+            _low2 = &x;
+            __rintr_args = (_low2);
+            _low3 = core::fmt::rt::{impl}::new_display(__rintr_args.0);
+            __rintr_slots = [_low3];
+            {
+                _low4 = &raw promoted0;
+                _low5 = &(*_low4);
+                _low6 = &__rintr_slots;
+                _low1 = core::fmt::{impl}::new(_low5, _low6);
+                drop _low6, _low5, _low4;
             }
-            _low9 = crate::take(_low8);
-            drop _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+            _low7 = crate::take(_low1);
+            drop _low7, __rintr_slots, _low3, __rintr_args, _low2, _low1;
         }
         drop x;
     }
@@ -162,39 +159,36 @@ fn format_spec_reaches_the_template() {
         "show",
         @"
     fn show(x: u32) -> () {
-        let __rintr_template: &[u8; 9];
-        let __rintr_slots: &[core::fmt::rt::Argument; 2];
+        let __rintr_args: (&u32, &u32);
+        let __rintr_slots: [core::fmt::rt::Argument; 2];
         let _return: ();
-        let _low1: *const [u8; 9];
-        let _low2: &[u8; 9];
+        let _low1: core::fmt::Arguments;
+        let _low2: &u32;
         let _low3: &u32;
         let _low4: core::fmt::rt::Argument;
-        let _low5: &u32;
-        let _low6: core::fmt::rt::Argument;
-        let _low7: [core::fmt::rt::Argument; 2];
+        let _low5: core::fmt::rt::Argument;
+        let _low6: *const [u8; 9];
+        let _low7: &[u8; 9];
         let _low8: &[core::fmt::rt::Argument; 2];
-        let _low9: (&[u8; 9], &[core::fmt::rt::Argument; 2]);
-        let _low10: core::fmt::Arguments;
-        let _low11: ();
-        flags _low9.0, _low9.1;
+        let _low9: ();
+        flags __rintr_args.0, __rintr_args.1;
 
         {
-            _low1 = &raw promoted0;
-            _low2 = &(*_low1);
+            _low2 = &x;
             _low3 = &x;
-            _low4 = core::fmt::rt::{impl}::new_display(_low3);
-            _low5 = &x;
-            _low6 = core::fmt::rt::{impl}::new_lower_hex(_low5);
-            _low7 = [_low4, _low6];
-            _low8 = &_low7;
-            _low9 = (_low2, _low8);
-            match _low9 {
-                (__rintr_template , __rintr_slots) => {
-                    _low10 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
+            __rintr_args = (_low2, _low3);
+            _low4 = core::fmt::rt::{impl}::new_display(__rintr_args.0);
+            _low5 = core::fmt::rt::{impl}::new_lower_hex(__rintr_args.1);
+            __rintr_slots = [_low4, _low5];
+            {
+                _low6 = &raw promoted0;
+                _low7 = &(*_low6);
+                _low8 = &__rintr_slots;
+                _low1 = core::fmt::{impl}::new(_low7, _low8);
+                drop _low8, _low7, _low6;
             }
-            _low11 = crate::take(_low10);
-            drop _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+            _low9 = crate::take(_low1);
+            drop _low9, __rintr_slots, _low5, _low4, __rintr_args, _low3, _low2, _low1;
         }
         drop x;
     }
@@ -245,39 +239,36 @@ fn dynamic_width_takes_a_slot() {
         "show",
         @"
     fn show(x: u32, w: usize) -> () {
-        let __rintr_template: &[u8; 8];
-        let __rintr_slots: &[core::fmt::rt::Argument; 2];
+        let __rintr_args: (&u32, &usize);
+        let __rintr_slots: [core::fmt::rt::Argument; 2];
         let _return: ();
-        let _low1: *const [u8; 8];
-        let _low2: &[u8; 8];
-        let _low3: &u32;
+        let _low1: core::fmt::Arguments;
+        let _low2: &u32;
+        let _low3: &usize;
         let _low4: core::fmt::rt::Argument;
-        let _low5: &usize;
-        let _low6: core::fmt::rt::Argument;
-        let _low7: [core::fmt::rt::Argument; 2];
+        let _low5: core::fmt::rt::Argument;
+        let _low6: *const [u8; 8];
+        let _low7: &[u8; 8];
         let _low8: &[core::fmt::rt::Argument; 2];
-        let _low9: (&[u8; 8], &[core::fmt::rt::Argument; 2]);
-        let _low10: core::fmt::Arguments;
-        let _low11: ();
-        flags _low9.0, _low9.1;
+        let _low9: ();
+        flags __rintr_args.0, __rintr_args.1;
 
         {
-            _low1 = &raw promoted0;
-            _low2 = &(*_low1);
-            _low3 = &x;
-            _low4 = core::fmt::rt::{impl}::new_display(_low3);
-            _low5 = &w;
-            _low6 = core::fmt::rt::{impl}::from_usize(_low5);
-            _low7 = [_low4, _low6];
-            _low8 = &_low7;
-            _low9 = (_low2, _low8);
-            match _low9 {
-                (__rintr_template , __rintr_slots) => {
-                    _low10 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
+            _low2 = &x;
+            _low3 = &w;
+            __rintr_args = (_low2, _low3);
+            _low4 = core::fmt::rt::{impl}::new_display(__rintr_args.0);
+            _low5 = core::fmt::rt::{impl}::from_usize(__rintr_args.1);
+            __rintr_slots = [_low4, _low5];
+            {
+                _low6 = &raw promoted0;
+                _low7 = &(*_low6);
+                _low8 = &__rintr_slots;
+                _low1 = core::fmt::{impl}::new(_low7, _low8);
+                drop _low8, _low7, _low6;
             }
-            _low11 = crate::take(_low10);
-            drop _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+            _low9 = crate::take(_low1);
+            drop _low9, __rintr_slots, _low5, _low4, __rintr_args, _low3, _low2, _low1;
         }
         drop w, x;
     }
@@ -497,39 +488,34 @@ fn argument_formatted_two_ways_takes_two_slots() {
         "show",
         @"
     fn show(x: u32) -> () {
-        let __rintr_template: &[u8; 5];
-        let __rintr_slots: &[core::fmt::rt::Argument; 2];
+        let __rintr_args: (&u32,);
+        let __rintr_slots: [core::fmt::rt::Argument; 2];
         let _return: ();
-        let _low1: *const [u8; 5];
-        let _low2: &[u8; 5];
-        let _low3: &u32;
+        let _low1: core::fmt::Arguments;
+        let _low2: &u32;
+        let _low3: core::fmt::rt::Argument;
         let _low4: core::fmt::rt::Argument;
-        let _low5: &u32;
-        let _low6: core::fmt::rt::Argument;
-        let _low7: [core::fmt::rt::Argument; 2];
-        let _low8: &[core::fmt::rt::Argument; 2];
-        let _low9: (&[u8; 5], &[core::fmt::rt::Argument; 2]);
-        let _low10: core::fmt::Arguments;
-        let _low11: ();
-        flags _low9.0, _low9.1;
+        let _low5: *const [u8; 5];
+        let _low6: &[u8; 5];
+        let _low7: &[core::fmt::rt::Argument; 2];
+        let _low8: ();
+        flags __rintr_args.0;
 
         {
-            _low1 = &raw promoted0;
-            _low2 = &(*_low1);
-            _low3 = &x;
-            _low4 = core::fmt::rt::{impl}::new_display(_low3);
-            _low5 = &x;
-            _low6 = core::fmt::rt::{impl}::new_lower_hex(_low5);
-            _low7 = [_low4, _low6];
-            _low8 = &_low7;
-            _low9 = (_low2, _low8);
-            match _low9 {
-                (__rintr_template , __rintr_slots) => {
-                    _low10 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
+            _low2 = &x;
+            __rintr_args = (_low2);
+            _low3 = core::fmt::rt::{impl}::new_display(__rintr_args.0);
+            _low4 = core::fmt::rt::{impl}::new_lower_hex(__rintr_args.0);
+            __rintr_slots = [_low3, _low4];
+            {
+                _low5 = &raw promoted0;
+                _low6 = &(*_low5);
+                _low7 = &__rintr_slots;
+                _low1 = core::fmt::{impl}::new(_low6, _low7);
+                drop _low7, _low6, _low5;
             }
-            _low11 = crate::take(_low10);
-            drop _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+            _low8 = crate::take(_low1);
+            drop _low8, __rintr_slots, _low4, _low3, __rintr_args, _low2, _low1;
         }
         drop x;
     }
@@ -588,23 +574,94 @@ fn literal_only_arguments_are_a_string() {
 }
 
 #[test]
-fn argument_formatted_two_ways_must_be_a_path() {
-    assert_error!(
+fn argument_formatted_two_ways_is_evaluated_once() {
+    assert_output(
         r#"
+        fn next(counter: &mut u32) -> u32 {
+            *counter += 1;
+            *counter
+        }
         fn main() {
-            let _ = format_args!("{0} {0:x}", 1 + 1);
+            let mut counter = 0;
+            println!("{0} {0:x} {0:?}", next(&mut counter) + 10);
+            println!("{}", counter);
         }
         "#,
-        rustc: ok,
+        "
+        11 b 11
+        1
+        ",
+    );
+}
+
+#[test]
+fn arguments_bound_by_let_outlive_the_statement() {
+    assert_output(
+        r#"
+        struct D(u32);
+
+        impl Drop for D {
+            fn drop(&mut self) {
+                println!("drop {}", self.0);
+            }
+        }
+
+        fn main() {
+            let condition = true;
+            let args = format_args!("{} {}", D(1).0, 2);
+            println!("bound");
+            println!("{}", args);
+            let nested = format_args!("[{}]", format_args!("{:?}", D(3).0));
+            let branch = if condition {
+                format_args!("{}", D(4).0)
+            } else {
+                format_args!("none")
+            };
+            println!("{} {}", nested, branch);
+            println!("{}", D(5).0);
+            println!("end");
+        }
+        "#,
+        "
+        bound
+        1 2
+        [3] 4
+        5
+        drop 5
+        end
+        drop 4
+        drop 3
+        drop 1
+        ",
+    );
+}
+
+#[test]
+fn arguments_passed_through_a_call_are_not_extended() {
+    assert_error!(
+        r#"
+        fn same<T>(value: T) -> T {
+            value
+        }
+
+        fn main() {
+            let n = 1;
+            let args = same(format_args!("{}", n));
+            println!("{}", args);
+        }
+        "#,
         @r#"
-    Error: unsupported argument used by two placeholders that format it differently; bind it to a variable first
-       ╭─[ main.rs:2:39 ]
+    Error: temporary value dropped while borrowed
+       ╭─[ main.rs:7:21 ]
        │
-     2 │     let _ = format_args!("{0} {0:x}", 1 + 1);
-       │                                ──┬─   ┬
-       │                                  │    ╰── unsupported
-       │                                  │
-       │                                  ╰─────── this placeholder needs a second copy of it
+     7 │     let args = same(format_args!("{}", n));
+       │     ───────────────────┬─┬─────────────────
+       │                        │ ╰─────────────────── creates a temporary value which is freed while still in use
+       │                        │
+       │                        ╰───────────────────── temporary value is freed at the end of this statement
+     8 │     println!("{}", args);
+       │     ───┬───
+       │        ╰───── borrow later used here
     ───╯
     "#
     );

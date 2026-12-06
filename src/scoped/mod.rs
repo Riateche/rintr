@@ -410,7 +410,18 @@ pub struct Local {
     pub init: Option<Expr>,
     /// The `else` block of a `let ... else`.
     pub diverge: Option<Expr>,
+    /// Whether this is a `super let`: see [`SUPER_LET_ATTRIBUTE`].
+    pub is_super: bool,
 }
+
+/// The attribute that makes a `let` a `super let`.
+///
+/// The variables of a `super let` outlive the block they are declared in: they last as
+/// long as a temporary of the last expression of block. `rustc` has the
+/// (unstable) syntax `super let` for it, which the expansions of its built-in macros use
+/// and which cannot be parsed here yet. The expansions written here say it with this
+/// attribute instead.
+pub const SUPER_LET_ATTRIBUTE: &str = "rintr_super_let";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClosureSpans {

@@ -236,17 +236,12 @@ fn reference_last(mut values: Vec<TokenStream>, span: &Span) -> Vec<TokenStream>
     values
 }
 
-/// The elements of the slice of fields that is handed over when there are too many to
-/// pass one by one.
-///
-/// `rustc` binds the slice with a `let` that says its type. A temporary borrowed in a `let`
-/// does not outlive the statement here, so the slice is written where it is passed, and
-/// each element says what it is instead.
-fn as_trait_objects(values: Vec<TokenStream>, span: &Span) -> Vec<TokenStream> {
-    values
-        .into_iter()
-        .map(|value| quote_spanned! { span.clone() => #value as &dyn ::core::fmt::Debug })
-        .collect()
+/// Bind the slice of fields that is handed over when there are too many to pass one by
+/// one, as `values`.
+fn bind_values(values: Vec<TokenStream>, span: &Span) -> TokenStream {
+    quote_spanned! { span.clone() =>
+        let values: &[&dyn ::core::fmt::Debug] = &[#(#values),*];
+    }
 }
 
 /// Print `Name { a: .., b: .. }`. `values` are references to the fields.
@@ -268,14 +263,17 @@ fn debug_struct(
             ::core::fmt::Formatter::#method(f, #name, #(#names, #values),*)
         }
     } else {
-        let values = as_trait_objects(values, &span);
+        let values = bind_values(values, &span);
         quote_spanned! { span =>
-            ::core::fmt::Formatter::debug_struct_fields_finish(
-                f,
-                #name,
-                &[#(#names),*],
-                &[#(#values),*],
-            )
+            {
+                #values
+                ::core::fmt::Formatter::debug_struct_fields_finish(
+                    f,
+                    #name,
+                    &[#(#names),*],
+                    values,
+                )
+            }
         }
     }
 }
@@ -294,9 +292,12 @@ fn debug_tuple(name: &syn::LitStr, values: Vec<TokenStream>, span: &Span) -> Tok
             ::core::fmt::Formatter::#method(f, #name, #(#values),*)
         }
     } else {
-        let values = as_trait_objects(values, &span);
+        let values = bind_values(values, &span);
         quote_spanned! { span =>
-            ::core::fmt::Formatter::debug_tuple_fields_finish(f, #name, &[#(#values),*])
+            {
+                #values
+                ::core::fmt::Formatter::debug_tuple_fields_finish(f, #name, values)
+            }
         }
     }
 }
