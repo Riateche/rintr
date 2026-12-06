@@ -25,8 +25,7 @@ use {
             lenient,
             places::{Depth, Parent, PlaceTypes, TypedPlace, describe, places_conflict},
             regions::{
-                AllTheSame, Instantiate, RegionVids, Variance, Written, region_of, regions_in,
-                relate,
+                AllTheSame, Instantiate, RegionVids, Variance, region_of, regions_in, relate,
             },
         },
         definitions::{
@@ -44,7 +43,10 @@ use {
     indexmap::IndexMap,
     polonius_engine::{AllFacts, Atom, FactTypes},
     proc_macro2::Span,
-    std::collections::{HashMap, HashSet},
+    std::{
+        cell::RefCell,
+        collections::{HashMap, HashSet},
+    },
 };
 
 macro_rules! atom {
@@ -184,6 +186,9 @@ pub struct BodyFacts {
     /// The regions that outlive the body, with the lifetimes they stand for: those of its
     /// signature, and `'static`.
     pub universal: HashMap<RegionVid, Region>,
+    /// The regions that the result of the call at a node goes into as it is, with the
+    /// node.
+    pub results: HashSet<(NodeId, RegionVid)>,
 }
 
 /// What a body is checked from.
@@ -197,23 +202,6 @@ pub struct Input<'a> {
     pub ascriptions: &'a [Ascription],
 }
 
-/// The region variable that stands for a lifetime the body cannot choose, made on first
-/// use. `None` for a region that is not such a lifetime.
-fn universal_vid(
-    universal: &mut HashMap<Region, RegionVid>,
-    vids: &RegionVids,
-    region: &Region,
-) -> Option<RegionVid> {
-    match region {
-        Region::Erased | Region::Var(_) => None,
-        _ => Some(
-            *universal
-                .entry(region.clone())
-                .or_insert_with(|| vids.fresh()),
-        ),
-    }
-}
-
 pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) -> Result<BodyFacts> {
     let Input {
         body,
@@ -224,7 +212,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
     } = input;
     let vids = RegionVids::default();
     let adts = Adts::new(definitions);
-    let mut locals: IndexMap<LocalId, Type> = body
+    let locals: IndexMap<LocalId, Type> = body
         .locals()
         .iter()
         .map(|(local, type_)| Ok((local.clone(), vids.renumber(&adts, type_)?)))
@@ -233,8 +221,25 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
     // The lifetimes that are written down are not the body's to choose: whatever is
     // borrowed for one of them stays borrowed after the body returns. `'static` is one of
     // them in any body.
-    let mut universal = HashMap::from([(Region::Static, vids.fresh())]);
-    let static_region = universal[&Region::Static];
+    let static_region = vids.fresh();
+    let mut types = PlaceTypes {
+        locals,
+        adts,
+        vids,
+        static_region,
+        drop_impls: DropImpls::default(),
+        scope_path,
+        knowns,
+        universal: RefCell::new(HashMap::from([(Region::Static, static_region)])),
+    };
+    // A body with generic parameters can have a local of an associated type that the
+    // bounds decide.
+    for index in 0..types.locals.len() {
+        let type_ = types
+            .normalize(&types.locals[index])
+            .or_err_span(body.primary_span())?;
+        types.locals[index] = type_;
+    }
     // What the body may take as given about those lifetimes, as `(longer, shorter)`.
     let mut known: Vec<(RegionVid, RegionVid)> = Vec::new();
     // The types whose being well formed the body may rely on.
@@ -255,10 +260,14 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 .zip(signature.arguments())
                 .chain([(body.return_place(), signature.return_type())]);
             for (local, declared) in declared {
+                let type_ = types
+                    .given(declared)
+                    .and_then(|type_| types.normalize(&type_))
+                    .or_err_span(body.primary_span())?;
                 // The local is what the signature says it is, lifetimes aside. If not,
                 // something resolved the type further, and the local keeps regions of its
                 // own.
-                if body.local_type(local) != Some(declared) {
+                if types.locals.get(local) != Some(&type_) {
                     lenient(format_args!(
                         "an argument or a result that is declared as `{declared}` and is of \
                          another type in the body"
@@ -266,16 +275,8 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                     .or_err_span(body.primary_span())?;
                     continue;
                 }
-                let type_ = Instantiate {
-                    vids: &vids,
-                    adts: &adts,
-                    named: &mut universal,
-                    arguments: &HashMap::new(),
-                }
-                .try_map_type(declared)
-                .or_err_span(body.primary_span())?;
                 given_types.push(type_.clone());
-                locals.insert(local.clone(), type_);
+                types.locals.insert(local.clone(), type_);
             }
             // The bounds written on the function, and on the `impl` or the trait it is in.
             let mut scopes = vec![scope_path.clone()];
@@ -293,14 +294,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                     .self_type
                     .clone();
                 if let Some(self_type) = self_type {
-                    let self_type = Instantiate {
-                        vids: &vids,
-                        adts: &adts,
-                        named: &mut universal,
-                        arguments: &HashMap::new(),
-                    }
-                    .try_map_type(&self_type)
-                    .or_err_span(body.primary_span())?;
+                    let self_type = types.given(&self_type).or_err_span(body.primary_span())?;
                     given_types.push(self_type);
                 }
                 scopes.push(parent);
@@ -312,23 +306,15 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 for outlives in outlives {
                     match outlives {
                         Outlives::Region(longer, shorter) => {
-                            let longer = universal_vid(&mut universal, &vids, &longer);
-                            let shorter = universal_vid(&mut universal, &vids, &shorter);
+                            let longer = types.universal_vid(&longer);
+                            let shorter = types.universal_vid(&shorter);
                             known.extend(longer.zip(shorter));
                         }
                         Outlives::Type(bounded, shorter) => {
-                            let Some(shorter) = universal_vid(&mut universal, &vids, &shorter)
-                            else {
+                            let Some(shorter) = types.universal_vid(&shorter) else {
                                 continue;
                             };
-                            let bounded = Instantiate {
-                                vids: &vids,
-                                adts: &adts,
-                                named: &mut universal,
-                                arguments: &HashMap::new(),
-                            }
-                            .try_map_type(&bounded)
-                            .or_err_span(body.primary_span())?;
+                            let bounded = types.given(&bounded).or_err_span(body.primary_span())?;
                             let longer = regions_in(&bounded);
                             known.extend(longer.into_iter().map(|longer| (longer, shorter)));
                         }
@@ -340,12 +326,12 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
             let return_place = body.return_place();
             if let Some(type_) = body.local_type(return_place) {
                 let type_ = AllTheSame {
-                    adts: &adts,
+                    adts: &types.adts,
                     region: static_region,
                 }
                 .try_map_type(type_)
                 .or_err_span(body.primary_span())?;
-                locals.insert(return_place.clone(), type_);
+                types.locals.insert(return_place.clone(), type_);
             }
         }
         Declared::Nothing => {}
@@ -365,27 +351,16 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 continue;
             }
         };
-        let type_ = Written {
-            vids: &vids,
-            adts: &adts,
-            named: &mut universal,
-            scope_path,
-        }
-        .try_map_type(&ascription.type_)
-        .or_err_span(&ascription.span)?;
-        locals.insert(local.clone(), type_);
+        let type_ = types
+            .written(&ascription.type_)
+            .or_err_span(&ascription.span)?;
+        types.locals.insert(local.clone(), type_);
     }
     for type_ in &given_types {
-        adts.implied_outlives(&vids, static_region, knowns, type_, &mut known)
+        types
+            .implied_outlives(type_, &mut known)
             .or_err_span(body.primary_span())?;
     }
-    let types = PlaceTypes {
-        locals,
-        adts,
-        vids,
-        static_region,
-        drop_impls: DropImpls::default(),
-    };
     // Drop code can use what the value borrows, so a value that will be dropped keeps those
     // borrows alive until then.
     let mut drop_regions = IndexMap::new();
@@ -403,10 +378,9 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         body,
         knowns,
         types,
-        scope_path,
         facts: AllFacts::default(),
-        universal,
         known,
+        results: HashSet::new(),
         loans: Vec::new(),
         accesses: Vec::new(),
         uses: vec![Vec::new(); cfg.nodes().len()],
@@ -521,14 +495,11 @@ struct PatternParts {
 struct Collector<'a> {
     body: &'a Body,
     knowns: &'a Knowns,
-    /// Where the body is declared.
-    scope_path: &'a ScopePath,
     types: PlaceTypes<'a>,
-    /// The region of each lifetime the body cannot choose. A type written in the body can
-    /// name one that the signature does not, so this grows as the body is gone through.
-    universal: HashMap<Region, RegionVid>,
     /// What the body may take as given about its regions, as `(longer, shorter)`.
     known: Vec<(RegionVid, RegionVid)>,
+    /// See [`BodyFacts::results`].
+    results: HashSet<(NodeId, RegionVid)>,
     facts: AllFacts<Atoms>,
     loans: Vec<Loan>,
     accesses: Vec<Access>,
@@ -987,13 +958,7 @@ impl Collector<'_> {
         let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
         for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
             if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
-                let value = Written {
-                    vids: &self.types.vids,
-                    adts: &self.types.adts,
-                    named: &mut self.universal,
-                    scope_path: self.scope_path,
-                }
-                .try_map_type(value)?;
+                let value = self.types.written(value)?;
                 type_arguments.insert(parameter.clone(), value);
             }
         }
@@ -1010,12 +975,31 @@ impl Collector<'_> {
             .map(|type_| instantiate.try_map_type(type_))
             .collect::<Result<_>>()?;
         let return_type = instantiate.try_map_type(signature.return_type())?;
+        // An associated type in the signature is what the type arguments of this call
+        // make it.
+        let parameter_types: Vec<Type> = parameter_types
+            .iter()
+            .map(|type_| self.types.normalize(type_))
+            .collect::<Result<_>>()?;
+        let return_type = self.types.normalize(&return_type)?;
 
         for (argument, parameter_type) in arguments.iter().zip(&parameter_types) {
             self.flow(id, &argument.place, Some(parameter_type))?;
         }
         if let Some(destination) = destination {
-            self.relate(id, &return_type, destination, Variance::Covariant)?;
+            let mut relations = Vec::new();
+            let variance = Variance::Covariant;
+            relate(
+                &self.types.adts,
+                &return_type,
+                destination,
+                variance,
+                &mut relations,
+            )?;
+            for (longer, shorter) in relations {
+                self.results.insert((id, shorter));
+                self.subset(id, longer, shorter);
+            }
         }
         Ok(())
     }
@@ -1563,7 +1547,9 @@ impl Collector<'_> {
         }
 
         let universal: HashMap<RegionVid, Region> = self
+            .types
             .universal
+            .take()
             .into_iter()
             .map(|(region, vid)| (vid, region))
             .collect();
@@ -1596,6 +1582,7 @@ impl Collector<'_> {
         Ok(BodyFacts {
             drops: self.drops,
             universal,
+            results: self.results,
             facts: self.facts,
             loans: self.loans,
             accesses: self.accesses,

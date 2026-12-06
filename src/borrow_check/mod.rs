@@ -22,6 +22,7 @@ mod cfg;
 mod diagnostics;
 mod drop;
 mod facts;
+mod normalize;
 mod places;
 mod regions;
 

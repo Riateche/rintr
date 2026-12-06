@@ -110,6 +110,10 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
                 _ => "'_".to_owned(),
             }
         };
+        // What a call returns going where it has to be `'static` is the fault of where it
+        // goes. Otherwise it is an argument that the call wants for that long.
+        let shorter_vid = RegionVid(usize::from(*shorter) as u32);
+        let is_result = facts.results.contains(&(point.node(), shorter_vid));
         let (longer, shorter) = (name(longer), name(shorter));
         let is_call = matches!(
             kind,
@@ -118,7 +122,7 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
                 ..
             }
         );
-        let error = if is_call && shorter == "'static" {
+        let error = if is_call && !is_result && shorter == "'static" {
             Error::new(
                 ErrorId::BorrowedDataEscapes,
                 span,
