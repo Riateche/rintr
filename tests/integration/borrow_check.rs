@@ -5114,3 +5114,39 @@ fn trait_objects_that_live_long_enough() {
         ",
     );
 }
+
+#[test]
+fn method_of_a_trait_with_a_lifetime_parameter_called_on_a_trait_object() {
+    assert_error!(
+        r#"
+        trait Source<'a> {
+            fn get(&self) -> &'a u32;
+        }
+
+        struct Wrapper<'a>(&'a u32);
+
+        impl<'a> Source<'a> for Wrapper<'a> {
+            fn get(&self) -> &'a u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            let value = 1;
+            let wrapper = Wrapper(&value);
+            let source: &dyn Source = &wrapper;
+            println!("{}", source.get());
+        }
+        "#,
+        rustc: ok,
+        @r#"
+    Error: unsupported borrow check of a method of a trait that has lifetime parameters, used through the trait
+        ╭─[ main.rs:17:5 ]
+        │
+     17 │     println!("{}", source.get());
+        │     ───┬───
+        │        ╰───── unsupported
+    ────╯
+    "#
+    );
+}

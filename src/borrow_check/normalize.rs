@@ -15,9 +15,9 @@ use {
         ErrorLevel, Result, bail,
         borrow_check::{
             adt::adt_parts,
-            lenient,
             places::PlaceTypes,
             regions::{Instantiate, Written, erase, regions_in},
+            unsupported,
         },
         definitions::{ParamMapping, ParameterValue, SubstitutionContext, TraitInstance},
         infer::TryTypeMap,
@@ -242,11 +242,10 @@ impl PlaceTypes<'_> {
         }
         // It is known which type this is, and not where its lifetimes come from. With
         // regions of its own, what it borrows would be lost.
-        lenient(format_args!(
+        Err(unsupported(format_args!(
             "the associated type `{opaque}`, which is `{resolved}` with lifetimes that \
              cannot be told"
-        ))?;
-        Ok(resolved)
+        )))
     }
 }
 

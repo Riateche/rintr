@@ -6,7 +6,7 @@ use {
         Error, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
             adt::{Adts, adt_parts, adt_regions},
-            lenient,
+            unsupported,
         },
         definitions::ParameterValue,
         infer::{TryTypeMap, erase_regions},
@@ -364,7 +364,7 @@ pub struct Relations {
 ///
 /// The two types are the same type as far as type checking goes. Where they still differ in
 /// shape -- one of them is not resolved as far as the other -- and there are regions on
-/// either side, what they ask of each other is left out.
+/// either side, nothing says what they ask of each other, which is an error.
 pub fn relate(
     adts: &Adts<'_>,
     from: &Type,
@@ -515,7 +515,9 @@ fn mismatch(from: &Type, to: &Type) -> Result<()> {
     if regions_in(from).is_empty() && regions_in(to).is_empty() {
         return Ok(());
     }
-    lenient(format_args!("a value of type `{from}` used as `{to}`"))
+    Err(unsupported(format_args!(
+        "a value of type `{from}` used as `{to}`"
+    )))
 }
 
 /// Relate two lists of types of the same length, each to the one at its position.
@@ -578,7 +580,7 @@ fn relate_regions(
     out: &mut Relations,
 ) -> Result<()> {
     let (Some(from), Some(to)) = (as_vid(from), as_vid(to)) else {
-        return lenient("a lifetime that the checker gave no region");
+        bail!(unsupported("a lifetime that the checker gave no region"));
     };
     let pairs: &[(RegionVid, RegionVid)] = match variance {
         Variance::Covariant => &[(from, to)],

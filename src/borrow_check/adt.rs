@@ -16,9 +16,9 @@ use {
     crate::{
         Error, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
-            lenient,
             places::PlaceTypes,
             regions::{Instantiate, RegionVids, Variance, as_vid, regions_in},
+            unsupported,
         },
         definitions::{FieldsDefinitionKind, Outlives, Parameter, ParameterValue},
         infer::TryTypeMap,
@@ -349,10 +349,9 @@ impl<'a> Adts<'a> {
         type_: &Type,
         variant: usize,
         index: usize,
-    ) -> Result<Option<Type>> {
+    ) -> Result<Type> {
         let Some((path, values, regions)) = adt_parts(type_) else {
-            lenient(format_args!("a field of `{type_}`"))?;
-            return Ok(None);
+            bail!(unsupported(format_args!("a field of `{type_}`")));
         };
         let shape = self.shape(type_, path)?;
         let declared = shape
@@ -360,13 +359,13 @@ impl<'a> Adts<'a> {
             .get(variant)
             .and_then(|fields| fields.get(index));
         let Some(declared) = declared else {
-            lenient(format_args!("a field of `{type_}` that it does not have"))?;
-            return Ok(None);
+            bail!(unsupported(format_args!(
+                "a field of `{type_}` that it does not have"
+            )));
         };
 
         let (mut named, arguments) = instantiation(&shape, values, regions, static_region);
-        let field = Instantiate::new(vids, self, &mut named, &arguments).try_map_type(declared)?;
-        Ok(Some(field))
+        Instantiate::new(vids, self, &mut named, &arguments).try_map_type(declared)
     }
 
     /// Which way `type_`, a struct, enum or union, varies in its lifetimes and its generic
@@ -580,23 +579,18 @@ impl<'a> Adts<'a> {
 
 impl PlaceTypes<'_> {
     /// The types of all the fields of a value of type `type_`, in every variant it has.
-    /// `None` if one of them cannot be said, as [`Self::field`] has it.
-    pub fn field_types(&self, type_: &Type) -> Result<Option<Vec<Type>>> {
+    pub fn field_types(&self, type_: &Type) -> Result<Vec<Type>> {
         let Some((path, _, _)) = adt_parts(type_) else {
-            lenient(format_args!("the fields of `{type_}`"))?;
-            return Ok(None);
+            bail!(unsupported(format_args!("the fields of `{type_}`")));
         };
         let shape = self.adts.shape(type_, path)?;
         let mut fields = Vec::new();
         for (variant, declared) in shape.variants.iter().enumerate() {
             for index in 0..declared.len() {
-                match self.field(type_, variant, index)? {
-                    Some(field) => fields.push(field),
-                    None => return Ok(None),
-                }
+                fields.push(self.field(type_, variant, index)?);
             }
         }
-        Ok(Some(fields))
+        Ok(fields)
     }
 
     /// What `type_` being a type at all says about its regions, as `(longer, shorter)`
@@ -662,9 +656,7 @@ impl PlaceTypes<'_> {
                             }
                         }
                     }
-                    let Some(fields) = self.field_types(inner)? else {
-                        continue;
-                    };
+                    let fields = self.field_types(inner)?;
                     in_progress.push(path.clone());
                     for field in &fields {
                         self.add_implied_outlives(field, in_progress, out)?;

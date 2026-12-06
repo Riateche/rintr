@@ -10,9 +10,10 @@
 //! its loans are made, its regions flow, its variables are used and overwritten.
 //!
 //! Two kinds of facts are not the same to get wrong. A loan, a flow between regions, an
-//! access or a use that is left out can only lose an error. A loan that is not ended where
-//! its place is overwritten, or a variable that is not marked as overwritten, makes one up.
-//! So wherever something is not modelled, what is left out is of the first kind.
+//! access or a use that is missing loses an error. A loan that is not ended where its
+//! place is overwritten, or a variable that is not marked as overwritten, makes one up.
+//! Neither is put up with: where the facts for something cannot be told, the body is
+//! rejected with [`unsupported`].
 
 use {
     crate::{
@@ -22,12 +23,12 @@ use {
             adt::{Adts, adt_parts},
             cfg::{Cfg, NodeId, NodeKind},
             drop::DropImpls,
-            lenient,
             places::{Depth, Parent, PlaceTypes, TypedPlace, describe, places_conflict},
             regions::{
                 AllTheSame, Instantiate, RegionVids, Relations, Variance, as_vid, region_of,
                 regions_in, relate,
             },
+            unsupported,
         },
         definitions::{
             Bound, Bounds, FunctionDefinition, FunctionImplementation, Knowns, Outlives, Parameter,
@@ -316,12 +317,11 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 // something resolved the type further, and the local keeps regions of its
                 // own.
                 if types.locals.get(local) != Some(&type_) {
-                    lenient(format_args!(
+                    let error = unsupported(format_args!(
                         "an argument or a result that is declared as `{declared}` and is of \
                          another type in the body"
-                    ))
-                    .or_err_span(body.primary_span())?;
-                    continue;
+                    ));
+                    return Err(error.or_span(body.primary_span()));
                 }
                 given_types.push(type_.clone());
                 types.locals.insert(local.clone(), type_);
@@ -434,13 +434,12 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         let local = match &ascription.local {
             Some(local) if body.local_type(local) == Some(&ascription.type_) => local,
             _ => {
-                lenient(format_args!(
+                let error = unsupported(format_args!(
                     "the written type `{}`, which is not the type of a variable of its \
                      own",
                     ascription.type_
-                ))
-                .or_err_span(&ascription.span)?;
-                continue;
+                ));
+                return Err(error.or_span(&ascription.span));
             }
         };
         let type_ = types
@@ -951,16 +950,14 @@ impl Collector<'_> {
         match value {
             Rvalue::Place(operand) => {
                 self.read(id, operand)?;
-                self.flow(id, &operand.place, destination_type.as_ref())?;
+                self.flow(id, &operand.place, &destination_type)?;
             }
             Rvalue::Cast {
                 operand, action, ..
             } => {
                 self.read(id, operand)?;
                 let source = self.types.of_place(&operand.place)?;
-                if let (Some(source), Some(destination)) = (source, &destination_type) {
-                    self.cast(id, &source, destination, action)?;
-                }
+                self.cast(id, &source, &destination_type, action)?;
             }
             Rvalue::Ref { place, kind, span } => {
                 self.use_place(id, &place.place, span)?;
@@ -994,7 +991,7 @@ impl Collector<'_> {
                                 reserved_for,
                                 span,
                             },
-                            destination_type.as_ref(),
+                            &destination_type,
                         )?
                     }
                 }
@@ -1008,7 +1005,7 @@ impl Collector<'_> {
                 for argument in arguments {
                     self.read(id, argument)?;
                 }
-                let destination = destination_type.as_ref();
+                let destination = &destination_type;
                 match callee {
                     // What a method of a trait object asks is what the trait declares.
                     Callee::Function(definition)
@@ -1025,50 +1022,45 @@ impl Collector<'_> {
                     self.read(id, operand)?;
                 }
                 match (kind, &destination_type) {
-                    (AggregateKind::Tuple, Some(Type::Tuple(tuple))) => {
+                    (AggregateKind::Tuple, Type::Tuple(tuple)) => {
                         for (operand, field) in operands.iter().zip(tuple.fields()) {
-                            self.flow(id, &operand.place, Some(field))?;
+                            self.flow(id, &operand.place, field)?;
                         }
                     }
-                    (AggregateKind::Array, Some(Type::Array(array))) => {
+                    (AggregateKind::Array, Type::Array(array)) => {
                         for operand in operands {
-                            self.flow(id, &operand.place, Some(array.item()))?;
+                            self.flow(id, &operand.place, array.item())?;
                         }
                     }
-                    (AggregateKind::StructOrVariant(definition), Some(type_)) => {
+                    (AggregateKind::StructOrVariant(definition), type_) => {
                         let variant = match definition {
                             StructOrVariantDefinition::Struct(_) => 0,
                             StructOrVariantDefinition::Variant(variant) => variant.index(),
                         };
                         self.construct(id, type_, variant, 0, operands)?;
                     }
-                    (AggregateKind::Union { field_index, .. }, Some(type_)) => {
+                    (AggregateKind::Union { field_index, .. }, type_) => {
                         self.construct(id, type_, 0, *field_index, operands)?;
                     }
-                    (_, Some(type_)) => lenient(format_args!(
+                    (_, type_) => bail!(unsupported(format_args!(
                         "a tuple or an array that goes to a place of type `{type_}`"
-                    ))?,
-                    // Already said by whatever could not tell the type.
-                    (_, None) => {}
+                    ))),
                 }
             }
             Rvalue::Repeat { operand, .. } => {
                 self.read(id, operand)?;
                 match &destination_type {
-                    Some(Type::Array(array)) => {
-                        self.flow(id, &operand.place, Some(array.item()))?
-                    }
-                    Some(type_) => lenient(format_args!(
+                    Type::Array(array) => self.flow(id, &operand.place, array.item())?,
+                    type_ => bail!(unsupported(format_args!(
                         "an array that goes to a place of type `{type_}`"
-                    ))?,
-                    None => {}
+                    ))),
                 }
             }
             // The value is a pointer to the static, which holds what it is declared to
             // hold, and that borrows nothing that ever goes away. What is written through
             // the pointer has to be that as well, so the two types are the same both ways.
             Rvalue::StaticAddress(definition) => {
-                let Some(Type::Pointer(pointer)) = &destination_type else {
+                let Type::Pointer(pointer) = &destination_type else {
                     bail!(
                         ErrorLevel::Detailed,
                         "borrow check met the address of a static that does not go to a pointer"
@@ -1082,7 +1074,7 @@ impl Collector<'_> {
                 self.relate(id, &declared, pointer.target(), Variance::Invariant)?;
             }
             Rvalue::FunctionPointer(definition) => {
-                self.function_pointer(id, definition, destination_type.as_ref())?
+                self.function_pointer(id, definition, &destination_type)?
             }
             Rvalue::Literal(_) | Rvalue::ConstParameterValue(_) | Rvalue::Const(_) => {}
         }
@@ -1126,7 +1118,7 @@ impl Collector<'_> {
             (Type::Ref(from_), Type::Ref(to_)) => {
                 match (region_of(from), region_of(to)) {
                     (Some(longer), Some(shorter)) => self.subset(id, longer, shorter),
-                    _ => lenient("a reference that the checker gave no region")?,
+                    _ => bail!(unsupported("a reference that the checker gave no region")),
                 }
                 self.unsize(id, from_.target(), to_.target())
             }
@@ -1143,7 +1135,9 @@ impl Collector<'_> {
     /// its associated types -- is what the type of the value implements.
     fn make_object(&mut self, id: NodeId, source: &Type, target: &DynType) -> Result<()> {
         let Some(shorter) = as_vid(target.region()) else {
-            return lenient("a trait object that the checker gave no region");
+            bail!(unsupported(
+                "a trait object that the checker gave no region"
+            ));
         };
         for longer in regions_in(source) {
             self.subset(id, longer, shorter);
@@ -1164,9 +1158,9 @@ impl Collector<'_> {
             self.types.implemented(source, target.trait_())?
         };
         let Some(implemented) = implemented else {
-            return lenient(format_args!(
+            bail!(unsupported(format_args!(
                 "a value of type `{source}` made into the trait object `{target}`"
-            ));
+            )));
         };
         let invariant = Variance::Invariant;
         let values = implemented.params().iter().zip(target.trait_().params());
@@ -1180,11 +1174,10 @@ impl Collector<'_> {
                 continue;
             }
             if key.trait_path() != path {
-                lenient(format_args!(
+                bail!(unsupported(format_args!(
                     "a value of type `{source}` made into the trait object `{target}`, \
                      which says what an associated type of another trait is"
-                ))?;
-                continue;
+                )));
             }
             let projection = UnresolvedAssociatedType::new(
                 source.clone(),
@@ -1241,7 +1234,9 @@ impl Collector<'_> {
             .is_some_and(|scope| matches!(scope.last(), Some(ScopePathComponent::Trait(_))));
         let trait_ = callee.trait_instance().filter(|_| is_of_trait);
         if trait_.is_some_and(|trait_| !trait_.trait_().lifetime_params().is_empty()) {
-            lenient("a method of a trait that has lifetime parameters, used through the trait")?;
+            bail!(unsupported(
+                "a method of a trait that has lifetime parameters, used through the trait"
+            ));
         }
         // A trait object that a method of its trait is called on says what the arguments
         // of the trait are.
@@ -1356,9 +1351,9 @@ impl Collector<'_> {
                     linked.extend(relations.pairs);
                 }
             } else if said.iter().any(|type_| !regions_in(type_).is_empty()) {
-                lenient(format_args!(
+                bail!(unsupported(format_args!(
                     "a call of a method of another trait on the trait object `{called}`"
-                ))?;
+                )));
             }
         }
         let bounds: Vec<&Bound> = bounds.iter().flat_map(|bounds| bounds.items()).collect();
@@ -1388,10 +1383,9 @@ impl Collector<'_> {
                         continue;
                     }
                     if trait_.trait_().trait_path() != used_path {
-                        lenient(format_args!(
+                        bail!(unsupported(format_args!(
                             "the trait object `{used}` used through a bound on another trait"
-                        ))?;
-                        continue;
+                        )));
                     }
                     let values = trait_.params().iter().zip(used.trait_().params());
                     for (value, said) in values {
@@ -1473,7 +1467,7 @@ impl Collector<'_> {
         id: NodeId,
         callee: &FunctionDefinition,
         arguments: &[Operand],
-        destination: Option<&Type>,
+        destination: &Type,
     ) -> Result<()> {
         let Some(signature) = self.signature(callee)? else {
             let variant = match callee.implementation() {
@@ -1485,12 +1479,11 @@ impl Collector<'_> {
                 FunctionImplementation::Closure(_) => {
                     return self.call_closure(id, callee, arguments, destination);
                 }
-                _ => return lenient("a call of a function that has no declared signature"),
+                _ => bail!(unsupported(
+                    "a call of a function that has no declared signature"
+                )),
             };
-            if let Some(destination) = destination {
-                self.construct(id, destination, variant, 0, arguments)?;
-            }
-            return Ok(());
+            return self.construct(id, destination, variant, 0, arguments);
         };
         let Signature {
             parameters,
@@ -1519,17 +1512,16 @@ impl Collector<'_> {
                 type_ => type_,
             };
             if is_closure_type(called) {
-                return lenient("a call of a closure through a method of its trait");
+                bail!(unsupported(
+                    "a call of a closure through a method of its trait"
+                ));
             }
             // A method of the `Fn` traits is declared as taking its arguments as one tuple,
             // and is called with them spread out.
-            self.flow(id, &receiver.place, Some(self_parameter))?;
+            self.flow(id, &receiver.place, self_parameter)?;
             let mut spread = Vec::new();
             for argument in rest {
-                match self.types.of_place(&argument.place)? {
-                    Some(type_) => spread.push(type_),
-                    None => return Ok(()),
-                }
+                spread.push(self.types.of_place(&argument.place)?);
             }
             let spread = Type::Tuple(TupleType::new(spread));
             self.relate(id, &spread, tuple, Variance::Covariant)?;
@@ -1561,7 +1553,7 @@ impl Collector<'_> {
                 );
             }
             for (argument, parameter) in arguments.iter().zip(&parameters) {
-                self.flow(id, &argument.place, Some(parameter))?;
+                self.flow(id, &argument.place, parameter)?;
             }
         }
 
@@ -1575,30 +1567,28 @@ impl Collector<'_> {
         for (longer, shorter) in bounds {
             self.subset(id, longer, shorter);
         }
-        if let Some(destination) = destination {
-            self.result(id, &return_type, destination)?;
-        }
-        Ok(())
+        self.result(id, &return_type, destination)
     }
 
     /// What the body of the closure or closure-like function `function` needs of the
-    /// lifetimes its caller chooses. `None` if the body is not checked.
+    /// lifetimes its caller chooses.
     fn closure_requirements(
         &self,
         function: &FunctionDefinition,
-    ) -> Result<Option<Vec<(ClosureRegion, ClosureRegion)>>> {
+    ) -> Result<Vec<(ClosureRegion, ClosureRegion)>> {
         let definitions = self.types.adts.definitions();
         let package = function.fn_scope_path().package_id();
         if !definitions.package_config(package)?.borrow_check {
-            lenient("a closure of a package that is not borrow checked")?;
-            return Ok(None);
+            bail!(unsupported(
+                "a closure of a package that is not borrow checked"
+            ));
         }
         let body = function.lowered_body(definitions, ErrorLevel::Detailed)?;
-        Ok(Some(body.closure_requirements().to_vec()))
+        Ok(body.closure_requirements().to_vec())
     }
 
     /// What the body of a closure of type `closure` needs of the lifetimes its caller
-    /// chooses. `None` if the type is not a closure, or the body is not checked.
+    /// chooses. `None` if the type is not a closure.
     fn requirements_of(
         &self,
         closure: &Type,
@@ -1622,7 +1612,7 @@ impl Collector<'_> {
                 "borrow check met the closure `{path}` with no function for its body"
             );
         };
-        self.closure_requirements(&function)
+        Ok(Some(self.closure_requirements(&function)?))
     }
 
     /// A call of a closure, or of another function that is made up with no signature
@@ -1636,11 +1626,9 @@ impl Collector<'_> {
         id: NodeId,
         callee: &FunctionDefinition,
         arguments: &[Operand],
-        destination: Option<&Type>,
+        destination: &Type,
     ) -> Result<()> {
-        let Some(requirements) = self.closure_requirements(callee)? else {
-            return Ok(());
-        };
+        let requirements = self.closure_requirements(callee)?;
         let declared = callee.fn_type();
         let ([receiver, rest @ ..], [_, parameters @ ..]) = (arguments, declared.arguments())
         else {
@@ -1657,9 +1645,7 @@ impl Collector<'_> {
                 parameters.len()
             );
         }
-        let Some(receiver) = self.types.of_place(&receiver.place)? else {
-            return Ok(());
-        };
+        let receiver = self.types.of_place(&receiver.place)?;
         let (receiver, captured) = match &receiver {
             Type::Ref(receiver) => (as_vid(receiver.region()), receiver.target()),
             type_ => (None, type_),
@@ -1670,7 +1656,7 @@ impl Collector<'_> {
         let mut taken = Vec::new();
         for (argument, parameter) in rest.iter().zip(parameters) {
             let parameter = fresh(&self.types, parameter)?;
-            self.flow(id, &argument.place, Some(&parameter))?;
+            self.flow(id, &argument.place, &parameter)?;
             taken.extend(regions_in(&parameter));
         }
         let returned = fresh(&self.types, declared.return_type())?;
@@ -1687,10 +1673,7 @@ impl Collector<'_> {
                 self.subset(id, longer, shorter);
             }
         }
-        match destination {
-            Some(destination) => self.result(id, &returned, destination),
-            None => Ok(()),
-        }
+        self.result(id, &returned, destination)
     }
 
     /// The region that a lifetime the body of a closure cannot choose is here. `None` for
@@ -1707,10 +1690,12 @@ impl Collector<'_> {
             ClosureRegion::Returned(index) => regions.returned.get(*index).copied(),
             ClosureRegion::Named(region) => self.types.universal_vid(region),
         };
-        if found.is_none() {
-            lenient("a lifetime of a closure that its caller cannot find")?;
+        match found {
+            Some(found) => Ok(Some(found)),
+            None => Err(unsupported(
+                "a lifetime of a closure that its caller cannot find",
+            )),
         }
-        Ok(found)
     }
 
     /// A closure is given to a function that is declared with a bound like
@@ -1727,10 +1712,10 @@ impl Collector<'_> {
             return Ok(());
         };
         let Type::Tuple(arguments) = &bound.arguments else {
-            return lenient(format_args!(
+            bail!(unsupported(format_args!(
                 "a closure that a bound says is called with `{}`",
                 bound.arguments
-            ));
+            )));
         };
         let types = &self.types;
         let returned =
@@ -1823,13 +1808,13 @@ impl Collector<'_> {
         id: NodeId,
         pointer: &Operand,
         arguments: &[Operand],
-        destination: Option<&Type>,
+        destination: &Type,
     ) -> Result<()> {
-        let Some(type_) = self.types.of_place(&pointer.place)? else {
-            return Ok(());
-        };
+        let type_ = self.types.of_place(&pointer.place)?;
         let Type::Fn(function) = &type_ else {
-            return lenient(format_args!("a call of a value of type `{type_}`"));
+            bail!(unsupported(format_args!(
+                "a call of a value of type `{type_}`"
+            )));
         };
         if function.arguments().len() != arguments.len() {
             bail!(
@@ -1850,14 +1835,11 @@ impl Collector<'_> {
             .collect::<Result<_>>()?;
         let chosen = choose.chosen;
         for (argument, parameter) in arguments.iter().zip(&parameters) {
-            self.flow(id, &argument.place, Some(parameter))?;
+            self.flow(id, &argument.place, parameter)?;
         }
         for (chosen, original) in &chosen {
             self.pointer_calls.push((id, *chosen, *original));
         }
-        let Some(destination) = destination else {
-            return Ok(());
-        };
         // The result is what the type says it is, and whatever the arguments are.
         let returned = self
             .types
@@ -1884,11 +1866,8 @@ impl Collector<'_> {
         &mut self,
         id: NodeId,
         callee: &FunctionDefinition,
-        destination: Option<&Type>,
+        destination: &Type,
     ) -> Result<()> {
-        let Some(destination) = destination else {
-            return Ok(());
-        };
         let (parameters, return_type) = match self.signature(callee)? {
             Some(signature) => {
                 for (longer, shorter) in signature.declared {
@@ -1902,20 +1881,15 @@ impl Collector<'_> {
                 let variant = match callee.implementation() {
                     FunctionImplementation::StructConstructor(_) => 0,
                     FunctionImplementation::VariantConstructor(variant) => variant.index(),
-                    _ => {
-                        return lenient(
-                            "a function that has no declared signature used as a value",
-                        );
-                    }
+                    _ => bail!(unsupported(
+                        "a function that has no declared signature used as a value"
+                    )),
                 };
                 let made = callee.fn_type().return_type();
                 let made = self.types.vids.renumber(&self.types.adts, made)?;
                 let mut fields = Vec::new();
                 for index in 0..callee.fn_type().arguments().len() {
-                    match self.types.field(&made, variant, index)? {
-                        Some(field) => fields.push(field),
-                        None => return Ok(()),
-                    }
+                    fields.push(self.types.field(&made, variant, index)?);
                 }
                 (fields, made)
             }
@@ -1943,18 +1917,15 @@ impl Collector<'_> {
     ) -> Result<()> {
         for (index, operand) in operands.iter().enumerate() {
             let field = self.types.field(type_, variant, first + index)?;
-            self.flow(id, &operand.place, field.as_ref())?;
+            self.flow(id, &operand.place, &field)?;
         }
         Ok(())
     }
 
-    /// The value at `source` goes to a place of type `destination`. Whichever of the two
-    /// types is not known was said to be left out where it was found not to be.
-    fn flow(&mut self, id: NodeId, source: &Place, destination: Option<&Type>) -> Result<()> {
-        if let (Some(source), Some(destination)) = (self.types.of_place(source)?, destination) {
-            self.relate(id, &source, destination, Variance::Covariant)?;
-        }
-        Ok(())
+    /// The value at `source` goes to a place of type `destination`.
+    fn flow(&mut self, id: NodeId, source: &Place, destination: &Type) -> Result<()> {
+        let source = self.types.of_place(source)?;
+        self.relate(id, &source, destination, Variance::Covariant)
     }
 
     fn relate(&mut self, id: NodeId, from: &Type, to: &Type, variance: Variance) -> Result<()> {
@@ -1991,7 +1962,7 @@ impl Collector<'_> {
     }
 
     /// A place is borrowed, and the reference goes to a place of type `destination`.
-    fn borrow(&mut self, id: NodeId, borrow: Borrow<'_>, destination: Option<&Type>) -> Result<()> {
+    fn borrow(&mut self, id: NodeId, borrow: Borrow<'_>, destination: &Type) -> Result<()> {
         let Borrow {
             place,
             target,
@@ -2021,18 +1992,14 @@ impl Collector<'_> {
         }
         self.reborrow(id, &place, region)?;
 
-        let destination = match destination {
-            Some(Type::Ref(destination)) => destination,
-            Some(type_) => {
-                return lenient(format_args!(
-                    "a borrow that goes to a place of type `{type_}`"
-                ));
-            }
-            None => return Ok(()),
+        let Type::Ref(destination) = destination else {
+            bail!(unsupported(format_args!(
+                "a borrow that goes to a place of type `{destination}`"
+            )));
         };
         match region_of(&Type::Ref(destination.clone())) {
             Some(destination) => self.subset(id, region, destination),
-            None => lenient("a reference that the checker gave no region")?,
+            None => bail!(unsupported("a reference that the checker gave no region")),
         }
         if let Some(target) = target {
             let variance = if is_mutable {
@@ -2085,7 +2052,7 @@ impl Collector<'_> {
     ///
     /// Not behind a shared reference: nothing can be done to what is there that the borrow
     /// would forbid, and the reference itself is kept alive by [`Self::reborrow`]. Not behind
-    /// a raw pointer either. Where the type that would say is unknown, the loan is left out.
+    /// a raw pointer either.
     fn is_tracked(&self, place: &TypedPlace) -> Result<bool> {
         for (index, projection) in place.place.projections.iter().enumerate() {
             let is_tracked = match projection {
@@ -2093,10 +2060,9 @@ impl Collector<'_> {
                 Projection::Deref => match place.parent(index) {
                     Some(Type::Ref(reference)) => reference.is_mutable(),
                     Some(Type::Pointer(_)) | None => false,
-                    Some(type_) => {
-                        lenient(format_args!("a borrow behind a value of type `{type_}`"))?;
-                        false
-                    }
+                    Some(type_) => bail!(unsupported(format_args!(
+                        "a borrow behind a value of type `{type_}`"
+                    ))),
                 },
                 Projection::Index(_) => bail!(
                     ErrorLevel::Detailed,
@@ -2119,15 +2085,14 @@ impl Collector<'_> {
             let reference = match place.parent(index) {
                 Some(Type::Ref(reference)) => reference,
                 Some(Type::Pointer(_)) | None => break,
-                Some(type_) => {
-                    lenient(format_args!("a borrow behind a value of type `{type_}`"))?;
-                    break;
-                }
+                Some(type_) => bail!(unsupported(format_args!(
+                    "a borrow behind a value of type `{type_}`"
+                ))),
             };
             let is_mutable = reference.is_mutable();
             match region_of(&Type::Ref(reference.clone())) {
                 Some(through) => self.subset(id, through, region),
-                None => lenient("a reference that the checker gave no region")?,
+                None => bail!(unsupported("a reference that the checker gave no region")),
             }
             // A shared reference can be copied out, so whatever leads to it does not have
             // to stay.
@@ -2159,9 +2124,14 @@ impl Collector<'_> {
             self.define(id, &binding.local)?;
             let Matched { place, type_, .. } = binding.matched;
             if type_.is_none() {
-                lenient("a binding of a value whose type is not known")?;
+                bail!(unsupported("a binding of a value whose type is not known"));
             }
-            let local_type = self.types.locals.get(&binding.local).cloned();
+            let Some(local_type) = self.types.locals.get(&binding.local).cloned() else {
+                bail!(
+                    ErrorLevel::Detailed,
+                    "borrow check met a binding that the body does not declare"
+                );
+            };
             match binding.by_ref_mutability {
                 Some(is_mutable) => self.borrow(
                     id,
@@ -2172,7 +2142,7 @@ impl Collector<'_> {
                         reserved_for: None,
                         span: &binding.span,
                     },
-                    local_type.as_ref(),
+                    &local_type,
                 )?,
                 None => {
                     let kind = if self.binding_is_copy(&binding.matched_type) {
@@ -2181,7 +2151,7 @@ impl Collector<'_> {
                         AccessKind::Move
                     };
                     self.access_typed(id, &place, Depth::Deep, kind, &binding.span)?;
-                    if let (Some(type_), Some(local_type)) = (type_, local_type) {
+                    if let Some(type_) = type_ {
                         self.relate(id, &type_, &local_type, Variance::Covariant)?;
                     }
                 }
@@ -2304,7 +2274,9 @@ impl Collector<'_> {
         // The reference would have to outlive whatever borrows through it, and without a
         // place nothing says that it is gone through.
         if !matched.is_exact {
-            lenient("a pattern that looks through a reference in a part of a slice")?;
+            bail!(unsupported(
+                "a pattern that looks through a reference in a part of a slice"
+            ));
         }
         let target = matched
             .type_
@@ -2358,7 +2330,7 @@ impl Collector<'_> {
                     let index = field.field_definition.index();
                     let name = field.field_definition.ident().cloned();
                     let type_ = match &matched.type_ {
-                        Some(type_) => self.types.field(type_, variant, index)?,
+                        Some(type_) => Some(self.types.field(type_, variant, index)?),
                         None => None,
                     };
                     let field_matched = matched.project(Projection::Field { index, name }, type_);
@@ -2369,10 +2341,9 @@ impl Collector<'_> {
                 for (index, field) in tuple.fields.iter().enumerate() {
                     let type_ = match &matched.type_ {
                         Some(Type::Tuple(tuple)) => tuple.fields().get(index).cloned(),
-                        Some(type_) => {
-                            lenient(format_args!("a tuple pattern matched with `{type_}`"))?;
-                            None
-                        }
+                        Some(type_) => bail!(unsupported(format_args!(
+                            "a tuple pattern matched with `{type_}`"
+                        ))),
                         None => None,
                     };
                     let field_matched =
@@ -2399,10 +2370,9 @@ impl Collector<'_> {
                         out.tests.push(matched.test(Depth::Shallow));
                         (Some(slice.item().clone()), None)
                     }
-                    Some(type_) => {
-                        lenient(format_args!("a slice pattern matched with `{type_}`"))?;
-                        (None, None)
-                    }
+                    Some(type_) => bail!(unsupported(format_args!(
+                        "a slice pattern matched with `{type_}`"
+                    ))),
                     None => (None, None),
                 };
                 for (position, element) in slice.elements.iter().enumerate() {
