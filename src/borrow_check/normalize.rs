@@ -54,13 +54,9 @@ impl PlaceTypes<'_> {
     /// declared, as the checker has it: every lifetime it names is one the body cannot
     /// choose.
     pub fn given(&self, type_: &Type) -> Result<Type> {
-        Instantiate {
-            vids: &self.vids,
-            adts: &self.adts,
-            named: &mut self.universal.borrow_mut(),
-            arguments: &HashMap::new(),
-        }
-        .try_map_type(type_)
+        let arguments = HashMap::new();
+        let mut named = self.universal.borrow_mut();
+        Instantiate::new(&self.vids, &self.adts, &mut named, &arguments).try_map_type(type_)
     }
 
     /// A type that is written in the body, as the checker has it: see [`Written`].
@@ -182,13 +178,9 @@ impl PlaceTypes<'_> {
                 && header.lay_trait_over(generic.trait_instance(), projection.trait_())
                 && header.names_all_of(declared)
             {
-                let value = Instantiate {
-                    vids: &self.vids,
-                    adts: &self.adts,
-                    named: &mut header.named,
-                    arguments: &header.arguments,
-                }
-                .try_map_type(declared)?;
+                let value =
+                    Instantiate::new(&self.vids, &self.adts, &mut header.named, &header.arguments)
+                        .try_map_type(declared)?;
                 // An `impl` for every type can say that the associated type is itself.
                 if value == opaque {
                     return Ok(opaque);

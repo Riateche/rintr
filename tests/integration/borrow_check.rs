@@ -4032,3 +4032,502 @@ fn associated_types_that_carry_a_borrow() {
         ",
     );
 }
+
+#[test]
+fn declared_bound_of_a_callee_keeps_the_argument_borrowed() {
+    assert_error!(
+        r#"
+        fn longer<'a, 'b>(x: &'a u32, y: &'b u32) -> &'b u32
+        where
+            'a: 'b,
+        {
+            if *y > 0 { x } else { y }
+        }
+
+        fn main() {
+            let b = 1;
+            let r;
+            {
+                let a = 2;
+                r = longer(&a, &b);
+            }
+            println!("{r}");
+        }
+        "#,
+        @r#"
+    Error: `a` does not live long enough
+        ╭─[ main.rs:13:20 ]
+        │
+     13 │         r = longer(&a, &b);
+        │                    ─┬
+        │                     ╰── borrowed value does not live long enough
+     14 │     }
+        │     ┬
+        │     ╰── `a` dropped here while still borrowed
+     15 │     println!("{r}");
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn argument_of_a_type_that_has_to_be_static() {
+    assert_error!(
+        r#"
+        fn forever<T: 'static>(value: T) -> T {
+            value
+        }
+
+        fn main() {
+            let local = 1;
+            let r = forever(&local);
+            println!("{r}");
+        }
+        "#,
+        @"
+    Error: `local` does not live long enough
+       ╭─[ main.rs:7:21 ]
+       │
+     7 │     let r = forever(&local);
+       │                     ───┬──
+       │                        ╰──── borrowed value does not live long enough
+       │
+     9 │ }
+       │ ┬
+       │ ╰── `local` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn implied_bound_of_a_callee_keeps_the_argument_borrowed() {
+    assert_error!(
+        r#"
+        fn shorten<'a, 'b>(_witness: &'a &'b (), value: &'b u32) -> &'a u32 {
+            value
+        }
+
+        fn main() {
+            let unit = ();
+            let witness = &unit;
+            let r;
+            {
+                let local = 1;
+                r = shorten(&witness, &local);
+            }
+            println!("{r}");
+        }
+        "#,
+        @r#"
+    Error: `local` does not live long enough
+        ╭─[ main.rs:11:31 ]
+        │
+     11 │         r = shorten(&witness, &local);
+        │                               ───┬──
+        │                                  ╰──── borrowed value does not live long enough
+     12 │     }
+        │     ┬
+        │     ╰── `local` dropped here while still borrowed
+     13 │     println!("{r}");
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn result_of_a_trait_object_method_keeps_the_receiver_borrowed() {
+    assert_error!(
+        r#"
+        trait Named {
+            fn name(&self) -> &u32;
+        }
+
+        struct One(u32);
+
+        impl Named for One {
+            fn name(&self) -> &u32 {
+                &self.0
+            }
+        }
+
+        fn main() {
+            let mut one = One(1);
+            let named: &dyn Named = &one;
+            let name = named.name();
+            one.0 = 2;
+            println!("{name}");
+        }
+        "#,
+        @r#"
+    Error: cannot assign to `one.0` because it is borrowed
+        ╭─[ main.rs:17:5 ]
+        │
+     17 │     one.0 = 2;
+        │     ────┬────
+        │         ╰────── `one.0` is assigned to here but it was already borrowed
+        │
+        ├─[ main.rs:17:5 ]
+        │
+     15 │     let named: &dyn Named = &one;
+        │                             ──┬─
+        │                               ╰─── `one` is borrowed here
+        │
+     18 │     println!("{name}");
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn result_of_a_function_pointer_keeps_the_argument_borrowed() {
+    assert_error!(
+        r#"
+        fn same(x: &u32) -> &u32 {
+            x
+        }
+
+        fn main() {
+            let f: fn(&u32) -> &u32 = same;
+            let r;
+            {
+                let local = 1;
+                r = f(&local);
+            }
+            println!("{r}");
+        }
+        "#,
+        @r#"
+    Error: `local` does not live long enough
+        ╭─[ main.rs:10:15 ]
+        │
+     10 │         r = f(&local);
+        │               ───┬──
+        │                  ╰──── borrowed value does not live long enough
+     11 │     }
+        │     ┬
+        │     ╰── `local` dropped here while still borrowed
+     12 │     println!("{r}");
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn function_pointer_that_takes_a_named_lifetime_called_with_a_local() {
+    assert_error!(
+        r#"
+        fn show(x: &u32) {
+            println!("{x}");
+        }
+
+        fn call<'a>(f: fn(&'a u32), _x: &'a u32) {
+            let local = 1;
+            f(&local);
+        }
+
+        fn main() {
+            call(show, &2);
+        }
+        "#,
+        @"
+    Error: `local` does not live long enough
+       ╭─[ main.rs:7:7 ]
+       │
+     7 │     f(&local);
+       │       ───┬──
+       │          ╰──── borrowed value does not live long enough
+     8 │ }
+       │ ┬
+       │ ╰── `local` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn function_that_needs_static_called_through_a_pointer() {
+    assert_error!(
+        r#"
+        fn keep(x: &'static u32) -> u32 {
+            *x
+        }
+
+        fn main() {
+            let f = keep;
+            let local = 1;
+            println!("{}", f(&local));
+        }
+        "#,
+        @r#"
+    Error: `local` does not live long enough
+       ╭─[ main.rs:8:22 ]
+       │
+     8 │     println!("{}", f(&local));
+       │                      ───┬──
+       │                         ╰──── borrowed value does not live long enough
+     9 │ }
+       │ ┬
+       │ ╰── `local` dropped here while still borrowed
+    ───╯
+    "#
+    );
+}
+
+#[test]
+fn function_that_needs_static_used_as_a_general_function_pointer() {
+    assert_error!(
+        r#"
+        fn keep(x: &'static u32) -> u32 {
+            *x
+        }
+
+        fn call(f: fn(&u32) -> u32) -> u32 {
+            let local = 1;
+            f(&local)
+        }
+
+        fn main() {
+            println!("{}", call(keep));
+        }
+        "#,
+        @r#"
+    Error: mismatched types
+        ╭─[ main.rs:11:5 ]
+        │
+     11 │     println!("{}", call(keep));
+        │     ───┬───
+        │        ╰───── one type is more general than the other
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn function_pointer_in_a_field_that_cannot_hold_a_function_that_needs_static() {
+    assert_error!(
+        r#"
+        struct Table {
+            show: fn(&u32) -> u32,
+        }
+
+        fn keep(x: &'static u32) -> u32 {
+            *x
+        }
+
+        fn main() {
+            let table = Table { show: keep };
+            let local = 1;
+            println!("{}", (table.show)(&local));
+        }
+        "#,
+        @"
+    Error: mismatched types
+        ╭─[ main.rs:10:17 ]
+        │
+     10 │     let table = Table { show: keep };
+        │                 ──────────┬─────────
+        │                           ╰─────────── one type is more general than the other
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn function_pointer_with_linked_lifetimes_keeps_the_argument_borrowed() {
+    assert_error!(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn add<'a>(values: &mut Vec<&'a u32>, value: &'a u32) {
+            values.push(value);
+        }
+
+        fn main() {
+            let mut values = Vec::new();
+            let f = add;
+            {
+                let local = 1;
+                f(&mut values, &local);
+            }
+            println!("{}", values.len());
+        }
+        "#,
+        @r#"
+    Error: `local` does not live long enough
+        ╭─[ main.rs:14:24 ]
+        │
+     14 │         f(&mut values, &local);
+        │                        ───┬──
+        │                           ╰──── borrowed value does not live long enough
+     15 │     }
+        │     ┬
+        │     ╰── `local` dropped here while still borrowed
+     16 │     println!("{}", values.len());
+        │                    ───┬──
+        │                       ╰──── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn result_of_a_function_parameter_keeps_the_argument_borrowed() {
+    assert_error!(
+        r#"
+        fn apply<F: Fn(&u32) -> &u32>(f: F) -> u32 {
+            let r;
+            {
+                let local = 1;
+                r = f(&local);
+            }
+            *r
+        }
+
+        fn main() {
+            println!("{}", apply(|x| x));
+        }
+        "#,
+        @"
+    Error: `local` does not live long enough
+       ╭─[ main.rs:5:15 ]
+       │
+     5 │         r = f(&local);
+       │               ───┬──
+       │                  ╰──── borrowed value does not live long enough
+     6 │     }
+       │     ┬
+       │     ╰── `local` dropped here while still borrowed
+     7 │     *r
+       │     ─┬
+       │      ╰── borrow later used here
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn calls_that_satisfy_lifetime_bounds() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        fn longer<'a, 'b>(x: &'a u32, y: &'b u32) -> &'b u32
+        where
+            'a: 'b,
+        {
+            if *y > 0 { x } else { y }
+        }
+
+        fn forever<T: 'static>(value: T) -> T {
+            value
+        }
+
+        trait Named {
+            fn name(&self) -> &u32;
+            fn rename(&mut self, name: u32);
+        }
+
+        struct One(u32);
+
+        impl Named for One {
+            fn name(&self) -> &u32 {
+                &self.0
+            }
+
+            fn rename(&mut self, name: u32) {
+                self.0 = name;
+            }
+        }
+
+        fn same(x: &u32) -> &u32 {
+            x
+        }
+
+        fn bump(x: &mut u32) {
+            *x += 1;
+        }
+
+        fn add<'a>(values: &mut Vec<&'a u32>, value: &'a u32) {
+            values.push(value);
+        }
+
+        struct Table {
+            bump: fn(&mut u32),
+            same: fn(&u32) -> &u32,
+        }
+
+        fn apply<F: Fn(&u32) -> &u32>(f: F, x: &u32) -> u32 {
+            let local = 1;
+            *f(&local) + *f(x)
+        }
+
+        fn call<'a>(f: fn(&'a u32) -> &'a u32, x: &'a u32) -> &'a u32 {
+            f(x)
+        }
+
+        fn main() {
+            let a = 2;
+            let r;
+            {
+                let b = 1;
+                r = *longer(&a, &b);
+            }
+            static FOREVER: u32 = 3;
+            println!("{r} {}", forever(&FOREVER));
+
+            let mut one = One(4);
+            let named: &mut dyn Named = &mut one;
+            let name = *named.name();
+            named.rename(name + 1);
+            println!("{}", named.name());
+
+            let mut count = 0;
+            let f: fn(&mut u32) = bump;
+            f(&mut count);
+            f(&mut count);
+            let g = same;
+            let first = *g(&count);
+            count += 1;
+            println!("{first} {}", g(&count));
+
+            let table = Table { bump, same };
+            (table.bump)(&mut count);
+            let seen = (table.same)(&count);
+            println!("{seen}");
+            (table.bump)(&mut count);
+
+            let mut values = Vec::new();
+            let h = add;
+            h(&mut values, &a);
+            h(&mut values, &count);
+            println!("{}", values.len());
+
+            println!("{} {}", apply(same, &a), call(same, &a));
+            let wrap: fn(u32) -> Option<u32> = Some;
+            println!("{}", wrap(a).unwrap());
+        }
+        "#,
+        "
+        2 3
+        5
+        2 3
+        4
+        2
+        3 2
+        2
+        ",
+    );
+}

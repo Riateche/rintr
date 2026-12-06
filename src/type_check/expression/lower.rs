@@ -647,7 +647,10 @@ impl CallExpression {
         let callee = match &self.callable.kind {
             ExpressionKind::FunctionPointer(callable) => {
                 match vtable_slot(&callable.definition, ctx)? {
-                    Some(slot) => Callee::VtableSlot(slot),
+                    Some(slot) => Callee::VtableSlot {
+                        slot,
+                        method: callable.definition.clone(),
+                    },
                     None => Callee::Function(callable.definition.clone()),
                 }
             }
