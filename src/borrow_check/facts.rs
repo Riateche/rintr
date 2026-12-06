@@ -39,7 +39,7 @@ use {
         packages::Definitions,
         scope_path::ScopePathComponent,
         type_::{ArrayType, Region, RegionVid, Type},
-        type_check::{LocalId, Pattern, PatternKind},
+        type_check::{CastAction, LocalId, Pattern, PatternKind},
     },
     indexmap::IndexMap,
     polonius_engine::{AllFacts, Atom, FactTypes},
@@ -767,9 +767,18 @@ impl Collector<'_> {
     fn rvalue(&mut self, id: NodeId, destination: &Place, value: &Rvalue) -> Result<()> {
         let destination_type = self.types.of_place(destination)?;
         match value {
-            Rvalue::Place(operand) | Rvalue::Cast { operand, .. } => {
+            Rvalue::Place(operand) => {
                 self.read(id, operand)?;
                 self.flow(id, &operand.place, destination_type.as_ref())?;
+            }
+            Rvalue::Cast {
+                operand, action, ..
+            } => {
+                self.read(id, operand)?;
+                let source = self.types.of_place(&operand.place)?;
+                if let (Some(source), Some(destination)) = (source, &destination_type) {
+                    self.cast(id, &source, destination, action)?;
+                }
             }
             Rvalue::Ref { place, kind, span } => {
                 self.use_place(id, &place.place, span)?;
@@ -871,13 +880,76 @@ impl Collector<'_> {
                     None => {}
                 }
             }
+            // The value is a pointer to the static, which holds what it is declared to
+            // hold, and that borrows nothing that ever goes away. What is written through
+            // the pointer has to be that as well, so the two types are the same both ways.
+            Rvalue::StaticAddress(definition) => {
+                let Some(Type::Pointer(pointer)) = &destination_type else {
+                    bail!(
+                        ErrorLevel::Detailed,
+                        "borrow check met the address of a static that does not go to a pointer"
+                    );
+                };
+                let declared = AllTheSame {
+                    adts: &self.types.adts,
+                    region: self.types.static_region,
+                }
+                .try_map_type(definition.type_())?;
+                self.relate(id, &declared, pointer.target(), Variance::Invariant)?;
+            }
             Rvalue::Literal(_)
             | Rvalue::ConstParameterValue(_)
             | Rvalue::FunctionPointer(_)
-            | Rvalue::Const(_)
-            | Rvalue::StaticAddress(_) => {}
+            | Rvalue::Const(_) => {}
         }
         Ok(())
+    }
+
+    /// A value of type `from` is turned into one of type `to` by an `as`, or by a coercion
+    /// that works as one.
+    fn cast(&mut self, id: NodeId, from: &Type, to: &Type, action: &CastAction) -> Result<()> {
+        match action {
+            // A number borrows nothing, and the other one is never reached.
+            CastAction::Number { .. } | CastAction::Uninhabited => Ok(()),
+            CastAction::Bits | CastAction::Thin | CastAction::Unsize(_) => {
+                match (from, to) {
+                    // The pointer has no lifetime, and is not followed after this. What
+                    // it points at is still what the reference pointed at.
+                    (Type::Ref(from), Type::Pointer(to)) => {
+                        let variance = if to.is_mutable() {
+                            Variance::Invariant
+                        } else {
+                            Variance::Covariant
+                        };
+                        self.relate(id, from.target(), to.target(), variance)
+                    }
+                    // Nothing is checked of a cast from a raw pointer or to one, as in
+                    // the compiler: it may be to a pointer to any other type.
+                    (Type::Pointer(_), _) | (_, Type::Pointer(_)) => Ok(()),
+                    _ => self.relate(id, from, to, Variance::Covariant),
+                }
+            }
+            CastAction::UnsizeToDyn { .. } => {
+                let (from_inner, to_inner) = match (from, to) {
+                    (Type::Ref(from_), Type::Ref(to_)) => {
+                        match (region_of(from), region_of(to)) {
+                            (Some(longer), Some(shorter)) => self.subset(id, longer, shorter),
+                            _ => lenient("a reference that the checker gave no region")?,
+                        }
+                        (from_.target(), to_.target())
+                    }
+                    _ => (from, to),
+                };
+                // The trait object has to say how long what is in it lives, which it does
+                // not yet.
+                if regions_in(from_inner).is_empty() && regions_in(to_inner).is_empty() {
+                    return Ok(());
+                }
+                lenient(format_args!(
+                    "a value of type `{from_inner}` made into the trait object `{to_inner}`"
+                ))
+            }
+        }
     }
 
     /// A call relates the regions of its arguments and of its result the way the signature
