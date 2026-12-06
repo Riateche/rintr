@@ -148,7 +148,12 @@ pub enum Callee {
     Place(Operand),
     /// A method of a trait object: the function pointer is in the vtable the receiver
     /// carries, at this slot. The receiver is the first argument.
-    VtableSlot(usize),
+    VtableSlot {
+        slot: usize,
+        /// The method as the trait declares it, with the trait object for `Self`. The call
+        /// does not run it: its signature is what the borrow checker reads.
+        method: FunctionDefinition,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -223,13 +228,20 @@ impl Rvalue {
                         // `impl<T: ?Sized + Debug> Debug for &T` used for `&dyn Debug`:
                         // the method is then taken from the vtable.
                         match dyn_method_slot(&function, context)? {
-                            Some(slot) => Callee::VtableSlot(slot),
+                            Some(slot) => Callee::VtableSlot {
+                                slot,
+                                method: function,
+                            },
                             None => Callee::Function(function),
                         }
                     }
                     Callee::Place(operand) => Callee::Place(operand.substitute_params(context)?),
-                    // A slot index mentions no type and no place.
-                    Callee::VtableSlot(slot) => Callee::VtableSlot(*slot),
+                    // A slot index mentions no type and no place, and the method is not
+                    // read again once the body has been checked.
+                    Callee::VtableSlot { slot, method } => Callee::VtableSlot {
+                        slot: *slot,
+                        method: method.clone(),
+                    },
                 },
                 arguments: arguments
                     .iter()

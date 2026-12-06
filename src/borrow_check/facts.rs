@@ -25,7 +25,8 @@ use {
             lenient,
             places::{Depth, Parent, PlaceTypes, TypedPlace, describe, places_conflict},
             regions::{
-                AllTheSame, Instantiate, RegionVids, Variance, region_of, regions_in, relate,
+                AllTheSame, Instantiate, RegionVids, Relations, Variance, as_vid, region_of,
+                regions_in, relate,
             },
         },
         definitions::{
@@ -37,8 +38,9 @@ use {
         infer::TryTypeMap,
         packages::Definitions,
         scope_path::ScopePathComponent,
-        type_::{ArrayType, Region, RegionVid, Type},
+        type_::{ArrayType, FnType, Region, RegionVid, TupleType, Type},
         type_check::{CastAction, LocalId, Pattern, PatternKind},
+        well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
     polonius_engine::{AllFacts, Atom, FactTypes},
@@ -46,6 +48,7 @@ use {
     std::{
         cell::RefCell,
         collections::{HashMap, HashSet},
+        rc::Rc,
     },
 };
 
@@ -381,6 +384,10 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         facts: AllFacts::default(),
         known,
         results: HashSet::new(),
+        outlives: HashMap::new(),
+        pointer_edges: Vec::new(),
+        fixed: Vec::new(),
+        pointer_calls: Vec::new(),
         loans: Vec::new(),
         accesses: Vec::new(),
         uses: vec![Vec::new(); cfg.nodes().len()],
@@ -407,7 +414,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
             .node(id, &node.kind)
             .or_err_span(node.kind.span().unwrap_or(body.primary_span()))?;
     }
-    collector.finish().or_err_span(body.primary_span())
+    collector.finish(cfg)
 }
 
 /// A `&` or `&mut` of a place.
@@ -492,6 +499,48 @@ struct PatternParts {
     bindings: Vec<Binding>,
 }
 
+/// The signature of a function in a single call: see [`Collector::signature`].
+struct Signature {
+    parameters: Vec<Type>,
+    return_type: Type,
+    /// The type the `impl` the function is in is for.
+    self_type: Option<Type>,
+    /// The bounds the function declares on its lifetimes, as `(longer, shorter)`.
+    declared: Vec<(RegionVid, RegionVid)>,
+}
+
+/// Gives a call of a function pointer a region of its own for every lifetime in the
+/// arguments of the pointer. A function pointer among the arguments is left as it is: its
+/// lifetimes are for whoever calls that one to choose.
+struct Choose<'a, 'b> {
+    vids: &'a RegionVids,
+    adts: &'a Adts<'b>,
+    /// The regions made so far, each with the one it was made for.
+    chosen: Vec<(RegionVid, RegionVid)>,
+}
+
+impl TryTypeMap for Choose<'_, '_> {
+    type Error = Error;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type> {
+        match type_ {
+            Type::Fn(_) => Ok(type_.clone()),
+            _ => {
+                let adts = self.adts;
+                adts.map_parts(self, type_)
+            }
+        }
+    }
+
+    fn try_map_region(&mut self, region: &Region) -> Result<Region> {
+        let chosen = self.vids.fresh();
+        if let Some(original) = as_vid(region) {
+            self.chosen.push((chosen, original));
+        }
+        Ok(Region::Var(chosen))
+    }
+}
+
 struct Collector<'a> {
     body: &'a Body,
     knowns: &'a Knowns,
@@ -500,6 +549,17 @@ struct Collector<'a> {
     known: Vec<(RegionVid, RegionVid)>,
     /// See [`BodyFacts::results`].
     results: HashSet<(NodeId, RegionVid)>,
+    /// The lifetime bounds declared by the scopes asked about so far.
+    outlives: HashMap<ScopePath, Rc<Vec<Outlives>>>,
+    /// The relations between lifetimes that function pointers take, with the node that
+    /// asks for each: see [`Relations::pointer_pairs`].
+    pointer_edges: Vec<(RegionVid, RegionVid, NodeId)>,
+    /// The lifetimes in the arguments of a function that is used as a value which are not
+    /// free for every caller to choose: see [`Self::function_pointer`].
+    fixed: Vec<RegionVid>,
+    /// The calls of function pointers: the node, a region the call chose for a lifetime
+    /// in the arguments of the pointer, and the region the type of the pointer has there.
+    pointer_calls: Vec<(NodeId, RegionVid, RegionVid)>,
     facts: AllFacts<Atoms>,
     loans: Vec<Loan>,
     accesses: Vec<Access>,
@@ -797,14 +857,16 @@ impl Collector<'_> {
                 for argument in arguments {
                     self.read(id, argument)?;
                 }
+                let destination = destination_type.as_ref();
                 match callee {
-                    Callee::Function(definition) => {
-                        self.call(id, definition, arguments, destination_type.as_ref())?
+                    // What a method of a trait object asks is what the trait declares.
+                    Callee::Function(definition)
+                    | Callee::VtableSlot {
+                        method: definition, ..
+                    } => self.call(id, definition, arguments, destination)?,
+                    Callee::Place(pointer) => {
+                        self.call_pointer(id, pointer, arguments, destination)?
                     }
-                    // What is called through a value or a vtable has no signature in sight,
-                    // and relates nothing.
-                    Callee::Place(_) => lenient("a call of a function held in a value")?,
-                    Callee::VtableSlot(_) => lenient("a call of a method of a trait object")?,
                 }
             }
             Rvalue::Aggregate { kind, operands, .. } => {
@@ -868,10 +930,10 @@ impl Collector<'_> {
                 .try_map_type(definition.type_())?;
                 self.relate(id, &declared, pointer.target(), Variance::Invariant)?;
             }
-            Rvalue::Literal(_)
-            | Rvalue::ConstParameterValue(_)
-            | Rvalue::FunctionPointer(_)
-            | Rvalue::Const(_) => {}
+            Rvalue::FunctionPointer(definition) => {
+                self.function_pointer(id, definition, destination_type.as_ref())?
+            }
+            Rvalue::Literal(_) | Rvalue::ConstParameterValue(_) | Rvalue::Const(_) => {}
         }
         Ok(())
     }
@@ -923,37 +985,17 @@ impl Collector<'_> {
         }
     }
 
-    /// A call relates the regions of its arguments and of its result the way the signature
-    /// of the callee says.
+    /// The signature `callee` is declared with, prepared for a single call: fresh regions for
+    /// its lifetimes, and the type arguments of this use for its type parameters. Each type
+    /// argument gets regions of its own as well, so that `T` and `U` are only related if
+    /// the signature relates them. The exception is a lifetime the source names in a type
+    /// argument, as in `Vec::<&'a str>::new()`, which is that one.
     ///
-    /// The signature is the one the callee is declared with, and every call gets a copy of
-    /// its own: fresh regions for its lifetimes, and the type arguments of this call for its
-    /// type parameters. Each type argument gets regions of its own as well, so that `T` and
-    /// `U` are only related if the signature relates them. The exception is a lifetime the
-    /// source names in a type argument, as in `Vec::<&'a str>::new()`, which is that one.
-    fn call(
-        &mut self,
-        id: NodeId,
-        callee: &FunctionDefinition,
-        arguments: &[Operand],
-        destination: Option<&Type>,
-    ) -> Result<()> {
+    /// `None` for a function that is declared with no signature.
+    fn signature(&mut self, callee: &FunctionDefinition) -> Result<Option<Signature>> {
         let Some(signature) = callee.declared_signature() else {
-            // `Some(x)` and `Wrapper(x)` are calls as well.
-            let variant = match callee.implementation() {
-                FunctionImplementation::StructConstructor(_) => 0,
-                FunctionImplementation::VariantConstructor(variant) => variant.index(),
-                _ => return lenient("a call of a function that has no declared signature"),
-            };
-            if let Some(destination) = destination {
-                self.construct(id, destination, variant, 0, arguments)?;
-            }
-            return Ok(());
+            return Ok(None);
         };
-        // The `Fn` traits are called with their arguments spread out.
-        if signature.arguments().len() != arguments.len() {
-            return lenient("a call that spreads out the arguments of the function it calls");
-        }
         let mut type_arguments = HashMap::new();
         let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
         for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
@@ -962,46 +1004,307 @@ impl Collector<'_> {
                 type_arguments.insert(parameter.clone(), value);
             }
         }
-        let mut lifetimes = HashMap::from([(Region::Static, self.types.static_region)]);
-        let mut instantiate = Instantiate {
-            vids: &self.types.vids,
-            adts: &self.types.adts,
-            named: &mut lifetimes,
-            arguments: &type_arguments,
-        };
-        let parameter_types: Vec<Type> = signature
+        // The bounds written on the function, and on the `impl` or the trait it is in.
+        let definitions = self.types.adts.definitions();
+        let scope = callee.fn_scope_path();
+        let mut scopes = vec![scope.clone()];
+        let mut self_type = None;
+        if let Some(parent) = scope.parent()
+            && matches!(
+                parent.last(),
+                Some(ScopePathComponent::Impl(_) | ScopePathComponent::Trait(_))
+            )
+        {
+            self_type = definitions.item_graph.scope(&parent)?.self_type.clone();
+            scopes.push(parent);
+        }
+        let mut outlives = Vec::new();
+        for scope in scopes {
+            let declared = match self.outlives.get(&scope) {
+                Some(declared) => declared.clone(),
+                None => {
+                    let level = ErrorLevel::Detailed;
+                    let declared = definitions.scope_outlives(&scope, self.knowns, level)?;
+                    let declared = Rc::new(declared);
+                    self.outlives.insert(scope, declared.clone());
+                    declared
+                }
+            };
+            outlives.push(declared);
+        }
+
+        let types = &self.types;
+        let mut lifetimes = HashMap::from([(Region::Static, types.static_region)]);
+        let mut instantiate =
+            Instantiate::new(&types.vids, &types.adts, &mut lifetimes, &type_arguments);
+        // An associated type in the signature is what the type arguments of this use make
+        // it.
+        let parameters: Vec<Type> = signature
             .arguments()
             .iter()
-            .map(|type_| instantiate.try_map_type(type_))
+            .map(|type_| types.normalize(&instantiate.try_map_type(type_)?))
             .collect::<Result<_>>()?;
-        let return_type = instantiate.try_map_type(signature.return_type())?;
-        // An associated type in the signature is what the type arguments of this call
-        // make it.
-        let parameter_types: Vec<Type> = parameter_types
-            .iter()
-            .map(|type_| self.types.normalize(type_))
-            .collect::<Result<_>>()?;
-        let return_type = self.types.normalize(&return_type)?;
-
-        for (argument, parameter_type) in arguments.iter().zip(&parameter_types) {
-            self.flow(id, &argument.place, Some(parameter_type))?;
-        }
-        if let Some(destination) = destination {
-            let mut relations = Vec::new();
-            let variance = Variance::Covariant;
-            relate(
-                &self.types.adts,
-                &return_type,
-                destination,
-                variance,
-                &mut relations,
-            )?;
-            for (longer, shorter) in relations {
-                self.results.insert((id, shorter));
-                self.subset(id, longer, shorter);
+        let return_type = types.normalize(&instantiate.try_map_type(signature.return_type())?)?;
+        let self_type = match &self_type {
+            Some(self_type) => Some(types.normalize(&instantiate.try_map_type(self_type)?)?),
+            None => None,
+        };
+        let mut declared = Vec::new();
+        for outlives in outlives.iter().flat_map(|outlives| outlives.iter()) {
+            match outlives {
+                Outlives::Region(longer, shorter) => {
+                    let longer = instantiate.try_map_region(longer)?;
+                    let shorter = instantiate.try_map_region(shorter)?;
+                    declared.extend(as_vid(&longer).zip(as_vid(&shorter)));
+                }
+                Outlives::Type(bounded, shorter) => {
+                    let shorter = instantiate.try_map_region(shorter)?;
+                    let bounded = instantiate.try_map_type(bounded)?;
+                    if let Some(shorter) = as_vid(&shorter) {
+                        let longer = regions_in(&bounded);
+                        declared.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                    }
+                }
             }
         }
+        Ok(Some(Signature {
+            parameters,
+            return_type,
+            self_type,
+            declared,
+        }))
+    }
+
+    /// A call relates the regions of its arguments and of its result the way the signature
+    /// of the callee says, and has to keep the bounds the callee relies on: the ones it
+    /// declares, and the ones that follow from its types being types at all.
+    fn call(
+        &mut self,
+        id: NodeId,
+        callee: &FunctionDefinition,
+        arguments: &[Operand],
+        destination: Option<&Type>,
+    ) -> Result<()> {
+        let Some(signature) = self.signature(callee)? else {
+            let variant = match callee.implementation() {
+                // `Some(x)` and `Wrapper(x)` are calls as well.
+                FunctionImplementation::StructConstructor(_) => 0,
+                FunctionImplementation::VariantConstructor(variant) => variant.index(),
+                // The value to drop is behind a raw pointer, of which nothing is checked.
+                FunctionImplementation::DropCode(_) => return Ok(()),
+                _ => return lenient("a call of a function that has no declared signature"),
+            };
+            if let Some(destination) = destination {
+                self.construct(id, destination, variant, 0, arguments)?;
+            }
+            return Ok(());
+        };
+        let Signature {
+            parameters,
+            return_type,
+            self_type,
+            declared,
+        } = signature;
+
+        let trait_path = callee
+            .trait_instance()
+            .map(|trait_| trait_.trait_().trait_path());
+        let is_fn_trait =
+            trait_path.is_some_and(|path| WELL_KNOWN.traits.all_fn_traits.contains(path));
+        if is_fn_trait
+            && let ([receiver, rest @ ..], [self_parameter, tuple]) =
+                (arguments, parameters.as_slice())
+        {
+            // A method of the `Fn` traits is declared as taking its arguments as one tuple,
+            // and is called with them spread out.
+            self.flow(id, &receiver.place, Some(self_parameter))?;
+            let mut spread = Vec::new();
+            for argument in rest {
+                match self.types.of_place(&argument.place)? {
+                    Some(type_) => spread.push(type_),
+                    None => return Ok(()),
+                }
+            }
+            let spread = Type::Tuple(TupleType::new(spread));
+            self.relate(id, &spread, tuple, Variance::Covariant)?;
+            // A lifetime that is left out in what a bound like `F: Fn(&u32) -> &u32` says
+            // is returned is one of the arguments, whichever they are in this call.
+            for shorter in regions_in(&return_type) {
+                if self
+                    .types
+                    .universal
+                    .borrow()
+                    .values()
+                    .any(|vid| *vid == shorter)
+                {
+                    continue;
+                }
+                for longer in regions_in(tuple) {
+                    self.subset(id, longer, shorter);
+                }
+            }
+        } else {
+            if parameters.len() != arguments.len() {
+                bail!(
+                    ErrorLevel::Detailed,
+                    "borrow check met a call of `{}` with {} arguments, \
+                    which is declared with {}",
+                    callee.ident(),
+                    arguments.len(),
+                    parameters.len()
+                );
+            }
+            for (argument, parameter) in arguments.iter().zip(&parameters) {
+                self.flow(id, &argument.place, Some(parameter))?;
+            }
+        }
+
+        let mut bounds = declared;
+        for type_ in parameters.iter().chain([&return_type]).chain(&self_type) {
+            self.types.implied_outlives(type_, &mut bounds)?;
+        }
+        for (longer, shorter) in bounds {
+            self.subset(id, longer, shorter);
+        }
+        if let Some(destination) = destination {
+            self.result(id, &return_type, destination)?;
+        }
         Ok(())
+    }
+
+    /// What a call at `id` returns, which is of type `returned`, goes to a place of type
+    /// `destination`.
+    fn result(&mut self, id: NodeId, returned: &Type, destination: &Type) -> Result<()> {
+        for (longer, shorter) in self.pairs(id, returned, destination, Variance::Covariant)? {
+            self.results.insert((id, shorter));
+            self.subset(id, longer, shorter);
+        }
+        Ok(())
+    }
+
+    /// A call of a function pointer.
+    ///
+    /// The type of the pointer says less than a declared signature does: which lifetimes
+    /// of its arguments are the same, and which of them is the one of the result, is not
+    /// kept in it. So every call chooses a region of its own for each lifetime in the
+    /// arguments, as a call of `for<'a> fn(&'a u32)` may, and whatever is borrowed for any
+    /// of them is taken to be borrowed by the result as well.
+    ///
+    /// That is not all there is to a lifetime that the pointer is not free to be called
+    /// with anything for: one that is named where the pointer is declared, or that the
+    /// function behind it wants more of. Those are found at the end, and the region the
+    /// call chose is then made the same as the one of the type: see [`Self::finish`].
+    fn call_pointer(
+        &mut self,
+        id: NodeId,
+        pointer: &Operand,
+        arguments: &[Operand],
+        destination: Option<&Type>,
+    ) -> Result<()> {
+        let Some(type_) = self.types.of_place(&pointer.place)? else {
+            return Ok(());
+        };
+        let Type::Fn(function) = &type_ else {
+            return lenient(format_args!("a call of a value of type `{type_}`"));
+        };
+        if function.arguments().len() != arguments.len() {
+            bail!(
+                ErrorLevel::Detailed,
+                "borrow check met a call of a `{type_}` with {} arguments",
+                arguments.len()
+            );
+        }
+        let mut choose = Choose {
+            vids: &self.types.vids,
+            adts: &self.types.adts,
+            chosen: Vec::new(),
+        };
+        let parameters: Vec<Type> = function
+            .arguments()
+            .iter()
+            .map(|type_| choose.try_map_type(type_))
+            .collect::<Result<_>>()?;
+        let chosen = choose.chosen;
+        for (argument, parameter) in arguments.iter().zip(&parameters) {
+            self.flow(id, &argument.place, Some(parameter))?;
+        }
+        for (chosen, original) in &chosen {
+            self.pointer_calls.push((id, *chosen, *original));
+        }
+        let Some(destination) = destination else {
+            return Ok(());
+        };
+        // The result is what the type says it is, and whatever the arguments are.
+        let returned = self
+            .types
+            .vids
+            .renumber(&self.types.adts, function.return_type())?;
+        self.relate(id, function.return_type(), &returned, Variance::Covariant)?;
+        for shorter in regions_in(&returned) {
+            for (longer, _) in &chosen {
+                self.subset(id, *longer, shorter);
+            }
+        }
+        self.result(id, &returned, destination)
+    }
+
+    /// A function is used as a value, which goes to a place of type `destination`.
+    ///
+    /// The signature of the function is related to the type of the pointer as any two
+    /// types are. What that does not say is whether the function can be called with any
+    /// lifetime at all in an argument, which is how a call of the pointer treats it. It
+    /// cannot if the lifetime is in the arguments twice, or if the function declares a
+    /// bound on it: then a call has to choose the same region every time, and the lifetime
+    /// is noted as fixed.
+    fn function_pointer(
+        &mut self,
+        id: NodeId,
+        callee: &FunctionDefinition,
+        destination: Option<&Type>,
+    ) -> Result<()> {
+        let Some(destination) = destination else {
+            return Ok(());
+        };
+        let (parameters, return_type) = match self.signature(callee)? {
+            Some(signature) => {
+                for (longer, shorter) in signature.declared {
+                    self.fixed.extend([longer, shorter]);
+                    self.subset(id, longer, shorter);
+                }
+                (signature.parameters, signature.return_type)
+            }
+            None => {
+                // `Some` and `Wrapper` are functions from the fields to the value.
+                let variant = match callee.implementation() {
+                    FunctionImplementation::StructConstructor(_) => 0,
+                    FunctionImplementation::VariantConstructor(variant) => variant.index(),
+                    _ => {
+                        return lenient(
+                            "a function that has no declared signature used as a value",
+                        );
+                    }
+                };
+                let made = callee.fn_type().return_type();
+                let made = self.types.vids.renumber(&self.types.adts, made)?;
+                let mut fields = Vec::new();
+                for index in 0..callee.fn_type().arguments().len() {
+                    match self.types.field(&made, variant, index)? {
+                        Some(field) => fields.push(field),
+                        None => return Ok(()),
+                    }
+                }
+                (fields, made)
+            }
+        };
+        let mut met = HashSet::new();
+        for region in parameters.iter().flat_map(regions_in) {
+            if !met.insert(region) {
+                self.fixed.push(region);
+            }
+        }
+        let is_unsafe = callee.fn_type().is_unsafe();
+        let function = Type::Fn(FnType::new(parameters, return_type).with_unsafe(is_unsafe));
+        self.relate(id, &function, destination, Variance::Covariant)
     }
 
     /// A struct, a variant of an enum or a union of type `type_` is made of `operands`,
@@ -1031,12 +1334,27 @@ impl Collector<'_> {
     }
 
     fn relate(&mut self, id: NodeId, from: &Type, to: &Type, variance: Variance) -> Result<()> {
-        let mut relations = Vec::new();
-        relate(&self.types.adts, from, to, variance, &mut relations)?;
-        for (longer, shorter) in relations {
+        for (longer, shorter) in self.pairs(id, from, to, variance)? {
             self.subset(id, longer, shorter);
         }
         Ok(())
+    }
+
+    /// What using a value of type `from` as one of type `to` at `id` asks of their
+    /// regions, as `(longer, shorter)`.
+    fn pairs(
+        &mut self,
+        id: NodeId,
+        from: &Type,
+        to: &Type,
+        variance: Variance,
+    ) -> Result<Vec<(RegionVid, RegionVid)>> {
+        let mut relations = Relations::default();
+        relate(&self.types.adts, from, to, variance, &mut relations)?;
+        let edges = relations.pointer_pairs.into_iter();
+        self.pointer_edges
+            .extend(edges.map(|(longer, shorter)| (longer, shorter, id)));
+        Ok(relations.pairs)
     }
 
     fn subset(&mut self, id: NodeId, longer: RegionVid, shorter: RegionVid) {
@@ -1495,8 +1813,10 @@ impl Collector<'_> {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<BodyFacts> {
-        self.activate_two_phase_loans()?;
+    fn finish(mut self, cfg: &Cfg<'_>) -> Result<BodyFacts> {
+        self.settle_pointer_calls(cfg)?;
+        self.activate_two_phase_loans()
+            .or_err_span(self.body.primary_span())?;
 
         let mut loans_of: HashMap<&LocalId, Vec<usize>> = HashMap::new();
         for (index, loan) in self.loans.iter().enumerate() {
@@ -1590,6 +1910,51 @@ impl Collector<'_> {
             uses: self.uses,
             regions,
         })
+    }
+
+    /// Decide which calls of function pointers were free to choose their lifetimes.
+    ///
+    /// A lifetime in the arguments of a function pointer type is fixed if something the
+    /// body cannot choose depends on it: it is a lifetime of the signature of the body, or
+    /// one a function that was made into a pointer is not general in. Whatever has to
+    /// outlive a fixed lifetime in the arguments of a pointer is fixed as well: the pointer
+    /// it belongs to may hold a function that the first one held.
+    ///
+    /// A call through a fixed lifetime has to use the region of the type, and not one of
+    /// its own. And a pointer type that is declared to take any lifetime, as `fn(&u32)` is,
+    /// cannot hold a function that only takes a fixed one.
+    fn settle_pointer_calls(&mut self, cfg: &Cfg<'_>) -> Result<()> {
+        let mut fixed: HashSet<RegionVid> = self.fixed.drain(..).collect();
+        fixed.extend(self.types.universal.borrow().values());
+        loop {
+            let mut is_changed = false;
+            for (longer, shorter, node) in &self.pointer_edges {
+                if !fixed.contains(shorter) || !fixed.insert(*longer) {
+                    continue;
+                }
+                is_changed = true;
+                if self.types.vids.is_higher_ranked(*longer) {
+                    let span = cfg.nodes()[node.index()].kind.span();
+                    return Err(Error::new(
+                        ErrorId::TypeMismatch,
+                        span.unwrap_or(self.body.primary_span()),
+                        "mismatched types",
+                        "one type is more general than the other",
+                        ErrorLevel::Detailed,
+                    ));
+                }
+            }
+            if !is_changed {
+                break;
+            }
+        }
+        for (node, chosen, original) in std::mem::take(&mut self.pointer_calls) {
+            if fixed.contains(&original) {
+                self.subset(node, chosen, original);
+                self.subset(node, original, chosen);
+            }
+        }
+        Ok(())
     }
 
     /// Decide where each two-phase loan stops being a reservation.

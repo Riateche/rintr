@@ -10,15 +10,23 @@ use {
         },
         definitions::ParameterValue,
         infer::{TryTypeMap, erase_regions},
-        type_::{Region, RegionVid, Type, TypeParameter},
+        type_::{FnType, Region, RegionVid, Type, TypeParameter},
     },
-    std::{cell::Cell, collections::HashMap},
+    std::{
+        cell::{Cell, RefCell},
+        collections::{HashMap, HashSet},
+        mem::replace,
+    },
 };
 
 /// The source of fresh region variables for one run of the checker.
 #[derive(Default)]
 pub struct RegionVids {
     count: Cell<u32>,
+    /// The regions of the lifetimes that are left out in the arguments of a function
+    /// pointer type that is declared somewhere: `fn(&u32)` is `for<'a> fn(&'a u32)`, and
+    /// whoever calls such a pointer chooses the lifetime anew every time.
+    higher_ranked: RefCell<HashSet<RegionVid>>,
 }
 
 impl RegionVids {
@@ -26,6 +34,16 @@ impl RegionVids {
         let vid = RegionVid(self.count.get());
         self.count.set(vid.0 + 1);
         vid
+    }
+
+    /// Whether the region is one a function pointer type is declared to take any lifetime
+    /// for.
+    pub fn is_higher_ranked(&self, vid: RegionVid) -> bool {
+        self.higher_ranked.borrow().contains(&vid)
+    }
+
+    pub fn mark_higher_ranked(&self, vid: RegionVid) {
+        self.higher_ranked.borrow_mut().insert(vid);
     }
 
     /// `type_` with a fresh region variable for every lifetime: of each reference, and each
@@ -54,6 +72,25 @@ pub struct Instantiate<'a, 'b> {
     pub named: &'a mut HashMap<Region, RegionVid>,
     /// The types to put in place of type parameters. Their regions are kept as they are.
     pub arguments: &'a HashMap<TypeParameter, Type>,
+    /// Whether what is being turned is an argument of a function pointer type.
+    in_fn_arguments: bool,
+}
+
+impl<'a, 'b> Instantiate<'a, 'b> {
+    pub fn new(
+        vids: &'a RegionVids,
+        adts: &'a Adts<'b>,
+        named: &'a mut HashMap<Region, RegionVid>,
+        arguments: &'a HashMap<TypeParameter, Type>,
+    ) -> Self {
+        Self {
+            vids,
+            adts,
+            named,
+            arguments,
+            in_fn_arguments: false,
+        }
+    }
 }
 
 impl TryTypeMap for Instantiate<'_, '_> {
@@ -65,6 +102,20 @@ impl TryTypeMap for Instantiate<'_, '_> {
                 Some(argument) => argument.clone(),
                 None => type_.clone(),
             }),
+            Type::Fn(function) => {
+                let outer = replace(&mut self.in_fn_arguments, true);
+                let arguments = function
+                    .arguments()
+                    .iter()
+                    .map(|argument| self.try_map_type(argument))
+                    .collect::<Result<Vec<_>>>()?;
+                self.in_fn_arguments = false;
+                let return_type = self.try_map_type(function.return_type())?;
+                self.in_fn_arguments = outer;
+                Ok(FnType::new(arguments, return_type)
+                    .with_unsafe(function.is_unsafe())
+                    .into())
+            }
             _ => {
                 let adts = self.adts;
                 adts.map_parts(self, type_)
@@ -74,8 +125,15 @@ impl TryTypeMap for Instantiate<'_, '_> {
 
     fn try_map_region(&mut self, region: &Region) -> Result<Region> {
         let vid = match region {
-            // Nothing says what it is, so it is related to nothing.
-            Region::Erased | Region::Var(_) => self.vids.fresh(),
+            // Nothing says what it is, so it is related to nothing. In an argument of a
+            // function pointer it is for the caller of the pointer to choose.
+            Region::Erased | Region::Var(_) => {
+                let vid = self.vids.fresh();
+                if self.in_fn_arguments && region == &Region::Erased {
+                    self.vids.mark_higher_ranked(vid);
+                }
+                vid
+            }
             region => match self.named.get(region) {
                 Some(vid) => *vid,
                 None => {
@@ -237,8 +295,19 @@ impl Variance {
     }
 }
 
-/// Collect what using a value of type `from` as one of type `to` asks of their regions, as
-/// `(longer, shorter)` pairs: everything borrowed for `longer` is also borrowed for `shorter`.
+/// What using a value of one type as another asks of their regions.
+#[derive(Default)]
+pub struct Relations {
+    /// `(longer, shorter)`: everything borrowed for `longer` is also borrowed for `shorter`.
+    pub pairs: Vec<(RegionVid, RegionVid)>,
+    /// Those of `pairs` that can be between the lifetimes two function pointers take:
+    /// they are in the arguments of a function pointer type, or go the other way round
+    /// than the value does, which only an argument of a function pointer makes them do.
+    pub pointer_pairs: Vec<(RegionVid, RegionVid)>,
+    in_fn_arguments: bool,
+}
+
+/// Collect what using a value of type `from` as one of type `to` asks of their regions.
 ///
 /// The two types are the same type as far as type checking goes. Where they still differ in
 /// shape -- one of them is not resolved as far as the other -- and there are regions on
@@ -248,7 +317,7 @@ pub fn relate(
     from: &Type,
     to: &Type,
     variance: Variance,
-    out: &mut Vec<(RegionVid, RegionVid)>,
+    out: &mut Relations,
 ) -> Result<()> {
     match (from, to) {
         // There is never a value of this type to be used as anything.
@@ -308,6 +377,7 @@ pub fn relate(
             if from_.arguments().len() != to_.arguments().len() {
                 return mismatch(from, to);
             }
+            let outer = replace(&mut out.in_fn_arguments, true);
             relate_all(
                 adts,
                 from_.arguments(),
@@ -315,7 +385,10 @@ pub fn relate(
                 variance.flipped(),
                 out,
             )?;
-            relate(adts, from_.return_type(), to_.return_type(), variance, out)
+            out.in_fn_arguments = false;
+            relate(adts, from_.return_type(), to_.return_type(), variance, out)?;
+            out.in_fn_arguments = outer;
+            Ok(())
         }
         (Type::Dyn(from_), Type::Dyn(to_)) => {
             if from_.trait_().trait_().trait_path() != to_.trait_().trait_().trait_path()
@@ -396,7 +469,7 @@ fn relate_all(
     from: &[Type],
     to: &[Type],
     variance: Variance,
-    out: &mut Vec<(RegionVid, RegionVid)>,
+    out: &mut Relations,
 ) -> Result<()> {
     for (from, to) in from.iter().zip(to) {
         relate(adts, from, to, variance, out)?;
@@ -411,7 +484,7 @@ fn relate_arguments(
     from: &Type,
     to: &Type,
     variance: Variance,
-    out: &mut Vec<(RegionVid, RegionVid)>,
+    out: &mut Relations,
 ) -> Result<()> {
     let (Some((_, from_values, from_regions)), Some((_, to_values, to_regions))) =
         (adt_parts(from), adt_parts(to))
@@ -447,18 +520,19 @@ fn relate_regions(
     from: &Region,
     to: &Region,
     variance: Variance,
-    out: &mut Vec<(RegionVid, RegionVid)>,
+    out: &mut Relations,
 ) -> Result<()> {
     let (Some(from), Some(to)) = (as_vid(from), as_vid(to)) else {
         return lenient("a lifetime that the checker gave no region");
     };
-    match variance {
-        Variance::Covariant => out.push((from, to)),
-        Variance::Contravariant => out.push((to, from)),
-        Variance::Invariant => {
-            out.push((from, to));
-            out.push((to, from));
-        }
+    let pairs: &[(RegionVid, RegionVid)] = match variance {
+        Variance::Covariant => &[(from, to)],
+        Variance::Contravariant => &[(to, from)],
+        Variance::Invariant => &[(from, to), (to, from)],
+    };
+    out.pairs.extend(pairs);
+    if out.in_fn_arguments || variance != Variance::Covariant {
+        out.pointer_pairs.extend(pairs);
     }
     Ok(())
 }

@@ -594,7 +594,7 @@ impl Rvalue {
                         let (memory, _) = operand.resolve(body, context)?;
                         memory.load_fn(context.memory())?
                     }
-                    Callee::VtableSlot(slot) => {
+                    Callee::VtableSlot { slot, .. } => {
                         let word = size_of::<usize>();
                         let (_, receiver) = values
                             .first_mut()

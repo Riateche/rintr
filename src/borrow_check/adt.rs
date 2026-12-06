@@ -330,13 +330,7 @@ impl<'a> Adts<'a> {
         };
 
         let (mut named, arguments) = instantiation(&shape, values, regions, static_region);
-        let field = Instantiate {
-            vids,
-            adts: self,
-            named: &mut named,
-            arguments: &arguments,
-        }
-        .try_map_type(declared)?;
+        let field = Instantiate::new(vids, self, &mut named, &arguments).try_map_type(declared)?;
         Ok(Some(field))
     }
 
@@ -613,12 +607,9 @@ impl PlaceTypes<'_> {
                                 let Some(shorter) = named.get(&shorter).copied() else {
                                     continue;
                                 };
-                                let bounded = Instantiate {
-                                    vids: &self.vids,
-                                    adts: &self.adts,
-                                    named: &mut named,
-                                    arguments: &arguments,
-                                }
+                                let bounded = Instantiate::new(
+                                    &self.vids, &self.adts, &mut named, &arguments,
+                                )
                                 .try_map_type(&bounded)?;
                                 let longer = regions_in(&bounded);
                                 out.extend(longer.into_iter().map(|longer| (longer, shorter)));
