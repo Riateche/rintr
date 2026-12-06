@@ -3,7 +3,8 @@
 //!
 //! A closure is a struct of its captures here, and has no lifetimes written anywhere. Every
 //! lifetime in the types of its captures counts as a lifetime parameter of it, in the order
-//! they come.
+//! they come, and after them every lifetime in the type it returns: `F::Output` is a type
+//! that is read off `F`, so what a closure returns has to be in its type.
 //!
 //! Which way a type varies in a lifetime or in a type parameter follows from how its fields
 //! use them, and a field can be of a type that is declared in terms of the first one. So the
@@ -23,6 +24,7 @@ use {
         infer::TryTypeMap,
         packages::Definitions,
         type_::{ClosureType, LifetimeParameter, Region, RegionVid, Type, TypeParameter},
+        type_check::ResolvedClosure,
         well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
@@ -41,6 +43,8 @@ enum Declaration {
         parameters: Vec<Parameter>,
         /// The types of the captures, whose lifetimes have no names.
         captures: Vec<Type>,
+        /// What a call of the closure returns.
+        returned: Type,
     },
 }
 
@@ -52,6 +56,8 @@ struct Shape {
     parameters: Vec<Parameter>,
     /// The declared types of the fields of each variant. A struct or a union is one variant.
     variants: Vec<Vec<Type>>,
+    /// What a call returns, if this is a closure.
+    returned: Option<Type>,
 }
 
 /// Which way a struct, enum or union varies in each of its lifetimes, and in each of its
@@ -198,7 +204,7 @@ impl<'a> Adts<'a> {
     }
 
     fn calculate_shape(&self, type_: &Type) -> Result<Shape> {
-        let (lifetimes, parameters, variants) = match self.declaration(type_)? {
+        let (lifetimes, parameters, variants, returned) = match self.declaration(type_)? {
             Declaration::Adt {
                 lifetimes,
                 parameters,
@@ -207,11 +213,13 @@ impl<'a> Adts<'a> {
                 lifetimes.into_iter().map(Region::Param).collect(),
                 parameters,
                 variants,
+                None,
             ),
             // Nothing names the lifetimes of the captures, so they are named here.
             Declaration::Closure {
                 parameters,
                 captures,
+                returned,
             } => {
                 let mut number = Number {
                     adts: self,
@@ -221,15 +229,51 @@ impl<'a> Adts<'a> {
                     .iter()
                     .map(|capture| number.try_map_type(capture))
                     .collect::<Result<Vec<Type>>>()?;
+                let returned = number.try_map_type(&returned)?;
                 let lifetimes = (0..number.count).map(Region::Anon).collect();
-                (lifetimes, parameters, vec![captures])
+                (lifetimes, parameters, vec![captures], Some(returned))
             }
         };
         Ok(Shape {
             lifetimes,
             parameters,
             variants,
+            returned,
         })
+    }
+
+    /// The closure whose type is declared at `path`.
+    pub fn closure(&self, path: &ScopePath) -> Result<ResolvedClosure> {
+        let caches = self.definitions.package_caches(path.package_id())?;
+        let closures = caches.resolved_closures.lock();
+        match closures.get(&ClosureType::new(path.clone())) {
+            Some(closure) => Ok(closure.clone()),
+            None => bail!(
+                ErrorLevel::Detailed,
+                "borrow check met the closure `{path}` before its body was checked"
+            ),
+        }
+    }
+
+    /// What a call of a closure of type `type_` returns, in the lifetimes of that type.
+    /// `None` if `type_` is not a closure.
+    pub fn closure_return(
+        &self,
+        vids: &RegionVids,
+        static_region: RegionVid,
+        type_: &Type,
+    ) -> Result<Option<Type>> {
+        let Some((path, values, regions)) = adt_parts(type_) else {
+            return Ok(None);
+        };
+        let shape = self.shape(type_, path)?;
+        let Some(returned) = &shape.returned else {
+            return Ok(None);
+        };
+        let (mut named, arguments) = instantiation(&shape, values, regions, static_region);
+        let returned =
+            Instantiate::new(vids, self, &mut named, &arguments).try_map_type(returned)?;
+        Ok(Some(returned))
     }
 
     /// What the declaration of `type_`, a struct, enum or union, says, as it is written.
@@ -242,21 +286,12 @@ impl<'a> Adts<'a> {
             Type::Struct(struct_) => {
                 if struct_.is_closure() {
                     let path = struct_.struct_scope_path();
-                    let definition = {
-                        let caches = self.definitions.package_caches(path.package_id())?;
-                        let closures = caches.resolved_closures.lock();
-                        let Some(closure) = closures.get(&ClosureType::new(path.clone())) else {
-                            bail!(
-                                ErrorLevel::Detailed,
-                                "borrow check met the closure `{type_}` before its body was \
-                                 checked"
-                            );
-                        };
-                        closure.struct_definition.clone()
-                    };
+                    let closure = self.closure(path)?;
+                    let definition = &closure.struct_definition;
                     return Ok(Declaration::Closure {
                         parameters: definition.params().params().to_vec(),
                         captures: fields(definition.fields()),
+                        returned: closure.fn_once.fn_type().return_type().clone(),
                     });
                 } else {
                     let path = struct_.struct_scope_path();
@@ -358,7 +393,8 @@ impl<'a> Adts<'a> {
             while let Some((path, (shape, known))) = estimates.get_index(index) {
                 let (path, shape, known) = (path.clone(), shape.clone(), known.clone());
                 let mut estimate = Estimate::unused(&shape);
-                for field in shape.variants.iter().flatten() {
+                let fields = shape.variants.iter().flatten().chain(&shape.returned);
+                for field in fields {
                     let variance = Variance::Covariant;
                     self.field_variances(field, variance, &shape, &mut estimate, &mut estimates)?;
                 }

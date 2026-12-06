@@ -724,7 +724,7 @@ impl FunctionBody {
             Some(signature) => Declared::Function(signature),
             None => Declared::Nothing,
         };
-        check_body(
+        let requirements = check_body(
             &body,
             self.scope_path(),
             self.knowns(),
@@ -732,7 +732,7 @@ impl FunctionBody {
             &ascriptions,
             context,
         )?;
-        Ok(body)
+        Ok(body.with_closure_requirements(requirements))
     }
 }
 

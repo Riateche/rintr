@@ -35,7 +35,7 @@ use {
         error::unsupported_spanless,
         execution::Body,
         packages::Definitions,
-        type_::{FnType, Type},
+        type_::{FnType, Region, Type},
         type_check::LocalId,
     },
     polonius_engine::{Algorithm, Output},
@@ -77,6 +77,27 @@ pub enum Declared<'a> {
     Nothing,
 }
 
+/// A lifetime that the body of a closure cannot choose, as whoever calls the closure
+/// finds it again.
+///
+/// The body is checked knowing nothing of how these relate. What it turns out to need --
+/// that everything borrowed for one of them is borrowed for another as well -- is kept
+/// with the lowered body, for the caller to hold to.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ClosureRegion {
+    /// A lifetime in the type of the closure itself, counted in the order they come in
+    /// that type: the lifetimes of what it captures, and of what it returns.
+    Captured(usize),
+    /// The lifetime of the `&self` or `&mut self` the closure is called through.
+    Receiver,
+    /// A lifetime in the types of the arguments, counted over all of them in order.
+    Argument(usize),
+    /// A lifetime in the type of the result of one call, counted in order.
+    Returned(usize),
+    /// `'static`, or a lifetime that is declared around the closure.
+    Named(Region),
+}
+
 /// A type written in the body, where it names a lifetime: in a `let`, after an `as`, for
 /// an argument of a closure.
 #[derive(Debug, Clone)]
@@ -92,6 +113,9 @@ pub struct Ascription {
 /// `knowns`. `ascriptions` are the types written in it for its locals, whose lifetimes
 /// lowering does not keep.
 ///
+/// Returns what the body needs of the lifetimes its caller chooses, if it is the body of
+/// a closure: see [`ClosureRegion`].
+///
 /// Nothing is checked if the package the body is declared in has
 /// [`borrow_check`](crate::PackageConfig::borrow_check) turned off.
 pub fn check_body(
@@ -101,10 +125,10 @@ pub fn check_body(
     declared: Declared<'_>,
     ascriptions: &[Ascription],
     definitions: Definitions<'_>,
-) -> Result<()> {
+) -> Result<Vec<(ClosureRegion, ClosureRegion)>> {
     let config = definitions.package_config(scope_path.package_id())?;
     if !config.borrow_check {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let cfg = match Cfg::build(body) {
         Ok(cfg) => cfg,
@@ -113,7 +137,7 @@ pub fn check_body(
                 return Err(error);
             }
             tracing::debug!("borrow check of `{scope_path}` skipped: {error}");
-            return Ok(());
+            return Ok(Vec::new());
         }
     };
     let input = facts::Input {
@@ -127,7 +151,7 @@ pub fn check_body(
     // Nothing is borrowed, and there are no two lifetimes that could be taken for one
     // another: nothing can go wrong.
     if facts.loans.is_empty() && facts.universal.len() < 2 {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let algorithm = if *COMPARE {
         Algorithm::Compare
@@ -135,8 +159,22 @@ pub fn check_body(
         Algorithm::Hybrid
     };
     let output = Output::compute(&facts.facts, algorithm, false);
-    if output.errors.is_empty() && output.subset_errors.is_empty() {
-        return Ok(());
+    // What the body of a closure needs of the lifetimes its caller chooses is for the
+    // caller to see to, and is no error here.
+    let mut requirements = Vec::new();
+    let mut is_failed = !output.errors.is_empty();
+    for (longer, shorter) in output.subset_errors.values().flatten() {
+        match facts.requirement(*longer, *shorter) {
+            Some(requirement) => {
+                if !requirements.contains(&requirement) {
+                    requirements.push(requirement);
+                }
+            }
+            None => is_failed = true,
+        }
     }
-    diagnostics::report(&cfg, body, &facts)
+    if is_failed {
+        diagnostics::report(&cfg, body, &facts)?;
+    }
+    Ok(requirements)
 }

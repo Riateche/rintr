@@ -113,9 +113,16 @@ impl PlaceTypes<'_> {
                 return Ok(value.clone());
             }
         }
-        // What a function pointer returns is in its type.
+        // What a function pointer returns is in its type, and so is what a closure does.
         if is_output && let Type::Fn(function) = self_type {
             return Ok(function.return_type().clone());
+        }
+        if is_output
+            && let Some(returned) =
+                self.adts
+                    .closure_return(&self.vids, self.static_region, self_type)?
+        {
+            return again(&returned);
         }
 
         // Which type it is, lifetimes aside, is for the rest of the interpreter to say.
