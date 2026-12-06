@@ -10,7 +10,7 @@ use {
         },
         definitions::ParameterValue,
         infer::{TryTypeMap, erase_regions},
-        type_::{FnType, Region, RegionVid, Type, TypeParameter},
+        type_::{FnType, RefType, Region, RegionVid, Type, TypeParameter},
     },
     std::{
         cell::{Cell, RefCell},
@@ -76,6 +76,8 @@ pub struct Instantiate<'a, 'b> {
     in_fn_arguments: bool,
     /// The regions made for lifetimes that are left out, if they are being noted.
     elided: Option<Vec<RegionVid>>,
+    /// The region of the reference that the type being turned is right behind.
+    behind: Option<RegionVid>,
 }
 
 impl<'a, 'b> Instantiate<'a, 'b> {
@@ -92,6 +94,7 @@ impl<'a, 'b> Instantiate<'a, 'b> {
             arguments,
             in_fn_arguments: false,
             elided: None,
+            behind: None,
         }
     }
 
@@ -108,11 +111,27 @@ impl TryTypeMap for Instantiate<'_, '_> {
     type Error = Error;
 
     fn try_map_type(&mut self, type_: &Type) -> Result<Type> {
+        let behind = self.behind.take();
         match type_ {
             Type::Parameter(parameter) => Ok(match self.arguments.get(parameter) {
                 Some(argument) => argument.clone(),
                 None => type_.clone(),
             }),
+            Type::Ref(reference) => {
+                let region = self.try_map_region(reference.region())?;
+                self.behind = as_vid(&region);
+                let target = self.try_map_type(reference.target())?;
+                Ok(RefType::new(target, reference.is_mutable())
+                    .with_region(region)
+                    .into())
+            }
+            Type::Dyn(dyn_) => {
+                if dyn_.region() == &Region::ObjectDefault {
+                    self.behind = behind;
+                }
+                let adts = self.adts;
+                adts.map_parts(self, type_)
+            }
             Type::Fn(function) => {
                 let outer = replace(&mut self.in_fn_arguments, true);
                 let arguments = function
@@ -148,6 +167,7 @@ impl TryTypeMap for Instantiate<'_, '_> {
                 }
                 vid
             }
+            Region::ObjectDefault => object_default(self.behind.take(), self.named, self.vids),
             region => match self.named.get(region) {
                 Some(vid) => *vid,
                 None => {
@@ -167,7 +187,8 @@ impl TryTypeMap for Instantiate<'_, '_> {
 /// A lifetime that is named there is `'static` or one that is declared around the body,
 /// and becomes the region of that lifetime. Every other one becomes a region of its own:
 /// it was left out, or it came with a type that was written somewhere else, where its
-/// lifetimes mean something else.
+/// lifetimes mean something else. That goes for a trait object with no lifetime as well:
+/// most of these types are worked out and not written, and say nothing by leaving it out.
 pub struct Written<'a, 'b> {
     pub vids: &'a RegionVids,
     pub adts: &'a Adts<'b>,
@@ -191,7 +212,11 @@ impl TryTypeMap for Written<'_, '_> {
             Region::Param(parameter) => parameter
                 .declaration_scope_path()
                 .is_ancestor_of(self.scope_path),
-            Region::Erased | Region::Anon(_) | Region::Bound(_) | Region::Var(_) => false,
+            Region::Erased
+            | Region::ObjectDefault
+            | Region::Anon(_)
+            | Region::Bound(_)
+            | Region::Var(_) => false,
         };
         let vid = if is_in_scope {
             *self
@@ -202,6 +227,19 @@ impl TryTypeMap for Written<'_, '_> {
             self.vids.fresh()
         };
         Ok(Region::Var(vid))
+    }
+}
+
+/// The region of a trait object that is written without a lifetime: the one of the
+/// reference it is right behind, and `'static` anywhere else.
+fn object_default(
+    behind: Option<RegionVid>,
+    named: &mut HashMap<Region, RegionVid>,
+    vids: &RegionVids,
+) -> RegionVid {
+    match behind {
+        Some(behind) => behind,
+        None => *named.entry(Region::Static).or_insert_with(|| vids.fresh()),
     }
 }
 
@@ -265,6 +303,7 @@ pub fn regions_in(type_: &Type) -> Vec<RegionVid> {
     for inner in type_.all_inner_types() {
         match inner {
             Type::Ref(reference) => regions.extend(as_vid(reference.region())),
+            Type::Dyn(dyn_) => regions.extend(as_vid(dyn_.region())),
             _ => regions.extend(adt_regions(inner).into_iter().flatten().filter_map(as_vid)),
         }
     }
@@ -411,6 +450,8 @@ pub fn relate(
             {
                 return mismatch(from, to);
             }
+            // What is behind the trait object lives at least as long as it is said to.
+            relate_regions(from_.region(), to_.region(), variance, out)?;
             let invariant = Variance::Invariant;
             let values = from_.trait_().params().iter().zip(to_.trait_().params());
             for (from, to) in values {

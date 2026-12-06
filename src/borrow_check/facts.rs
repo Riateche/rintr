@@ -39,7 +39,10 @@ use {
         infer::TryTypeMap,
         packages::Definitions,
         scope_path::ScopePathComponent,
-        type_::{ArrayType, FnType, Region, RegionVid, TupleType, Type},
+        type_::{
+            ArrayType, DynType, FnType, Region, RegionVid, TupleType, Type,
+            UnresolvedAssociatedType,
+        },
         type_check::ClosureKind,
         type_check::{CastAction, LocalId, Pattern, PatternKind},
         well_known::WELL_KNOWN,
@@ -618,6 +621,9 @@ struct Signature {
     /// The closures among the type arguments, with what the function says it calls each
     /// with.
     closures: Vec<ClosureBound>,
+    /// The regions that are the same because a trait object among the type arguments
+    /// says what the arguments of its trait are, as `(longer, shorter)` both ways round.
+    linked: Vec<(RegionVid, RegionVid)>,
 }
 
 /// A bound like `F: FnMut(&'a u32) -> R` for one use of a function, where `F` is a closure.
@@ -1107,27 +1113,88 @@ impl Collector<'_> {
                     _ => self.relate(id, from, to, Variance::Covariant),
                 }
             }
-            CastAction::UnsizeToDyn { .. } => {
-                let (from_inner, to_inner) = match (from, to) {
-                    (Type::Ref(from_), Type::Ref(to_)) => {
-                        match (region_of(from), region_of(to)) {
-                            (Some(longer), Some(shorter)) => self.subset(id, longer, shorter),
-                            _ => lenient("a reference that the checker gave no region")?,
-                        }
-                        (from_.target(), to_.target())
-                    }
-                    _ => (from, to),
-                };
-                // The trait object has to say how long what is in it lives, which it does
-                // not yet.
-                if regions_in(from_inner).is_empty() && regions_in(to_inner).is_empty() {
-                    return Ok(());
+            CastAction::UnsizeToDyn { .. } => self.unsize(id, from, to),
+        }
+    }
+
+    /// A value of type `from` is used as one of type `to`, which has a trait object where
+    /// the first has the type that is made into it, behind a reference.
+    fn unsize(&mut self, id: NodeId, from: &Type, to: &Type) -> Result<()> {
+        match (from, to) {
+            (Type::Dyn(_), Type::Dyn(_)) => self.relate(id, from, to, Variance::Covariant),
+            (_, Type::Dyn(target)) => self.make_object(id, from, target),
+            (Type::Ref(from_), Type::Ref(to_)) => {
+                match (region_of(from), region_of(to)) {
+                    (Some(longer), Some(shorter)) => self.subset(id, longer, shorter),
+                    _ => lenient("a reference that the checker gave no region")?,
                 }
-                lenient(format_args!(
-                    "a value of type `{from_inner}` made into the trait object `{to_inner}`"
-                ))
+                self.unsize(id, from_.target(), to_.target())
+            }
+            // Nothing is checked of a raw pointer.
+            (Type::Pointer(_), _) | (_, Type::Pointer(_)) => Ok(()),
+            _ => self.relate(id, from, to, Variance::Covariant),
+        }
+    }
+
+    /// A value of type `source` is made into the trait object `target`.
+    ///
+    /// Whatever the value borrows has to live for as long as the trait object says what
+    /// is in it does. And what the trait object says of the trait -- its arguments, and
+    /// its associated types -- is what the type of the value implements.
+    fn make_object(&mut self, id: NodeId, source: &Type, target: &DynType) -> Result<()> {
+        let Some(shorter) = as_vid(target.region()) else {
+            return lenient("a trait object that the checker gave no region");
+        };
+        for longer in regions_in(source) {
+            self.subset(id, longer, shorter);
+        }
+        let mut said = target.binding_values().to_vec();
+        for value in target.trait_().params() {
+            if let ParameterValue::Type(value) = value {
+                said.push(value.clone());
             }
         }
+        if said.iter().all(|type_| regions_in(type_).is_empty()) {
+            return Ok(());
+        }
+        let path = target.trait_().trait_().trait_path();
+        let implemented = if source.is_parameter() {
+            None
+        } else {
+            self.types.implemented(source, target.trait_())?
+        };
+        let Some(implemented) = implemented else {
+            return lenient(format_args!(
+                "a value of type `{source}` made into the trait object `{target}`"
+            ));
+        };
+        let invariant = Variance::Invariant;
+        let values = implemented.params().iter().zip(target.trait_().params());
+        for (from, to) in values {
+            if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
+                self.relate(id, from, to, invariant)?;
+            }
+        }
+        for (key, value) in target.bindings() {
+            if regions_in(value).is_empty() {
+                continue;
+            }
+            if key.trait_path() != path {
+                lenient(format_args!(
+                    "a value of type `{source}` made into the trait object `{target}`, \
+                     which says what an associated type of another trait is"
+                ))?;
+                continue;
+            }
+            let projection = UnresolvedAssociatedType::new(
+                source.clone(),
+                implemented.clone(),
+                key.ident().clone(),
+            );
+            let found = self.types.normalize(&Type::from(projection))?;
+            self.relate(id, &found, value, invariant)?;
+        }
+        Ok(())
     }
 
     /// The signature `callee` is declared with, prepared for a single call: fresh regions for
@@ -1164,10 +1231,38 @@ impl Collector<'_> {
             scopes.push(parent);
         }
         // A closure among the type arguments is held to what the bounds say it is called
-        // with: see [`Self::hold_closure`].
-        let has_closure = type_arguments.values().any(is_closure_type);
+        // with: see [`Self::hold_closure`]. And a trait object among them is used the way
+        // the bounds say.
+
+        // Nothing says which lifetime of this use a lifetime parameter of a trait is,
+        // where a method is used as the trait declares it and not as an `impl` does.
+        let is_of_trait = scopes
+            .last()
+            .is_some_and(|scope| matches!(scope.last(), Some(ScopePathComponent::Trait(_))));
+        let trait_ = callee.trait_instance().filter(|_| is_of_trait);
+        if trait_.is_some_and(|trait_| !trait_.trait_().lifetime_params().is_empty()) {
+            lenient("a method of a trait that has lifetime parameters, used through the trait")?;
+        }
+        // A trait object that a method of its trait is called on says what the arguments
+        // of the trait are.
+        let mut object = None;
+        if let Some(Type::Dyn(_)) = callee.self_type() {
+            let values = callee.impl_or_trait_params().into_iter();
+            let mut values = values
+                .flat_map(Parameters::pairs)
+                .filter_map(|pair| match pair {
+                    (Parameter::Type(parameter), _) => type_arguments.get(parameter),
+                    (Parameter::Const(_), _) => None,
+                });
+            if let Some(Type::Dyn(called)) = values.next() {
+                let values: Vec<Type> = values.cloned().collect();
+                object = Some((called.clone(), values));
+            }
+        }
+        let is_held = |type_: &Type| is_closure_type(type_) || matches!(type_, Type::Dyn(_));
+        let has_held = type_arguments.values().any(is_held);
         let mut bounds = Vec::new();
-        for scope in scopes.iter().filter(|_| has_closure) {
+        for scope in scopes.iter().filter(|_| has_held) {
             let declared = match self.bounds.get(scope) {
                 Some(declared) => declared.clone(),
                 None => {
@@ -1230,6 +1325,42 @@ impl Collector<'_> {
             }
         }
         let mut closures = Vec::new();
+        // What a trait object says the arguments of its trait are is what the function
+        // uses it with. `linked` are regions that are the same, as `(longer, shorter)` both
+        // ways round.
+        let mut linked = Vec::new();
+        if let Some((called, values)) = &object {
+            let said = called
+                .trait_()
+                .params()
+                .iter()
+                .filter_map(|value| match value {
+                    ParameterValue::Type(type_) => Some(type_),
+                    ParameterValue::Const(_) => None,
+                });
+            let said: Vec<&Type> = said.collect();
+            let is_same = Some(called.trait_().trait_().trait_path())
+                == callee
+                    .trait_instance()
+                    .map(|trait_| trait_.trait_().trait_path());
+            if is_same && said.len() == values.len() {
+                for (value, said) in values.iter().zip(said) {
+                    let mut relations = Relations::default();
+                    relate(
+                        &types.adts,
+                        value,
+                        said,
+                        Variance::Invariant,
+                        &mut relations,
+                    )?;
+                    linked.extend(relations.pairs);
+                }
+            } else if said.iter().any(|type_| !regions_in(type_).is_empty()) {
+                lenient(format_args!(
+                    "a call of a method of another trait on the trait object `{called}`"
+                ))?;
+            }
+        }
         let bounds: Vec<&Bound> = bounds.iter().flat_map(|bounds| bounds.items()).collect();
         for bound in &bounds {
             let Bound::Type {
@@ -1240,6 +1371,49 @@ impl Collector<'_> {
             else {
                 continue;
             };
+            if let Some(Type::Dyn(used)) = type_arguments.get(parameter) {
+                let used_path = used.trait_().trait_().trait_path();
+                let used_regions: Vec<RegionVid> = used
+                    .trait_()
+                    .params()
+                    .iter()
+                    .filter_map(|value| match value {
+                        ParameterValue::Type(type_) => Some(regions_in(type_)),
+                        ParameterValue::Const(_) => None,
+                    })
+                    .flatten()
+                    .collect();
+                for Requirement::Trait(trait_) in requirements {
+                    if trait_.params().is_empty() || used_regions.is_empty() {
+                        continue;
+                    }
+                    if trait_.trait_().trait_path() != used_path {
+                        lenient(format_args!(
+                            "the trait object `{used}` used through a bound on another trait"
+                        ))?;
+                        continue;
+                    }
+                    let values = trait_.params().iter().zip(used.trait_().params());
+                    for (value, said) in values {
+                        let (ParameterValue::Type(value), ParameterValue::Type(said)) =
+                            (value, said)
+                        else {
+                            continue;
+                        };
+                        let value = types.normalize(&instantiate.try_map_type(value)?)?;
+                        let mut relations = Relations::default();
+                        relate(
+                            &types.adts,
+                            &value,
+                            said,
+                            Variance::Invariant,
+                            &mut relations,
+                        )?;
+                        linked.extend(relations.pairs);
+                    }
+                }
+                continue;
+            }
             let closure = type_arguments.get(parameter);
             let Some(closure) = closure.filter(|type_| is_closure_type(type_)) else {
                 continue;
@@ -1287,6 +1461,7 @@ impl Collector<'_> {
             self_type,
             declared,
             closures,
+            linked,
         }))
     }
 
@@ -1323,7 +1498,11 @@ impl Collector<'_> {
             self_type,
             declared,
             closures,
+            linked,
         } = signature;
+        for (longer, shorter) in linked {
+            self.subset(id, longer, shorter);
+        }
 
         let trait_path = callee
             .trait_instance()

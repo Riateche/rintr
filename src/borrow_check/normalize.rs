@@ -39,7 +39,7 @@ impl PlaceTypes<'_> {
     /// `None` for a region that is not such a lifetime.
     pub fn universal_vid(&self, region: &Region) -> Option<RegionVid> {
         match region {
-            Region::Erased | Region::Var(_) => None,
+            Region::Erased | Region::ObjectDefault | Region::Var(_) => None,
             _ => Some(
                 *self
                     .universal
@@ -78,6 +78,44 @@ impl PlaceTypes<'_> {
             depth: 0,
         }
         .try_map_type(type_)
+    }
+
+    /// `trait_` as `self_type` implements it by an `impl`: with the arguments the `impl`
+    /// gives the trait, in the lifetimes of `self_type`. `None` if no `impl` is found that
+    /// says so.
+    pub fn implemented(
+        &self,
+        self_type: &Type,
+        trait_: &TraitInstance,
+    ) -> Result<Option<TraitInstance>> {
+        let erased = trait_.params().iter().map(|value| match value {
+            ParameterValue::Type(type_) => ParameterValue::Type(erase(type_)),
+            ParameterValue::Const(value) => ParameterValue::Const(value.clone()),
+        });
+        let erased = TraitInstance::new(trait_.trait_().clone(), erased.collect());
+        let definitions = self.adts.definitions();
+        let level = ErrorLevel::Detailed;
+        let found = definitions.find_trait_impl(
+            &erase(self_type),
+            TraitRequest::Instance(&erased),
+            self.knowns,
+            level,
+        )?;
+        let Some(found) = found else {
+            return Ok(None);
+        };
+        let generic = found.generic(definitions, level)?;
+        let mut header = Header {
+            named: HashMap::from([(Region::Static, self.static_region)]),
+            arguments: HashMap::new(),
+        };
+        if !header.lay_over(generic.type_(), self_type) {
+            return Ok(None);
+        }
+        let implemented =
+            Instantiate::new(&self.vids, &self.adts, &mut header.named, &header.arguments)
+                .try_map_trait(generic.trait_instance())?;
+        Ok(Some(implemented))
     }
 
     /// What `projection` is, whose own parts are worked out already.
@@ -277,7 +315,8 @@ impl Header {
                     && self.lay_over(pattern.return_type(), actual.return_type())
             }
             (Type::Dyn(pattern), Type::Dyn(actual)) => {
-                self.lay_trait_over(pattern.trait_(), actual.trait_())
+                self.lay_region_over(pattern.region(), actual.region())
+                    && self.lay_trait_over(pattern.trait_(), actual.trait_())
                     && self.lay_all_over(pattern.binding_values(), actual.binding_values())
             }
             (
@@ -340,7 +379,7 @@ impl Header {
             // lifetime is: which `impl` it is was decided without looking at lifetimes.
             Region::Static => true,
             // A lifetime that is left out cannot be named in the `impl`.
-            Region::Erased => true,
+            Region::Erased | Region::ObjectDefault => true,
             Region::Var(_) => false,
             Region::Param(_) | Region::Anon(_) | Region::Bound(_) => {
                 match self.named.get(pattern) {
@@ -358,11 +397,12 @@ impl Header {
     /// the header said something about.
     fn names_all_of(&self, type_: &Type) -> bool {
         let is_known = |region: &Region| match region {
-            Region::Erased => true,
+            Region::Erased | Region::ObjectDefault => true,
             region => self.named.contains_key(region),
         };
         type_.all_inner_types().all(|inner| match inner {
             Type::Ref(reference) => is_known(reference.region()),
+            Type::Dyn(dyn_) => is_known(dyn_.region()),
             _ => match adt_parts(inner) {
                 Some((_, _, regions)) => regions.iter().all(is_known),
                 None => true,

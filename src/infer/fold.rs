@@ -55,9 +55,10 @@ pub trait TypeMap {
 
 /// Whether a lifetime is written anywhere in `type_`: one that is not erased.
 pub fn has_regions(type_: &Type) -> bool {
-    let is_kept = |region: &Region| !matches!(region, Region::Erased);
+    let is_kept = |region: &Region| !matches!(region, Region::Erased | Region::ObjectDefault);
     type_.all_inner_types().any(|inner| match inner {
         Type::Ref(reference) => is_kept(reference.region()),
+        Type::Dyn(dyn_) => is_kept(dyn_.region()),
         Type::Struct(struct_) => struct_.regions().iter().any(is_kept),
         Type::Enum(enum_) => enum_.regions().iter().any(is_kept),
         Type::Union(union_) => union_.regions().iter().any(is_kept),
@@ -246,12 +247,13 @@ pub trait TryTypeMap {
                 PointerType::new(self.try_map_type(pointer.target())?, pointer.is_mutable()).into()
             }
             Type::Dyn(dyn_) => {
+                let region = self.try_map_region(dyn_.region())?;
                 let trait_ = self.try_map_trait(dyn_.trait_())?;
                 let bindings: Vec<_> = dyn_
                     .bindings()
                     .map(|(key, value)| Ok((key.clone(), self.try_map_type(value)?)))
                     .collect::<Result<_, Self::Error>>()?;
-                DynType::new(trait_, bindings).into()
+                DynType::new(trait_, bindings).with_region(region).into()
             }
             Type::AssociatedType(projection) => self.try_map_projection(projection)?.into(),
         })

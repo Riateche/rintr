@@ -20,6 +20,10 @@ pub enum Region {
     /// Nothing is known: the lifetime was not written, or was not kept.
     #[default]
     Erased,
+    /// The lifetime of a trait object that is written without one: `dyn Trait`. It is the
+    /// lifetime of the reference the trait object is behind, as in `&'a dyn Trait`, and
+    /// `'static` anywhere else.
+    ObjectDefault,
     /// `'static`
     Static,
     /// A lifetime parameter that is in scope: `'a`.

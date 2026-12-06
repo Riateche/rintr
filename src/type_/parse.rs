@@ -306,9 +306,9 @@ pub fn syn_return_type_to_type(
 
 /// `dyn Trait`, `dyn Iterator<Item = u8> + Send + 'static`.
 ///
-/// Only the principal trait survives. An auto trait adds no vtable slot, a lifetime bound is
-/// not represented at all, and `?Sized` says nothing a trait object does not already say --
-/// so all three are dropped, and what is left has to be exactly one trait.
+/// Only the principal trait and the lifetime bound survive. An auto trait adds no vtable
+/// slot, and `?Sized` says nothing a trait object does not already say -- so both are
+/// dropped, and what is left has to be exactly one trait.
 fn syn_trait_object_to_type(
     context: Definitions<'_>,
     scope_path: &ScopePath,
@@ -317,12 +317,12 @@ fn syn_trait_object_to_type(
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut principal: Option<(TraitInstance, &syn::Path)> = None;
+    let mut region = Region::ObjectDefault;
     for bound in &type_.bounds {
         let syn::TypeParamBound::Trait(bound) = bound else {
-            // A lifetime bound says nothing here, but has to name something.
             // `PreciseCapture`/`Verbatim` say nothing at all.
             if let syn::TypeParamBound::Lifetime(lifetime) = bound {
-                resolve_lifetime(context, scope_path, lifetime, error_level)?;
+                region = resolve_lifetime(context, scope_path, lifetime, error_level)?;
             }
             continue;
         };
@@ -385,7 +385,7 @@ fn syn_trait_object_to_type(
     let bindings = associated_type_bindings(context, scope_path, path, knowns, error_level)?;
     let dyn_ = resolve_trait_object(trait_, bindings, context, knowns, error_level)
         .map_err(|err| err.or_span(&type_.span()))?;
-    Ok(dyn_.into())
+    Ok(dyn_.with_region(region).into())
 }
 
 /// The `Item = u8` of `dyn Iterator<Item = u8>`, and the `Output` the `Fn(A) -> R` sugar names.
