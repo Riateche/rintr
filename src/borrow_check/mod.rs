@@ -3,19 +3,22 @@
 //! It runs on a lowered [`Body`]. The body is a tree, so the first step is to flatten it
 //! into a [control-flow graph](Cfg). The graph is turned into [facts] about loans, regions
 //! and variables, and [Polonius](polonius_engine) works out from those where a loan is
-//! still live at a point that does something the loan forbids.
+//! still live at a point that does something the loan forbids, and where something borrowed
+//! for one lifetime of the signature is taken to be borrowed for another.
 //!
-//! What is followed is references held in locals, in tuples and arrays, in structs, enums
-//! and unions through their lifetime arguments, and in closures through what they capture;
-//! through calls of declared functions; and out of the body through its own signature. A
-//! value whose type has drop code keeps what it borrows until it is dropped. Everything
-//! that is not modelled is left out in the direction that loses errors, never the one that
-//! makes them up.
+//! A body passes only if all of it was checked. References are followed in locals, in
+//! tuples and arrays, in structs, enums and unions through their lifetime arguments, in
+//! closures through what they capture, and in trait objects through the lifetime they are
+//! said to live for; through calls of declared functions, of closures, of function pointers
+//! and of methods of trait objects; and out of the body through its own signature. A value
+//! whose type has drop code keeps what it borrows until it is dropped.
 //!
-//! Every place where something is left out goes through [`lenient`]. Set
-//! `RINTR_BORROW_CHECK_STRICT=1` to make each of them an error, so that a body only passes
-//! if all of it was checked, and `RINTR_BORROW_CHECK_COMPARE=1` to run two of Polonius's
-//! algorithms and panic where they disagree.
+//! Whatever is not modelled is an error: [`unsupported`] says what it was. Nothing is
+//! left out quietly, since a relation between two regions that is left out could hide a
+//! borrow that outlives what it borrows.
+//!
+//! Set `RINTR_BORROW_CHECK_COMPARE=1` to run two of Polonius's algorithms and panic where
+//! they disagree.
 
 mod adt;
 mod cfg;
@@ -30,7 +33,7 @@ pub use self::cfg::Cfg;
 
 use {
     crate::{
-        ErrorLevel, Result, ScopePath, bail,
+        Error, ErrorLevel, Result, ScopePath,
         definitions::Knowns,
         error::unsupported_spanless,
         execution::Body,
@@ -47,22 +50,13 @@ fn is_set(variable: &str) -> bool {
     env::var_os(variable).is_some_and(|value| value == "1")
 }
 
-static STRICT: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_STRICT"));
 static COMPARE: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_COMPARE"));
 
-/// The checker does not model `what`, and goes on as if it was not there, which can only
-/// lose an error. With `RINTR_BORROW_CHECK_STRICT=1` this is an error instead.
+/// The error for `what`, which the checker does not model.
 ///
 /// The error has no span: whoever knows where in the source this is adds it.
-fn lenient(what: impl Display) -> Result<()> {
-    if *STRICT {
-        bail!(unsupported_spanless(
-            format_args!("borrow check of {what}"),
-            ErrorLevel::Detailed
-        ));
-    }
-    tracing::debug!("borrow check left out {what}");
-    Ok(())
+fn unsupported(what: impl Display) -> Error {
+    unsupported_spanless(format_args!("borrow check of {what}"), ErrorLevel::Detailed)
 }
 
 /// What the source says a body is, as far as lifetimes go.
@@ -130,16 +124,7 @@ pub fn check_body(
     if !config.borrow_check {
         return Ok(Vec::new());
     }
-    let cfg = match Cfg::build(body) {
-        Ok(cfg) => cfg,
-        Err(error) => {
-            if *STRICT {
-                return Err(error);
-            }
-            tracing::debug!("borrow check of `{scope_path}` skipped: {error}");
-            return Ok(Vec::new());
-        }
-    };
+    let cfg = Cfg::build(body)?;
     let input = facts::Input {
         body,
         scope_path,

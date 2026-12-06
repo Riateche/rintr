@@ -4,14 +4,9 @@
 use {
     crate::{
         ErrorLevel, Result, ScopePath, bail,
-        borrow_check::{
-            adt::Adts,
-            drop::DropImpls,
-            lenient,
-            regions::{RegionVids, erase},
-        },
+        borrow_check::{adt::Adts, drop::DropImpls, regions::RegionVids, unsupported},
         definitions::Knowns,
-        execution::{Body, Place, Projection, field_type_at},
+        execution::{Body, Place, Projection},
         type_::{Region, RegionVid, Type},
         type_check::LocalId,
     },
@@ -80,10 +75,16 @@ pub struct Parent {
 }
 
 impl PlaceTypes<'_> {
-    /// The type of what lives at `place`. `None` if nothing says, which is reported here: a
+    /// The type of what lives at `place`. It is an error if nothing says what that is: a
     /// body with generic parameters may name a type that is not resolved far enough.
-    pub fn of_place(&self, place: &Place) -> Result<Option<Type>> {
-        Ok(self.typed(place)?.types.pop().flatten())
+    pub fn of_place(&self, place: &Place) -> Result<Type> {
+        match self.typed(place)?.types.pop().flatten() {
+            Some(type_) => Ok(type_),
+            None => bail!(
+                ErrorLevel::Detailed,
+                "borrow check met a place with no type"
+            ),
+        }
     }
 
     /// `place` with the types along it.
@@ -106,7 +107,9 @@ impl PlaceTypes<'_> {
                             Projection::Deref | Projection::BoxDeref => "what is behind",
                             Projection::Index(_) => "an element",
                         };
-                        lenient(format_args!("{part} of a place of type `{type_}`"))?;
+                        bail!(unsupported(format_args!(
+                            "{part} of a place of type `{type_}`"
+                        )));
                     }
                     projected
                 }
@@ -123,33 +126,22 @@ impl PlaceTypes<'_> {
     }
 
     /// The type of a field of a struct, a union or a variant of an enum, of type `type_`.
-    pub fn field(&self, type_: &Type, variant: usize, index: usize) -> Result<Option<Type>> {
+    pub fn field(&self, type_: &Type, variant: usize, index: usize) -> Result<Type> {
         let field = self
             .adts
             .field_type(&self.vids, self.static_region, type_, variant, index)?;
-        field.map(|field| self.normalize(&field)).transpose()
+        self.normalize(&field)
     }
 
     /// The type of the part of a value of type `type_` that `projection` leads to. `None`
-    /// if nothing says, which whoever asks reports.
+    /// if nothing says, which is for whoever asks to make an error of.
     fn project(&self, type_: &Type, projection: &Projection) -> Result<Option<Type>> {
         Ok(match projection {
             Projection::Field { index, .. } => match type_ {
                 Type::Tuple(tuple) => tuple.fields().get(*index).cloned(),
                 Type::Array(array) => Some(array.item().clone()),
                 Type::Slice(slice) => Some(slice.item().clone()),
-                Type::Struct(_) | Type::Union(_) => match self.field(type_, 0, *index)? {
-                    Some(field) => Some(field),
-                    // The declaration does not say it outright. The shape of the type is
-                    // still worth having, without regions: whether a place is behind a
-                    // shared reference decides if a borrow of it is tracked at all.
-                    None => {
-                        let definitions = self.adts.definitions();
-                        let field =
-                            field_type_at(&erase(type_), *index, definitions, ErrorLevel::Minimal);
-                        return Ok(field.ok().map(|field| erase(&field)));
-                    }
-                },
+                Type::Struct(_) | Type::Union(_) => Some(self.field(type_, 0, *index)?),
                 // Which variant the field is of is what a pattern says, and a pattern
                 // follows the types on its own.
                 Type::Enum(_) => bail!(

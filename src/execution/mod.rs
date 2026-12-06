@@ -61,7 +61,7 @@ pub use self::{
     frame_layout::FrameLayout,
     init_flags::{InitFlagId, InitFlags, InitFlagsBuilder},
     memory::{Memory, MemoryLoad, MemoryRef, MemoryStore, OwnedMemoryBuffer},
-    place::{Operand, Place, Projection, box_pointee, field_type_at, type_of_place},
+    place::{Operand, Place, Projection, box_pointee, type_of_place},
     rvalue::{AggregateKind, BorrowKind, Callee, Rvalue},
     stack::{
         DEFAULT_MAX_CALL_DEPTH, DEFAULT_STACK_SIZE, Stack, StackConfig, StackFrame,

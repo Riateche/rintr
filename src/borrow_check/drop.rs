@@ -227,12 +227,7 @@ impl PlaceTypes<'_> {
                     }
                     return Ok(());
                 }
-                let fields =
-                    self.field_types(type_)?;
-                let Some(fields) = fields else {
-                    out.extend(regions_in(type_));
-                    return Ok(());
-                };
+                let fields = self.field_types(type_)?;
                 in_progress.push(type_.clone());
                 for field in &fields {
                     self.add_drop_regions(field, knowns, in_progress, out)?;
@@ -317,9 +312,6 @@ impl PlaceTypes<'_> {
                     return Ok(false);
                 }
                 let fields = self.field_types(type_)?;
-                let Some(fields) = fields else {
-                    return Ok(true);
-                };
                 in_progress.push(path.clone());
                 let mut answer = false;
                 for field in &fields {
