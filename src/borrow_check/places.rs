@@ -40,26 +40,30 @@ pub struct PlaceTypes<'a> {
 #[derive(Clone)]
 pub struct TypedPlace {
     pub place: Place,
-    /// One more than there are projections: the type of the local, then the type after each
-    /// projection. `None` where nothing says, which was reported where it was found.
-    types: Vec<Option<Type>>,
+    /// The type of the local the place starts at.
+    local: Type,
+    /// The type of what is there after each projection.
+    projected: Vec<Type>,
 }
 
 impl TypedPlace {
     /// The type of what lives at the place.
-    pub fn type_(&self) -> Option<&Type> {
-        self.types.last().and_then(Option::as_ref)
+    pub fn type_(&self) -> &Type {
+        self.projected.last().unwrap_or(&self.local)
     }
 
     /// The type of what the projection at `index` goes into.
-    pub fn parent(&self, index: usize) -> Option<&Type> {
-        self.types.get(index).and_then(Option::as_ref)
+    pub fn parent(&self, index: usize) -> &Type {
+        match index.checked_sub(1) {
+            Some(before) => &self.projected[before],
+            None => &self.local,
+        }
     }
 
     /// The part of the place that `projection` leads to, which is of type `type_`.
-    pub fn project(mut self, projection: Projection, type_: Option<Type>) -> Self {
+    pub fn project(mut self, projection: Projection, type_: Type) -> Self {
         self.place = self.place.project(projection);
-        self.types.push(type_);
+        self.projected.push(type_);
         self
     }
 }
@@ -78,13 +82,7 @@ impl PlaceTypes<'_> {
     /// The type of what lives at `place`. It is an error if nothing says what that is: a
     /// body with generic parameters may name a type that is not resolved far enough.
     pub fn of_place(&self, place: &Place) -> Result<Type> {
-        match self.typed(place)?.types.pop().flatten() {
-            Some(type_) => Ok(type_),
-            None => bail!(
-                ErrorLevel::Detailed,
-                "borrow check met a place with no type"
-            ),
-        }
+        Ok(self.typed(place)?.type_().clone())
     }
 
     /// `place` with the types along it.
@@ -95,33 +93,15 @@ impl PlaceTypes<'_> {
                 "borrow check met a local that the body does not declare"
             );
         };
-        let mut types = Vec::with_capacity(place.projections.len() + 1);
-        let mut type_ = Some(local.clone());
+        let mut projected: Vec<Type> = Vec::with_capacity(place.projections.len());
         for projection in &place.projections {
-            let projected = match &type_ {
-                Some(type_) => {
-                    let projected = self.project(type_, projection)?;
-                    if projected.is_none() {
-                        let part = match projection {
-                            Projection::Field { .. } => "a field",
-                            Projection::Deref | Projection::BoxDeref => "what is behind",
-                            Projection::Index(_) => "an element",
-                        };
-                        bail!(unsupported(format_args!(
-                            "{part} of a place of type `{type_}`"
-                        )));
-                    }
-                    projected
-                }
-                None => None,
-            };
-            types.push(type_);
-            type_ = projected;
+            let type_ = projected.last().unwrap_or(local);
+            projected.push(self.project(type_, projection)?);
         }
-        types.push(type_);
         Ok(TypedPlace {
             place: place.clone(),
-            types,
+            local: local.clone(),
+            projected,
         })
     }
 
@@ -133,30 +113,39 @@ impl PlaceTypes<'_> {
         self.normalize(&field)
     }
 
-    /// The type of the part of a value of type `type_` that `projection` leads to. `None`
-    /// if nothing says, which is for whoever asks to make an error of.
-    fn project(&self, type_: &Type, projection: &Projection) -> Result<Option<Type>> {
-        Ok(match projection {
-            Projection::Field { index, .. } => match type_ {
-                Type::Tuple(tuple) => tuple.fields().get(*index).cloned(),
-                Type::Array(array) => Some(array.item().clone()),
-                Type::Slice(slice) => Some(slice.item().clone()),
-                Type::Struct(_) | Type::Union(_) => Some(self.field(type_, 0, *index)?),
-                // Which variant the field is of is what a pattern says, and a pattern
-                // follows the types on its own.
-                Type::Enum(_) => bail!(
-                    ErrorLevel::Detailed,
-                    "borrow check met a field of an enum outside of a pattern"
-                ),
-                _ => None,
-            },
-            Projection::Deref => type_.pointee().cloned(),
-            Projection::BoxDeref => type_.box_target().cloned(),
+    /// The type of the part of a value of type `type_` that `projection` leads to. It is
+    /// an error if nothing says what that is.
+    fn project(&self, type_: &Type, projection: &Projection) -> Result<Type> {
+        let (projected, part) = match projection {
+            Projection::Field { index, .. } => {
+                let field = match type_ {
+                    Type::Tuple(tuple) => tuple.fields().get(*index).cloned(),
+                    Type::Array(array) => Some(array.item().clone()),
+                    Type::Slice(slice) => Some(slice.item().clone()),
+                    Type::Struct(_) | Type::Union(_) => Some(self.field(type_, 0, *index)?),
+                    // Which variant the field is of is what a pattern says, and a pattern
+                    // follows the types on its own.
+                    Type::Enum(_) => bail!(
+                        ErrorLevel::Detailed,
+                        "borrow check met a field of an enum outside of a pattern"
+                    ),
+                    _ => None,
+                };
+                (field, "a field")
+            }
+            Projection::Deref => (type_.pointee().cloned(), "what is behind"),
+            Projection::BoxDeref => (type_.box_target().cloned(), "what is behind"),
             Projection::Index(_) => bail!(
                 ErrorLevel::Detailed,
                 "borrow check met a place that indexes, which lowering does not make"
             ),
-        })
+        };
+        match projected {
+            Some(projected) => Ok(projected),
+            None => Err(unsupported(format_args!(
+                "{part} of a place of type `{type_}`"
+            ))),
+        }
     }
 }
 

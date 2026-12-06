@@ -532,7 +532,7 @@ struct Borrow<'a> {
     place: TypedPlace,
     /// The type of the value that is borrowed. It is not the type of `place` where the
     /// place stands for more than is borrowed, as the whole slice does for one element.
-    target: Option<Type>,
+    target: Type,
     is_mutable: bool,
     /// The temporary the reference goes to, if the borrow is a two-phase one.
     reserved_for: Option<&'a LocalId>,
@@ -558,13 +558,13 @@ struct Matched {
     /// of elements. Whatever is done to the part is then taken as done to the whole.
     place: TypedPlace,
     /// The type of the value, with the regions it has there.
-    type_: Option<Type>,
+    type_: Type,
     is_exact: bool,
 }
 
 impl Matched {
     /// The part of the value that `projection` leads to, which is of type `type_`.
-    fn project(&self, projection: Projection, type_: Option<Type>) -> Self {
+    fn project(&self, projection: Projection, type_: Type) -> Self {
         let place = if self.is_exact {
             self.place.clone().project(projection, type_.clone())
         } else {
@@ -578,7 +578,7 @@ impl Matched {
     }
 
     /// A part of the value, of type `type_`, that no place names.
-    fn part(&self, type_: Option<Type>) -> Self {
+    fn part(&self, type_: Type) -> Self {
         Self {
             place: self.place.clone(),
             type_,
@@ -981,7 +981,7 @@ impl Collector<'_> {
                     }
                     BorrowKind::Shared | BorrowKind::Mut { .. } => {
                         let place = self.types.typed(&place.place)?;
-                        let target = place.type_().cloned();
+                        let target = place.type_().clone();
                         self.borrow(
                             id,
                             Borrow {
@@ -2001,15 +2001,12 @@ impl Collector<'_> {
             Some(destination) => self.subset(id, region, destination),
             None => bail!(unsupported("a reference that the checker gave no region")),
         }
-        if let Some(target) = target {
-            let variance = if is_mutable {
-                Variance::Invariant
-            } else {
-                Variance::Covariant
-            };
-            self.relate(id, &target, destination.target(), variance)?;
-        }
-        Ok(())
+        let variance = if is_mutable {
+            Variance::Invariant
+        } else {
+            Variance::Covariant
+        };
+        self.relate(id, &target, destination.target(), variance)
     }
 
     fn new_loan(
@@ -2039,8 +2036,8 @@ impl Collector<'_> {
     fn parents(&self, place: &TypedPlace) -> Result<Vec<Parent>> {
         let mut parents = Vec::with_capacity(place.place.projections.len());
         for (index, projection) in place.place.projections.iter().enumerate() {
-            let parent = match (projection, place.parent(index)) {
-                (Projection::Field { .. }, Some(type_)) => self.types.parent(type_, self.knowns)?,
+            let parent = match projection {
+                Projection::Field { .. } => self.types.parent(place.parent(index), self.knowns)?,
                 _ => Parent::default(),
             };
             parents.push(parent);
@@ -2058,9 +2055,9 @@ impl Collector<'_> {
             let is_tracked = match projection {
                 Projection::Field { .. } | Projection::BoxDeref => true,
                 Projection::Deref => match place.parent(index) {
-                    Some(Type::Ref(reference)) => reference.is_mutable(),
-                    Some(Type::Pointer(_)) | None => false,
-                    Some(type_) => bail!(unsupported(format_args!(
+                    Type::Ref(reference) => reference.is_mutable(),
+                    Type::Pointer(_) => false,
+                    type_ => bail!(unsupported(format_args!(
                         "a borrow behind a value of type `{type_}`"
                     ))),
                 },
@@ -2083,9 +2080,9 @@ impl Collector<'_> {
                 continue;
             }
             let reference = match place.parent(index) {
-                Some(Type::Ref(reference)) => reference,
-                Some(Type::Pointer(_)) | None => break,
-                Some(type_) => bail!(unsupported(format_args!(
+                Type::Ref(reference) => reference,
+                Type::Pointer(_) => break,
+                type_ => bail!(unsupported(format_args!(
                     "a borrow behind a value of type `{type_}`"
                 ))),
             };
@@ -2109,7 +2106,7 @@ impl Collector<'_> {
         self.use_place(id, &source.place, &source.span)?;
         let place = self.types.typed(&source.place)?;
         let matched = Matched {
-            type_: place.type_().cloned(),
+            type_: place.type_().clone(),
             place,
             is_exact: true,
         };
@@ -2123,9 +2120,6 @@ impl Collector<'_> {
         for binding in parts.bindings {
             self.define(id, &binding.local)?;
             let Matched { place, type_, .. } = binding.matched;
-            if type_.is_none() {
-                bail!(unsupported("a binding of a value whose type is not known"));
-            }
             let Some(local_type) = self.types.locals.get(&binding.local).cloned() else {
                 bail!(
                     ErrorLevel::Detailed,
@@ -2151,9 +2145,7 @@ impl Collector<'_> {
                         AccessKind::Move
                     };
                     self.access_typed(id, &place, Depth::Deep, kind, &binding.span)?;
-                    if let Some(type_) = type_ {
-                        self.relate(id, &type_, &local_type, Variance::Covariant)?;
-                    }
+                    self.relate(id, &type_, &local_type, Variance::Covariant)?;
                 }
             }
         }
@@ -2278,11 +2270,13 @@ impl Collector<'_> {
                 "a pattern that looks through a reference in a part of a slice"
             ));
         }
-        let target = matched
-            .type_
-            .as_ref()
-            .and_then(|type_| type_.pointee().cloned());
-        Ok(matched.project(Projection::Deref, target))
+        let Some(target) = matched.type_.pointee() else {
+            bail!(unsupported(format_args!(
+                "a pattern that looks through a value of type `{}`",
+                matched.type_
+            )));
+        };
+        Ok(matched.project(Projection::Deref, target.clone()))
     }
 
     /// Collect what matching `pattern` against `matched` does: the reads that decide if it
@@ -2329,10 +2323,7 @@ impl Collector<'_> {
                 for field in struct_.fields.fields() {
                     let index = field.field_definition.index();
                     let name = field.field_definition.ident().cloned();
-                    let type_ = match &matched.type_ {
-                        Some(type_) => Some(self.types.field(type_, variant, index)?),
-                        None => None,
-                    };
+                    let type_ = self.types.field(&matched.type_, variant, index)?;
                     let field_matched = matched.project(Projection::Field { index, name }, type_);
                     self.pattern_parts(&field.pattern, field_matched, out)?;
                 }
@@ -2340,11 +2331,14 @@ impl Collector<'_> {
             PatternKind::Tuple(tuple) => {
                 for (index, field) in tuple.fields.iter().enumerate() {
                     let type_ = match &matched.type_ {
-                        Some(Type::Tuple(tuple)) => tuple.fields().get(index).cloned(),
-                        Some(type_) => bail!(unsupported(format_args!(
-                            "a tuple pattern matched with `{type_}`"
-                        ))),
-                        None => None,
+                        Type::Tuple(tuple) => tuple.fields().get(index),
+                        _ => None,
+                    };
+                    let Some(type_) = type_.cloned() else {
+                        bail!(unsupported(format_args!(
+                            "a tuple pattern matched with `{}`",
+                            matched.type_
+                        )));
                     };
                     let field_matched =
                         matched.project(Projection::Field { index, name: None }, type_);
@@ -2364,27 +2358,27 @@ impl Collector<'_> {
             }
             PatternKind::Slice(slice) => {
                 let (item, length) = match &matched.type_ {
-                    Some(Type::Array(array)) => (Some(array.item().clone()), array.length_value()),
+                    Type::Array(array) => (array.item().clone(), array.length_value()),
                     // How long a slice is decides if the pattern matches.
-                    Some(Type::Slice(slice)) => {
+                    Type::Slice(slice) => {
                         out.tests.push(matched.test(Depth::Shallow));
-                        (Some(slice.item().clone()), None)
+                        (slice.item().clone(), None)
                     }
-                    Some(type_) => bail!(unsupported(format_args!(
+                    type_ => bail!(unsupported(format_args!(
                         "a slice pattern matched with `{type_}`"
                     ))),
-                    None => (None, None),
                 };
                 for (position, element) in slice.elements.iter().enumerate() {
                     let element_matched = if slice.is_rest(position) {
                         // The elements left over, as many as there are: an array of them,
-                        // or a slice if what is matched is one.
-                        let type_ = match (&matched.type_, &item, &element.type_) {
-                            (Some(Type::Array(_)), Some(item), Type::Array(rest)) => {
-                                Some(ArrayType::new(item.clone(), rest.length().clone()).into())
+                        // or a slice if what is matched is one. A rest that binds nothing
+                        // is not given a type of its own, and none is asked for: it gets
+                        // the one of the whole value.
+                        let type_ = match (&matched.type_, &element.type_) {
+                            (Type::Array(_), Type::Array(rest)) => {
+                                ArrayType::new(item.clone(), rest.length().clone()).into()
                             }
-                            (Some(type_ @ Type::Slice(_)), _, _) => Some(type_.clone()),
-                            _ => None,
+                            (type_, _) => type_.clone(),
                         };
                         matched.part(type_)
                     } else {
@@ -2595,8 +2589,7 @@ impl Collector<'_> {
 fn is_behind_raw_pointer(place: &TypedPlace) -> bool {
     let mut projections = place.place.projections.iter().enumerate();
     projections.any(|(index, projection)| {
-        matches!(projection, Projection::Deref)
-            && matches!(place.parent(index), Some(Type::Pointer(_)))
+        matches!(projection, Projection::Deref) && matches!(place.parent(index), Type::Pointer(_))
     })
 }
 
