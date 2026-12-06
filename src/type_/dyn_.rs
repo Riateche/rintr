@@ -7,7 +7,7 @@ use {
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         packages::Definitions,
-        type_::Type,
+        type_::{Region, RegionSlot, Type},
     },
     itertools::Itertools,
     serde::{Deserialize, Serialize},
@@ -52,9 +52,9 @@ impl Display for AssociatedTypeKey {
 
 /// A trait object: `dyn Trait`, `dyn Iterator<Item = u8> + Send + 'static`.
 ///
-/// Only the principal trait and the associated type bindings are kept. Auto traits and
-/// lifetime bounds are dropped: they add no vtable slot, and nothing the interpreter can
-/// observe distinguishes `dyn Trait` from `dyn Trait + Send`.
+/// Only the principal trait, the associated type bindings and the lifetime bound are kept.
+/// Auto traits are dropped: they add no vtable slot, and nothing the interpreter can observe
+/// distinguishes `dyn Trait` from `dyn Trait + Send`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DynType {
     trait_: TraitInstance,
@@ -66,6 +66,9 @@ pub struct DynType {
     /// of the same trait object are the same type.
     binding_keys: Vec<AssociatedTypeKey>,
     binding_values: Vec<Type>,
+    /// How long whatever is behind the trait object lives: the `'a` of `dyn Trait + 'a`.
+    /// It takes no part in comparing or hashing the type: see [`RegionSlot`].
+    region: RegionSlot,
 }
 
 impl DynType {
@@ -85,7 +88,17 @@ impl DynType {
             trait_,
             binding_keys,
             binding_values,
+            region: RegionSlot::new(Region::ObjectDefault),
         }
+    }
+
+    pub fn with_region(mut self, region: Region) -> Self {
+        self.region = RegionSlot::new(region);
+        self
+    }
+
+    pub fn region(&self) -> &Region {
+        self.region.region()
     }
 
     pub fn trait_(&self) -> &TraitInstance {
@@ -133,6 +146,7 @@ impl DynType {
                 .iter()
                 .map(|value| value.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
+            region: self.region.clone(),
         })
     }
 

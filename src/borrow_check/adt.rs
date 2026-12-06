@@ -542,6 +542,16 @@ impl<'a> Adts<'a> {
             Type::Dyn(_) | Type::AssociatedType(_) | Type::Closure(_) => {
                 for inner in type_.all_inner_types() {
                     match inner {
+                        // The lifetime of the trait object itself is how long what is
+                        // in it lives, which can be taken for less.
+                        Type::Dyn(dyn_) => {
+                            let variance = if std::ptr::eq(inner, type_) {
+                                variance
+                            } else {
+                                Variance::Invariant
+                            };
+                            note_region(shape, out, dyn_.region(), variance);
+                        }
                         Type::Ref(reference) => {
                             note_region(shape, out, reference.region(), Variance::Invariant)
                         }
