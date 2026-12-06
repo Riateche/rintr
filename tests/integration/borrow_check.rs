@@ -864,12 +864,10 @@ fn raw_pointers_are_not_tracked() {
     );
 }
 
-/// `rustc` puts the `2` in a static, so the reference stays good. The borrow checker knows
-/// that and accepts the program; execution does not promote constants yet.
-// TODO: constant lifetime extension
+/// `rustc` puts the `2` in a static, so the reference stays good.
 #[test]
 fn reference_to_a_constant_is_not_a_borrow_error() {
-    assert_error!(
+    assert_output(
         r#"
         fn main() {
             let mut r = &1;
@@ -880,16 +878,7 @@ fn reference_to_a_constant_is_not_a_borrow_error() {
             println!("{}", r);
         }
         "#,
-        rustc: ok,
-        @r#"
-    Error: attempt to read uninitialized memory
-            ╭─[ core.rs:999:9 ]
-            │
-            │                             f.pad_integral(*self >= 0, "",
-            │                                            ──┬──
-            │                                              ╰──── uninitialized
-    ────────╯
-    "#
+        "2",
     );
 }
 
@@ -934,6 +923,63 @@ fn temporaries_extended_by_let() {
         drop 7
         drop 5
         drop 4
+        drop 3
+        drop 2
+        drop 1
+        ",
+    );
+}
+
+/// The forms that pass the extension on to what is inside them: the arguments of a tuple
+/// struct or variant, the branches of an `if` and the arms of a `match`, an array that
+/// becomes a slice, and what is indexed.
+#[test]
+fn temporaries_extended_through_constructors_and_branches() {
+    assert_output(
+        r#"
+        struct D(u32);
+
+        impl Drop for D {
+            fn drop(&mut self) {
+                println!("drop {}", self.0);
+            }
+        }
+
+        struct Wrapper<'a>(&'a D);
+
+        fn make(n: u32) -> D {
+            D(n)
+        }
+
+        fn pair(n: u32) -> [D; 2] {
+            [D(n), D(n + 1)]
+        }
+
+        fn main() {
+            let c = true;
+            let wrapper = Wrapper(&make(1));
+            let some = Some(&make(2));
+            let branch = if c { &make(3) } else { &make(4) };
+            let arm = match c {
+                true => &make(5),
+                false => &make(6),
+            };
+            let slice: &[D] = &[make(7), make(8)];
+            let element = &pair(9)[1];
+            make(11);
+            println!("{} {}", wrapper.0.0, some.unwrap().0);
+            println!("{} {} {} {}", branch.0, arm.0, slice.len(), element.0);
+        }
+        "#,
+        "
+        drop 11
+        1 2
+        3 5 2 10
+        drop 9
+        drop 10
+        drop 7
+        drop 8
+        drop 5
         drop 3
         drop 2
         drop 1

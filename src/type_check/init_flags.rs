@@ -172,7 +172,8 @@ impl Collector {
             | Rvalue::ConstParameterValue(_)
             | Rvalue::FunctionPointer(_)
             | Rvalue::Const(_)
-            | Rvalue::StaticAddress(_) => {}
+            | Rvalue::StaticAddress(_)
+            | Rvalue::ConstAddress(_) => {}
         }
     }
 

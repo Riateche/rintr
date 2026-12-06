@@ -26,6 +26,7 @@ mod literal;
 mod local;
 mod lower;
 mod pattern;
+mod promote;
 mod resolver;
 mod statement;
 mod visit;

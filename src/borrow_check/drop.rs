@@ -10,15 +10,16 @@ use {
     crate::{
         ErrorLevel, Result, ScopePath,
         borrow_check::{
-            adt::adt_parts,
+            adt::{Adts, adt_parts},
             places::{Parent, PlaceTypes},
-            regions::{as_vid, erase, regions_in},
+            regions::{RegionVids, as_vid, erase, regions_in},
         },
         definitions::{Knowns, ParameterValue},
-        packages::TraitRequest,
+        packages::{Definitions, TraitRequest},
         type_::{RegionVid, Type},
         well_known::WELL_KNOWN,
     },
+    indexmap::IndexMap,
     std::{
         cell::RefCell,
         collections::{HashMap, HashSet},
@@ -238,6 +239,19 @@ impl PlaceTypes<'_> {
         Ok(())
     }
 
+    /// What the declaration of `type_` alone says, whatever is in its fields: a `Drop`
+    /// implementation of its own, or being the `UnsafeCell`.
+    fn own_qualifs(&self, type_: &Type, knowns: &Knowns) -> Result<Qualifs> {
+        let Some((path, _, _)) = adt_parts(type_) else {
+            return Ok(Qualifs::NONE);
+        };
+        Ok(Qualifs {
+            needs_drop: *path != WELL_KNOWN.types.manually_drop
+                && self.drop_impl(type_, path, knowns)?.is_some(),
+            has_interior_mutability: *path == WELL_KNOWN.types.unsafe_cell,
+        })
+    }
+
     /// Whether dropping a value of type `type_` may run any code.
     pub fn needs_drop(&self, type_: &Type, knowns: &Knowns) -> Result<bool> {
         self.any_part(type_, knowns, &mut Vec::new(), Question::NeedsDrop)
@@ -331,4 +345,73 @@ impl PlaceTypes<'_> {
 enum Question {
     NeedsDrop,
     HasInteriorMutability,
+}
+
+/// What keeps a constant from being promoted: see [`TypeQualifs`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Qualifs {
+    /// Dropping the value may run code.
+    pub needs_drop: bool,
+    /// The value may be written to through a shared reference.
+    pub has_interior_mutability: bool,
+}
+
+impl Qualifs {
+    pub const NONE: Qualifs = Qualifs {
+        needs_drop: false,
+        has_interior_mutability: false,
+    };
+
+    pub fn is_none(self) -> bool {
+        self == Self::NONE
+    }
+
+    pub fn or(self, other: Qualifs) -> Qualifs {
+        Qualifs {
+            needs_drop: self.needs_drop || other.needs_drop,
+            has_interior_mutability: self.has_interior_mutability || other.has_interior_mutability,
+        }
+    }
+}
+
+/// Answers what a value can be said to be from its type alone, for lowering to decide
+/// which constants to promote.
+///
+/// The answers are those the borrow checker goes by, but they are needed where it does not
+/// run as well: a promoted constant is one at execution.
+pub struct TypeQualifs<'a>(PlaceTypes<'a>);
+
+impl<'a> TypeQualifs<'a> {
+    pub fn new(
+        definitions: Definitions<'a>,
+        scope_path: &'a ScopePath,
+        knowns: &'a Knowns,
+    ) -> Self {
+        let vids = RegionVids::default();
+        let static_region = vids.fresh();
+        Self(PlaceTypes {
+            locals: IndexMap::new(),
+            adts: Adts::new(definitions),
+            vids,
+            static_region,
+            drop_impls: DropImpls::default(),
+            scope_path,
+            knowns,
+            universal: RefCell::new(HashMap::new()),
+        })
+    }
+
+    /// What any value of type `type_` may be.
+    pub fn of_type(&self, type_: &Type) -> Result<Qualifs> {
+        Ok(Qualifs {
+            needs_drop: self.0.needs_drop(type_, self.0.knowns)?,
+            has_interior_mutability: self.0.has_interior_mutability(type_, self.0.knowns)?,
+        })
+    }
+
+    /// What a value of type `type_` is whatever its fields hold: its type has a `Drop`
+    /// implementation of its own, or is the `UnsafeCell`.
+    pub fn of_declaration(&self, type_: &Type) -> Result<Qualifs> {
+        self.0.own_qualifs(type_, self.0.knowns)
+    }
 }

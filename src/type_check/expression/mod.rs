@@ -50,6 +50,7 @@ pub use self::{
     field_access::{FieldAccessExpression, FieldAccessKind},
     function_pointer::FunctionPointerExpression,
     local_binding_value::LocalBindingValueExpression,
+    reference::ReferenceExpression,
     struct_or_variant::{FieldValue, StructOrVariantExpression},
     unary::UnaryExpression,
 };
@@ -69,11 +70,10 @@ use {
         group::GroupExpression, if_::IfExpression, index::IndexExpression,
         literal::LiteralExpression, loop_::LoopExpression, match_::MatchExpression,
         method_call::MethodCallExpression, parenthesized::ParenthesizedExpression,
-        path::parse_path_expression, range::RangeExpression, reference::ReferenceExpression,
-        repeat::RepeatExpression, return_::ReturnExpression, static_::StaticExpression,
-        try_::desugar_try_operator, tuple::TupleExpression,
-        unit_struct_or_variant_value::UnitStructOrVariantValueExpression, unsize::UnsizeExpression,
-        while_loop::WhileLoopExpression,
+        path::parse_path_expression, range::RangeExpression, repeat::RepeatExpression,
+        return_::ReturnExpression, static_::StaticExpression, try_::desugar_try_operator,
+        tuple::TupleExpression, unit_struct_or_variant_value::UnitStructOrVariantValueExpression,
+        unsize::UnsizeExpression, while_loop::WhileLoopExpression,
     },
     crate::{
         ErrorId, bail,

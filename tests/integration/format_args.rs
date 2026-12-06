@@ -64,6 +64,39 @@ fn placeholder_builds_a_template() {
         let __rintr_template: &[u8; 10];
         let __rintr_slots: &[core::fmt::rt::Argument; 1];
         let _return: ();
+        let _low1: *const [u8; 10];
+        let _low2: &[u8; 10];
+        let _low3: &u32;
+        let _low4: core::fmt::rt::Argument;
+        let _low5: [core::fmt::rt::Argument; 1];
+        let _low6: &[core::fmt::rt::Argument; 1];
+        let _low7: (&[u8; 10], &[core::fmt::rt::Argument; 1]);
+        let _low8: core::fmt::Arguments;
+        let _low9: ();
+        flags _low7.0, _low7.1;
+
+        {
+            _low1 = &raw promoted0;
+            _low2 = &(*_low1);
+            _low3 = &x;
+            _low4 = core::fmt::rt::{impl}::new_display(_low3);
+            _low5 = [_low4];
+            _low6 = &_low5;
+            _low7 = (_low2, _low6);
+            match _low7 {
+                (__rintr_template , __rintr_slots) => {
+                    _low8 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
+                },
+            }
+            _low9 = crate::take(_low8);
+            drop _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+        }
+        drop x;
+    }
+
+    promoted0:
+    fn _() -> [u8; 10] {
+        let _return: [u8; 10];
         let _low1: u8;
         let _low2: u8;
         let _low3: u8;
@@ -74,44 +107,19 @@ fn placeholder_builds_a_template() {
         let _low8: u8;
         let _low9: u8;
         let _low10: u8;
-        let _low11: [u8; 10];
-        let _low12: &[u8; 10];
-        let _low13: &u32;
-        let _low14: core::fmt::rt::Argument;
-        let _low15: [core::fmt::rt::Argument; 1];
-        let _low16: &[core::fmt::rt::Argument; 1];
-        let _low17: (&[u8; 10], &[core::fmt::rt::Argument; 1]);
-        let _low18: core::fmt::Arguments;
-        let _low19: ();
-        flags _low17.0, _low17.1;
 
-        {
-            _low1 = 3u8;
-            _low2 = b'a';
-            _low3 = b'b';
-            _low4 = b'c';
-            _low5 = 192u8;
-            _low6 = 3u8;
-            _low7 = b'd';
-            _low8 = b'e';
-            _low9 = b'f';
-            _low10 = 0u8;
-            _low11 = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9, _low10];
-            _low12 = &_low11;
-            _low13 = &x;
-            _low14 = core::fmt::rt::{impl}::new_display(_low13);
-            _low15 = [_low14];
-            _low16 = &_low15;
-            _low17 = (_low12, _low16);
-            match _low17 {
-                (__rintr_template , __rintr_slots) => {
-                    _low18 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
-            }
-            _low19 = crate::take(_low18);
-            drop _low19, _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
-        }
-        drop x;
+        _low1 = 3u8;
+        _low2 = b'a';
+        _low3 = b'b';
+        _low4 = b'c';
+        _low5 = 192u8;
+        _low6 = 3u8;
+        _low7 = b'd';
+        _low8 = b'e';
+        _low9 = b'f';
+        _low10 = 0u8;
+        _return = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9, _low10];
+        drop _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
     }
     "
     );
@@ -157,6 +165,43 @@ fn format_spec_reaches_the_template() {
         let __rintr_template: &[u8; 9];
         let __rintr_slots: &[core::fmt::rt::Argument; 2];
         let _return: ();
+        let _low1: *const [u8; 9];
+        let _low2: &[u8; 9];
+        let _low3: &u32;
+        let _low4: core::fmt::rt::Argument;
+        let _low5: &u32;
+        let _low6: core::fmt::rt::Argument;
+        let _low7: [core::fmt::rt::Argument; 2];
+        let _low8: &[core::fmt::rt::Argument; 2];
+        let _low9: (&[u8; 9], &[core::fmt::rt::Argument; 2]);
+        let _low10: core::fmt::Arguments;
+        let _low11: ();
+        flags _low9.0, _low9.1;
+
+        {
+            _low1 = &raw promoted0;
+            _low2 = &(*_low1);
+            _low3 = &x;
+            _low4 = core::fmt::rt::{impl}::new_display(_low3);
+            _low5 = &x;
+            _low6 = core::fmt::rt::{impl}::new_lower_hex(_low5);
+            _low7 = [_low4, _low6];
+            _low8 = &_low7;
+            _low9 = (_low2, _low8);
+            match _low9 {
+                (__rintr_template , __rintr_slots) => {
+                    _low10 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
+                },
+            }
+            _low11 = crate::take(_low10);
+            drop _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+        }
+        drop x;
+    }
+
+    promoted0:
+    fn _() -> [u8; 9] {
+        let _return: [u8; 9];
         let _low1: u8;
         let _low2: u8;
         let _low3: u8;
@@ -166,47 +211,18 @@ fn format_spec_reaches_the_template() {
         let _low7: u8;
         let _low8: u8;
         let _low9: u8;
-        let _low10: [u8; 9];
-        let _low11: &[u8; 9];
-        let _low12: &u32;
-        let _low13: core::fmt::rt::Argument;
-        let _low14: &u32;
-        let _low15: core::fmt::rt::Argument;
-        let _low16: [core::fmt::rt::Argument; 2];
-        let _low17: &[core::fmt::rt::Argument; 2];
-        let _low18: (&[u8; 9], &[core::fmt::rt::Argument; 2]);
-        let _low19: core::fmt::Arguments;
-        let _low20: ();
-        flags _low18.0, _low18.1;
 
-        {
-            _low1 = 195u8;
-            _low2 = 32u8;
-            _low3 = 0u8;
-            _low4 = 0u8;
-            _low5 = 40u8;
-            _low6 = 8u8;
-            _low7 = 0u8;
-            _low8 = 192u8;
-            _low9 = 0u8;
-            _low10 = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9];
-            _low11 = &_low10;
-            _low12 = &x;
-            _low13 = core::fmt::rt::{impl}::new_display(_low12);
-            _low14 = &x;
-            _low15 = core::fmt::rt::{impl}::new_lower_hex(_low14);
-            _low16 = [_low13, _low15];
-            _low17 = &_low16;
-            _low18 = (_low11, _low17);
-            match _low18 {
-                (__rintr_template , __rintr_slots) => {
-                    _low19 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
-            }
-            _low20 = crate::take(_low19);
-            drop _low20, _low19, _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
-        }
-        drop x;
+        _low1 = 195u8;
+        _low2 = 32u8;
+        _low3 = 0u8;
+        _low4 = 0u8;
+        _low5 = 40u8;
+        _low6 = 8u8;
+        _low7 = 0u8;
+        _low8 = 192u8;
+        _low9 = 0u8;
+        _return = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8, _low9];
+        drop _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
     }
     "
     );
@@ -232,6 +248,43 @@ fn dynamic_width_takes_a_slot() {
         let __rintr_template: &[u8; 8];
         let __rintr_slots: &[core::fmt::rt::Argument; 2];
         let _return: ();
+        let _low1: *const [u8; 8];
+        let _low2: &[u8; 8];
+        let _low3: &u32;
+        let _low4: core::fmt::rt::Argument;
+        let _low5: &usize;
+        let _low6: core::fmt::rt::Argument;
+        let _low7: [core::fmt::rt::Argument; 2];
+        let _low8: &[core::fmt::rt::Argument; 2];
+        let _low9: (&[u8; 8], &[core::fmt::rt::Argument; 2]);
+        let _low10: core::fmt::Arguments;
+        let _low11: ();
+        flags _low9.0, _low9.1;
+
+        {
+            _low1 = &raw promoted0;
+            _low2 = &(*_low1);
+            _low3 = &x;
+            _low4 = core::fmt::rt::{impl}::new_display(_low3);
+            _low5 = &w;
+            _low6 = core::fmt::rt::{impl}::from_usize(_low5);
+            _low7 = [_low4, _low6];
+            _low8 = &_low7;
+            _low9 = (_low2, _low8);
+            match _low9 {
+                (__rintr_template , __rintr_slots) => {
+                    _low10 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
+                },
+            }
+            _low11 = crate::take(_low10);
+            drop _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+        }
+        drop w, x;
+    }
+
+    promoted0:
+    fn _() -> [u8; 8] {
+        let _return: [u8; 8];
         let _low1: u8;
         let _low2: u8;
         let _low3: u8;
@@ -240,46 +293,17 @@ fn dynamic_width_takes_a_slot() {
         let _low6: u8;
         let _low7: u8;
         let _low8: u8;
-        let _low9: [u8; 8];
-        let _low10: &[u8; 8];
-        let _low11: &u32;
-        let _low12: core::fmt::rt::Argument;
-        let _low13: &usize;
-        let _low14: core::fmt::rt::Argument;
-        let _low15: [core::fmt::rt::Argument; 2];
-        let _low16: &[core::fmt::rt::Argument; 2];
-        let _low17: (&[u8; 8], &[core::fmt::rt::Argument; 2]);
-        let _low18: core::fmt::Arguments;
-        let _low19: ();
-        flags _low17.0, _low17.1;
 
-        {
-            _low1 = 211u8;
-            _low2 = 32u8;
-            _low3 = 0u8;
-            _low4 = 0u8;
-            _low5 = 104u8;
-            _low6 = 1u8;
-            _low7 = 0u8;
-            _low8 = 0u8;
-            _low9 = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8];
-            _low10 = &_low9;
-            _low11 = &x;
-            _low12 = core::fmt::rt::{impl}::new_display(_low11);
-            _low13 = &w;
-            _low14 = core::fmt::rt::{impl}::from_usize(_low13);
-            _low15 = [_low12, _low14];
-            _low16 = &_low15;
-            _low17 = (_low10, _low16);
-            match _low17 {
-                (__rintr_template , __rintr_slots) => {
-                    _low18 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
-            }
-            _low19 = crate::take(_low18);
-            drop _low19, _low18, _low17, _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
-        }
-        drop w, x;
+        _low1 = 211u8;
+        _low2 = 32u8;
+        _low3 = 0u8;
+        _low4 = 0u8;
+        _low5 = 104u8;
+        _low6 = 1u8;
+        _low7 = 0u8;
+        _low8 = 0u8;
+        _return = [_low1, _low2, _low3, _low4, _low5, _low6, _low7, _low8];
+        drop _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
     }
     "
     );
@@ -476,48 +500,56 @@ fn argument_formatted_two_ways_takes_two_slots() {
         let __rintr_template: &[u8; 5];
         let __rintr_slots: &[core::fmt::rt::Argument; 2];
         let _return: ();
+        let _low1: *const [u8; 5];
+        let _low2: &[u8; 5];
+        let _low3: &u32;
+        let _low4: core::fmt::rt::Argument;
+        let _low5: &u32;
+        let _low6: core::fmt::rt::Argument;
+        let _low7: [core::fmt::rt::Argument; 2];
+        let _low8: &[core::fmt::rt::Argument; 2];
+        let _low9: (&[u8; 5], &[core::fmt::rt::Argument; 2]);
+        let _low10: core::fmt::Arguments;
+        let _low11: ();
+        flags _low9.0, _low9.1;
+
+        {
+            _low1 = &raw promoted0;
+            _low2 = &(*_low1);
+            _low3 = &x;
+            _low4 = core::fmt::rt::{impl}::new_display(_low3);
+            _low5 = &x;
+            _low6 = core::fmt::rt::{impl}::new_lower_hex(_low5);
+            _low7 = [_low4, _low6];
+            _low8 = &_low7;
+            _low9 = (_low2, _low8);
+            match _low9 {
+                (__rintr_template , __rintr_slots) => {
+                    _low10 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
+                },
+            }
+            _low11 = crate::take(_low10);
+            drop _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
+        }
+        drop x;
+    }
+
+    promoted0:
+    fn _() -> [u8; 5] {
+        let _return: [u8; 5];
         let _low1: u8;
         let _low2: u8;
         let _low3: u8;
         let _low4: u8;
         let _low5: u8;
-        let _low6: [u8; 5];
-        let _low7: &[u8; 5];
-        let _low8: &u32;
-        let _low9: core::fmt::rt::Argument;
-        let _low10: &u32;
-        let _low11: core::fmt::rt::Argument;
-        let _low12: [core::fmt::rt::Argument; 2];
-        let _low13: &[core::fmt::rt::Argument; 2];
-        let _low14: (&[u8; 5], &[core::fmt::rt::Argument; 2]);
-        let _low15: core::fmt::Arguments;
-        let _low16: ();
-        flags _low14.0, _low14.1;
 
-        {
-            _low1 = 192u8;
-            _low2 = 1u8;
-            _low3 = 32u8;
-            _low4 = 192u8;
-            _low5 = 0u8;
-            _low6 = [_low1, _low2, _low3, _low4, _low5];
-            _low7 = &_low6;
-            _low8 = &x;
-            _low9 = core::fmt::rt::{impl}::new_display(_low8);
-            _low10 = &x;
-            _low11 = core::fmt::rt::{impl}::new_lower_hex(_low10);
-            _low12 = [_low9, _low11];
-            _low13 = &_low12;
-            _low14 = (_low7, _low13);
-            match _low14 {
-                (__rintr_template , __rintr_slots) => {
-                    _low15 = core::fmt::{impl}::new(__rintr_template, __rintr_slots);
-                },
-            }
-            _low16 = crate::take(_low15);
-            drop _low16, _low15, _low14, _low13, _low12, _low11, _low10, _low9, _low8, _low7, _low6, _low5, _low4, _low3, _low2, _low1;
-        }
-        drop x;
+        _low1 = 192u8;
+        _low2 = 1u8;
+        _low3 = 32u8;
+        _low4 = 192u8;
+        _low5 = 0u8;
+        _return = [_low1, _low2, _low3, _low4, _low5];
+        drop _low5, _low4, _low3, _low2, _low1;
     }
     "
     );

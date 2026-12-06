@@ -653,8 +653,8 @@ fn temporaries_of_a_statement() {
         "length",
         @"
     0: entry -> 1
-    1: _low1 = crate::S -> 2
-    2: _low2 = &_low1 -> 3
+    1: _low1 = &raw promoted0 -> 2
+    2: _low2 = &(*_low1) -> 3
     3: n = crate::{impl}::len(_low2) -> 4
     4: drop _low2 -> 5
     5: storage_dead _low2 -> 6

@@ -296,7 +296,7 @@ pub struct Parameters {
     bounds: Bounds,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ParamMapping {
     types: IndexMap<Type, Type>,
     consts: IndexMap<ConstParameterValue, ConstParameterValue>,
@@ -367,6 +367,31 @@ impl ParamMapping {
     #[allow(dead_code)]
     pub fn from_const_pair(from: ConstParameterValue, to: ConstParameterValue) -> Self {
         Self::from_const_pairs(once((from, to)))
+    }
+
+    /// The mapping that does what applying `self` and then `later` does.
+    ///
+    /// What `self` maps is mapped to the same thing with `later` applied to it. What it
+    /// leaves alone is still a parameter afterwards, so `later` gets to map it.
+    pub fn then(&self, later: SubstitutionContext<'_>) -> Result<Self> {
+        let mut output = ParamMapping::new();
+        for (from, to) in &self.types {
+            output.insert_type_mapping(from.clone(), to.substitute_params(later)?);
+        }
+        for (from, to) in &self.consts {
+            output.insert_const_mapping(from.clone(), to.substitute_params(later.mapping));
+        }
+        for (from, to) in &later.mapping.types {
+            if !output.types.contains_key(from) {
+                output.insert_type_mapping(from.clone(), to.clone());
+            }
+        }
+        for (from, to) in &later.mapping.consts {
+            if !output.consts.contains_key(from) {
+                output.insert_const_mapping(from.clone(), to.clone());
+            }
+        }
+        Ok(output)
     }
 
     pub fn add_from(&mut self, other: ParamMapping) {

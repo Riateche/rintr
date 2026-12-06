@@ -29,7 +29,10 @@ mod normalize;
 mod places;
 mod regions;
 
-pub use self::cfg::Cfg;
+pub use self::{
+    cfg::Cfg,
+    drop::{Qualifs, TypeQualifs},
+};
 
 use {
     crate::{
