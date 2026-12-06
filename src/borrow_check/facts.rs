@@ -18,8 +18,8 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
-            Ascription, Declared,
-            adt::Adts,
+            Ascription, ClosureRegion, Declared,
+            adt::{Adts, adt_parts},
             cfg::{Cfg, NodeId, NodeKind},
             drop::DropImpls,
             lenient,
@@ -30,8 +30,9 @@ use {
             },
         },
         definitions::{
-            FunctionDefinition, FunctionImplementation, Knowns, Outlives, Parameter,
-            ParameterValue, Parameters, StructOrVariantDefinition, StructVariantOrUnionDefinition,
+            Bound, Bounds, FunctionDefinition, FunctionImplementation, Knowns, Outlives, Parameter,
+            ParameterValue, Parameters, Requirement, StructOrVariantDefinition,
+            StructVariantOrUnionDefinition,
         },
         error::WithErrSpan,
         execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
@@ -39,6 +40,7 @@ use {
         packages::Definitions,
         scope_path::ScopePathComponent,
         type_::{ArrayType, FnType, Region, RegionVid, TupleType, Type},
+        type_check::ClosureKind,
         type_check::{CastAction, LocalId, Pattern, PatternKind},
         well_known::WELL_KNOWN,
     },
@@ -192,6 +194,39 @@ pub struct BodyFacts {
     /// The regions that the result of the call at a node goes into as it is, with the
     /// node.
     pub results: HashSet<(NodeId, RegionVid)>,
+    /// If the body is that of a closure, what each region its caller chooses is to the
+    /// caller. `None` for any other body.
+    pub closure: Option<HashMap<RegionVid, ClosureRegion>>,
+}
+
+impl BodyFacts {
+    /// What the body of a closure needs of its caller if everything borrowed for `longer`
+    /// has to be borrowed for `shorter` as well, which are two lifetimes the caller
+    /// chooses.
+    ///
+    /// `None` if the body is not that of a closure, or if it is not for a caller to see
+    /// to: what is borrowed from the closure itself for one call cannot be kept after the
+    /// call, and how two lifetimes that are declared around the closure relate is known
+    /// in the closure.
+    pub fn requirement(
+        &self,
+        longer: Origin,
+        shorter: Origin,
+    ) -> Option<(ClosureRegion, ClosureRegion)> {
+        let closure = self.closure.as_ref()?;
+        let region = |origin: Origin| {
+            let vid = RegionVid(usize::from(origin) as u32);
+            match closure.get(&vid) {
+                Some(region) => Some(region.clone()),
+                None => self.universal.get(&vid).cloned().map(ClosureRegion::Named),
+            }
+        };
+        match (region(longer)?, region(shorter)?) {
+            (ClosureRegion::Receiver, _) => None,
+            (ClosureRegion::Named(_), ClosureRegion::Named(_)) => None,
+            requirement => Some(requirement),
+        }
+    }
 }
 
 /// What a body is checked from.
@@ -243,10 +278,17 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
             .or_err_span(body.primary_span())?;
         types.locals[index] = type_;
     }
+    let is_closure = matches!(declared, Declared::Nothing);
+    // What each region the caller of a closure chooses is to the caller.
+    let mut closure = HashMap::<RegionVid, ClosureRegion>::new();
+    // What a type written for an argument or the result of a closure says of its regions.
+    let mut written = Vec::<(RegionVid, RegionVid)>::new();
     // What the body may take as given about those lifetimes, as `(longer, shorter)`.
-    let mut known: Vec<(RegionVid, RegionVid)> = Vec::new();
+    let mut known = Vec::<(RegionVid, RegionVid)>::new();
     // The types whose being well formed the body may rely on.
-    let mut given_types: Vec<Type> = Vec::new();
+    let mut given_types = Vec::<Type>::new();
+    // The scopes whose declared bounds the body may rely on.
+    let mut scopes = Vec::<ScopePath>::new();
     match declared {
         Declared::Function(signature) => {
             if signature.arguments().len() != body.arguments().len() {
@@ -282,7 +324,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 types.locals.insert(local.clone(), type_);
             }
             // The bounds written on the function, and on the `impl` or the trait it is in.
-            let mut scopes = vec![scope_path.clone()];
+            scopes.push(scope_path.clone());
             if let Some(parent) = scope_path.parent()
                 && matches!(
                     parent.last(),
@@ -302,28 +344,6 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 }
                 scopes.push(parent);
             }
-            for scope in &scopes {
-                let outlives = definitions
-                    .scope_outlives(scope, knowns, ErrorLevel::Detailed)
-                    .or_err_span(body.primary_span())?;
-                for outlives in outlives {
-                    match outlives {
-                        Outlives::Region(longer, shorter) => {
-                            let longer = types.universal_vid(&longer);
-                            let shorter = types.universal_vid(&shorter);
-                            known.extend(longer.zip(shorter));
-                        }
-                        Outlives::Type(bounded, shorter) => {
-                            let Some(shorter) = types.universal_vid(&shorter) else {
-                                continue;
-                            };
-                            let bounded = types.given(&bounded).or_err_span(body.primary_span())?;
-                            let longer = regions_in(&bounded);
-                            known.extend(longer.into_iter().map(|longer| (longer, shorter)));
-                        }
-                    }
-                }
-            }
         }
         Declared::Const => {
             let return_place = body.return_place();
@@ -337,7 +357,73 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 types.locals.insert(return_place.clone(), type_);
             }
         }
-        Declared::Nothing => {}
+        // Whoever calls a closure chooses every lifetime in what it captures, what it
+        // takes and what it returns, and the body knows nothing of how they relate.
+        Declared::Nothing => {
+            let mut note = |vid: RegionVid, region: ClosureRegion| {
+                let name = Region::Anon(closure.len() as u32);
+                types.universal.borrow_mut().insert(name, vid);
+                closure.insert(vid, region);
+            };
+            let mut arguments = body.arguments().iter();
+            if let Some(type_) = arguments.next().and_then(|local| types.locals.get(local)) {
+                let captured = match type_ {
+                    Type::Ref(receiver) => {
+                        if let Some(vid) = as_vid(receiver.region()) {
+                            note(vid, ClosureRegion::Receiver);
+                        }
+                        receiver.target()
+                    }
+                    type_ => type_,
+                };
+                for (index, vid) in regions_in(captured).into_iter().enumerate() {
+                    note(vid, ClosureRegion::Captured(index));
+                }
+                given_types.push(type_.clone());
+            }
+            let mut count = 0;
+            for type_ in arguments.filter_map(|local| types.locals.get(local)) {
+                for vid in regions_in(type_) {
+                    note(vid, ClosureRegion::Argument(count));
+                    count += 1;
+                }
+                given_types.push(type_.clone());
+            }
+            if let Some(type_) = types.locals.get(body.return_place()) {
+                for (index, vid) in regions_in(type_).into_iter().enumerate() {
+                    note(vid, ClosureRegion::Returned(index));
+                }
+                given_types.push(type_.clone());
+            }
+            // A closure can name the lifetimes of everything it is written in.
+            let mut scope = scope_path.parent();
+            while let Some(around) = scope {
+                scope = around.parent();
+                scopes.push(around);
+            }
+        }
+    }
+    for scope in &scopes {
+        let outlives = definitions
+            .scope_outlives(scope, knowns, ErrorLevel::Detailed)
+            .or_err_span(body.primary_span())?;
+        for outlives in outlives {
+            match outlives {
+                Outlives::Region(longer, shorter) => {
+                    let longer = types.universal_vid(&longer);
+                    let shorter = types.universal_vid(&shorter);
+                    known.extend(longer.zip(shorter));
+                }
+                Outlives::Type(bounded, shorter) => {
+                    let Some(shorter) = types.universal_vid(&shorter) else {
+                        continue;
+                    };
+                    let bounded = types.given(&bounded).or_err_span(body.primary_span())?;
+                    let longer = regions_in(&bounded);
+                    known.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                }
+            }
+        }
     }
     // A local whose type is written with lifetimes has those lifetimes. Lowering did not
     // keep them, so they are put back here.
@@ -357,6 +443,23 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         let type_ = types
             .written(&ascription.type_)
             .or_err_span(&ascription.span)?;
+        // The regions of what a closure takes and returns are the caller's, and stay.
+        // The lifetimes that are written are the same as those.
+        let is_given = body.arguments().contains(local) || body.return_place() == local;
+        if is_closure && is_given {
+            let mut relations = Relations::default();
+            let given = &types.locals[local];
+            relate(
+                &types.adts,
+                &type_,
+                given,
+                Variance::Invariant,
+                &mut relations,
+            )
+            .or_err_span(&ascription.span)?;
+            written.extend(relations.pairs);
+            continue;
+        }
         types.locals.insert(local.clone(), type_);
     }
     for type_ in &given_types {
@@ -384,7 +487,9 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         facts: AllFacts::default(),
         known,
         results: HashSet::new(),
+        closure: is_closure.then_some(closure),
         outlives: HashMap::new(),
+        bounds: HashMap::new(),
         pointer_edges: Vec::new(),
         fixed: Vec::new(),
         pointer_calls: Vec::new(),
@@ -398,6 +503,9 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         promoted,
     };
 
+    for (longer, shorter) in written {
+        collector.subset(NodeId::new(0), longer, shorter);
+    }
     for (index, node) in cfg.nodes().iter().enumerate() {
         let id = NodeId::new(index);
         collector
@@ -507,6 +615,39 @@ struct Signature {
     self_type: Option<Type>,
     /// The bounds the function declares on its lifetimes, as `(longer, shorter)`.
     declared: Vec<(RegionVid, RegionVid)>,
+    /// The closures among the type arguments, with what the function says it calls each
+    /// with.
+    closures: Vec<ClosureBound>,
+}
+
+/// A bound like `F: FnMut(&'a u32) -> R` for one use of a function, where `F` is a closure.
+struct ClosureBound {
+    /// The type of the closure, with the regions this use of the function gave it.
+    closure: Type,
+    /// The tuple of what the closure is called with.
+    arguments: Type,
+    /// What it returns, if the bound says.
+    output: Option<Type>,
+    /// The regions of the lifetimes that are left out in `arguments`.
+    elided_arguments: Vec<RegionVid>,
+    /// The same of `output`.
+    elided_output: Vec<RegionVid>,
+}
+
+/// The regions that the lifetimes the body of a closure cannot choose are, where the
+/// closure is called or given away: see [`ClosureRegion`].
+struct ClosureRegions {
+    captured: Vec<RegionVid>,
+    receiver: Option<RegionVid>,
+    arguments: Vec<RegionVid>,
+    returned: Vec<RegionVid>,
+}
+
+fn is_closure_type(type_: &Type) -> bool {
+    match type_ {
+        Type::Struct(struct_) => struct_.is_closure(),
+        _ => false,
+    }
 }
 
 /// Gives a call of a function pointer a region of its own for every lifetime in the
@@ -549,8 +690,12 @@ struct Collector<'a> {
     known: Vec<(RegionVid, RegionVid)>,
     /// See [`BodyFacts::results`].
     results: HashSet<(NodeId, RegionVid)>,
+    /// See [`BodyFacts::closure`].
+    closure: Option<HashMap<RegionVid, ClosureRegion>>,
     /// The lifetime bounds declared by the scopes asked about so far.
     outlives: HashMap<ScopePath, Rc<Vec<Outlives>>>,
+    /// The bounds declared by the scopes asked about so far.
+    bounds: HashMap<ScopePath, Rc<Bounds>>,
     /// The relations between lifetimes that function pointers take, with the node that
     /// asks for each: see [`Relations::pointer_pairs`].
     pointer_edges: Vec<(RegionVid, RegionVid, NodeId)>,
@@ -1018,6 +1163,23 @@ impl Collector<'_> {
             self_type = definitions.item_graph.scope(&parent)?.self_type.clone();
             scopes.push(parent);
         }
+        // A closure among the type arguments is held to what the bounds say it is called
+        // with: see [`Self::hold_closure`].
+        let has_closure = type_arguments.values().any(is_closure_type);
+        let mut bounds = Vec::new();
+        for scope in scopes.iter().filter(|_| has_closure) {
+            let declared = match self.bounds.get(scope) {
+                Some(declared) => declared.clone(),
+                None => {
+                    let level = ErrorLevel::Detailed;
+                    let declared = definitions.scope_bounds(scope, self.knowns, level)?;
+                    let declared = Rc::new(declared);
+                    self.bounds.insert(scope.clone(), declared.clone());
+                    declared
+                }
+            };
+            bounds.push(declared);
+        }
         let mut outlives = Vec::new();
         for scope in scopes {
             let declared = match self.outlives.get(&scope) {
@@ -1067,11 +1229,64 @@ impl Collector<'_> {
                 }
             }
         }
+        let mut closures = Vec::new();
+        let bounds: Vec<&Bound> = bounds.iter().flat_map(|bounds| bounds.items()).collect();
+        for bound in &bounds {
+            let Bound::Type {
+                type_: Type::Parameter(parameter),
+                requirements,
+                ..
+            } = bound
+            else {
+                continue;
+            };
+            let closure = type_arguments.get(parameter);
+            let Some(closure) = closure.filter(|type_| is_closure_type(type_)) else {
+                continue;
+            };
+            for Requirement::Trait(trait_) in requirements {
+                let path = trait_.trait_().trait_path();
+                if !WELL_KNOWN.traits.all_fn_traits.contains(path) {
+                    continue;
+                }
+                let [ParameterValue::Type(arguments)] = trait_.params() else {
+                    continue;
+                };
+                let (arguments, elided_arguments) = instantiate.noting_elided(arguments)?;
+                let arguments = types.normalize(&arguments)?;
+                // `F: Fn(A) -> R` says what is returned in a bound of its own.
+                let output = bounds.iter().find_map(|bound| match bound {
+                    Bound::AssociatedType {
+                        projection, value, ..
+                    } => {
+                        let is_output = projection.ident() == "Output"
+                            && projection.self_type() == &Type::Parameter(parameter.clone());
+                        is_output.then_some(value)
+                    }
+                    Bound::Type { .. } => None,
+                });
+                let (output, elided_output) = match output {
+                    Some(output) => {
+                        let (output, elided) = instantiate.noting_elided(output)?;
+                        (Some(types.normalize(&output)?), elided)
+                    }
+                    None => (None, Vec::new()),
+                };
+                closures.push(ClosureBound {
+                    closure: closure.clone(),
+                    arguments,
+                    output,
+                    elided_arguments,
+                    elided_output,
+                });
+            }
+        }
         Ok(Some(Signature {
             parameters,
             return_type,
             self_type,
             declared,
+            closures,
         }))
     }
 
@@ -1092,6 +1307,9 @@ impl Collector<'_> {
                 FunctionImplementation::VariantConstructor(variant) => variant.index(),
                 // The value to drop is behind a raw pointer, of which nothing is checked.
                 FunctionImplementation::DropCode(_) => return Ok(()),
+                FunctionImplementation::Closure(_) => {
+                    return self.call_closure(id, callee, arguments, destination);
+                }
                 _ => return lenient("a call of a function that has no declared signature"),
             };
             if let Some(destination) = destination {
@@ -1104,6 +1322,7 @@ impl Collector<'_> {
             return_type,
             self_type,
             declared,
+            closures,
         } = signature;
 
         let trait_path = callee
@@ -1115,6 +1334,14 @@ impl Collector<'_> {
             && let ([receiver, rest @ ..], [self_parameter, tuple]) =
                 (arguments, parameters.as_slice())
         {
+            // A closure is called by the function that is its body, not through the trait.
+            let called = match self_parameter {
+                Type::Ref(receiver) => receiver.target(),
+                type_ => type_,
+            };
+            if is_closure_type(called) {
+                return lenient("a call of a closure through a method of its trait");
+            }
             // A method of the `Fn` traits is declared as taking its arguments as one tuple,
             // and is called with them spread out.
             self.flow(id, &receiver.place, Some(self_parameter))?;
@@ -1159,6 +1386,9 @@ impl Collector<'_> {
             }
         }
 
+        for closure in &closures {
+            self.hold_closure(id, closure)?;
+        }
         let mut bounds = declared;
         for type_ in parameters.iter().chain([&return_type]).chain(&self_type) {
             self.types.implied_outlives(type_, &mut bounds)?;
@@ -1168,6 +1398,221 @@ impl Collector<'_> {
         }
         if let Some(destination) = destination {
             self.result(id, &return_type, destination)?;
+        }
+        Ok(())
+    }
+
+    /// What the body of the closure or closure-like function `function` needs of the
+    /// lifetimes its caller chooses. `None` if the body is not checked.
+    fn closure_requirements(
+        &self,
+        function: &FunctionDefinition,
+    ) -> Result<Option<Vec<(ClosureRegion, ClosureRegion)>>> {
+        let definitions = self.types.adts.definitions();
+        let package = function.fn_scope_path().package_id();
+        if !definitions.package_config(package)?.borrow_check {
+            lenient("a closure of a package that is not borrow checked")?;
+            return Ok(None);
+        }
+        let body = function.lowered_body(definitions, ErrorLevel::Detailed)?;
+        Ok(Some(body.closure_requirements().to_vec()))
+    }
+
+    /// What the body of a closure of type `closure` needs of the lifetimes its caller
+    /// chooses. `None` if the type is not a closure, or the body is not checked.
+    fn requirements_of(
+        &self,
+        closure: &Type,
+    ) -> Result<Option<Vec<(ClosureRegion, ClosureRegion)>>> {
+        if !is_closure_type(closure) {
+            return Ok(None);
+        }
+        let Some((path, _, _)) = adt_parts(closure) else {
+            return Ok(None);
+        };
+        let closure = self.types.adts.closure(path)?;
+        // The function that is the body, and not one that passes the call on to it.
+        let function = match closure.kind {
+            ClosureKind::Fn => closure.fn_,
+            ClosureKind::FnMut => closure.fn_mut,
+            ClosureKind::FnOnce => Some(closure.fn_once),
+        };
+        let Some(function) = function else {
+            bail!(
+                ErrorLevel::Detailed,
+                "borrow check met the closure `{path}` with no function for its body"
+            );
+        };
+        self.closure_requirements(&function)
+    }
+
+    /// A call of a closure, or of another function that is made up with no signature
+    /// written for it.
+    ///
+    /// Its body was checked with every lifetime of what it captures, takes and returns
+    /// left for the caller to choose, and says what it needs of them. This call chooses
+    /// regions of its own for what the closure takes and returns, and holds to that.
+    fn call_closure(
+        &mut self,
+        id: NodeId,
+        callee: &FunctionDefinition,
+        arguments: &[Operand],
+        destination: Option<&Type>,
+    ) -> Result<()> {
+        let Some(requirements) = self.closure_requirements(callee)? else {
+            return Ok(());
+        };
+        let declared = callee.fn_type();
+        let ([receiver, rest @ ..], [_, parameters @ ..]) = (arguments, declared.arguments())
+        else {
+            bail!(
+                ErrorLevel::Detailed,
+                "borrow check met a call of a closure with nothing to call"
+            );
+        };
+        if rest.len() != parameters.len() {
+            bail!(
+                ErrorLevel::Detailed,
+                "borrow check met a call of a closure with {} arguments, which takes {}",
+                rest.len(),
+                parameters.len()
+            );
+        }
+        let Some(receiver) = self.types.of_place(&receiver.place)? else {
+            return Ok(());
+        };
+        let (receiver, captured) = match &receiver {
+            Type::Ref(receiver) => (as_vid(receiver.region()), receiver.target()),
+            type_ => (None, type_),
+        };
+        let fresh = |types: &PlaceTypes<'_>, type_: &Type| {
+            types.normalize(&types.vids.renumber(&types.adts, type_)?)
+        };
+        let mut taken = Vec::new();
+        for (argument, parameter) in rest.iter().zip(parameters) {
+            let parameter = fresh(&self.types, parameter)?;
+            self.flow(id, &argument.place, Some(&parameter))?;
+            taken.extend(regions_in(&parameter));
+        }
+        let returned = fresh(&self.types, declared.return_type())?;
+        let regions = ClosureRegions {
+            captured: regions_in(captured),
+            receiver,
+            arguments: taken,
+            returned: regions_in(&returned),
+        };
+        for (longer, shorter) in &requirements {
+            let longer = self.closure_region(&regions, longer)?;
+            let shorter = self.closure_region(&regions, shorter)?;
+            if let (Some(longer), Some(shorter)) = (longer, shorter) {
+                self.subset(id, longer, shorter);
+            }
+        }
+        match destination {
+            Some(destination) => self.result(id, &returned, destination),
+            None => Ok(()),
+        }
+    }
+
+    /// The region that a lifetime the body of a closure cannot choose is here. `None` for
+    /// the lifetime of a receiver where the closure is not used through one.
+    fn closure_region(
+        &self,
+        regions: &ClosureRegions,
+        region: &ClosureRegion,
+    ) -> Result<Option<RegionVid>> {
+        let found = match region {
+            ClosureRegion::Captured(index) => regions.captured.get(*index).copied(),
+            ClosureRegion::Receiver => return Ok(regions.receiver),
+            ClosureRegion::Argument(index) => regions.arguments.get(*index).copied(),
+            ClosureRegion::Returned(index) => regions.returned.get(*index).copied(),
+            ClosureRegion::Named(region) => self.types.universal_vid(region),
+        };
+        if found.is_none() {
+            lenient("a lifetime of a closure that its caller cannot find")?;
+        }
+        Ok(found)
+    }
+
+    /// A closure is given to a function that is declared with a bound like
+    /// `F: FnMut(&'a u32) -> R` on its type: that is what the function calls it with.
+    ///
+    /// The closure is held here to what its body needs, with the lifetimes of the bound
+    /// for those of what it takes and returns. A lifetime that is left out in the bound
+    /// is not one the caller of the function has a say in: each call of the closure
+    /// chooses it. All that such a call takes for granted is that what the closure returns
+    /// can borrow from what it is given, so the body may need that and nothing else of
+    /// such a lifetime.
+    fn hold_closure(&mut self, id: NodeId, bound: &ClosureBound) -> Result<()> {
+        let Some(requirements) = self.requirements_of(&bound.closure)? else {
+            return Ok(());
+        };
+        let Type::Tuple(arguments) = &bound.arguments else {
+            return lenient(format_args!(
+                "a closure that a bound says is called with `{}`",
+                bound.arguments
+            ));
+        };
+        let types = &self.types;
+        let returned =
+            types
+                .adts
+                .closure_return(&types.vids, types.static_region, &bound.closure)?;
+        let returned = match returned {
+            Some(returned) => types.normalize(&returned)?,
+            None => Type::UNIT,
+        };
+        let regions = ClosureRegions {
+            captured: regions_in(&bound.closure),
+            receiver: None,
+            arguments: arguments.fields().iter().flat_map(regions_in).collect(),
+            returned: regions_in(&returned),
+        };
+        // What the bound says is returned is what the closure returns.
+        let mut elided_returned = Vec::new();
+        if let Some(output) = &bound.output {
+            let mut relations = Relations::default();
+            let invariant = Variance::Invariant;
+            relate(&types.adts, &returned, output, invariant, &mut relations)?;
+            for (longer, shorter) in relations.pairs {
+                if bound.elided_output.contains(&shorter) {
+                    elided_returned.push(longer);
+                }
+                self.subset(id, longer, shorter);
+            }
+        }
+        for (longer, shorter) in &requirements {
+            let is_received = |region: &ClosureRegion| region == &ClosureRegion::Receiver;
+            if is_received(longer) || is_received(shorter) {
+                continue;
+            }
+            let longer = self.closure_region(&regions, longer)?;
+            let shorter = self.closure_region(&regions, shorter)?;
+            let (Some(longer), Some(shorter)) = (longer, shorter) else {
+                continue;
+            };
+            let is_longer_elided = bound.elided_arguments.contains(&longer);
+            let is_shorter_returned = elided_returned.contains(&shorter);
+            if is_longer_elided && is_shorter_returned {
+                continue;
+            }
+            if is_longer_elided {
+                bail!(Error::new_spanless_with_secondary(
+                    ErrorId::BorrowedDataEscapes,
+                    "borrowed data escapes outside of closure",
+                    "an argument of the closure is kept after the closure returns",
+                    ErrorLevel::Detailed,
+                ));
+            }
+            if is_shorter_returned || bound.elided_arguments.contains(&shorter) {
+                bail!(Error::new_spanless_with_secondary(
+                    ErrorId::LifetimeMayNotLiveLongEnough,
+                    "lifetime may not live long enough",
+                    "the closure is called with a lifetime that this may not outlive",
+                    ErrorLevel::Detailed,
+                ));
+            }
+            self.subset(id, longer, shorter);
         }
         Ok(())
     }
@@ -1903,6 +2348,7 @@ impl Collector<'_> {
             drops: self.drops,
             universal,
             results: self.results,
+            closure: self.closure,
             facts: self.facts,
             loans: self.loans,
             accesses: self.accesses,

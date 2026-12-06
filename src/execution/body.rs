@@ -1,6 +1,7 @@
 use {
     crate::{
         ErrorLevel, Result, bail,
+        borrow_check::ClosureRegion,
         definitions::{Knowns, SubstitutionContext},
         error::{Context, WithErrSpan},
         execution::{
@@ -34,6 +35,9 @@ pub struct Body {
     /// The locals lowering made up: temporaries, the locals that receive an argument bound
     /// by a pattern, and the return place. The rest are variables of the source.
     generated: HashSet<LocalId>,
+    /// What the body of a closure needs of the lifetimes its caller chooses: see
+    /// [`ClosureRegion`]. Empty for any other body.
+    closure_requirements: Vec<(ClosureRegion, ClosureRegion)>,
 }
 
 impl Body {
@@ -145,6 +149,7 @@ impl Body {
             flags,
             knowns,
             generated: HashSet::new(),
+            closure_requirements: Vec::new(),
         })
     }
 
@@ -152,6 +157,21 @@ impl Body {
     pub fn with_generated_locals(mut self, generated: HashSet<LocalId>) -> Self {
         self.generated = generated;
         self
+    }
+
+    /// Record what the borrow checker found the body of a closure to need.
+    pub fn with_closure_requirements(
+        mut self,
+        requirements: Vec<(ClosureRegion, ClosureRegion)>,
+    ) -> Self {
+        self.closure_requirements = requirements;
+        self
+    }
+
+    /// What everything borrowed for the first lifetime has to be borrowed for as well, by
+    /// whoever calls the closure this is the body of.
+    pub fn closure_requirements(&self) -> &[(ClosureRegion, ClosureRegion)] {
+        &self.closure_requirements
     }
 
     /// Whether `local` is one lowering made up, rather than a variable of the source.
@@ -224,6 +244,7 @@ impl Body {
             flags: self.flags.clone(),
             knowns,
             generated: self.generated.clone(),
+            closure_requirements: self.closure_requirements.clone(),
         })
     }
 

@@ -74,6 +74,8 @@ pub struct Instantiate<'a, 'b> {
     pub arguments: &'a HashMap<TypeParameter, Type>,
     /// Whether what is being turned is an argument of a function pointer type.
     in_fn_arguments: bool,
+    /// The regions made for lifetimes that are left out, if they are being noted.
+    elided: Option<Vec<RegionVid>>,
 }
 
 impl<'a, 'b> Instantiate<'a, 'b> {
@@ -89,7 +91,16 @@ impl<'a, 'b> Instantiate<'a, 'b> {
             named,
             arguments,
             in_fn_arguments: false,
+            elided: None,
         }
+    }
+
+    /// `type_` turned, and the regions made for the lifetimes that are left out in it.
+    pub fn noting_elided(&mut self, type_: &Type) -> Result<(Type, Vec<RegionVid>)> {
+        self.elided = Some(Vec::new());
+        let type_ = self.try_map_type(type_);
+        let elided = self.elided.take().unwrap_or_default();
+        Ok((type_?, elided))
     }
 }
 
@@ -131,6 +142,9 @@ impl TryTypeMap for Instantiate<'_, '_> {
                 let vid = self.vids.fresh();
                 if self.in_fn_arguments && region == &Region::Erased {
                     self.vids.mark_higher_ranked(vid);
+                }
+                if let Some(elided) = &mut self.elided {
+                    elided.push(vid);
                 }
                 vid
             }

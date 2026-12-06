@@ -91,6 +91,10 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
     let mut reported_pairs: HashSet<(Origin, Origin)> = HashSet::new();
     let mut reported_spans: Vec<Span> = Vec::new();
     for (point, longer, shorter) in &subset_errors {
+        // That is for whoever calls the closure to see to.
+        if facts.requirement(*longer, *shorter).is_some() {
+            continue;
+        }
         if !reported_pairs.insert((*longer, *shorter)) {
             continue;
         }
