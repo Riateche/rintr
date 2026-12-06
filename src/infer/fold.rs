@@ -53,6 +53,38 @@ pub trait TypeMap {
     }
 }
 
+/// Whether a lifetime is written anywhere in `type_`: one that is not erased.
+pub fn has_regions(type_: &Type) -> bool {
+    let is_kept = |region: &Region| !matches!(region, Region::Erased);
+    type_.all_inner_types().any(|inner| match inner {
+        Type::Ref(reference) => is_kept(reference.region()),
+        Type::Struct(struct_) => struct_.regions().iter().any(is_kept),
+        Type::Enum(enum_) => enum_.regions().iter().any(is_kept),
+        Type::Union(union_) => union_.regions().iter().any(is_kept),
+        _ => false,
+    })
+}
+
+/// `type_` with every lifetime erased.
+pub fn erase_regions(type_: &Type) -> Type {
+    if !has_regions(type_) {
+        return type_.clone();
+    }
+    EraseRegions.map_type(type_)
+}
+
+struct EraseRegions;
+
+impl TypeMap for EraseRegions {
+    fn map_type(&mut self, type_: &Type) -> Type {
+        self.map_parts(type_)
+    }
+
+    fn map_region(&mut self, _region: &Region) -> Region {
+        Region::Erased
+    }
+}
+
 /// A [`TypeMap`] seen as a [`TryTypeMap`] that never fails.
 struct Infallibly<'a, M: ?Sized>(&'a mut M);
 

@@ -643,14 +643,12 @@ fn create_closure_redirect_fn(
                     .clone(),
             );
             Expression {
-                kind: ExpressionKind::Cast(CastExpression {
-                    base: Box::new(self_value_expr),
-                    destination_type: new_self_arg_type.clone(),
-                    action: Some(CastAction::Bits),
-                    destination_type_span: closure.spans.or1_token.span.clone(),
-                    as_span: closure.spans.or1_token.span.clone(),
-                    span: closure.spans.or1_token.span.clone(),
-                }),
+                kind: ExpressionKind::Cast(CastExpression::inserted(
+                    self_value_expr,
+                    &new_self_arg_type,
+                    CastAction::Bits,
+                    &closure.spans.or1_token.span,
+                )),
                 type_: new_self_arg_type,
                 span: closure.spans.or1_token.span.clone(),
             }

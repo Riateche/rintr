@@ -24,6 +24,7 @@ use {
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
         execution::{self, Place},
+        infer::has_regions,
         packages::Definitions,
         type_::Type,
         type_check::{
@@ -79,7 +80,7 @@ pub struct LoweringContext<'a> {
     extended_temporaries: Vec<Vec<LocalId>>,
     /// The locals made here rather than declared in the source.
     generated: HashSet<LocalId>,
-    /// The types written in `let` statements, for the borrow checker.
+    /// The types written in the body, for the borrow checker.
     ascriptions: Vec<Ascription>,
 }
 
@@ -125,6 +126,19 @@ impl<'a> LoweringContext<'a> {
     /// Every local of the body with its type, and which of them were made by lowering.
     pub fn into_locals(self) -> (IndexMap<LocalId, Type>, HashSet<LocalId>) {
         (self.locals, self.generated)
+    }
+
+    /// Tell the borrow checker that `type_` is written in the source as the type of the
+    /// value in `local`, or of a value that has no local of its own.
+    pub fn ascribe(&mut self, local: Option<LocalId>, type_: &Type, span: &Span) {
+        // Only the lifetimes are of use: the rest is the type the local has anyway.
+        if has_regions(type_) {
+            self.ascriptions.push(Ascription {
+                local,
+                type_: type_.clone(),
+                span: span.clone(),
+            });
+        }
     }
 
     fn take_ascriptions(&mut self) -> Vec<Ascription> {
@@ -505,11 +519,7 @@ impl<'a> LoweringContext<'a> {
             && !binding.is_by_ref()
         {
             if let Some(type_) = &local.type_ascription {
-                self.ascriptions.push(Ascription {
-                    local: Some(binding.local_id().clone()),
-                    type_: type_.clone(),
-                    span: local.span.clone(),
-                });
+                self.ascribe(Some(binding.local_id().clone()), type_, &local.span);
             }
             let place = Place::local(binding.local_id().clone());
             return init.lower_into(self, Some(&place), out);
@@ -521,11 +531,8 @@ impl<'a> LoweringContext<'a> {
             // a type already.
             let is_own =
                 source.place.projections.is_empty() && self.generated.contains(&source.place.local);
-            self.ascriptions.push(Ascription {
-                local: is_own.then(|| source.place.local.clone()),
-                type_: type_.clone(),
-                span: local.span.clone(),
-            });
+            let local_id = is_own.then(|| source.place.local.clone());
+            self.ascribe(local_id, type_, &local.span);
         }
         let pattern = local.pattern.lower(self, out)?;
         out.push(execution::Statement::Bind {
@@ -637,15 +644,28 @@ impl FunctionBody {
                 break;
             }
             argument_count += 1;
+            // The types of the arguments of a function are in its signature. Those of a
+            // closure are only here, where its first argument is the closure itself.
+            let written = if self.signature().is_none() && argument_count > 1 {
+                local.type_ascription.as_ref()
+            } else {
+                None
+            };
             if let PatternKind::NewBinding(binding) = local.pattern.kind()
                 && !binding.is_by_ref()
             {
+                if let Some(written) = written {
+                    ctx.ascribe(Some(binding.local_id().clone()), written, &local.span);
+                }
                 arguments.push(binding.local_id().clone());
                 declared.push(binding.local_id().clone());
                 continue;
             }
             let type_ = local.pattern.type_.clone();
             let argument = ctx.new_argument(local.span.clone(), type_.clone());
+            if let Some(written) = written {
+                ctx.ascribe(Some(argument.clone()), written, &local.span);
+            }
             arguments.push(argument.clone());
             declared.push(argument.clone());
             let pattern = local.pattern.lower(&mut ctx, &mut prologue)?;
@@ -671,6 +691,11 @@ impl FunctionBody {
         }
 
         let return_place = ctx.return_place().clone();
+        if self.signature().is_none() {
+            // As for the arguments: what a closure returns is only written here.
+            let span = self.syn_repr().return_type_span().into_owned();
+            ctx.ascribe(Some(return_place.local.clone()), self.return_type(), &span);
+        }
         let block = ctx.lower_statements(
             &self.block().statements[argument_count..],
             Some(&return_place),

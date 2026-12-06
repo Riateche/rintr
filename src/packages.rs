@@ -13,7 +13,7 @@ use {
         execution::{Memory, StackConfig},
         global_caches::{GlobalCaches, TraitImplInstantiation, TraitImplQuery, TraitRequestKey},
         infer::TraitPredicate,
-        infer::{Matcher, are_instances, is_instance},
+        infer::{Matcher, are_instances, erase_regions, is_instance},
         namespace::{NamespaceKind, TypeNamespaceItemKind},
         package::{Package, PackageCaches},
         package_config::{PackageConfig, PackageDependencyConfig},
@@ -657,7 +657,9 @@ impl Packages {
             }
 
             let general = ParameterValue::Type(item_self_or_receiver_type_with_unknowns);
-            let mut matcher = Matcher::for_variables_of([&general]);
+            // The requested type is one the source wrote, with the lifetimes it names: the
+            // type of a receiver comes here without any.
+            let mut matcher = Matcher::for_variables_of([&general]).keeping_regions();
             if matcher.matches_value(
                 &matcher.open_value(&general),
                 &query.self_type.clone().into(),
@@ -2403,6 +2405,10 @@ fn find_matching_method_inner(
     only_trait_items: bool,
     error_level: ErrorLevel,
 ) -> Result<MethodDefinition> {
+    // The lifetimes in the type of a receiver are those of wherever the type was written,
+    // and say nothing about this use of it. They are not to end up in the generic
+    // arguments of the method, where a lifetime is taken to be written at the call.
+    let receiver_type = &erase_regions(receiver_type);
     let item = context.associated_item(&mut AssociatedItemQuery {
         ctx: context,
         self_type: receiver_type,

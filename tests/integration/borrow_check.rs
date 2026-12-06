@@ -3298,3 +3298,315 @@ fn lifetimes_that_are_declared_or_implied_to_outlive() {
         ",
     );
 }
+
+#[test]
+fn argument_cast_to_static() {
+    assert_error!(
+        r#"
+        fn keep<'a>(value: &'a u32) -> u32 {
+            let kept = value as &'static u32;
+            *kept
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:2:16 ]
+       │
+     2 │     let kept = value as &'static u32;
+       │                ──────────┬──────────
+       │                          ╰──────────── this requires that `'a` must outlive `'static`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn local_borrowed_for_a_cast_to_a_lifetime_of_the_signature() {
+    assert_error!(
+        r#"
+        fn keep<'a>(value: &'a u32) -> u32 {
+            let x = 2u32;
+            let kept = &x as &'a u32;
+            *kept + *value
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:3:16 ]
+       │
+     3 │     let kept = &x as &'a u32;
+       │                ─┬
+       │                 ╰── borrowed value does not live long enough
+       │
+     5 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn argument_passed_for_a_type_argument_written_as_static() {
+    assert_error!(
+        r#"
+        fn same<T>(value: T) -> T {
+            value
+        }
+
+        fn keep<'a>(value: &'a u32) -> u32 {
+            *same::<&'static u32>(value)
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: borrowed data escapes outside of function
+       ╭─[ main.rs:6:6 ]
+       │
+     6 │     *same::<&'static u32>(value)
+       │      ─────────────┬─────────────
+       │                   ╰─────────────── argument requires that `'a` must outlive `'static`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn argument_passed_for_a_type_argument_of_the_type_written_as_static() {
+    assert_error!(
+        r#"
+        struct Holder<T>(T);
+
+        impl<T> Holder<T> {
+            fn new(value: T) -> Self {
+                Holder(value)
+            }
+        }
+
+        fn keep<'a>(value: &'a u32) -> u32 {
+            *Holder::<&'static u32>::new(value).0
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: borrowed data escapes outside of function
+        ╭─[ main.rs:10:6 ]
+        │
+     10 │     *Holder::<&'static u32>::new(value).0
+        │      ─────────────────┬────────────────
+        │                       ╰────────────────── argument requires that `'a` must outlive `'static`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn argument_passed_for_a_type_argument_of_a_method_written_as_static() {
+    assert_error!(
+        r#"
+        struct Maker;
+
+        impl Maker {
+            fn same<T>(&self, value: T) -> T {
+                value
+            }
+        }
+
+        fn keep<'a>(value: &'a u32) -> u32 {
+            *Maker.same::<&'static u32>(value)
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: borrowed data escapes outside of function
+        ╭─[ main.rs:10:6 ]
+        │
+     10 │     *Maker.same::<&'static u32>(value)
+        │      ────────────────┬────────────────
+        │                      ╰────────────────── argument requires that `'a` must outlive `'static`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn local_borrowed_for_a_type_argument_written_with_a_lifetime_of_the_signature() {
+    assert_error!(
+        r#"
+        fn same<T>(value: T) -> T {
+            value
+        }
+
+        fn keep<'a>(value: &'a u32) -> u32 {
+            let x = 2;
+            *same::<&'a u32>(&x) + *value
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:7:22 ]
+       │
+     7 │     *same::<&'a u32>(&x) + *value
+       │                      ─┬
+       │                       ╰── borrowed value does not live long enough
+     8 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn closure_argument_written_with_a_lifetime_is_kept_as_static() {
+    assert_error!(
+        r#"
+        fn keep<'a>(value: &'a u32) -> u32 {
+            let read = |seen: &'a u32| {
+                let kept: &'static u32 = seen;
+                *kept
+            };
+            read(value)
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:3:34 ]
+       │
+     3 │         let kept: &'static u32 = seen;
+       │                                  ──┬─
+       │                                    ╰─── this requires that `'a` must outlive `'static`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn closure_returns_its_argument_as_static() {
+    assert_error!(
+        r#"
+        fn keep<'a>(value: &'a u32) -> u32 {
+            let read = |seen: &'a u32| -> &'static u32 { seen };
+            *read(value)
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:2:50 ]
+       │
+     2 │     let read = |seen: &'a u32| -> &'static u32 { seen };
+       │                                                  ──┬─
+       │                                                    ╰─── this requires that `'a` must outlive `'static`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetimes_written_in_a_body_that_hold() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        static SEVEN: u32 = 7;
+
+        fn same<T>(value: T) -> T {
+            value
+        }
+
+        trait Count {
+            fn count(self) -> usize;
+        }
+
+        impl Count for &str {
+            fn count(self) -> usize {
+                self.len()
+            }
+        }
+
+        fn names() -> Vec<&'static str> {
+            let mut names = Vec::new();
+            names.push("one");
+            names
+        }
+
+        fn longest<'a>(first: &'a str, second: &'a str) -> &'a str {
+            if first.len() >= second.len() {
+                return first;
+            }
+            let local = alloc::string::String::from("local");
+            // The lifetime of the signature is not the one a call of the same function
+            // from inside it uses.
+            let _ = longest(second, &local).count();
+            second
+        }
+
+        fn keep<'a>(value: &'a u32) -> u32 {
+            let x = 2;
+            // A variable that takes its value from a cast to `'static` is not `'static`.
+            let mut kept = &SEVEN as &'static u32;
+            let mut total = *kept;
+            kept = &x;
+            total += *kept;
+            // Neither is one that takes it from a call with a type argument.
+            let mut passed = same::<&'static u32>(&SEVEN);
+            total += *passed;
+            passed = &x;
+            total += *passed;
+            total += *same::<&'a u32>(value) + *(value as &'a u32);
+            total += *<&'a u32 as Clone>::clone(&value) - 1;
+            let mut all = Vec::<&'static u32>::new();
+            all.push(value);
+            let read = |seen: &'a u32| -> &'a u32 { seen };
+            total += *read(value) + all.len() as u32;
+            // A type argument that is worked out from a `'static` value takes a shorter
+            // borrow as well.
+            let local = alloc::string::String::from("one");
+            if names().contains(&local.as_str()) {
+                total += 100;
+            }
+            total
+        }
+
+        fn main() {
+            println!("{}", keep(&1));
+            println!("{}", longest("first", "second"));
+        }
+        "#,
+        "
+        122
+        second
+        ",
+    );
+}

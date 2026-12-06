@@ -18,6 +18,7 @@ use {
             SubstitutionContext, TraitInstance, item_bounds, verify_bound,
         },
         error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported_spanless},
+        infer::erase_regions,
         packages::Definitions,
         scoped,
         type_::{DynType, EnumType, FloatType, IntegerType, NumericType, RefType, Type},
@@ -212,6 +213,28 @@ impl CastExpression {
             as_span: as_span.clone(),
             span: span.clone(),
         })
+    }
+
+    /// A cast that is not written in the source: every span it carries is `span`, that of
+    /// the expression it wraps.
+    ///
+    /// The lifetimes of `destination_type` are not kept. The type comes from wherever the
+    /// value is going, and a lifetime in the type after an `as` is taken to be one the
+    /// source wrote there.
+    pub fn inserted(
+        base: Expression,
+        destination_type: &Type,
+        action: CastAction,
+        span: &Span,
+    ) -> Self {
+        Self {
+            base: Box::new(base),
+            destination_type: erase_regions(destination_type),
+            action: Some(action),
+            destination_type_span: span.clone(),
+            as_span: span.clone(),
+            span: span.clone(),
+        }
     }
 
     /// `r as *const T` with `r: &mut T` casts a fresh borrow of the referent, `&mut *r`,

@@ -250,18 +250,12 @@ pub fn coerce_pointer(base: &Expression, expected: &Type) -> Result<Option<Expre
     Ok(Some(Expression {
         type_: expected.clone(),
         span: base.span.clone(),
-        kind: ExpressionKind::Cast(CastExpression {
-            base: Box::new(base.clone()),
-            destination_type: expected.clone(),
-            // Both sides are settled by the time the action is chosen above, so it is
-            // recorded now rather than left to a `resolve` pass that a coercion made on the
-            // last iteration would never get.
-            action: Some(action),
-            // A compiler-inserted cast: every span it carries is the expression it wraps.
-            destination_type_span: base.span.clone(),
-            as_span: base.span.clone(),
-            span: base.span.clone(),
-        }),
+        kind: ExpressionKind::Cast(CastExpression::inserted(
+            base.clone(),
+            &expected,
+            action,
+            &base.span,
+        )),
     }))
 }
 
@@ -270,15 +264,12 @@ pub fn reference_to_pointer(base: &Expression, pointer: Type) -> Expression {
     Expression {
         type_: pointer.clone(),
         span: base.span.clone(),
-        kind: ExpressionKind::Cast(CastExpression {
-            base: Box::new(base.clone()),
-            destination_type: pointer,
-            action: Some(CastAction::Bits),
-            // A compiler-inserted cast: every span it carries is the expression it wraps.
-            destination_type_span: base.span.clone(),
-            as_span: base.span.clone(),
-            span: base.span.clone(),
-        }),
+        kind: ExpressionKind::Cast(CastExpression::inserted(
+            base.clone(),
+            &pointer,
+            CastAction::Bits,
+            &base.span,
+        )),
     }
 }
 
@@ -288,15 +279,12 @@ pub fn fn_pointer_to_unsafe(base: &Expression, pointer: Type) -> Expression {
     Expression {
         type_: pointer.clone(),
         span: base.span.clone(),
-        kind: ExpressionKind::Cast(CastExpression {
-            base: Box::new(base.clone()),
-            destination_type: pointer,
-            action: Some(CastAction::Bits),
-            // A compiler-inserted cast: every span it carries is the expression it wraps.
-            destination_type_span: base.span.clone(),
-            as_span: base.span.clone(),
-            span: base.span.clone(),
-        }),
+        kind: ExpressionKind::Cast(CastExpression::inserted(
+            base.clone(),
+            &pointer,
+            CastAction::Bits,
+            &base.span,
+        )),
     }
 }
 
@@ -373,17 +361,11 @@ pub fn coerce_unsize_to_dyn(
     Ok(Some(Expression {
         type_: expected.clone(),
         span: base.span.clone(),
-        kind: ExpressionKind::Cast(CastExpression {
-            base: Box::new(base.clone()),
-            destination_type: expected.clone(),
-            // Both sides are settled by the time the action is chosen above, so it is
-            // recorded now rather than left to a `resolve` pass that a coercion made on the
-            // last iteration would never get.
-            action: Some(action),
-            // A compiler-inserted cast: every span it carries is the expression it wraps.
-            destination_type_span: base.span.clone(),
-            as_span: base.span.clone(),
-            span: base.span.clone(),
-        }),
+        kind: ExpressionKind::Cast(CastExpression::inserted(
+            base.clone(),
+            expected,
+            action,
+            &base.span,
+        )),
     }))
 }

@@ -59,6 +59,10 @@ impl LifetimeParameter {
     pub fn ident(&self) -> &Ident {
         &self.0.ident
     }
+
+    pub fn declaration_scope_path(&self) -> &ScopePath {
+        &self.0.declaration_scope_path
+    }
 }
 
 impl PartialEq for LifetimeParameter {
