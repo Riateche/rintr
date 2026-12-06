@@ -70,7 +70,7 @@ impl ConstBody {
         Ok(output)
     }
 
-    pub(super) fn scope_path(&self) -> &ScopePath {
+    pub fn scope_path(&self) -> &ScopePath {
         &self.scope_path
     }
 
@@ -82,7 +82,7 @@ impl ConstBody {
         &self.expression
     }
 
-    pub(super) fn syn_repr(&self) -> &SynConst {
+    pub fn syn_repr(&self) -> &SynConst {
         &self.syn_repr
     }
 
@@ -186,6 +186,11 @@ pub enum SynConst {
         #[debug(skip)]
         Arc<syn::Expr>,
     ),
+    /// A const lowering made up for a value that has to outlive the body it is written in:
+    /// a promoted constant, or a temporary a const or static initializer extends. Its body
+    /// is an expression of that body, so there is no syntax of its own to keep -- only where
+    /// it was written.
+    Generated(Span),
 }
 
 impl SynConst {
@@ -196,7 +201,7 @@ impl SynConst {
             SynConst::Trait(item) => Some(&item.ident),
             SynConst::Static(item) => Some(&item.ident),
             SynConst::Discriminant(item) => Some(&item.ident),
-            SynConst::Anonymous(_) => None,
+            SynConst::Anonymous(_) | SynConst::Generated(_) => None,
         }
     }
 
@@ -211,6 +216,7 @@ impl SynConst {
             SynConst::Static(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Discriminant(item) => Cow::Borrowed(item.ident.span()),
             SynConst::Anonymous(expr) => expr.span(),
+            SynConst::Generated(span) => Cow::Borrowed(span),
         }
     }
 }

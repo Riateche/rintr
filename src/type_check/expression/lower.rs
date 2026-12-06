@@ -40,6 +40,7 @@ use {
             Label, LocalId, Pattern, expression::match_::MatchArm, lower::LoweringContext,
         },
         vtable::vtable_layout,
+        well_known::WELL_KNOWN,
     },
     itertools::Itertools,
     proc_macro2::Span,
@@ -271,6 +272,16 @@ impl Expression {
     /// value points at the source that produced it, not at the statement consuming it.
     pub fn lower_operand(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Operand> {
         let span = self.span.clone();
+        // What would be a temporary here has to be kept for good: see `ConstBody::lower`.
+        if ctx.is_extended_by_initializer(self)? {
+            let place = ctx.hoist(self, true, out)?;
+            return Ok(Operand::new(
+                place,
+                span,
+                self.type_().clone(),
+                ctx.definitions(),
+            ));
+        }
         let place = match self.lower(ctx, Destination::Anywhere, out)? {
             Lowered::Place(place) => place,
             Lowered::Value(value) => {
@@ -588,6 +599,17 @@ impl CastExpression {
 
 impl ReferenceExpression {
     fn lower(&self, ctx: &mut LoweringContext, out: &mut Out) -> Result<Lowered> {
+        self.lower_borrow(ctx, true, out)
+    }
+
+    /// `may_promote` is false for a borrow that nothing can tell from one of a temporary,
+    /// so that it is not worth a const of its own.
+    fn lower_borrow(
+        &self,
+        ctx: &mut LoweringContext,
+        may_promote: bool,
+        out: &mut Out,
+    ) -> Result<Lowered> {
         let kind = match (self.is_raw, self.is_mutable) {
             (true, true) => BorrowKind::RawMut,
             (true, false) => BorrowKind::RawConst,
@@ -596,11 +618,24 @@ impl ReferenceExpression {
             },
             (false, false) => BorrowKind::Shared,
         };
+        let place = if may_promote && ctx.is_promotable(self)? {
+            // A constant is kept in memory of its own, where it stays for the rest of the
+            // program.
+            let place = ctx.hoist(&self.base, self.is_mutable, out)?;
+            Operand::new(
+                place,
+                self.base.span.clone(),
+                self.base.type_().clone(),
+                ctx.definitions(),
+            )
+        } else {
+            // `&x` refers to `x` itself, but `&make()` has to materialize the value first.
+            // The temporary lives to the end of the statement, or as long as the variable
+            // of the `let` it initializes.
+            self.base.lower_operand(ctx, out)?
+        };
         Ok(Lowered::Value(Rvalue::Ref {
-            // `&x` refers to `x` itself, but `&1` has to materialize the value first. The
-            // temporary lives to the end of the statement, or as long as the variable of the
-            // `let` it initializes.
-            place: self.base.lower_operand(ctx, out)?,
+            place,
             kind,
             span: self.span.clone(),
         }))
@@ -656,11 +691,64 @@ impl CallExpression {
             }
             _ => Callee::Place(self.callable.lower_operand(ctx, out)?),
         };
+        let arguments = if self.is_comparison() {
+            self.lower_comparison_operands(ctx, out)?
+        } else {
+            lower_operands(&self.arguments, ctx, out)?
+        };
         Ok(Lowered::Value(Rvalue::Call {
             callee,
-            arguments: lower_operands(&self.arguments, ctx, out)?,
+            arguments,
             span: self.operation_span.clone(),
         }))
+    }
+
+    /// Whether this is what `a == b` or `a < b` stands for: a call of a method of
+    /// `PartialEq` or `PartialOrd`.
+    fn is_comparison(&self) -> bool {
+        let ExpressionKind::FunctionPointer(callable) = &self.callable.kind else {
+            return false;
+        };
+        let traits = &WELL_KNOWN.traits;
+        callable.definition.trait_instance().is_some_and(|trait_| {
+            let path = trait_.trait_().trait_path();
+            path == &traits.partial_eq || path == &traits.partial_ord
+        })
+    }
+
+    /// The operands of a comparison are borrowed for the call and no longer: the methods
+    /// cannot return what they are handed, nor keep it. So a constant among them -- the
+    /// `0` of `x == 0` -- is left a temporary, which is cheaper than a const of its own
+    /// and cannot be told from one.
+    fn lower_comparison_operands(
+        &self,
+        ctx: &mut LoweringContext,
+        out: &mut Out,
+    ) -> Result<Vec<Operand>> {
+        self.arguments
+            .iter()
+            .map(|argument| {
+                let ExpressionKind::Reference(reference) = &argument.kind else {
+                    return argument.lower_operand(ctx, out);
+                };
+                let Lowered::Value(value) = reference.lower_borrow(ctx, false, out)? else {
+                    bail!(ErrorLevel::Detailed, "a borrow was not lowered to a value");
+                };
+                let place =
+                    Place::local(ctx.new_temp(argument.span.clone(), argument.type_.clone()));
+                out.push(execution::Statement::Assign {
+                    place: place.clone(),
+                    value,
+                    span: argument.span.clone(),
+                });
+                Ok(Operand::new(
+                    place,
+                    argument.span.clone(),
+                    argument.type_().clone(),
+                    ctx.definitions(),
+                ))
+            })
+            .collect()
     }
 }
 

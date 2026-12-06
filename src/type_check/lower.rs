@@ -19,23 +19,27 @@
 
 use {
     crate::{
-        Context, bail,
-        borrow_check::{Ascription, Declared, check_body},
+        Context, ScopePath, bail,
+        borrow_check::{Ascription, Declared, TypeQualifs, check_body},
+        definitions::{ConstDefinition, FunctionImplementation, Knowns},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{self, Place},
+        execution::{self, Place, Projection, Rvalue},
         infer::has_regions,
         packages::Definitions,
-        type_::Type,
+        type_::{PointerType, Type},
         type_check::{
-            ConstBody, FunctionBody, Label, LocalId,
+            ConstBody, FunctionBody, Label, LocalId, SynConst,
             block::Block,
             collect_init_flags,
-            expression::{Expression, ExpressionKind},
+            expression::{Expression, ExpressionKind, ReferenceExpression},
             local::{Local, LocalInitValue},
             pattern::{Pattern, PatternKind},
+            promote::is_promotable_borrow,
             statement::Statement,
+            visit::{Node, visit},
         },
+        well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
@@ -60,10 +64,26 @@ struct JumpFrame {
     is_labeled_block: bool,
 }
 
+/// What keeps a temporary past the end of the statement it is made in.
+#[derive(Debug, Clone, Copy)]
+enum Extension {
+    /// A `let`, which is the statement at this position in `extended_temporaries`. The
+    /// temporary lasts as long as the variables of the `let` do.
+    Let(usize),
+    /// The initializer of a const or a static. There is nothing for the temporary to go
+    /// away with, so it lasts for the rest of the program.
+    Initializer,
+}
+
 pub struct LoweringContext<'a> {
     definitions: Definitions<'a>,
+    /// Where the body is declared, and the bounds it is checked under.
+    scope_path: &'a ScopePath,
+    knowns: &'a Knowns,
     locals: IndexMap<LocalId, Type>,
     next_temp_id: u64,
+    /// How many consts this body's expressions were hoisted into: see [`Self::hoist`].
+    next_promoted_id: u64,
     jump_frames: Vec<JumpFrame>,
     return_local: LocalId,
     return_place: Place,
@@ -72,9 +92,9 @@ pub struct LoweringContext<'a> {
     /// A temporary belongs to the statement that needed it, so nested statements get their
     /// own scope and a temporary is dropped once, at the right boundary.
     temp_scopes: Vec<Vec<LocalId>>,
-    /// The expressions a `let` extends the temporary of, each with the position in
-    /// `extended_temporaries` of the statement the `let` is. See [`mark_extending`].
-    extended: HashMap<*const Expression, usize>,
+    /// The expressions whose temporary is extended, each with what extends it. See
+    /// [`mark_extending`].
+    extended: HashMap<*const Expression, Extension>,
     /// Per statement being lowered, innermost last: the temporaries it made that outlive it,
     /// and are dropped with the locals of the block it is in.
     extended_temporaries: Vec<Vec<LocalId>>,
@@ -102,6 +122,8 @@ impl Display for JumpKind {
 impl<'a> LoweringContext<'a> {
     pub fn new(
         definitions: Definitions<'a>,
+        scope_path: &'a ScopePath,
+        knowns: &'a Knowns,
         mut locals: IndexMap<LocalId, Type>,
         return_type: Type,
         return_span: Span,
@@ -110,8 +132,11 @@ impl<'a> LoweringContext<'a> {
         locals.insert(return_local.clone(), return_type);
         Self {
             definitions,
+            scope_path,
+            knowns,
             locals,
             next_temp_id: 0,
+            next_promoted_id: 0,
             jump_frames: Vec::new(),
             return_place: Place::local(return_local.clone()),
             return_local: return_local.clone(),
@@ -188,7 +213,7 @@ impl<'a> LoweringContext<'a> {
     /// Keep the temporary `local`, made for the value of `expression`, to the end of the
     /// block if a `let` extends it: move it out of the statement it would be dropped with.
     pub fn extend_temporary(&mut self, expression: &Expression, local: &LocalId) {
-        let Some(&statement) = self.extended.get(&(expression as *const Expression)) else {
+        let Some(Extension::Let(statement)) = self.extension(expression) else {
             return;
         };
         for scope in self.temp_scopes.iter_mut().rev() {
@@ -202,6 +227,92 @@ impl<'a> LoweringContext<'a> {
                 return;
             }
         }
+    }
+
+    fn extension(&self, expression: &Expression) -> Option<Extension> {
+        self.extended
+            .get(&(expression as *const Expression))
+            .copied()
+    }
+
+    /// Whether `reference` borrows a constant, which [`Self::hoist`] is to keep.
+    pub fn is_promotable(&self, reference: &ReferenceExpression) -> Result<bool> {
+        let types = TypeQualifs::new(self.definitions, self.scope_path, self.knowns);
+        is_promotable_borrow(reference, &types)
+    }
+
+    /// Whether the value of `expression` is a temporary that the initializer of a const or
+    /// a static extends, and that [`Self::hoist`] can keep.
+    ///
+    /// It cannot keep one that is computed from a variable of a block of the initializer:
+    /// the const it would be has no way to that variable.
+    pub fn is_extended_by_initializer(&self, expression: &Expression) -> Result<bool> {
+        if !matches!(self.extension(expression), Some(Extension::Initializer)) {
+            return Ok(false);
+        }
+        // A place is where it is already. If it is in a temporary, that one is asked about
+        // in its turn.
+        let is_place = matches!(
+            expression.kind,
+            ExpressionKind::LocalBindingValue(_)
+                | ExpressionKind::Static(_)
+                | ExpressionKind::FieldAccess(_)
+                | ExpressionKind::Unary(_)
+                | ExpressionKind::Unsize(_)
+                | ExpressionKind::Group(_)
+                | ExpressionKind::Parenthesized(_)
+        );
+        if is_place {
+            return Ok(false);
+        }
+        let (declared, used) = locals_of(expression)?;
+        Ok(used.is_subset(&declared))
+    }
+
+    /// Make `expression` a const of its own, and return the place its value is kept in.
+    ///
+    /// That place is never freed and what is in it is never dropped, so a borrow of it is
+    /// good for as long as anyone likes. The const is evaluated the first time the
+    /// statement runs, and is the same memory every time after.
+    pub fn hoist(
+        &mut self,
+        expression: &Expression,
+        is_mutable: bool,
+        out: &mut Vec<execution::Statement>,
+    ) -> Result<Place> {
+        // The variables the expression declares go with it. One declared anywhere else is
+        // not used in it: see `is_extended_by_initializer`, and a promoted constant uses
+        // none.
+        let (declared, _) = locals_of(expression)?;
+        let locals = self
+            .locals
+            .iter()
+            .filter(|(local, _)| declared.contains(*local))
+            .map(|(local, type_)| (local.clone(), type_.clone()))
+            .collect();
+        let body = ConstBody::new(
+            self.scope_path.clone(),
+            locals,
+            expression.clone(),
+            self.knowns.clone(),
+            SynConst::Generated(expression.span.clone()),
+        );
+        let definition = ConstDefinition::generated(
+            expression.type_.clone(),
+            self.knowns.clone(),
+            body,
+            self.next_promoted_id,
+        );
+        self.next_promoted_id += 1;
+        let span = expression.span.clone();
+        let pointer_type = PointerType::new(expression.type_.clone(), is_mutable);
+        let pointer = Place::local(self.new_temp(span.clone(), pointer_type.into()));
+        out.push(execution::Statement::Assign {
+            place: pointer.clone(),
+            value: Rvalue::ConstAddress(definition),
+            span,
+        });
+        Ok(pointer.project(Projection::Deref))
     }
 
     pub fn push_temp_scope(&mut self) {
@@ -479,6 +590,7 @@ impl<'a> LoweringContext<'a> {
         };
 
         if let Some(statement) = self.extended_temporaries.len().checked_sub(1) {
+            let statement = Extension::Let(statement);
             mark_extending(init, statement, &mut self.extended);
             // A binding that borrows what it matches needs the matched value to stay.
             let mut borrows = false;
@@ -548,62 +660,140 @@ impl<'a> LoweringContext<'a> {
     }
 }
 
-/// Mark the temporaries a `let` extends, given its initializer `expression`.
+/// Mark the temporaries that `extension` extends, given the initializer `expression` of
+/// the `let`, const or static it is.
 ///
 /// A temporary normally lasts until the end of its statement. One that the variable of a
 /// `let` would still point at after that -- `let r = &make();` -- lasts as long as the
-/// variable instead. Which ones those are is decided by the form of the initializer alone:
-/// the operand of a `&` that is the initializer itself, or is an element of a tuple, array or
-/// struct literal, the operand of a cast, or the value of a block that is.
-///
-/// Not covered: the base of an index expression, and the arguments of a tuple struct or
-/// variant constructor.
+/// variable instead, and one a const or a static would point at lasts forever. Which ones
+/// those are is decided by the form of the initializer alone: the operand of a `&` that is
+/// the initializer itself, or is an element of a tuple, array or struct literal, an
+/// argument of a tuple struct or variant constructor, the operand of a cast, or the value
+/// of a block, of a branch of an `if` or of an arm of a `match` that is.
 fn mark_extending(
     expression: &Expression,
-    statement: usize,
-    extended: &mut HashMap<*const Expression, usize>,
+    extension: Extension,
+    extended: &mut HashMap<*const Expression, Extension>,
 ) {
-    let mut mark = |expression: &Expression| mark_extending(expression, statement, extended);
+    let mut mark = |expression: &Expression| mark_extending(expression, extension, extended);
     match &expression.kind {
         ExpressionKind::Reference(reference) => {
-            mark_extended_operand(&reference.base, statement, extended);
-            mark_extending(&reference.base, statement, extended);
+            mark_extended_operand(&reference.base, extension, extended);
+            mark_extending(&reference.base, extension, extended);
         }
         ExpressionKind::Tuple(tuple) => tuple.fields.iter().for_each(mark),
         ExpressionKind::Array(array) => array.elements.iter().for_each(mark),
         ExpressionKind::StructOrVariant(literal) => {
             literal.fields.iter().for_each(|field| mark(&field.value))
         }
+        ExpressionKind::Call(call) => {
+            if let ExpressionKind::FunctionPointer(callable) = &call.callable.kind
+                && matches!(
+                    callable.definition.implementation(),
+                    FunctionImplementation::VariantConstructor(_)
+                        | FunctionImplementation::StructConstructor(_)
+                )
+            {
+                call.arguments.iter().for_each(mark);
+            }
+        }
         ExpressionKind::Cast(cast) => mark(&cast.base),
-        ExpressionKind::Unsize(unsize) => mark(&unsize.base),
+        // `&[a, b]` that goes where a slice is expected is `&*(&[a, b])` unsized: the
+        // borrow that is written is the one inside.
+        ExpressionKind::Unsize(unsize) => {
+            if let ExpressionKind::Unary(unary) = &unsize.base.kind
+                && matches!(unary.base.kind, ExpressionKind::Reference(_))
+            {
+                mark(&unary.base)
+            } else {
+                mark(&unsize.base)
+            }
+        }
         ExpressionKind::Group(group) => mark(&group.inner),
         ExpressionKind::Parenthesized(parenthesized) => mark(&parenthesized.inner),
         ExpressionKind::Block(block) => {
-            if let Some(Statement::Expr(value, None)) = block.block.statements.last() {
+            if let Some(value) = block_value(&block.block) {
                 mark(value);
             }
         }
+        ExpressionKind::If(if_) => {
+            if let Some(value) = block_value(&if_.then) {
+                mark(value);
+            }
+            if let Some(else_) = &if_.else_ {
+                mark(else_);
+            }
+        }
+        ExpressionKind::Match(match_) => match_.arms.iter().for_each(|arm| mark(&arm.body)),
         _ => {}
     }
 }
 
-/// Mark `expression` as one whose value has to outlive the `let` it is in, and with it
+/// The expression a block ends in, if it ends in one.
+fn block_value(block: &Block) -> Option<&Expression> {
+    match block.statements.last() {
+        Some(Statement::Expr(value, None)) => Some(value),
+        _ => None,
+    }
+}
+
+/// Mark `expression` as one whose value has to outlive the statement it is in, and with it
 /// whatever that value is a part of or is reached through.
 fn mark_extended_operand(
     expression: &Expression,
-    statement: usize,
-    extended: &mut HashMap<*const Expression, usize>,
+    extension: Extension,
+    extended: &mut HashMap<*const Expression, Extension>,
 ) {
-    extended.insert(expression as *const Expression, statement);
+    extended.insert(expression as *const Expression, extension);
     let inner = match &expression.kind {
         ExpressionKind::FieldAccess(access) => &access.base,
         ExpressionKind::Unary(unary) => &unary.base,
         ExpressionKind::Unsize(unsize) => &unsize.base,
+        ExpressionKind::Reference(reference) => &reference.base,
         ExpressionKind::Group(group) => &group.inner,
         ExpressionKind::Parenthesized(parenthesized) => &parenthesized.inner,
+        // `base[index]` is `*Index::index(&base, index)`.
+        ExpressionKind::Call(call) => {
+            let ExpressionKind::FunctionPointer(callable) = &call.callable.kind else {
+                return;
+            };
+            let traits = &WELL_KNOWN.traits;
+            let is_index = callable.definition.trait_instance().is_some_and(|trait_| {
+                let path = trait_.trait_().trait_path();
+                path == &traits.index || path == &traits.index_mut
+            });
+            if !is_index {
+                return;
+            }
+            let Some(base) = call.arguments.first() else {
+                return;
+            };
+            base
+        }
         _ => return,
     };
-    mark_extended_operand(inner, statement, extended);
+    mark_extended_operand(inner, extension, extended);
+}
+
+/// The variables `expression` declares, and those it uses.
+fn locals_of(expression: &Expression) -> Result<(HashSet<LocalId>, HashSet<LocalId>)> {
+    let mut declared = HashSet::new();
+    let mut used = HashSet::new();
+    visit(Node::Expression(expression), &mut |node| {
+        match node {
+            Node::Pattern(pattern) => pattern.for_each_binding(&mut |local| {
+                declared.insert(local.clone());
+            }),
+            Node::Expression(expression) => {
+                if let ExpressionKind::LocalBindingValue(value) = &expression.kind {
+                    used.insert(value.local_id.clone());
+                }
+            }
+            Node::Block(_) | Node::Local(_) => {}
+        }
+        Ok(())
+    })?;
+    Ok((declared, used))
 }
 
 fn collect_bindings(pattern: &Pattern, out: &mut Vec<LocalId>) {
@@ -621,6 +811,8 @@ impl FunctionBody {
     pub fn lower(&self, context: Definitions<'_>) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
             context,
+            self.scope_path(),
+            self.knowns(),
             self.locals().clone(),
             self.return_type().clone(),
             self.syn_repr().return_type_span().clone().into_owned(),
@@ -741,16 +933,21 @@ impl ConstBody {
     ///
     /// A const is a body with no arguments whose whole content is one expression, assigned
     /// to the return place. Temporaries the expression needs are dropped after it, like any
-    /// other statement's.
+    /// other statement's -- except those the initializer extends, as a `let` would. There
+    /// is nothing for those to be dropped with, so they are kept for the rest of the
+    /// program: each becomes a const of its own.
     pub fn lower(&self, context: Definitions<'_>) -> Result<execution::Body> {
         let mut ctx = LoweringContext::new(
             context,
+            self.scope_path(),
+            self.knowns(),
             self.locals().clone(),
             self.expression().type_().clone(),
             self.syn_repr().primary_span().into_owned(),
         );
         let return_place = ctx.return_place().clone();
 
+        mark_extending(self.expression(), Extension::Initializer, &mut ctx.extended);
         let mut statements = Vec::new();
         ctx.push_temp_scope();
         let result = self

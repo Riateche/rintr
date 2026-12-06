@@ -18,7 +18,7 @@ use {
     serde::{Deserialize, Serialize},
     std::{
         hash::{Hash, Hasher},
-        sync::Arc,
+        sync::{Arc, OnceLock},
     },
     syn::Ident,
 };
@@ -121,6 +121,31 @@ struct ConstDefinitionInner {
     #[debug(skip)]
     expr: Option<Arc<syn::Expr>>,
     body: Option<ConstAnalysisInput>,
+    /// Set for a const lowering made up, which has no item to be analysed from.
+    generated: Option<GeneratedConst>,
+}
+
+/// What a const made up by lowering has in place of an item: see
+/// [`ConstDefinition::generated`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GeneratedConst {
+    /// The body, which is an expression of the body the const was made up in and was
+    /// analysed with it.
+    #[serde(with = "serde_rc")]
+    body: Arc<ConstBody>,
+    /// `body` lowered, once it has been. Every instantiation of the const shares it.
+    ///
+    /// Kept here rather than in the cache of lowered const bodies, which finds a body by
+    /// the name of its const: a generated const has no name of its own.
+    #[serde(skip)]
+    lowered: Arc<OnceLock<Arc<execution::Body>>>,
+    /// Everything substituted into the const so far.
+    ///
+    /// The const can name any generic parameter the body around it can -- a function's as
+    /// well as an impl's -- and has no list of them to hold the values in. It is
+    /// instantiated together with that body, by the same mappings, so those are what is
+    /// kept.
+    mapping: ParamMapping,
 }
 
 /// `const` item with resolved types.
@@ -179,6 +204,7 @@ impl ConstDefinition {
                 type_,
                 parent_scope_path.clone(),
             )),
+            generated: None,
         };
 
         Ok(Self(Arc::new(data)))
@@ -222,6 +248,7 @@ impl ConstDefinition {
                 type_,
                 parent_scope_path.clone(),
             )),
+            generated: None,
         };
 
         Ok(Self(Arc::new(data)))
@@ -271,9 +298,47 @@ impl ConstDefinition {
                     parent_scope_path.clone(),
                 )
             }),
+            generated: None,
         };
 
         Ok(Self(Arc::new(data)))
+    }
+
+    /// A const for the value of `body`, which is an expression of some other body: one
+    /// that has to stay where it is for the rest of the program, unlike a temporary.
+    ///
+    /// It is evaluated like any other const, once for each set of generic arguments, and
+    /// the memory its value is in is what the expression is from then on.
+    ///
+    /// `index` numbers the consts made up for one body. It is only for display: nothing
+    /// finds a generated const by name, and two of them can have the same one.
+    pub fn generated(type_: Type, knowns: Knowns, body: ConstBody, index: u64) -> Self {
+        let ident = Ident::new(
+            &format!("_promoted{index}"),
+            body.syn_repr().primary_span().into_owned(),
+        );
+        Self(Arc::new(ConstDefinitionInner {
+            parent_scope_path: body.scope_path().clone(),
+            ident,
+            type_,
+            self_type: None,
+            trait_instance: None,
+            impl_or_trait_params: None,
+            knowns,
+            is_trait_item: false,
+            expr: None,
+            body: None,
+            generated: Some(GeneratedConst {
+                body: Arc::new(body),
+                lowered: Arc::default(),
+                mapping: ParamMapping::new(),
+            }),
+        }))
+    }
+
+    /// Whether lowering made this const up: see [`Self::generated`].
+    pub fn is_generated(&self) -> bool {
+        self.0.generated.is_some()
     }
 
     pub fn ident(&self) -> &Ident {
@@ -314,6 +379,9 @@ impl ConstDefinition {
         &self,
         context: SubstitutionContext<'_>,
     ) -> Result<ConstDefinition> {
+        if let Some(generated) = &self.0.generated {
+            return self.substitute_generated(generated, context);
+        }
         // Substituting the parameters verifies the item's bounds, so it stays outside the cache:
         // a failure caused by the caller's knowns must not be stored under a key that omits them.
         let impl_or_trait_params = self
@@ -374,6 +442,33 @@ impl ConstDefinition {
             is_trait_item: self.0.is_trait_item,
             expr: self.0.expr.clone(),
             body: self.0.body.clone(),
+            generated: None,
+        })))
+    }
+
+    /// [`Self::substitute_params_only`] for a const made up by lowering.
+    ///
+    /// Not cached: the one use of such a const is the statement it was made up for, so it
+    /// is instantiated as often as the body that statement is in, which is cached itself.
+    fn substitute_generated(
+        &self,
+        generated: &GeneratedConst,
+        context: SubstitutionContext<'_>,
+    ) -> Result<ConstDefinition> {
+        if context.mapping.is_empty() {
+            return Ok(self.clone());
+        }
+        let knowns = self.0.knowns.substitute_params(context)?;
+        let context = context.with_knowns(&knowns);
+        Ok(Self(Arc::new(ConstDefinitionInner {
+            type_: self.0.type_.substitute_params(context)?,
+            generated: Some(GeneratedConst {
+                body: generated.body.clone(),
+                lowered: generated.lowered.clone(),
+                mapping: generated.mapping.then(context)?,
+            }),
+            knowns: knowns.clone(),
+            ..(*self.0).clone()
         })))
     }
 
@@ -420,6 +515,28 @@ impl ConstDefinition {
         context: Definitions<'_>,
         error_level: ErrorLevel,
     ) -> Result<Arc<execution::Body>> {
+        if let Some(generated) = &self.0.generated {
+            let body = match generated.lowered.get() {
+                Some(body) => body.clone(),
+                None => {
+                    let body = Arc::new(generated.body.lower(context)?);
+                    generated.lowered.get_or_init(|| body).clone()
+                }
+            };
+            if generated.mapping.is_empty() {
+                return Ok(body);
+            }
+            // Not cached, for the reason `substitute_generated` is not.
+            return Ok(Arc::new(
+                body.substitute_params(SubstitutionContext::new(
+                    context,
+                    &generated.mapping,
+                    self.knowns(),
+                    error_level,
+                ))
+                .or_err_span(self.0.ident.span())?,
+            ));
+        }
         let impl_params = self.0.impl_or_trait_params.as_ref();
         if !impl_params.is_some_and(Parameters::has_set_params) {
             return self.generic_lowered_body(context, error_level);

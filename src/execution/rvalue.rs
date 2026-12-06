@@ -103,6 +103,12 @@ pub enum Rvalue {
     /// any other: reading it copies out of the static's memory, and writing or borrowing it
     /// reaches that memory itself.
     StaticAddress(StaticDefinition),
+    /// The address of the memory a const's value is kept in, evaluating it on first use.
+    ///
+    /// For a const lowering made up for a value that has to stay where it is -- see
+    /// [`ConstDefinition::generated`]. Used like [`Self::StaticAddress`]: the value is the
+    /// dereference of this.
+    ConstAddress(ConstDefinition),
 }
 
 /// How an [`Rvalue::Ref`] borrows its place.
@@ -200,6 +206,7 @@ impl Rvalue {
             | Rvalue::FunctionPointer(_)
             | Rvalue::Const(_)
             | Rvalue::StaticAddress(_)
+            | Rvalue::ConstAddress(_)
             | Rvalue::ConstParameterValue(_) => {}
         }
         Ok(())
@@ -303,6 +310,9 @@ impl Rvalue {
             Rvalue::Const(definition) => Rvalue::Const(definition.substitute_params(context)?),
             // A static is never generic.
             Rvalue::StaticAddress(definition) => Rvalue::StaticAddress(definition.clone()),
+            Rvalue::ConstAddress(definition) => {
+                Rvalue::ConstAddress(definition.substitute_params(context)?)
+            }
             Rvalue::ConstParameterValue(param) => {
                 Rvalue::ConstParameterValue(param.substitute_params(context.mapping))
             }

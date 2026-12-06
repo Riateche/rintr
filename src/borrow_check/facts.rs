@@ -480,8 +480,6 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
             drop_regions.insert(local.clone(), regions);
         }
     }
-    let promoted =
-        promoted_temporaries(cfg, body, &types, knowns).or_err_span(body.primary_span())?;
     let mut collector = Collector {
         body,
         knowns,
@@ -502,7 +500,6 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         drop_regions,
         overwrites: HashMap::new(),
         two_phase: Vec::new(),
-        promoted,
     };
 
     for (longer, shorter) in written {
@@ -728,8 +725,6 @@ struct Collector<'a> {
     overwrites: HashMap<LocalId, Vec<NodeId>>,
     /// The loans made as two-phase, with the temporary the reference went to.
     two_phase: Vec<(usize, LocalId)>,
-    /// See [`promoted_temporaries`].
-    promoted: HashSet<LocalId>,
 }
 
 impl Collector<'_> {
@@ -755,10 +750,6 @@ impl Collector<'_> {
             }
             NodeKind::LoopHead => {}
             NodeKind::Drop { local, scope_end } => {
-                // What `rustc` puts in a static is never dropped.
-                if self.promoted.contains(local) {
-                    return Ok(());
-                }
                 self.access(
                     id,
                     &Place::local(local.clone()),
@@ -780,10 +771,6 @@ impl Collector<'_> {
             NodeKind::Inspect(operand) => self.use_place(id, &operand.place, &operand.span)?,
             NodeKind::Bind { pattern, source } => self.bind(id, pattern, source)?,
             NodeKind::StorageDead { local, scope_end } => {
-                // What `rustc` puts in a static never goes away.
-                if self.promoted.contains(local) {
-                    return Ok(());
-                }
                 self.access(
                     id,
                     &Place::local(local.clone()),
@@ -1064,6 +1051,22 @@ impl Collector<'_> {
                     bail!(
                         ErrorLevel::Detailed,
                         "borrow check met the address of a static that does not go to a pointer"
+                    );
+                };
+                let declared = AllTheSame {
+                    adts: &self.types.adts,
+                    region: self.types.static_region,
+                }
+                .try_map_type(definition.type_())?;
+                self.relate(id, &declared, pointer.target(), Variance::Invariant)?;
+            }
+            // The same goes for the memory a const made up for a promoted value is kept in:
+            // it is never freed, and what is in it was checked to borrow nothing that is.
+            Rvalue::ConstAddress(definition) => {
+                let Type::Pointer(pointer) = &destination_type else {
+                    bail!(
+                        ErrorLevel::Detailed,
+                        "borrow check met the address of a const that does not go to a pointer"
                     );
                 };
                 let declared = AllTheSame {
@@ -2591,85 +2594,6 @@ fn is_behind_raw_pointer(place: &TypedPlace) -> bool {
     projections.any(|(index, projection)| {
         matches!(projection, Projection::Deref) && matches!(place.parent(index), Type::Pointer(_))
     })
-}
-
-/// The temporaries that hold a constant: `rustc` promotes such a value to a static, so a
-/// reference to it stays good after the statement that made it. `r = &5;` is the example.
-///
-/// A temporary qualifies if it is assigned once, from a literal, a const or a function, or
-/// from a tuple, array, struct or cast of such temporaries, nothing writes to it or borrows
-/// it as mutable afterwards, and its type has no drop code and no interior mutability.
-fn promoted_temporaries(
-    cfg: &Cfg<'_>,
-    body: &Body,
-    types: &PlaceTypes<'_>,
-    knowns: &Knowns,
-) -> Result<HashSet<LocalId>> {
-    let mut values: HashMap<&LocalId, Vec<&Rvalue>> = HashMap::new();
-    let mut written: HashSet<&LocalId> = HashSet::new();
-    for node in cfg.nodes() {
-        let NodeKind::Assign { place, value, .. } = &node.kind else {
-            continue;
-        };
-        if place.projections.is_empty() {
-            values.entry(&place.local).or_default().push(value);
-        } else {
-            written.insert(&place.local);
-        }
-        if let Rvalue::Ref { place, kind, .. } = value
-            && kind.is_mutable()
-        {
-            written.insert(&place.place.local);
-        }
-    }
-
-    fn is_constant<'a>(
-        body: &Body,
-        local: &'a LocalId,
-        values: &HashMap<&'a LocalId, Vec<&'a Rvalue>>,
-        written: &HashSet<&'a LocalId>,
-        depth: usize,
-    ) -> bool {
-        // Deep enough for any literal a person writes, and an end to a cycle.
-        if depth > 64 || !body.is_generated(local) || written.contains(local) {
-            return false;
-        }
-        let Some(&[value]) = values.get(local).map(Vec::as_slice) else {
-            return false;
-        };
-        let all_constant = |operands: &'a [Operand]| {
-            operands.iter().all(|operand| {
-                operand.place.projections.is_empty()
-                    && is_constant(body, &operand.place.local, values, written, depth + 1)
-            })
-        };
-        match value {
-            Rvalue::Literal(_)
-            | Rvalue::Const(_)
-            | Rvalue::ConstParameterValue(_)
-            | Rvalue::FunctionPointer(_) => true,
-            Rvalue::Aggregate { operands, .. } => all_constant(operands),
-            Rvalue::Repeat { operand, .. } | Rvalue::Cast { operand, .. } => {
-                all_constant(std::slice::from_ref(operand))
-            }
-            Rvalue::Place(_)
-            | Rvalue::Ref { .. }
-            | Rvalue::Call { .. }
-            | Rvalue::StaticAddress(_) => false,
-        }
-    }
-
-    let mut promoted = HashSet::new();
-    for (local, type_) in &types.locals {
-        if !values.contains_key(local) || !is_constant(body, local, &values, &written, 0) {
-            continue;
-        }
-        if types.needs_drop(type_, knowns)? || types.has_interior_mutability(type_, knowns)? {
-            continue;
-        }
-        promoted.insert(local.clone());
-    }
-    Ok(promoted)
 }
 
 /// Whether `loan`, at position `index`, forbids `access`.

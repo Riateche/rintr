@@ -10,7 +10,7 @@
 
 use {
     crate::{
-        definitions::{FieldsDefinitionKind, StructOrVariantDefinition},
+        definitions::{ConstDefinition, FieldsDefinitionKind, StructOrVariantDefinition},
         execution::{
             Block, Body, Statement,
             place::{Operand, Place, Projection},
@@ -25,6 +25,7 @@ use {
     itertools::Itertools,
     quote::ToTokens,
     std::{
+        cell::RefCell,
         collections::HashSet,
         fmt::{self, Display, Write},
     },
@@ -36,6 +37,10 @@ const RETURN_PLACE_NAME: &str = "_return";
 pub struct BodyDisplay<'a> {
     body: &'a Body,
     names: IndexMap<LocalId, String>,
+    /// The consts lowering made up that were shown so far, in the order they were met. One
+    /// is shown as its position here: its own name is a number that depends on everything
+    /// lowered before it.
+    promoted: RefCell<Vec<ConstDefinition>>,
 }
 
 impl<'a> BodyDisplay<'a> {
@@ -43,6 +48,23 @@ impl<'a> BodyDisplay<'a> {
         Self {
             names: local_names(body),
             body,
+            promoted: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The consts that what was displayed calls `promoted0`, `promoted1` and so on.
+    pub fn promoted(&self) -> Vec<ConstDefinition> {
+        self.promoted.borrow().clone()
+    }
+
+    fn promoted_index(&self, definition: &ConstDefinition) -> usize {
+        let mut promoted = self.promoted.borrow_mut();
+        match promoted.iter().position(|known| known == definition) {
+            Some(index) => index,
+            None => {
+                promoted.push(definition.clone());
+                promoted.len() - 1
+            }
         }
     }
 
@@ -392,6 +414,9 @@ impl BodyDisplay<'_> {
             }
             Rvalue::Const(definition) => write!(f, "{}", definition.ident()),
             Rvalue::StaticAddress(definition) => write!(f, "&raw {}", definition.ident()),
+            Rvalue::ConstAddress(definition) => {
+                write!(f, "&raw promoted{}", self.promoted_index(definition))
+            }
             Rvalue::ConstParameterValue(value) => write!(f, "{}", value),
         }
     }

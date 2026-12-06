@@ -13,7 +13,8 @@ use {
         error::{Context, Error, ErrorId, Result, WithErrSpan, unsupported},
         execution::{
             Block, Body, CallFrame, CallerLocation, ExecutionContext, FrameLayout, MemoryRef,
-            StackFrame, Statement, call_function, cast_value, evaluate_const_in_execution_context,
+            StackFrame, Statement, call_function, cast_value, const_address_in_execution_context,
+            evaluate_const_in_execution_context,
             place::{Operand, Place, Projection, box_pointee, field_at},
             rvalue::{AggregateKind, Callee, Rvalue},
             statement::Arm,
@@ -767,6 +768,9 @@ impl Rvalue {
             }
             Rvalue::StaticAddress(definition) => {
                 static_address_in_execution_context(context, definition, memory, span)?;
+            }
+            Rvalue::ConstAddress(definition) => {
+                const_address_in_execution_context(context, definition, memory, span)?;
             }
         }
         Ok(())

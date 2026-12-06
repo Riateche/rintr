@@ -48,6 +48,7 @@ mod option;
 mod paths;
 mod plus;
 mod println;
+mod promotion;
 mod ranges;
 mod references;
 mod repr;

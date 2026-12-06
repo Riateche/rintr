@@ -134,6 +134,32 @@ pub fn static_address_in_execution_context(
     Ok(())
 }
 
+/// Write the address of the memory a const's value is kept in into `output_memory`,
+/// evaluating the const the first time it is asked for.
+///
+/// The same evaluation [`evaluate_const_in_execution_context`] copies from, so every use
+/// gets the same address.
+pub fn const_address_in_execution_context(
+    context: &mut ExecutionContext<'_, '_>,
+    definition: &ConstDefinition,
+    output_memory: &MemoryRef,
+    span: &Span,
+) -> Result<()> {
+    let definitions = context.definitions;
+    let error_level = context.error_level;
+    let value =
+        definitions
+            .global_caches
+            .const_values
+            .get_or_compute(definition, error_level, || {
+                const_value(definitions, definition, span, context.stack, error_level).map(Arc::new)
+            })?;
+    output_memory
+        .store_value(&value.buffer().as_ref().addr())
+        .or_err_span(span)?;
+    Ok(())
+}
+
 /// Run a const's body, into memory of its own.
 fn const_value(
     definitions: Definitions<'_>,
@@ -146,14 +172,20 @@ fn const_value(
         params.ensure_all_set(error_level).or_err_span(span)?;
     }
     let body = definition.lowered_body(definitions, error_level)?;
-    initializer_value(
+    let mut value = initializer_value(
         definitions,
         &body,
         definition.type_(),
         span,
         stack,
         error_level,
-    )
+    )?;
+    if definition.is_generated() {
+        // What points at this value is meant to be good for the rest of the program, and can
+        // be in a static, which outlives the memo the value is kept in.
+        value.keep();
+    }
+    Ok(value)
 }
 
 /// Run the lowered initializer of a const or a static, into memory of its own.

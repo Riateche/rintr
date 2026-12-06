@@ -234,7 +234,11 @@ impl Interpreter {
     ///
     /// For inspecting and snapshot-testing the lowering. Not part of the interpreter's job.
     pub fn lowered_body(&self, package_id: &PackageId, name: &str) -> Result<String> {
-        self.with_lowered_body(package_id, name, |body| Ok(body.display().to_string()))
+        self.with_lowered_body(package_id, name, |body, definitions| {
+            let mut output = String::new();
+            display_with_promoted(body, definitions, "", &mut output)?;
+            Ok(output)
+        })
     }
 
     /// Lower a function of `package_id`'s root module and render the control-flow graph the
@@ -242,7 +246,7 @@ impl Interpreter {
     ///
     /// For inspecting and snapshot-testing the graph. Not part of the interpreter's job.
     pub fn control_flow_graph(&self, package_id: &PackageId, name: &str) -> Result<String> {
-        self.with_lowered_body(package_id, name, |body| {
+        self.with_lowered_body(package_id, name, |body, _| {
             Ok(Cfg::build(body)?.display().to_string())
         })
     }
@@ -251,7 +255,7 @@ impl Interpreter {
         &self,
         package_id: &PackageId,
         name: &str,
-        f: impl FnOnce(&execution::Body) -> Result<T>,
+        f: impl FnOnce(&execution::Body, Definitions<'_>) -> Result<T>,
     ) -> Result<T> {
         let view = self.0.view(package_id)?;
         let definitions = self.0.definitions(&view, StackConfig::default());
@@ -266,7 +270,7 @@ impl Interpreter {
         };
         let definition = item.definition(definitions, ErrorLevel::Detailed)?;
         let body = definition.lowered_body(definitions, ErrorLevel::Detailed)?;
-        f(&body)
+        f(&body, definitions)
     }
 
     /// Run `package_id`'s `main`, or its tests if it was loaded as a test package.
@@ -451,4 +455,24 @@ impl Default for Interpreter {
 /// the ends come from different sources.
 fn join_spans(from: &Span, to: &Span) -> Span {
     from.join(to).unwrap_or_else(|| from.clone())
+}
+
+/// Render `body`, followed by the body of every const lowering made up for it -- a promoted
+/// constant, or a temporary a const or static extends -- under the name `body` is shown
+/// to call it by. `prefix` is what leads to `body` itself, if it is such a const.
+fn display_with_promoted(
+    body: &execution::Body,
+    definitions: Definitions<'_>,
+    prefix: &str,
+    output: &mut String,
+) -> Result<()> {
+    let display = body.display();
+    output.push_str(&display.to_string());
+    for (index, definition) in display.promoted().iter().enumerate() {
+        let name = format!("{prefix}promoted{index}");
+        output.push_str(&format!("\n\n{name}:\n"));
+        let body = definition.lowered_body(definitions, ErrorLevel::Detailed)?;
+        display_with_promoted(&body, definitions, &format!("{name}."), output)?;
+    }
+    Ok(())
 }
