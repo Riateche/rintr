@@ -3,7 +3,7 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, STD_PACKAGE_ID, bail,
         definitions::{
             Bound, Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl, Knowns,
-            MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
+            MethodDefinition, Outlives, ParamMapping, Parameter, ParameterValue, Parameters,
             ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl, TraitImplItem,
             TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath, UnionItem,
             dyn_trait_impls,
@@ -1679,88 +1679,99 @@ impl Packages {
                     _ => bail!(error_level, "trait item not found for trait scope"),
                 }
             }
-            ScopePathComponent::Impl(_) => {
-                let Some(impl_ref) = self.impl_by_scope(scope_path) else {
-                    // An `impl` whose self type we could not parse never made it into the
-                    // registry, so there is nothing to read its generics off.
-                    return Ok(Bounds::empty());
-                };
-                let Some(syn_item) = impl_ref.syn_item() else {
-                    return Ok(Bounds::empty());
-                };
-                Bounds::parse(context, scope_path, knowns, &syn_item.generics, error_level)
-            }
-            ScopePathComponent::Function(ident) => {
-                let generics = match self.enclosing_item_syn(&parent_path) {
-                    Some(EnclosingItem::Impl(item)) => {
-                        item.items.iter().find_map(|item| match item {
-                            syn::ImplItem::Fn(item) if item.sig.ident == ident => {
-                                Some(item.sig.generics.clone())
-                            }
-                            _ => None,
-                        })
+            _ => match self.scope_generics(scope_path)? {
+                Some(generics) => {
+                    Bounds::parse(context, scope_path, knowns, &generics, error_level)
+                }
+                None => Ok(Bounds::empty()),
+            },
+        }
+    }
+
+    /// The lifetime bounds declared directly by whatever owns `scope_path`.
+    fn scope_outlives(
+        &self,
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Vec<Outlives>> {
+        match self.scope_generics(scope_path)? {
+            Some(generics) => Outlives::parse(context, scope_path, knowns, &generics, error_level),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The generics written on whatever owns `scope_path`: a trait, an `impl`, a function
+    /// or a type. `None` for a scope that has none, or whose item cannot be found.
+    fn scope_generics(&self, scope_path: &ScopePath) -> Result<Option<syn::Generics>> {
+        let Some((parent_path, component)) = scope_path.split_last() else {
+            return Ok(None);
+        };
+        Ok(match component {
+            ScopePathComponent::Trait(ident) => {
+                let item = self.scope(&parent_path)?.type_namespace.get(&ident);
+                match item.map(|item| &item.kind) {
+                    Some(TypeNamespaceItemKind::Trait(item)) => {
+                        Some(item.syn_item().generics.clone())
                     }
-                    Some(EnclosingItem::Trait(item)) => {
-                        item.items.iter().find_map(|item| match item {
-                            syn::TraitItem::Fn(item) if item.sig.ident == ident => {
-                                Some(item.sig.generics.clone())
-                            }
-                            _ => None,
-                        })
+                    Some(TypeNamespaceItemKind::TraitAlias(item)) => {
+                        Some(item.syn_generics().clone())
                     }
-                    None => self
-                        .scope(&parent_path)?
-                        .value_namespace
-                        .get(&ident)
-                        .and_then(|item| item.kind.as_function())
-                        .map(|item| item.syn_generics().clone()),
-                };
-                match generics {
-                    Some(generics) => {
-                        Bounds::parse(context, scope_path, knowns, &generics, error_level)
-                    }
-                    None => Ok(Bounds::empty()),
+                    _ => None,
                 }
             }
-            ScopePathComponent::Type(ident) => {
-                let generics = match self.enclosing_item_syn(&parent_path) {
-                    Some(EnclosingItem::Impl(item)) => {
-                        item.items.iter().find_map(|item| match item {
-                            syn::ImplItem::Type(item) if item.ident == ident => {
-                                Some(item.generics.clone())
-                            }
-                            _ => None,
-                        })
+            // An `impl` whose self type we could not parse never made it into the registry,
+            // so there is nothing to read its generics off.
+            ScopePathComponent::Impl(_) => self
+                .impl_by_scope(scope_path)
+                .and_then(|impl_ref| impl_ref.syn_item())
+                .map(|syn_item| syn_item.generics.clone()),
+            ScopePathComponent::Function(ident) => match self.enclosing_item_syn(&parent_path) {
+                Some(EnclosingItem::Impl(item)) => item.items.iter().find_map(|item| match item {
+                    syn::ImplItem::Fn(item) if item.sig.ident == ident => {
+                        Some(item.sig.generics.clone())
                     }
-                    Some(EnclosingItem::Trait(item)) => {
-                        item.items.iter().find_map(|item| match item {
-                            syn::TraitItem::Type(item) if item.ident == ident => {
-                                Some(item.generics.clone())
-                            }
-                            _ => None,
-                        })
+                    _ => None,
+                }),
+                Some(EnclosingItem::Trait(item)) => item.items.iter().find_map(|item| match item {
+                    syn::TraitItem::Fn(item) if item.sig.ident == ident => {
+                        Some(item.sig.generics.clone())
                     }
-                    None => self
-                        .scope(&parent_path)?
-                        .type_namespace
-                        .get(&ident)
-                        .and_then(|item| item.kind.syn_generics()),
-                };
-                match generics {
-                    Some(generics) => {
-                        Bounds::parse(context, scope_path, knowns, &generics, error_level)
+                    _ => None,
+                }),
+                None => self
+                    .scope(&parent_path)?
+                    .value_namespace
+                    .get(&ident)
+                    .and_then(|item| item.kind.as_function())
+                    .map(|item| item.syn_generics().clone()),
+            },
+            ScopePathComponent::Type(ident) => match self.enclosing_item_syn(&parent_path) {
+                Some(EnclosingItem::Impl(item)) => item.items.iter().find_map(|item| match item {
+                    syn::ImplItem::Type(item) if item.ident == ident => Some(item.generics.clone()),
+                    _ => None,
+                }),
+                Some(EnclosingItem::Trait(item)) => item.items.iter().find_map(|item| match item {
+                    syn::TraitItem::Type(item) if item.ident == ident => {
+                        Some(item.generics.clone())
                     }
-                    None => Ok(Bounds::empty()),
-                }
-            }
+                    _ => None,
+                }),
+                None => self
+                    .scope(&parent_path)?
+                    .type_namespace
+                    .get(&ident)
+                    .and_then(|item| item.kind.syn_generics()),
+            },
             ScopePathComponent::Module(_)
             | ScopePathComponent::Closure(_)
             | ScopePathComponent::Block(_)
             | ScopePathComponent::MatchArm { .. }
             | ScopePathComponent::ForLoop(_)
             | ScopePathComponent::IfThen(_)
-            | ScopePathComponent::WhileLoop(_) => Ok(Bounds::empty()),
-        }
+            | ScopePathComponent::WhileLoop(_) => None,
+        })
     }
 
     /// The `impl` or `trait` syntax directly enclosing `scope_path`, if any.
@@ -2157,6 +2168,18 @@ impl<'a> Definitions<'a> {
     ) -> Result<Bounds> {
         self.packages()
             .scope_bounds(*self, scope_path, knowns, error_level)
+    }
+
+    /// The lifetime bounds declared directly by whatever owns `scope_path`: `'a: 'b` and
+    /// `T: 'a`. Types in them are read under `knowns`.
+    pub fn scope_outlives(
+        &self,
+        scope_path: &ScopePath,
+        knowns: &Knowns,
+        error_level: ErrorLevel,
+    ) -> Result<Vec<Outlives>> {
+        self.packages()
+            .scope_outlives(*self, scope_path, knowns, error_level)
     }
 }
 

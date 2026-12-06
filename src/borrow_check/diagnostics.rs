@@ -17,8 +17,9 @@ use {
             places::describe,
         },
         error::ResultCollector,
-        execution::{Body, Place, Projection},
+        execution::{Body, Place, Projection, Rvalue},
         scope_path::ScopePathComponent,
+        type_::{Region, RegionVid},
     },
     polonius_engine::{Algorithm, Output},
     proc_macro2::Span,
@@ -66,6 +67,76 @@ pub fn report(cfg: &Cfg<'_>, body: &Body, facts: &BodyFacts) -> Result<()> {
             later_use.as_ref(),
         )));
     }
+
+    // What is borrowed for one lifetime of the signature ended up borrowed for another,
+    // and nothing says the first outlives the second.
+    // A flow stays where it is from the node that makes it on, so the first node it is
+    // seen at is the one to blame.
+    let mut subset_errors: Vec<(Point, Origin, Origin)> = output
+        .subset_errors
+        .iter()
+        .flat_map(|(point, pairs)| {
+            pairs
+                .iter()
+                .map(|(longer, shorter)| (*point, *longer, *shorter))
+        })
+        .collect();
+    subset_errors.sort();
+    let is_static = |origin: &Origin| {
+        let vid = RegionVid(usize::from(*origin) as u32);
+        facts.universal.get(&vid) == Some(&Region::Static)
+    };
+    // `'static` first: it is the one that says the most.
+    subset_errors.sort_by_key(|(point, _, shorter)| (*point, !is_static(shorter)));
+    let mut reported_pairs: HashSet<(Origin, Origin)> = HashSet::new();
+    let mut reported_spans: Vec<Span> = Vec::new();
+    for (point, longer, shorter) in &subset_errors {
+        if !reported_pairs.insert((*longer, *shorter)) {
+            continue;
+        }
+        let kind = &cfg.nodes()[point.node().index()].kind;
+        let span = kind.span().unwrap_or(body.primary_span());
+        // One error per place in the source: what follows from a flow is a flow too.
+        if reported_spans.contains(span) {
+            continue;
+        }
+        reported_spans.push(span.clone());
+        let name = |origin: &Origin| {
+            let vid = RegionVid(usize::from(*origin) as u32);
+            match facts.universal.get(&vid) {
+                Some(Region::Static) => "'static".to_owned(),
+                Some(Region::Param(parameter)) => format!("'{}", parameter.ident()),
+                Some(Region::Anon(index)) => format!("'{}", index + 1),
+                _ => "'_".to_owned(),
+            }
+        };
+        let (longer, shorter) = (name(longer), name(shorter));
+        let is_call = matches!(
+            kind,
+            NodeKind::Assign {
+                value: Rvalue::Call { .. },
+                ..
+            }
+        );
+        let error = if is_call && shorter == "'static" {
+            Error::new(
+                ErrorId::BorrowedDataEscapes,
+                span,
+                "borrowed data escapes outside of function",
+                format!("argument requires that `{longer}` must outlive `'static`"),
+                ErrorLevel::Detailed,
+            )
+        } else {
+            Error::new(
+                ErrorId::LifetimeMayNotLiveLongEnough,
+                span,
+                "lifetime may not live long enough",
+                format!("this requires that `{longer}` must outlive `{shorter}`"),
+                ErrorLevel::Detailed,
+            )
+        };
+        collector.add(Err(error));
+    }
     collector.into()
 }
 
@@ -85,7 +156,7 @@ fn returned_at(
     let return_place = body.locals().get_index_of(body.return_place())?;
     let held = output.origin_contains_loan_at.get(&Point::start(node))?;
     let is_returned = facts.regions[return_place].iter().any(|region| {
-        facts.universal.contains(region)
+        facts.universal.contains_key(region)
             && held
                 .get(&(*region).into())
                 .is_some_and(|loans| loans.contains(&loan))

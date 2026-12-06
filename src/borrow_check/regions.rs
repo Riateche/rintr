@@ -107,6 +107,34 @@ impl TryTypeMap for Renumber<'_, '_> {
     }
 }
 
+/// Turns every lifetime of a type into one region.
+pub struct AllTheSame<'a, 'b> {
+    pub adts: &'a Adts<'b>,
+    pub region: RegionVid,
+}
+
+impl TryTypeMap for AllTheSame<'_, '_> {
+    type Error = Error;
+
+    fn try_map_type(&mut self, type_: &Type) -> Result<Type> {
+        let adts = self.adts;
+        adts.map_parts(self, type_)
+    }
+
+    fn try_map_region(&mut self, _region: &Region) -> Result<Region> {
+        Ok(Region::Var(self.region))
+    }
+}
+
+/// Whether `type_` names a lifetime: `'static`, or one that is declared somewhere.
+pub fn names_lifetime(type_: &Type) -> bool {
+    let is_named = |region: &Region| !matches!(region, Region::Erased | Region::Var(_));
+    type_.all_inner_types().any(|inner| match inner {
+        Type::Ref(reference) => is_named(reference.region()),
+        _ => adt_regions(inner).into_iter().flatten().any(is_named),
+    })
+}
+
 /// `type_` with every region erased.
 ///
 /// Anything that is handed to the rest of the interpreter goes through this first. Types

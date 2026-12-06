@@ -10,9 +10,9 @@ use {
         Error, ErrorLevel, Result, ScopePath,
         borrow_check::{
             lenient,
-            regions::{Instantiate, RegionVids, Variance, as_vid},
+            regions::{Instantiate, RegionVids, Variance, as_vid, regions_in},
         },
-        definitions::{FieldsDefinitionKind, Parameter, ParameterValue},
+        definitions::{FieldsDefinitionKind, Knowns, Outlives, Parameter, ParameterValue},
         infer::TryTypeMap,
         packages::Definitions,
         type_::{ClosureType, LifetimeParameter, Region, RegionVid, Type, TypeParameter},
@@ -309,18 +309,7 @@ impl<'a> Adts<'a> {
             return Ok(None);
         };
 
-        let mut named = HashMap::from([(Region::Static, static_region)]);
-        for (name, region) in shape.lifetimes.iter().zip(regions) {
-            if let Some(vid) = as_vid(region) {
-                named.insert(name.clone(), vid);
-            }
-        }
-        let mut arguments = HashMap::<TypeParameter, Type>::new();
-        for (parameter, value) in shape.parameters.iter().zip(values) {
-            if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
-                arguments.insert(parameter.clone(), value.clone());
-            }
-        }
+        let (mut named, arguments) = instantiation(&shape, values, regions, static_region);
         let field = Instantiate {
             vids,
             adts: self,
@@ -338,6 +327,101 @@ impl<'a> Adts<'a> {
             return Ok(None);
         }
         Ok(Some(field))
+    }
+
+    /// What `type_` being a type at all says about its regions, as `(longer, shorter)`
+    /// pairs: what a reference points at outlives the reference, and a struct, enum or
+    /// union brings the bounds it is declared with and those of its fields.
+    ///
+    /// The body of a function takes these as given for the types of its signature.
+    pub fn implied_outlives(
+        &self,
+        vids: &RegionVids,
+        static_region: RegionVid,
+        knowns: &Knowns,
+        type_: &Type,
+        out: &mut Vec<(RegionVid, RegionVid)>,
+    ) -> Result<()> {
+        self.add_implied_outlives(vids, static_region, knowns, type_, &mut Vec::new(), out)
+    }
+
+    fn add_implied_outlives(
+        &self,
+        vids: &RegionVids,
+        static_region: RegionVid,
+        knowns: &Knowns,
+        type_: &Type,
+        in_progress: &mut Vec<ScopePath>,
+        out: &mut Vec<(RegionVid, RegionVid)>,
+    ) -> Result<()> {
+        for inner in type_.all_inner_types() {
+            match inner {
+                Type::Ref(reference) => {
+                    if let Some(shorter) = as_vid(reference.region()) {
+                        let longer = regions_in(reference.target());
+                        out.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                    }
+                }
+                Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
+                    let Some((path, values, regions)) = adt_parts(inner) else {
+                        continue;
+                    };
+                    // A type that borrows nothing has nothing to say. One that is a part
+                    // of itself has said it already.
+                    if regions_in(inner).is_empty() || in_progress.contains(path) {
+                        continue;
+                    }
+                    let Some(shape) = self.shape(inner, path)? else {
+                        continue;
+                    };
+                    let (mut named, arguments) =
+                        instantiation(&shape, values, regions, static_region);
+                    let level = ErrorLevel::Detailed;
+                    for outlives in self.definitions.scope_outlives(path, knowns, level)? {
+                        match outlives {
+                            Outlives::Region(longer, shorter) => {
+                                if let (Some(longer), Some(shorter)) =
+                                    (named.get(&longer), named.get(&shorter))
+                                {
+                                    out.push((*longer, *shorter));
+                                }
+                            }
+                            Outlives::Type(bounded, shorter) => {
+                                let Some(shorter) = named.get(&shorter).copied() else {
+                                    continue;
+                                };
+                                let bounded = Instantiate {
+                                    vids,
+                                    adts: self,
+                                    named: &mut named,
+                                    arguments: &arguments,
+                                }
+                                .try_map_type(&bounded)?;
+                                let longer = regions_in(&bounded);
+                                out.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                            }
+                        }
+                    }
+                    let Some(fields) = self.field_types(vids, static_region, inner)? else {
+                        continue;
+                    };
+                    in_progress.push(path.clone());
+                    for field in &fields {
+                        self.add_implied_outlives(
+                            vids,
+                            static_region,
+                            knowns,
+                            field,
+                            in_progress,
+                            out,
+                        )?;
+                    }
+                    in_progress.pop();
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Which way each lifetime of `type_` varies. `None` for one that no field uses.
@@ -462,6 +546,29 @@ impl<'a> Adts<'a> {
         }
         Ok(())
     }
+}
+
+/// What the lifetimes and the type parameters of a declaration stand for in a type made
+/// from it, which has the lifetime arguments `regions` and the other arguments `values`.
+fn instantiation(
+    shape: &Shape,
+    values: &[ParameterValue],
+    regions: &[Region],
+    static_region: RegionVid,
+) -> (HashMap<Region, RegionVid>, HashMap<TypeParameter, Type>) {
+    let mut named = HashMap::from([(Region::Static, static_region)]);
+    for (name, region) in shape.lifetimes.iter().zip(regions) {
+        if let Some(vid) = as_vid(region) {
+            named.insert(name.clone(), vid);
+        }
+    }
+    let mut arguments = HashMap::new();
+    for (parameter, value) in shape.parameters.iter().zip(values) {
+        if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
+            arguments.insert(parameter.clone(), value.clone());
+        }
+    }
+    (named, arguments)
 }
 
 /// Gives every lifetime of a type a name of its own, counting from zero.

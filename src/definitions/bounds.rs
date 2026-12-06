@@ -7,8 +7,8 @@ use {
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext, TraitBound},
         type_::{
-            ClosureType, Type, UnresolvedAssociatedType, check_lifetime_bounds, resolve_lifetime,
-            syn_return_type_to_type, syn_type_to_type,
+            ClosureType, Region, Type, UnresolvedAssociatedType, check_lifetime_bounds,
+            resolve_lifetime, syn_return_type_to_type, syn_type_to_type,
         },
         well_known::WELL_KNOWN,
     },
@@ -800,6 +800,99 @@ pub fn verify_bound(
         })?;
 
     Ok(())
+}
+
+/// A lifetime bound as it is written on an item: `'a: 'b`, `T: 'a`, or the same in a
+/// `where` clause.
+///
+/// These are kept apart from [`Bounds`]: nothing but the borrow checker reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outlives {
+    /// The first lifetime lasts at least as long as the second.
+    Region(Region, Region),
+    /// Whatever a value of the type borrows lasts at least as long as the lifetime.
+    Type(Type, Region),
+}
+
+impl Outlives {
+    /// The lifetime bounds among `syn_generics`, which are the generics of `scope_path`.
+    pub fn parse(
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        knowns: &Knowns,
+        syn_generics: &syn::Generics,
+        error_level: ErrorLevel,
+    ) -> Result<Vec<Self>> {
+        let lifetime =
+            |lifetime: &syn::Lifetime| resolve_lifetime(context, scope_path, lifetime, error_level);
+        let type_ = |type_: &syn::Type| {
+            syn_type_to_type(
+                context,
+                scope_path,
+                type_,
+                PathContext::Regular,
+                knowns,
+                None,
+                error_level,
+            )
+        };
+        let lifetimes_among = |bounds: &Punctuated<syn::TypeParamBound, Token![+]>| {
+            bounds
+                .iter()
+                .filter_map(|bound| match bound {
+                    syn::TypeParamBound::Lifetime(bound) => Some(lifetime(bound)),
+                    _ => None,
+                })
+                .collect::<Result<Vec<_>>>()
+        };
+        let mut output = Vec::new();
+        for param in &syn_generics.params {
+            match param {
+                syn::GenericParam::Lifetime(param) => {
+                    let longer = lifetime(&param.lifetime)?;
+                    for bound in &param.bounds {
+                        output.push(Self::Region(longer.clone(), lifetime(bound)?));
+                    }
+                }
+                syn::GenericParam::Type(param) => {
+                    let bounds = lifetimes_among(&param.bounds)?;
+                    if bounds.is_empty() {
+                        continue;
+                    }
+                    let scope = context.item_graph.scope(scope_path)?;
+                    let parameter = scope
+                        .find_type_param(&param.ident)
+                        .context(error_level, "type parameter is not declared in its scope")?;
+                    for bound in bounds {
+                        output.push(Self::Type(Type::Parameter(parameter.clone()), bound));
+                    }
+                }
+                syn::GenericParam::Const(_) => {}
+            }
+        }
+        for item in syn_generics.where_clause.iter().flat_map(|w| &w.predicates) {
+            match item {
+                syn::WherePredicate::Lifetime(item) => {
+                    let longer = lifetime(&item.lifetime)?;
+                    for bound in &item.bounds {
+                        output.push(Self::Region(longer.clone(), lifetime(bound)?));
+                    }
+                }
+                syn::WherePredicate::Type(item) => {
+                    let bounds = lifetimes_among(&item.bounds)?;
+                    if bounds.is_empty() {
+                        continue;
+                    }
+                    let bounded = type_(&item.bounded_ty)?;
+                    for bound in bounds {
+                        output.push(Self::Type(bounded.clone(), bound));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(output)
+    }
 }
 
 impl Bounds {

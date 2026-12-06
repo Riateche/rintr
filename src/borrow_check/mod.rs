@@ -29,10 +29,16 @@ pub use self::cfg::Cfg;
 
 use {
     crate::{
-        ErrorLevel, Result, ScopePath, bail, definitions::Knowns, error::unsupported_spanless,
-        execution::Body, packages::Definitions, type_::FnType,
+        ErrorLevel, Result, ScopePath, bail,
+        definitions::Knowns,
+        error::unsupported_spanless,
+        execution::Body,
+        packages::Definitions,
+        type_::{FnType, Type},
+        type_check::LocalId,
     },
     polonius_engine::{Algorithm, Output},
+    proc_macro2::Span,
     std::{env, fmt::Display, sync::LazyLock},
 };
 
@@ -58,9 +64,31 @@ fn lenient(what: impl Display) -> Result<()> {
     Ok(())
 }
 
+/// What the source says a body is, as far as lifetimes go.
+#[derive(Debug, Clone, Copy)]
+pub enum Declared<'a> {
+    /// A declared function, with its signature: its lifetimes are the ones the body
+    /// cannot choose.
+    Function(&'a FnType),
+    /// The value of a const or a static, which borrows nothing that ever goes away.
+    Const,
+    /// Nothing is written down: a closure, or a body that was generated.
+    Nothing,
+}
+
+/// A type written in a `let`.
+#[derive(Debug, Clone)]
+pub struct Ascription {
+    /// The local that holds the value the type is written for. `None` if the value is in
+    /// a place that has a type of its own already.
+    pub local: Option<LocalId>,
+    pub type_: Type,
+    pub span: Span,
+}
+
 /// Check the borrows of a lowered body, which was declared at `scope_path` under the bounds
-/// `knowns`. `signature` is what the function is declared as, if the body is a declared
-/// function's: its lifetimes are the ones the body cannot choose.
+/// `knowns`. `ascriptions` are the types written in its `let` statements, whose lifetimes
+/// lowering does not keep.
 ///
 /// Nothing is checked if the package the body is declared in has
 /// [`borrow_check`](crate::PackageConfig::borrow_check) turned off.
@@ -68,7 +96,8 @@ pub fn check_body(
     body: &Body,
     scope_path: &ScopePath,
     knowns: &Knowns,
-    signature: Option<&FnType>,
+    declared: Declared<'_>,
+    ascriptions: &[Ascription],
     definitions: Definitions<'_>,
 ) -> Result<()> {
     let config = definitions.package_config(scope_path.package_id())?;
@@ -85,9 +114,17 @@ pub fn check_body(
             return Ok(());
         }
     };
-    let facts = facts::collect(&cfg, body, knowns, signature, definitions)?;
-    // Nothing is borrowed, so nothing can go wrong.
-    if facts.loans.is_empty() {
+    let input = facts::Input {
+        body,
+        scope_path,
+        knowns,
+        declared,
+        ascriptions,
+    };
+    let facts = facts::collect(&cfg, input, definitions)?;
+    // Nothing is borrowed, and there are no two lifetimes that could be taken for one
+    // another: nothing can go wrong.
+    if facts.loans.is_empty() && facts.universal.len() < 2 {
         return Ok(());
     }
     let algorithm = if *COMPARE {
@@ -96,7 +133,7 @@ pub fn check_body(
         Algorithm::Hybrid
     };
     let output = Output::compute(&facts.facts, algorithm, false);
-    if output.errors.is_empty() {
+    if output.errors.is_empty() && output.subset_errors.is_empty() {
         return Ok(());
     }
     diagnostics::report(&cfg, body, &facts)
