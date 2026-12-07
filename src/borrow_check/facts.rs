@@ -1228,9 +1228,10 @@ impl Collector<'_> {
         callee: &FunctionDefinition,
         written: &WrittenGenerics,
     ) -> Result<Option<Signature>> {
-        let Some(signature) = callee.declared_signature() else {
+        let Some(declaration) = callee.declaration() else {
             return Ok(None);
         };
+        let signature = declaration.fn_type();
         let mut type_arguments = HashMap::new();
         let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
         for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
@@ -1273,17 +1274,39 @@ impl Collector<'_> {
         // with: see [`Self::hold_closure`]. And a trait object among them is used the way
         // the bounds say.
 
-        // Nothing says which lifetime of this use a lifetime parameter of a trait is,
-        // where a method is used as the trait declares it and not as an `impl` does.
+        // Where a method is used as the trait declares it and not as an `impl` does, the
+        // lifetime parameters of the trait are what the trait is used with for `Self`.
         let is_of_trait = scopes
             .last()
             .is_some_and(|scope| matches!(scope.last(), Some(ScopePathComponent::Trait(_))));
-        let trait_ = callee.trait_instance().filter(|_| is_of_trait);
-        if trait_.is_some_and(|trait_| lifetime_param_count(trait_.trait_().explicit_params()) != 0)
-        {
-            bail!(unsupported(
-                "a method of a trait that has lifetime parameters, used through the trait"
-            ));
+        let trait_ = callee.trait_instance().filter(|trait_| {
+            is_of_trait && lifetime_param_count(trait_.trait_().explicit_params()) != 0
+        });
+        let mut trait_lifetimes = Vec::new();
+        if let Some(trait_) = trait_ {
+            let trait_self = callee
+                .impl_or_trait_params()
+                .and_then(|parameters| parameters.params().first())
+                .and_then(Parameter::as_type)
+                .and_then(|parameter| type_arguments.get(parameter));
+            let used = match trait_self {
+                Some(trait_self) => self.types.used_trait(trait_self, trait_)?,
+                None => None,
+            };
+            let Some(used) = used else {
+                bail!(unsupported(
+                    "a method of a trait that has lifetime parameters, \
+                    used where nothing says what they are"
+                ));
+            };
+            let parameters = trait_.trait_().explicit_params().iter();
+            for pair in parameters.zip(used.params()) {
+                if let (Parameter::Lifetime(parameter), ParameterValue::Region(region)) = pair
+                    && let Some(vid) = as_vid(region.region())
+                {
+                    trait_lifetimes.push((Region::Param(parameter.clone()), vid));
+                }
+            }
         }
         // A trait object that a method of its trait is called on says what the arguments
         // of the trait are.
@@ -1322,6 +1345,7 @@ impl Collector<'_> {
 
         let types = &self.types;
         let mut lifetimes = HashMap::from([(Region::Static, types.static_region)]);
+        lifetimes.extend(trait_lifetimes);
         // The lifetime arguments that are written for the function say what its lifetime
         // parameters are in this call. The compiler only lets them be written if no
         // lifetime of the function is for each call to choose.

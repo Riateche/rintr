@@ -91,6 +91,39 @@ impl PlaceTypes<'_> {
         .try_map_type(type_)
     }
 
+    /// `trait_` as it is for `self_type`, one of the checker's types, where a method the
+    /// trait declares is used on that type: with the lifetimes that the type, a bound in
+    /// scope or an `impl` gives the arguments of the trait. `None` if nothing is found
+    /// that says so, or more than one thing is.
+    pub fn used_trait(
+        &self,
+        self_type: &Type,
+        trait_: &TraitInstance,
+    ) -> Result<Option<TraitInstance>> {
+        let path = trait_.trait_().trait_path();
+        // A trait object says what the arguments of its trait are.
+        if let Type::Dyn(object) = self_type {
+            let said = object.trait_();
+            return Ok((said.trait_().trait_path() == path).then(|| said.clone()));
+        }
+        // A bound in scope says so in the lifetimes of the body.
+        let known = self.knowns.trait_impls(&erase(self_type));
+        let mut known = known
+            .iter()
+            .filter(|known| known.trait_().trait_path() == path);
+        match (known.next(), known.next()) {
+            (Some(known), None) => {
+                let arguments = HashMap::new();
+                let mut named = self.universal.borrow_mut();
+                let known = Instantiate::new(&self.vids, &self.adts, &mut named, &arguments)
+                    .try_map_trait(known)?;
+                Ok(Some(known))
+            }
+            (Some(_), Some(_)) => Ok(None),
+            (None, _) => self.implemented(self_type, trait_),
+        }
+    }
+
     /// `trait_` as `self_type` implements it by an `impl`: with the arguments the `impl`
     /// gives the trait, in the lifetimes of `self_type`. `None` if no `impl` is found that
     /// says so.

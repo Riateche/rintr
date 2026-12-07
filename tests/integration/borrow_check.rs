@@ -5275,7 +5275,7 @@ fn trait_objects_that_live_long_enough() {
 
 #[test]
 fn method_of_a_trait_with_a_lifetime_parameter_called_on_a_trait_object() {
-    assert_error!(
+    assert_output(
         r#"
         trait Source<'a> {
             fn get(&self) -> &'a u32;
@@ -5296,16 +5296,7 @@ fn method_of_a_trait_with_a_lifetime_parameter_called_on_a_trait_object() {
             println!("{}", source.get());
         }
         "#,
-        rustc: ok,
-        @r#"
-    Error: unsupported borrow check of a method of a trait that has lifetime parameters, used through the trait
-        ╭─[ main.rs:17:5 ]
-        │
-     17 │     println!("{}", source.get());
-        │     ───┬───
-        │        ╰───── unsupported
-    ────╯
-    "#
+        "1",
     );
 }
 
@@ -5922,5 +5913,188 @@ fn lifetimes_written_where_a_function_is_named_that_hold() {
         }
         "#,
         "1",
+    );
+}
+
+#[test]
+fn methods_of_a_trait_with_a_lifetime_parameter_give_that_lifetime() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> &'a u32;
+
+            fn twice(&self) -> (&'a u32, &'a u32) {
+                (self.get(), self.get())
+            }
+        }
+
+        impl<'a> Source<'a> for Wrapper<'a> {
+            fn get(&self) -> &'a u32 {
+                self.r
+            }
+        }
+
+        fn through_bound<'a, T: Source<'a>>(source: &T) -> &'a u32 {
+            source.get()
+        }
+
+        fn through_object<'a>(source: &dyn Source<'a>) -> &'a u32 {
+            source.get()
+        }
+
+        fn through_default<'a>(wrapper: &Wrapper<'a>) -> &'a u32 {
+            wrapper.twice().1
+        }
+
+        fn through_path<'a, T: Source<'a>>(source: &T) -> &'a u32 {
+            <T as Source<'a>>::get(source)
+        }
+
+        fn main() {
+            let x = 1;
+            let wrapper = Wrapper { r: &x };
+            println!("{}", through_bound(&wrapper));
+            println!("{}", through_object(&wrapper));
+            println!("{}", through_default(&wrapper));
+            println!("{}", through_path(&wrapper));
+        }
+        "#,
+        "
+        1
+        1
+        1
+        1
+        ",
+    );
+}
+
+#[test]
+fn method_of_a_trait_with_a_lifetime_parameter_called_through_a_bound() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> &'a u32;
+        }
+
+        impl<'a> Source<'a> for Wrapper<'a> {
+            fn get(&self) -> &'a u32 {
+                self.r
+            }
+        }
+
+        fn through_bound<'a, T: Source<'a>>(source: &T) -> &'static u32 {
+            source.get()
+        }
+
+        fn main() {
+            println!("{}", through_bound(&Wrapper { r: &1 }));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+        ╭─[ main.rs:16:5 ]
+        │
+     16 │     source.get()
+        │     ──────┬─────
+        │           ╰─────── this requires that `'a` must outlive `'static`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn method_of_a_trait_object_gives_the_lifetime_the_trait_object_says() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> &'a u32;
+        }
+
+        impl<'a> Source<'a> for Wrapper<'a> {
+            fn get(&self) -> &'a u32 {
+                self.r
+            }
+        }
+
+        fn through_object<'a>(source: &dyn Source<'a>) -> &'static u32 {
+            source.get()
+        }
+
+        fn main() {
+            println!("{}", through_object(&Wrapper { r: &1 }));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+        ╭─[ main.rs:16:5 ]
+        │
+     16 │     source.get()
+        │     ──────┬─────
+        │           ╰─────── this requires that `'a` must outlive `'static`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn default_method_of_a_trait_with_a_lifetime_parameter_keeps_the_borrow() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> &'a u32;
+
+            fn again(&self) -> &'a u32 {
+                self.get()
+            }
+        }
+
+        impl<'a> Source<'a> for Wrapper<'a> {
+            fn get(&self) -> &'a u32 {
+                self.r
+            }
+        }
+
+        fn main() {
+            let kept;
+            {
+                let x = 1;
+                let wrapper = Wrapper { r: &x };
+                kept = wrapper.again();
+            }
+            println!("{}", kept);
+        }
+        "#,
+        @r#"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:23:36 ]
+        │
+     23 │         let wrapper = Wrapper { r: &x };
+        │                                    ─┬
+        │                                     ╰── borrowed value does not live long enough
+        │
+     25 │     }
+        │     ┬
+        │     ╰── `x` dropped here while still borrowed
+     26 │     println!("{}", kept);
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
     );
 }
