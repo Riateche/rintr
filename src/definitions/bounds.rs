@@ -7,8 +7,8 @@ use {
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext, TraitBound},
         type_::{
-            ClosureType, Region, Type, UnresolvedAssociatedType, check_lifetime_bounds,
-            resolve_lifetime, syn_return_type_to_type, syn_type_to_type,
+            ClosureType, Region, Type, UnresolvedAssociatedType, resolve_lifetime,
+            syn_return_type_to_type, syn_type_to_type,
         },
         well_known::WELL_KNOWN,
     },
@@ -25,7 +25,30 @@ use {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Requirement {
+    /// A type is required to implement the specified trait: `Add<u32>` in `T: Add<u32>`.
     Trait(TraitInstance),
+    /// Whatever a value of the type borrows lasts at least as long as the lifetime: the
+    /// `'a` of `T: 'a`.
+    ///
+    /// Only the borrow checker reads it. Whether a trait is implemented never depends on
+    /// one, so everything else takes it to hold.
+    Outlives(Region),
+}
+
+impl Requirement {
+    pub fn as_trait(&self) -> Option<&TraitInstance> {
+        match self {
+            Requirement::Trait(trait_) => Some(trait_),
+            Requirement::Outlives(_) => None,
+        }
+    }
+
+    pub fn as_outlives(&self) -> Option<&Region> {
+        match self {
+            Requirement::Trait(_) => None,
+            Requirement::Outlives(region) => Some(region),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +71,13 @@ pub enum Bound {
         value: Type,
         span: Span,
     },
-    // TODO: lifetime bound
+    /// A bound on a lifetime: `'a: 'b`, which says that `longer` lasts at least as long as
+    /// `shorter`. Like [`Requirement::Outlives`], only the borrow checker reads it.
+    Region {
+        longer: Region,
+        shorter: Region,
+        span: Span,
+    },
 }
 
 /// Hashed without the span, because `Span` is `Eq` but not `Hash`.
@@ -75,6 +104,14 @@ impl Hash for Bound {
             } => {
                 projection.hash(state);
                 value.hash(state);
+            }
+            Bound::Region {
+                longer,
+                shorter,
+                span: _,
+            } => {
+                longer.hash(state);
+                shorter.hash(state);
             }
         }
     }
@@ -286,9 +323,13 @@ fn parse_requirements_with_implicit_sized(
                 }
                 output.extend(alias_bindings);
             }
-            // Not kept, but it has to name something.
             syn::TypeParamBound::Lifetime(lifetime) => {
-                resolve_lifetime(context, scope_path, lifetime, error_level)?;
+                let region = resolve_lifetime(context, scope_path, lifetime, error_level)?;
+                output.push(Bound::Type {
+                    type_: self_type.clone(),
+                    requirements: vec![Requirement::Outlives(region)],
+                    span: lifetime.span(),
+                });
             }
             syn::TypeParamBound::PreciseCapture(_) | syn::TypeParamBound::Verbatim(_) | _ => {}
         }
@@ -802,97 +843,25 @@ pub fn verify_bound(
     Ok(())
 }
 
-/// A lifetime bound as it is written on an item: `'a: 'b`, `T: 'a`, or the same in a
-/// `where` clause.
-///
-/// These are kept apart from [`Bounds`]: nothing but the borrow checker reads them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outlives {
-    /// The first lifetime lasts at least as long as the second.
-    Region(Region, Region),
-    /// Whatever a value of the type borrows lasts at least as long as the lifetime.
-    Type(Type, Region),
-}
-
-impl Outlives {
-    /// The lifetime bounds among `syn_generics`, which are the generics of `scope_path`.
-    pub fn parse(
-        context: Definitions<'_>,
-        scope_path: &ScopePath,
-        knowns: &Knowns,
-        syn_generics: &syn::Generics,
-        error_level: ErrorLevel,
-    ) -> Result<Vec<Self>> {
-        let lifetime =
-            |lifetime: &syn::Lifetime| resolve_lifetime(context, scope_path, lifetime, error_level);
-        let type_ = |type_: &syn::Type| {
-            syn_type_to_type(
-                context,
-                scope_path,
-                type_,
-                PathContext::Regular,
-                knowns,
-                None,
-                error_level,
-            )
-        };
-        let lifetimes_among = |bounds: &Punctuated<syn::TypeParamBound, Token![+]>| {
-            bounds
-                .iter()
-                .filter_map(|bound| match bound {
-                    syn::TypeParamBound::Lifetime(bound) => Some(lifetime(bound)),
-                    _ => None,
-                })
-                .collect::<Result<Vec<_>>>()
-        };
-        let mut output = Vec::new();
-        for param in &syn_generics.params {
-            match param {
-                syn::GenericParam::Lifetime(param) => {
-                    let longer = lifetime(&param.lifetime)?;
-                    for bound in &param.bounds {
-                        output.push(Self::Region(longer.clone(), lifetime(bound)?));
-                    }
-                }
-                syn::GenericParam::Type(param) => {
-                    let bounds = lifetimes_among(&param.bounds)?;
-                    if bounds.is_empty() {
-                        continue;
-                    }
-                    let scope = context.item_graph.scope(scope_path)?;
-                    let parameter = scope
-                        .find_type_param(&param.ident)
-                        .context(error_level, "type parameter is not declared in its scope")?;
-                    for bound in bounds {
-                        output.push(Self::Type(Type::Parameter(parameter.clone()), bound));
-                    }
-                }
-                syn::GenericParam::Const(_) => {}
-            }
-        }
-        for item in syn_generics.where_clause.iter().flat_map(|w| &w.predicates) {
-            match item {
-                syn::WherePredicate::Lifetime(item) => {
-                    let longer = lifetime(&item.lifetime)?;
-                    for bound in &item.bounds {
-                        output.push(Self::Region(longer.clone(), lifetime(bound)?));
-                    }
-                }
-                syn::WherePredicate::Type(item) => {
-                    let bounds = lifetimes_among(&item.bounds)?;
-                    if bounds.is_empty() {
-                        continue;
-                    }
-                    let bounded = type_(&item.bounded_ty)?;
-                    for bound in bounds {
-                        output.push(Self::Type(bounded.clone(), bound));
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(output)
-    }
+/// The bounds on a lifetime: each of `bounds` is one that `longer` lasts at least as long as.
+fn parse_region_bounds<'a>(
+    context: Definitions<'_>,
+    scope_path: &ScopePath,
+    longer: &syn::Lifetime,
+    bounds: impl IntoIterator<Item = &'a syn::Lifetime>,
+    error_level: ErrorLevel,
+) -> Result<Vec<Bound>> {
+    let longer = resolve_lifetime(context, scope_path, longer, error_level)?;
+    bounds
+        .into_iter()
+        .map(|bound| {
+            Ok(Bound::Region {
+                longer: longer.clone(),
+                shorter: resolve_lifetime(context, scope_path, bound, error_level)?,
+                span: bound.span(),
+            })
+        })
+        .collect()
 }
 
 impl Bounds {
@@ -944,7 +913,13 @@ impl Bounds {
                     )?);
                 }
                 syn::GenericParam::Lifetime(param) => {
-                    check_lifetime_bounds(context, scope_path, &param.bounds, error_level)?;
+                    items.extend(parse_region_bounds(
+                        context,
+                        scope_path,
+                        &param.lifetime,
+                        &param.bounds,
+                        error_level,
+                    )?);
                 }
                 syn::GenericParam::Const(_) => {}
             }
@@ -958,8 +933,13 @@ impl Bounds {
             );
             match item {
                 syn::WherePredicate::Lifetime(item) => {
-                    let lifetimes = [&item.lifetime].into_iter().chain(&item.bounds);
-                    check_lifetime_bounds(context, scope_path, lifetimes, error_level)?;
+                    items.extend(parse_region_bounds(
+                        context,
+                        scope_path,
+                        &item.lifetime,
+                        &item.bounds,
+                        error_level,
+                    )?);
                 }
                 syn::WherePredicate::Type(item) => {
                     ensure!(
@@ -986,6 +966,8 @@ impl Bounds {
     ///
     /// After substitution, any bounds that only contain concrete types
     /// are evaluated. If any bound fails, this function returns an error.
+    /// A lifetime bound is not evaluated: that is for the borrow checker, which reads the
+    /// bounds as they are declared.
     /// All that succeed are removed from the output `Bounds`.
     ///
     /// Bounds that still contain type parameters after substitution are
@@ -1062,6 +1044,18 @@ impl Bounds {
                     });
                     continue;
                 }
+                Bound::Region {
+                    longer,
+                    shorter,
+                    span,
+                } => {
+                    new_items.push(Bound::Region {
+                        longer: context.mapping.substitute_region(longer),
+                        shorter: context.mapping.substitute_region(shorter),
+                        span: span.clone(),
+                    });
+                    continue;
+                }
             };
             let new_type = type_.substitute_params(context)?;
             let mut new_requirements = Vec::new();
@@ -1073,6 +1067,10 @@ impl Bounds {
                             verify_bound(context, &new_type, &new_trait_instance, span)?;
                         }
                         new_requirements.push(Requirement::Trait(new_trait_instance.clone()));
+                    }
+                    Requirement::Outlives(region) => {
+                        let region = context.mapping.substitute_region(region);
+                        new_requirements.push(Requirement::Outlives(region));
                     }
                 }
             }
@@ -1097,15 +1095,16 @@ impl Bounds {
                 ..
             } = bound
             else {
-                // An equality constraint proves no trait.
+                // Neither an equality constraint nor a lifetime bound proves a trait.
                 continue;
             };
             if bound_type == type_ {
-                for requirement in requirements {
-                    match requirement {
-                        Requirement::Trait(trait_instance) => output.push(trait_instance.clone()),
-                    }
-                }
+                output.extend(
+                    requirements
+                        .iter()
+                        .filter_map(Requirement::as_trait)
+                        .cloned(),
+                );
             }
         }
         output
@@ -1126,7 +1125,7 @@ impl Bounds {
                 Bound::AssociatedType {
                     projection, value, ..
                 } => Some((projection, value)),
-                Bound::Type { .. } => None,
+                Bound::Type { .. } | Bound::Region { .. } => None,
             })
         };
         if let Some((_, value)) = constraints().find(|(candidate, _)| *candidate == projection) {
@@ -1156,7 +1155,7 @@ impl Bounds {
             Bound::AssociatedType {
                 projection, value, ..
             } => Some((Type::from(projection.clone()), value.clone())),
-            Bound::Type { .. } => None,
+            Bound::Type { .. } | Bound::Region { .. } => None,
         }))
     }
 
@@ -1191,6 +1190,7 @@ impl Bounds {
                         .iter()
                         .filter_map(|param| param.as_type())
                         .any(has_unresolved_projection),
+                    Requirement::Outlives(_) => true,
                 })
         });
         self
@@ -1227,7 +1227,7 @@ impl Bounds {
             if !type_.is_parameter() && !type_.is_associated_type() {
                 continue;
             }
-            for Requirement::Trait(trait_) in requirements {
+            for trait_ in requirements.iter().filter_map(Requirement::as_trait) {
                 match item_bounds(context, type_, trait_, knowns, error_level) {
                     Ok(bounds) => added.extend(bounds.items),
                     // Like an unparsed supertrait in a trait impl, a bound that cannot be
@@ -1280,9 +1280,10 @@ fn assumed_facts(bound: &Bound) -> Vec<(Type, TraitInstance)> {
             ..
         } => requirements
             .iter()
-            .map(|Requirement::Trait(trait_)| (type_.clone(), trait_.clone()))
+            .filter_map(Requirement::as_trait)
+            .map(|trait_| (type_.clone(), trait_.clone()))
             .collect(),
-        Bound::AssociatedType { .. } => Vec::new(),
+        Bound::AssociatedType { .. } | Bound::Region { .. } => Vec::new(),
     }
 }
 
@@ -1360,7 +1361,7 @@ impl Knowns {
                 } if bound_type == type_ => {
                     let requirements = requirements
                         .iter()
-                        .filter(|Requirement::Trait(instance)| instance != trait_)
+                        .filter(|requirement| requirement.as_trait() != Some(trait_))
                         .cloned()
                         .collect_vec();
                     if !requirements.is_empty() {
@@ -1424,7 +1425,10 @@ impl Knowns {
                     return false;
                 };
                 requirements.iter().all(|requirement| {
-                    let Requirement::Trait(trait_instance) = requirement;
+                    // A lifetime bound is not for this to decide.
+                    let Some(trait_instance) = requirement.as_trait() else {
+                        return true;
+                    };
                     let Ok(trait_instance) = trait_instance.substitute_params(substitution) else {
                         return false;
                     };
@@ -1452,6 +1456,8 @@ impl Knowns {
                 let value = value.substitute_params(substitution);
                 matches!((resolved, value), (Ok(resolved), Ok(value)) if resolved == value)
             }
+            // Not for this to decide either.
+            Bound::Region { .. } => true,
         }
     }
 }

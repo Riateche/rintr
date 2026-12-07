@@ -134,15 +134,13 @@ impl CallExpression {
                             None
                         }
                     }
-                    // An equality constraint names no trait to call through.
-                    Bound::AssociatedType { .. } => None,
+                    // Neither an equality constraint nor a lifetime bound names a trait
+                    // to call through.
+                    Bound::AssociatedType { .. } | Bound::Region { .. } => None,
                 }
                 .into_iter()
                 .flatten()
-                .map(|requirement| {
-                    let Requirement::Trait(requirement) = requirement;
-                    requirement
-                })
+                .filter_map(Requirement::as_trait)
             })
             .collect_vec();
         if let Some(trait_instance) = requirements

@@ -159,7 +159,7 @@ pub fn bound_predicates(bounds: &Bounds) -> Vec<BoundPredicate> {
                 requirements,
                 span,
             } => {
-                for Requirement::Trait(trait_) in requirements {
+                for trait_ in requirements.iter().filter_map(Requirement::as_trait) {
                     predicates.push(BoundPredicate {
                         predicate: Predicate::Trait(TraitPredicate {
                             self_type: type_.clone(),
@@ -180,6 +180,8 @@ pub fn bound_predicates(bounds: &Bounds) -> Vec<BoundPredicate> {
                 }),
                 span: span.clone(),
             }),
+            // Lifetimes are not for inference to prove.
+            Bound::Region { .. } => {}
         }
     }
     predicates

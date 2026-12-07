@@ -31,7 +31,7 @@ use {
             unsupported,
         },
         definitions::{
-            Bound, Bounds, FunctionDefinition, FunctionImplementation, Knowns, Outlives, Parameter,
+            Bound, Bounds, FunctionDefinition, FunctionImplementation, Knowns, Parameter,
             ParameterValue, Parameters, Requirement, StructOrVariantDefinition,
             StructVariantOrUnionDefinition, lifetime_param_count,
         },
@@ -407,24 +407,33 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         }
     }
     for scope in &scopes {
-        let outlives = definitions
-            .scope_outlives(scope, knowns, ErrorLevel::Detailed)
+        let declared = definitions
+            .scope_bounds(scope, knowns, ErrorLevel::Detailed)
             .or_err_span(body.primary_span())?;
-        for outlives in outlives {
-            match outlives {
-                Outlives::Region(longer, shorter) => {
-                    let longer = types.universal_vid(&longer);
-                    let shorter = types.universal_vid(&shorter);
+        for bound in declared.items() {
+            match bound {
+                Bound::Region {
+                    longer, shorter, ..
+                } => {
+                    let longer = types.universal_vid(longer);
+                    let shorter = types.universal_vid(shorter);
                     known.extend(longer.zip(shorter));
                 }
-                Outlives::Type(bounded, shorter) => {
-                    let Some(shorter) = types.universal_vid(&shorter) else {
-                        continue;
-                    };
-                    let bounded = types.given(&bounded).or_err_span(body.primary_span())?;
-                    let longer = regions_in(&bounded);
-                    known.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                Bound::Type {
+                    type_: bounded,
+                    requirements,
+                    ..
+                } => {
+                    for shorter in requirements.iter().filter_map(Requirement::as_outlives) {
+                        let Some(shorter) = types.universal_vid(shorter) else {
+                            continue;
+                        };
+                        let bounded = types.given(bounded).or_err_span(body.primary_span())?;
+                        let longer = regions_in(&bounded);
+                        known.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                    }
                 }
+                Bound::AssociatedType { .. } => {}
             }
         }
     }
@@ -488,7 +497,6 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         known,
         results: HashSet::new(),
         closure: is_closure.then_some(closure),
-        outlives: HashMap::new(),
         bounds: HashMap::new(),
         pointer_edges: Vec::new(),
         fixed: Vec::new(),
@@ -694,8 +702,6 @@ struct Collector<'a> {
     results: HashSet<(NodeId, RegionVid)>,
     /// See [`BodyFacts::closure`].
     closure: Option<HashMap<RegionVid, ClosureRegion>>,
-    /// The lifetime bounds declared by the scopes asked about so far.
-    outlives: HashMap<ScopePath, Rc<Vec<Outlives>>>,
     /// The bounds declared by the scopes asked about so far.
     bounds: HashMap<ScopePath, Rc<Bounds>>,
     /// The relations between lifetimes that function pointers take, with the node that
@@ -1260,34 +1266,22 @@ impl Collector<'_> {
         }
         let is_held = |type_: &Type| is_closure_type(type_) || matches!(type_, Type::Dyn(_));
         let has_held = type_arguments.values().any(is_held);
-        let mut bounds = Vec::new();
-        for scope in scopes.iter().filter(|_| has_held) {
-            let declared = match self.bounds.get(scope) {
-                Some(declared) => declared.clone(),
-                None => {
-                    let level = ErrorLevel::Detailed;
-                    let declared = definitions.scope_bounds(scope, self.knowns, level)?;
-                    let declared = Rc::new(declared);
-                    self.bounds.insert(scope.clone(), declared.clone());
-                    declared
-                }
-            };
-            bounds.push(declared);
-        }
-        let mut outlives = Vec::new();
+        let mut declared_bounds = Vec::new();
         for scope in scopes {
-            let declared = match self.outlives.get(&scope) {
+            let declared = match self.bounds.get(&scope) {
                 Some(declared) => declared.clone(),
                 None => {
                     let level = ErrorLevel::Detailed;
-                    let declared = definitions.scope_outlives(&scope, self.knowns, level)?;
+                    let declared = definitions.scope_bounds(&scope, self.knowns, level)?;
                     let declared = Rc::new(declared);
-                    self.outlives.insert(scope, declared.clone());
+                    self.bounds.insert(scope, declared.clone());
                     declared
                 }
             };
-            outlives.push(declared);
+            declared_bounds.push(declared);
         }
+        // Only the lifetime bounds matter unless something is held to the others.
+        let bounds: &[Rc<Bounds>] = if has_held { &declared_bounds } else { &[] };
 
         let types = &self.types;
         let mut lifetimes = HashMap::from([(Region::Static, types.static_region)]);
@@ -1306,21 +1300,30 @@ impl Collector<'_> {
             None => None,
         };
         let mut declared = Vec::new();
-        for outlives in outlives.iter().flat_map(|outlives| outlives.iter()) {
-            match outlives {
-                Outlives::Region(longer, shorter) => {
+        for bound in declared_bounds.iter().flat_map(|bounds| bounds.items()) {
+            match bound {
+                Bound::Region {
+                    longer, shorter, ..
+                } => {
                     let longer = instantiate.try_map_region(longer)?;
                     let shorter = instantiate.try_map_region(shorter)?;
                     declared.extend(as_vid(&longer).zip(as_vid(&shorter)));
                 }
-                Outlives::Type(bounded, shorter) => {
-                    let shorter = instantiate.try_map_region(shorter)?;
-                    let bounded = instantiate.try_map_type(bounded)?;
-                    if let Some(shorter) = as_vid(&shorter) {
-                        let longer = regions_in(&bounded);
-                        declared.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                Bound::Type {
+                    type_: bounded,
+                    requirements,
+                    ..
+                } => {
+                    for shorter in requirements.iter().filter_map(Requirement::as_outlives) {
+                        let shorter = instantiate.try_map_region(shorter)?;
+                        let bounded = instantiate.try_map_type(bounded)?;
+                        if let Some(shorter) = as_vid(&shorter) {
+                            let longer = regions_in(&bounded);
+                            declared.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                        }
                     }
                 }
+                Bound::AssociatedType { .. } => {}
             }
         }
         let mut closures = Vec::new();
@@ -1382,7 +1385,7 @@ impl Collector<'_> {
                     })
                     .flatten()
                     .collect();
-                for Requirement::Trait(trait_) in requirements {
+                for trait_ in requirements.iter().filter_map(Requirement::as_trait) {
                     if trait_.params().is_empty() || used_regions.is_empty() {
                         continue;
                     }
@@ -1416,7 +1419,7 @@ impl Collector<'_> {
             let Some(closure) = closure.filter(|type_| is_closure_type(type_)) else {
                 continue;
             };
-            for Requirement::Trait(trait_) in requirements {
+            for trait_ in requirements.iter().filter_map(Requirement::as_trait) {
                 let path = trait_.trait_().trait_path();
                 if !WELL_KNOWN.traits.all_fn_traits.contains(path) {
                     continue;
@@ -1435,7 +1438,7 @@ impl Collector<'_> {
                             && projection.self_type() == &Type::Parameter(parameter.clone());
                         is_output.then_some(value)
                     }
-                    Bound::Type { .. } => None,
+                    Bound::Type { .. } | Bound::Region { .. } => None,
                 });
                 let (output, elided_output) = match output {
                     Some(output) => {
