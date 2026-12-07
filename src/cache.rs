@@ -324,6 +324,15 @@ impl<K, V> Default for Cache<K, V> {
 }
 
 impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
+    /// The memoized result for `key`, if there is one.
+    pub fn get<Q>(&self, key: &Q, error_level: ErrorLevel) -> Option<Result<V>>
+    where
+        for<'a> (&'a Q, &'a ErrorLevel): Hash + Equivalent<TupleKey<K, ErrorLevel>>,
+        Q: ?Sized,
+    {
+        self.entries.read().get(&(key, &error_level)).cloned()
+    }
+
     /// Return the memoized result for `key`, computing it if this is the first request.
     ///
     /// `compute` runs with the map unlocked, so it is free to re-enter this memo for other

@@ -1066,3 +1066,100 @@ fn lifetime_parameter_after_a_type_parameter() {
     "
     );
 }
+
+#[test]
+fn impl_header_cannot_leave_out_the_lifetimes_of_its_type() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        impl Wrapper {
+            fn get(&self) -> u32 {
+                *self.r
+            }
+        }
+
+        fn main() {
+            println!("{}", Wrapper { r: &1 }.get());
+        }
+        "#,
+        @"
+    Error: implicit elided lifetime not allowed here
+       ╭─[ main.rs:5:6 ]
+       │
+     5 │ impl Wrapper {
+       │      ───┬───
+       │         ╰───── expected lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn impl_header_cannot_leave_out_the_lifetimes_of_its_trait() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> &'a u32;
+        }
+
+        impl Source for Wrapper<'_> {
+            fn get(&self) -> &u32 {
+                self.r
+            }
+        }
+
+        fn main() {
+            println!("{}", Wrapper { r: &1 }.get());
+        }
+        "#,
+        @"
+    Error: implicit elided lifetime not allowed here
+       ╭─[ main.rs:9:6 ]
+       │
+     9 │ impl Source for Wrapper<'_> {
+       │      ───┬──
+       │         ╰──── expected lifetime parameter
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn impl_header_can_leave_out_a_lifetime_where_one_is_written() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        trait Source<'a> {
+            fn get(&self) -> u32;
+        }
+
+        impl Source<'_> for Wrapper<'_> {
+            fn get(&self) -> u32 {
+                *self.r
+            }
+        }
+
+        impl Source<'_> for &u32 {
+            fn get(&self) -> u32 {
+                **self
+            }
+        }
+
+        fn main() {
+            let two: u32 = 2;
+            println!("{} {}", Wrapper { r: &1 }.get(), (&two).get());
+        }
+        "#,
+        "1 2",
+    );
+}

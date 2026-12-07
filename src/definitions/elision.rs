@@ -34,6 +34,9 @@ enum Rule {
     Returned(Option<Region>),
     /// The type of a `const` or a `static`.
     Static,
+    /// The header of an `impl`: a lifetime can be left out where one is written, as in `&T`
+    /// and `Wrapper<'_>`, but not along with all the lifetime arguments of a path.
+    ImplHeader,
 }
 
 /// The elision rules for the types of one item, with what the types parsed so far say.
@@ -52,7 +55,7 @@ pub struct Elision {
     /// The lifetime of the `&Self` that the receiver is declared with.
     self_reference: Option<Region>,
     /// Whether the return type leaves out a lifetime that nothing decides.
-    is_missing: bool,
+    is_required_lifetime_missing: bool,
 }
 
 impl Elision {
@@ -63,7 +66,7 @@ impl Elision {
             count: 0,
             is_receiver: false,
             self_reference: None,
-            is_missing: false,
+            is_required_lifetime_missing: false,
         }
     }
 
@@ -78,6 +81,20 @@ impl Elision {
         Self::new(Rule::Static)
     }
 
+    /// The rules for the type and the trait in the header of an `impl`.
+    pub fn for_impl_header() -> Self {
+        Self::new(Rule::ImplHeader)
+    }
+
+    /// The lifetime that stands for one that a path leaves out along with all the other
+    /// lifetime arguments of what it names, as `Wrapper` does for `Wrapper<'a>`.
+    pub fn omitted(&mut self) -> Region {
+        if matches!(self.rule, Rule::ImplHeader) {
+            self.is_required_lifetime_missing = true;
+        }
+        self.elided()
+    }
+
     /// The lifetime that stands where one is left out.
     pub fn elided(&mut self) -> Region {
         match &self.rule {
@@ -88,10 +105,12 @@ impl Elision {
             }
             Rule::Returned(Some(region)) => region.clone(),
             Rule::Returned(None) => {
-                self.is_missing = true;
+                self.is_required_lifetime_missing = true;
                 Region::Erased
             }
             Rule::Static => Region::Static,
+            // The lifetimes of a header are not told apart.
+            Rule::ImplHeader => Region::Erased,
         }
     }
 
@@ -131,13 +150,14 @@ impl Elision {
     pub fn output(&self) -> Option<Region> {
         match &self.rule {
             Rule::Returned(output) => output.clone(),
-            Rule::Arguments | Rule::Static => None,
+            Rule::Arguments | Rule::Static | Rule::ImplHeader => None,
         }
     }
 
-    /// Whether the return type leaves out a lifetime that nothing decides.
-    pub fn is_missing(&self) -> bool {
-        self.is_missing
+    /// Whether a lifetime is left out where it cannot be: in a return type where nothing
+    /// decides it, or in a path in the header of an `impl`.
+    pub fn is_required_lifetime_missing(&self) -> bool {
+        self.is_required_lifetime_missing
     }
 
     /// How many lifetimes the arguments leave out.
@@ -248,7 +268,7 @@ mod tests {
         elision.elided();
         elision.start_return_type();
         assert_eq!(elision.elided(), Region::Anon(0));
-        assert!(!elision.is_missing());
+        assert!(!elision.is_required_lifetime_missing());
 
         // The only one, even if it is written twice.
         let mut elision = Elision::for_signature();
@@ -279,15 +299,15 @@ mod tests {
         elision.elided();
         elision.note_named(&Region::Static);
         elision.start_return_type();
-        assert!(!elision.is_missing());
+        assert!(!elision.is_required_lifetime_missing());
         assert_eq!(elision.elided(), Region::Erased);
-        assert!(elision.is_missing());
+        assert!(elision.is_required_lifetime_missing());
 
         // No lifetime at all.
         let mut elision = Elision::for_signature();
         elision.start_return_type();
         assert_eq!(elision.elided(), Region::Erased);
-        assert!(elision.is_missing());
+        assert!(elision.is_required_lifetime_missing());
     }
 
     #[test]

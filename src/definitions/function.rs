@@ -402,7 +402,7 @@ impl FunctionDefinition {
             error_level,
         )?;
         // A lifetime the return type leaves out has to come from somewhere.
-        if elision.is_missing()
+        if elision.is_required_lifetime_missing()
             && let syn::ReturnType::Type(_, return_type) = &item.sig().output
         {
             bail!(missing_lifetime_specifier(return_type, error_level));

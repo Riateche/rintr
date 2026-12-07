@@ -43,7 +43,7 @@ pub use {
     method::MethodDefinition,
     parameter::{
         ConstParameter, ConstParameterValue, DisplayValues, ParamMapping, Parameter,
-        ParameterValue, Parameters, SubstitutionContext, UnknownConstParamValue,
+        ParameterCache, ParameterValue, Parameters, SubstitutionContext, UnknownConstParamValue,
         evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type, lifetime_param_count,
         unwrap_const_arg_expr,
     },
