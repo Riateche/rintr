@@ -303,7 +303,12 @@ pub fn regions_in(type_: &Type) -> Vec<RegionVid> {
     for inner in type_.all_inner_types() {
         match inner {
             Type::Ref(reference) => regions.extend(as_vid(reference.region())),
-            Type::Dyn(dyn_) => regions.extend(as_vid(dyn_.region())),
+            Type::Dyn(dyn_) => {
+                regions.extend(as_vid(dyn_.region()));
+                let arguments = dyn_.trait_().params().iter();
+                let arguments = arguments.filter_map(ParameterValue::as_region);
+                regions.extend(arguments.filter_map(as_vid));
+            }
             _ => regions.extend(adt_regions(inner).filter_map(as_vid)),
         }
     }
@@ -452,18 +457,23 @@ pub fn relate(
             }
             // What is behind the trait object lives at least as long as it is said to.
             relate_regions(from_.region(), to_.region(), variance, out)?;
-            let invariant = Variance::Invariant;
             let values = from_.trait_().params().iter().zip(to_.trait_().params());
             for (from, to) in values {
-                if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
-                    relate(adts, from, to, invariant, out)?;
+                match (from, to) {
+                    (ParameterValue::Type(from), ParameterValue::Type(to)) => {
+                        relate(adts, from, to, Variance::Invariant, out)?;
+                    }
+                    (ParameterValue::Region(from), ParameterValue::Region(to)) => {
+                        relate_regions(from.region(), to.region(), Variance::Invariant, out)?;
+                    }
+                    _ => {}
                 }
             }
             relate_all(
                 adts,
                 from_.binding_values(),
                 to_.binding_values(),
-                invariant,
+                Variance::Invariant,
                 out,
             )
         }
