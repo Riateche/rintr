@@ -6,12 +6,13 @@ use {
         },
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
+        infer::{erase_regions_in_values, values_have_regions},
         layout::MemoryLayout,
         packages::Definitions,
         type_::{ClosureType, Region, RegionSlots},
     },
     serde::{Deserialize, Serialize},
-    std::fmt,
+    std::{borrow::Cow, fmt},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -67,12 +68,31 @@ impl StructType {
         .with_capture_regions(self.capture_regions().to_vec()))
     }
 
+    /// The same type with its lifetimes erased.
+    ///
+    /// Types are the same type whatever their lifetimes, so that is what a definition is
+    /// kept for. One made with the lifetimes of whoever asks first would hand those to
+    /// everyone who asks later.
+    fn without_regions(&self) -> Cow<'_, Self> {
+        if self.capture_regions().is_empty() && !values_have_regions(&self.params) {
+            return Cow::Borrowed(self);
+        }
+        Cow::Owned(Self::new(
+            self.struct_scope_path.clone(),
+            erase_regions_in_values(&self.params),
+        ))
+    }
+
+    /// The definition of the struct with the generic arguments of this type put in. The
+    /// lifetimes among them are not: see [`Self::without_regions`].
     pub fn struct_definition(
         &self,
         context: Definitions<'_>,
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<StructDefinition> {
+        let this = self.without_regions();
+        let this = &*this;
         // With empty knowns nothing before the cache can fail for a reason the key leaves
         // out, so the whole resolution is memoized rather than just the substitution at the
         // end. That is the repeated case: every byte size and field offset comes through here
@@ -81,11 +101,11 @@ impl StructType {
             return context
                 .global_caches
                 .structs
-                .get_or_compute(self, error_level, || {
-                    self.resolve_definition(context, knowns, error_level)
+                .get_or_compute(this, error_level, || {
+                    this.resolve_definition(context, knowns, error_level)
                 });
         }
-        self.resolve_definition(context, knowns, error_level)
+        this.resolve_definition(context, knowns, error_level)
     }
 
     pub fn is_closure(&self) -> bool {

@@ -70,6 +70,17 @@ impl PlaceTypes<'_> {
         .try_map_type(type_)
     }
 
+    /// A lifetime that is written in the body, as the checker has it: see [`Written`].
+    pub fn written_region(&self, region: &Region) -> Result<Region> {
+        Written {
+            vids: &self.vids,
+            adts: &self.adts,
+            named: &mut self.universal.borrow_mut(),
+            scope_path: self.scope_path,
+        }
+        .try_map_region(region)
+    }
+
     /// `type_`, one of the checker's, with every associated type in it that can be worked
     /// out replaced by what it is.
     pub fn normalize(&self, type_: &Type) -> Result<Type> {

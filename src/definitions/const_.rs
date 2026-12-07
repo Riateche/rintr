@@ -389,7 +389,9 @@ impl ConstDefinition {
             .impl_or_trait_params
             .as_ref()
             .map(|t| t.substitute_params(context))
-            .transpose()?;
+            .transpose()?
+            // What is kept is the same whatever lifetimes the values are written with.
+            .map(|params| params.without_regions());
         let key = ConstBodyInstantiation {
             parent_scope_path: self.0.parent_scope_path.clone(),
             ident: self.0.ident.clone(),

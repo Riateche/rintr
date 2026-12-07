@@ -5488,3 +5488,118 @@ fn lifetime_bound_on_a_lifetime_parameter_of_a_where_clause() {
     "
     );
 }
+
+#[test]
+fn local_borrowed_for_a_lifetime_argument_of_a_function() {
+    assert_error!(
+        r#"
+        fn hold<'a, T: 'a>(value: T) -> T {
+            value
+        }
+
+        fn main() {
+            let x = 1;
+            let held = hold::<'static, &u32>(&x);
+            println!("{}", held);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:7:38 ]
+       │
+     7 │     let held = hold::<'static, &u32>(&x);
+       │                                      ─┬
+       │                                       ╰── borrowed value does not live long enough
+       │
+     9 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn local_borrowed_for_the_only_argument_of_a_function_that_is_written() {
+    assert_error!(
+        r#"
+        fn hold<'a, T: 'a>(value: T) -> T {
+            value
+        }
+
+        fn main() {
+            let x = 1;
+            let held = hold::<'static>(&x);
+            println!("{}", held);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:7:32 ]
+       │
+     7 │     let held = hold::<'static>(&x);
+       │                                ─┬
+       │                                 ╰── borrowed value does not live long enough
+       │
+     9 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn local_borrowed_for_a_lifetime_argument_of_a_method() {
+    assert_error!(
+        r#"
+        struct Holder;
+
+        impl Holder {
+            fn hold<'a, T: 'a>(&self, value: T) -> T {
+                value
+            }
+        }
+
+        fn main() {
+            let x = 1;
+            let held = Holder.hold::<'static, &u32>(&x);
+            println!("{}", held);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:11:45 ]
+        │
+     11 │     let held = Holder.hold::<'static, &u32>(&x);
+        │                                             ─┬
+        │                                              ╰── borrowed value does not live long enough
+        │
+     13 │ }
+        │ ┬
+        │ ╰── `x` dropped here while still borrowed
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_argument_of_a_function_that_is_declared_around_the_call() {
+    assert_output(
+        r#"
+        fn hold<'a, T: 'a>(value: T) -> T {
+            value
+        }
+
+        fn first<'a>(x: &'a u32) -> &'a u32 {
+            hold::<'a, &u32>(x)
+        }
+
+        fn main() {
+            let x = 1;
+            println!("{}", first(&x));
+        }
+        "#,
+        "1",
+    );
+}

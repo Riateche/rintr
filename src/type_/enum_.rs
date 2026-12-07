@@ -4,11 +4,12 @@ use {
         definitions::{DisplayValues, EnumDefinition, Knowns, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
+        infer::{erase_regions_in_values, values_have_regions},
         layout::MemoryLayout,
         packages::Definitions,
     },
     serde::{Deserialize, Serialize},
-    std::fmt,
+    std::{borrow::Cow, fmt},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -51,12 +52,27 @@ impl EnumType {
         ))
     }
 
+    /// The same type with its lifetimes erased: see `StructType::without_regions`.
+    fn without_regions(&self) -> Cow<'_, Self> {
+        if !values_have_regions(&self.params) {
+            return Cow::Borrowed(self);
+        }
+        Cow::Owned(Self::new(
+            self.enum_scope_path.clone(),
+            erase_regions_in_values(&self.params),
+        ))
+    }
+
+    /// The definition of the enum with the generic arguments of this type put in, except
+    /// for the lifetimes among them.
     pub fn enum_definition(
         &self,
         context: Definitions<'_>,
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<EnumDefinition> {
+        let this = self.without_regions();
+        let this = &*this;
         // With empty knowns nothing before the cache can fail for a reason the key leaves
         // out, so the whole resolution is memoized rather than just the substitution at the
         // end. That is the repeated case: every byte size and field offset comes through here
@@ -65,11 +81,11 @@ impl EnumType {
             return context
                 .global_caches
                 .enums
-                .get_or_compute(self, error_level, || {
-                    self.resolve_definition(context, knowns, error_level)
+                .get_or_compute(this, error_level, || {
+                    this.resolve_definition(context, knowns, error_level)
                 });
         }
-        self.resolve_definition(context, knowns, error_level)
+        this.resolve_definition(context, knowns, error_level)
     }
 
     /// Resolve the item `self` names and apply `self`'s type arguments to it.

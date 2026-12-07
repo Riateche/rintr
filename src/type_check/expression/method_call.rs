@@ -68,14 +68,15 @@ impl MethodCallExpression {
             PathContext::Regular,
             Some(context.unknown_factory),
             params.params(),
-            LifetimeParseMode::Erase,
+            LifetimeParseMode::KeepIfComplete,
             turbofish,
         )
         .or_err_span(&turbofish.span())?;
 
         let mut mapping = ParamMapping::new();
         for (param, value) in params.params().iter().zip(&values) {
-            if value.is_infer() {
+            // Left for inference, by a `_` or by not being written.
+            if value.is_infer() || value.is_param(param) {
                 continue;
             }
             mapping.insert_param_mapping(param.clone(), value.clone());
