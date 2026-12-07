@@ -17,7 +17,10 @@ use {
         infer::{erase_regions, has_regions, values_have_regions},
         packages::Definitions,
         path_resolver::PathContext,
-        type_::{LifetimeParameter, Region, RegionSlot, Type, TypeParameter, syn_type_to_type},
+        type_::{
+            LifetimeParameter, Region, RegionSlot, Type, TypeParameter, TypeParseContext,
+            syn_type_to_type,
+        },
         type_check::UnknownFactory,
     },
     derive_more::From,
@@ -170,7 +173,7 @@ impl Parameter {
                         .context(ErrorLevel::Detailed, "missing expected default")?,
                     PathContext::Regular,
                     knowns,
-                    None,
+                    &mut TypeParseContext::default(),
                     error_level,
                 )?;
                 Ok(type_.into())
@@ -182,7 +185,7 @@ impl Parameter {
                     param.type_(),
                     PathContext::Regular,
                     knowns,
-                    None,
+                    &mut TypeParseContext::default(),
                     error_level,
                 )?;
                 let expr = param

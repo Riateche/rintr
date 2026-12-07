@@ -17,8 +17,8 @@ use {
         },
         scope_path::{ScopePath, ScopePathComponent},
         type_::{
-            EnumType, Region, StructType, TupleType, Type, UnionType, resolve_lifetime,
-            syn_type_to_type,
+            EnumType, Region, StructType, TupleType, Type, TypeParseContext, UnionType,
+            resolve_lifetime, syn_type_to_type,
         },
         type_check::UnknownFactory,
         well_known::WELL_KNOWN,
@@ -72,7 +72,7 @@ pub fn parse_params(
                 error_level: ctx.error_level,
             },
             ctx.path_context,
-            ctx.unknown_factory.as_deref_mut(),
+            &mut ctx.parse,
             item_params,
             lifetimes,
             arguments,
@@ -101,7 +101,8 @@ pub fn parse_params(
                     &argument.ty,
                     ctx.path_context,
                     ctx.knowns,
-                    ctx.unknown_factory.as_deref_mut(),
+                    // The arguments declare the lifetimes they leave out themselves.
+                    &mut ctx.parse.without_elision(),
                     ctx.error_level,
                 )?);
             }
@@ -126,7 +127,7 @@ pub fn parse_params(
 pub fn parse_param_values(
     context: ResolutionContext<'_>,
     path_context: PathContext,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     item_params: &[Parameter],
     lifetimes: LifetimeParseMode,
     arguments: &syn::AngleBracketedGenericArguments,
@@ -151,9 +152,11 @@ pub fn parse_param_values(
             .transpose()?;
         match argument {
             syn::GenericArgument::Type(type_) => {
-                let param = if let (Some(_), syn::Type::Infer(_), Some(unknown_factory)) =
-                    (&expected_const_type, type_, unknown_factory.as_deref_mut())
-                {
+                let param = if let (Some(_), syn::Type::Infer(_), Some(unknown_factory)) = (
+                    &expected_const_type,
+                    type_,
+                    parse.unknown_factory.as_deref_mut(),
+                ) {
                     // `S<_>` in a body: the value is for inference to find.
                     ParameterValue::Const(unknown_factory.create_unknown_const().into())
                 } else if let Some(expected_const_type) = expected_const_type {
@@ -173,7 +176,7 @@ pub fn parse_param_values(
                         type_,
                         path_context,
                         context.knowns,
-                        unknown_factory.as_deref_mut(),
+                        parse,
                         context.error_level,
                     )?;
                     type_.into()
@@ -210,6 +213,7 @@ pub fn parse_param_values(
                     context.definitions,
                     context.scope_path,
                     lifetime,
+                    parse,
                     context.error_level,
                 )?);
             }
@@ -224,7 +228,8 @@ pub fn parse_param_values(
     match lifetimes {
         LifetimeParseMode::Keep => {
             if regions.is_empty() {
-                regions.resize(lifetime_count, Region::Erased);
+                // Each of them is left out.
+                regions.resize_with(lifetime_count, || parse.elided_region());
             } else if regions.len() != lifetime_count {
                 bail!(Error::new(
                     ErrorId::InvalidNumberOfGenericArguments,
@@ -541,24 +546,27 @@ pub fn apply_generic_arguments(
 ///
 /// If `evaluate_default` is true, optional type parameters
 /// will be set to their default value. Other parameters are set
-/// to `Infer` (unknown type), and a lifetime is erased.
+/// to `Infer` (unknown type).
+///
+/// A lifetime is left out, which is up to the elision rules of `parse`. Where the item is
+/// not named as a type of its own, those have to be left behind.
 fn default_arguments(
     ctx: Definitions<'_>,
     params: &[Parameter],
     description_for_error: impl Fn() -> String,
     evaluate_default: bool,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Vec<ParameterValue>> {
     let mut arguments = Vec::new();
     for param in params {
         let arg = if param.as_lifetime().is_some() {
-            ParameterValue::region(Region::Erased)
+            ParameterValue::region(parse.elided_region())
         } else if evaluate_default && param.has_default() {
             param.default(ctx, knowns, error_level)?
         } else {
-            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+            let unknown_factory = parse.unknown_factory.as_deref_mut().ok_or_else(|| {
                 Error::new_spanless_with_secondary(
                     ErrorId::MissingGenerics,
                     format!("missing generic arguments for {}", description_for_error()),
@@ -581,7 +589,7 @@ pub fn enum_to_type(
     item: &EnumItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<EnumType> {
     let arguments = default_arguments(
@@ -590,7 +598,7 @@ pub fn enum_to_type(
         || item.description_for_error(),
         evaluate_default,
         knowns,
-        unknown_factory,
+        parse,
         error_level,
     )?;
     Ok(EnumType::new(item.enum_scope_path().clone(), arguments))
@@ -604,7 +612,7 @@ pub fn struct_to_type(
     item: &StructItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<StructType> {
     let arguments = default_arguments(
@@ -613,7 +621,7 @@ pub fn struct_to_type(
         || item.description_for_error(),
         evaluate_default,
         knowns,
-        unknown_factory,
+        parse,
         error_level,
     )?;
     Ok(StructType::new(item.struct_scope_path().clone(), arguments))
@@ -627,7 +635,7 @@ pub fn union_to_type(
     item: &UnionItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<UnionType> {
     let arguments = default_arguments(
@@ -636,7 +644,7 @@ pub fn union_to_type(
         || item.description_for_error(),
         evaluate_default,
         knowns,
-        unknown_factory,
+        parse,
         error_level,
     )?;
     Ok(UnionType::new(item.union_scope_path().clone(), arguments))
@@ -650,7 +658,7 @@ pub fn type_alias_to_type(
     item: &TypeAliasItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let arguments = default_arguments(
@@ -659,7 +667,7 @@ pub fn type_alias_to_type(
         || item.description_for_error(),
         evaluate_default,
         knowns,
-        unknown_factory,
+        parse,
         error_level,
     )?;
     type_alias_to_type_with_args(ctx, item, arguments, knowns, error_level)
@@ -717,7 +725,8 @@ pub fn trait_alias_to_traits(
         || item.description_for_error(),
         evaluate_default,
         knowns,
-        unknown_factory,
+        // The alias is not a type: it has no lifetimes of the place it is named in.
+        &mut TypeParseContext::new(unknown_factory),
         error_level,
     )?;
     for (param, arg) in item.explicit_params().iter().zip(arguments) {
@@ -755,13 +764,15 @@ pub fn scope_to_type(
         .type_namespace
         .get(&ident)
         .context(error_level, "missing item")?;
+    // A step on the way through the path, not a type that is written.
+    let parse_context = &mut TypeParseContext::new(unknown_factory);
     match &item.kind {
         TypeNamespaceItemKind::Enum(item) => Ok(Some(Type::Enum(enum_to_type(
             ctx,
             item,
             false,
             knowns,
-            unknown_factory,
+            parse_context,
             error_level,
         )?))),
         TypeNamespaceItemKind::Struct(item) => Ok(Some(Type::Struct(struct_to_type(
@@ -769,7 +780,7 @@ pub fn scope_to_type(
             item,
             false,
             knowns,
-            unknown_factory,
+            parse_context,
             error_level,
         )?))),
         TypeNamespaceItemKind::Union(item) => Ok(Some(Type::Union(union_to_type(
@@ -777,7 +788,7 @@ pub fn scope_to_type(
             item,
             false,
             knowns,
-            unknown_factory,
+            parse_context,
             error_level,
         )?))),
         TypeNamespaceItemKind::PrimitiveType(type_) => Ok(Some(type_.clone())),
@@ -805,7 +816,7 @@ pub fn scope_to_trait(
     let self_type = if let Some(qself_type) = ctx.qself_type {
         qself_type.clone()
     } else {
-        let unknown_factory = ctx.unknown_factory.as_deref_mut().ok_or_else(|| {
+        let unknown_factory = ctx.parse.unknown_factory.as_deref_mut().ok_or_else(|| {
             Error::new(
                 ErrorId::MissingQSelf,
                 ctx.segment,
@@ -833,6 +844,7 @@ pub fn scope_to_trait(
         &self_type,
         true,
         ctx.knowns,
+        &mut TypeParseContext::default(),
         ctx.error_level,
     )?))
 }
@@ -844,13 +856,15 @@ pub fn scope_to_trait(
 ///
 /// If `evaluate_default` is true, optional type parameters
 /// will be set to their default value. Other parameters are set
-/// to the trait's type parameters, and the lifetimes are erased.
+/// to the trait's type parameters. The lifetimes are left out, which is up to the elision
+/// rules of `parse`.
 pub fn trait_to_instance(
     context: Definitions<'_>,
     trait_: TraitItem,
     self_type: &Type,
     evaluate_default: bool,
     knowns: &Knowns,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<TraitInstance> {
     let mut arguments = Vec::new();
@@ -885,7 +899,7 @@ pub fn trait_to_instance(
                 .or_err_span(&param.default_span().unwrap())?
         } else if param.as_lifetime().is_some() {
             // Nothing here says which lifetime it is.
-            ParameterValue::region(Region::Erased)
+            ParameterValue::region(parse.elided_region())
         } else {
             param.to_value()
         };

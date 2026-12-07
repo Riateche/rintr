@@ -11,7 +11,7 @@ use {
         packages::Definitions,
         path_resolver::PathContext,
         scoped,
-        type_::{Type, syn_type_to_type},
+        type_::{Type, TypeParseContext, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -151,7 +151,7 @@ impl InherentImpl {
             PathContext::Regular,
             // Self-type should be parse-able without use of bounds.
             &Knowns::EMPTY,
-            None,
+            &mut TypeParseContext::default(),
             error_level,
         )?;
 

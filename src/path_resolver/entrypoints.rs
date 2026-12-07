@@ -3,9 +3,8 @@ use {
         bail,
         definitions::{
             ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
-            FunctionDefinition, ImplItemDefinition, Knowns, Parameter, Parameters,
-            StaticDefinition, StructDefinition, StructVariantOrUnionDefinition,
-            SubstitutionContext, TraitInstance, lifetime_param_count,
+            FunctionDefinition, ImplItemDefinition, Knowns, Parameters, StaticDefinition,
+            StructDefinition, StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
@@ -23,20 +22,13 @@ use {
             types::{ResolvePathArgs, ResolvedPath},
         },
         scope_path::ScopePath,
-        type_::Type,
+        type_::{Type, TypeParseContext},
         type_check::UnknownFactory,
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
     syn::spanned::Spanned,
 };
-
-/// The generic parameters that a segment of a path in a type gives arguments for.
-pub struct SegmentGenerics {
-    pub lifetime_count: usize,
-    /// The type and const parameters. An implicit `Self` is left out.
-    pub params: Vec<Parameter>,
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ResolutionContext<'a> {
@@ -55,7 +47,7 @@ impl<'a> ResolutionContext<'a> {
         path: &'s syn::Path,
         namespace: NamespaceKind,
         path_context: PathContext,
-        unknown_factory: Option<&'s mut UnknownFactory>,
+        parse: TypeParseContext<'s>,
     ) -> ResolvePathArgs<'s>
     where
         'a: 's,
@@ -68,69 +60,9 @@ impl<'a> ResolutionContext<'a> {
             namespace,
             path_context,
             knowns: self.knowns,
-            unknown_factory,
+            parse,
             error_level: self.error_level,
         }
-    }
-
-    /// The generic parameters of what the segment at `index` of `path` names, leaving its
-    /// own generic arguments unread. `None` if that is nothing that takes generic
-    /// arguments in a type: a module, a type parameter, `Self`.
-    pub fn segment_generics(
-        self,
-        qself: Option<&syn::QSelf>,
-        path: &syn::Path,
-        index: usize,
-    ) -> Result<Option<SegmentGenerics>> {
-        let mut prefix = syn::Path {
-            leading_colon: path.leading_colon.clone(),
-            segments: path.segments.iter().take(index + 1).cloned().collect(),
-        };
-        if let Some(last) = prefix.segments.last_mut() {
-            last.arguments = syn::PathArguments::None;
-        }
-        // The segments before the position of a qualified path's type are the trait it is
-        // seen as, and resolve on their own.
-        let qself = qself.filter(|qself| index >= qself.position);
-        let resolved = resolve_path(&mut self.args(
-            qself,
-            &prefix,
-            NamespaceKind::Type,
-            PathContext::Regular,
-            None,
-        ))?;
-        let generics = |params: &[Parameter]| {
-            Some(SegmentGenerics {
-                lifetime_count: lifetime_param_count(params),
-                params: params
-                    .iter()
-                    .filter(|param| param.as_lifetime().is_none())
-                    .cloned()
-                    .collect(),
-            })
-        };
-        Ok(match resolved {
-            ResolvedPath::TypeNamespaceItem(item) => match item {
-                TypeNamespaceItemKind::Enum(item) => generics(item.params()),
-                TypeNamespaceItemKind::Struct(item) => generics(item.params()),
-                TypeNamespaceItemKind::Union(item) => generics(item.params()),
-                TypeNamespaceItemKind::Trait(item) => generics(item.explicit_params()),
-                TypeNamespaceItemKind::TraitAlias(item) => generics(item.explicit_params()),
-                TypeNamespaceItemKind::TypeAlias(item) => generics(item.params()),
-                TypeNamespaceItemKind::EnumVariant(_)
-                | TypeNamespaceItemKind::ExternCrate(_)
-                | TypeNamespaceItemKind::Module(_)
-                | TypeNamespaceItemKind::PrimitiveType(_) => None,
-            },
-            // The lifetime parameters of a generic associated type are not read yet.
-            ResolvedPath::ImplItem(ImplItemDefinition::Type(item)) => {
-                generics(item.params().params()).map(|generics| SegmentGenerics {
-                    lifetime_count: 0,
-                    ..generics
-                })
-            }
-            _ => None,
-        })
     }
 
     /// Convert `syn::Path` (optionally with `syn::QSelf`) to `Type`.
@@ -141,16 +73,10 @@ impl<'a> ResolutionContext<'a> {
         qself: Option<&syn::QSelf>,
         path: &syn::Path,
         path_context: PathContext,
-        unknown_factory: Option<&mut UnknownFactory>,
+        parse: TypeParseContext<'_>,
     ) -> Result<Type> {
         let error_level = self.error_level;
-        let mut args = self.args(
-            qself,
-            path,
-            NamespaceKind::Type,
-            path_context,
-            unknown_factory,
-        );
+        let mut args = self.args(qself, path, NamespaceKind::Type, path_context, parse);
         // Try with cheap errors first, then retry with detailed errors if requested.
         args.error_level = ErrorLevel::Minimal;
         match resolve_path_as_type_both_stages(&mut args) {
@@ -193,7 +119,7 @@ impl<'a> ResolutionContext<'a> {
             path,
             NamespaceKind::Type,
             path_context,
-            Some(unknown_factory),
+            TypeParseContext::with_unknowns(unknown_factory),
         ))?;
         match &resolved {
             ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
@@ -203,7 +129,7 @@ impl<'a> ResolutionContext<'a> {
                         item,
                         false,
                         knowns,
-                        Some(unknown_factory),
+                        &mut TypeParseContext::with_unknowns(unknown_factory),
                         error_level,
                     )
                     .or_err_span(path)?
@@ -216,7 +142,7 @@ impl<'a> ResolutionContext<'a> {
                         item,
                         false,
                         knowns,
-                        Some(unknown_factory),
+                        &mut TypeParseContext::with_unknowns(unknown_factory),
                         error_level,
                     )
                     .or_err_span(path)?
@@ -237,7 +163,7 @@ impl<'a> ResolutionContext<'a> {
                         item,
                         true,
                         knowns,
-                        Some(unknown_factory),
+                        &mut TypeParseContext::with_unknowns(unknown_factory),
                         error_level,
                     )
                     .or_err_span(&path.span())?;
@@ -318,23 +244,24 @@ impl<'a> ResolutionContext<'a> {
         path: &syn::Path,
         self_type: &Type,
         path_context: PathContext,
-        unknown_factory: Option<&mut UnknownFactory>,
+        parse: TypeParseContext<'_>,
     ) -> Result<TraitInstance> {
         let context = self.definitions;
         let knowns = self.knowns;
         let error_level = self.error_level;
-        let resolved = resolve_path(&mut self.args(
-            None,
-            path,
-            NamespaceKind::Type,
-            path_context,
-            unknown_factory,
-        ))?;
+        let mut args = self.args(None, path, NamespaceKind::Type, path_context, parse);
+        let resolved = resolve_path(&mut args)?;
         match resolved {
             ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
-                TypeNamespaceItemKind::Trait(item) => {
-                    trait_to_instance(context, item, self_type, true, knowns, error_level)
-                }
+                TypeNamespaceItemKind::Trait(item) => trait_to_instance(
+                    context,
+                    item,
+                    self_type,
+                    true,
+                    knowns,
+                    &mut args.parse,
+                    error_level,
+                ),
                 _ => Err(expected_x_got_y_error(
                     ErrorId::ExpectedTrait,
                     "trait",
@@ -373,18 +300,12 @@ impl<'a> ResolutionContext<'a> {
         path: &syn::Path,
         self_type: &Type,
         path_context: PathContext,
-        unknown_factory: Option<&mut UnknownFactory>,
+        parse: TypeParseContext<'_>,
     ) -> Result<TraitBound> {
         let context = self.definitions;
         let knowns = self.knowns;
         let error_level = self.error_level;
-        let mut args = self.args(
-            None,
-            path,
-            NamespaceKind::Type,
-            path_context,
-            unknown_factory,
-        );
+        let mut args = self.args(None, path, NamespaceKind::Type, path_context, parse);
         let resolved = resolve_path(&mut args)?;
         match resolved {
             ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
@@ -395,6 +316,7 @@ impl<'a> ResolutionContext<'a> {
                         self_type,
                         true,
                         knowns,
+                        &mut args.parse,
                         error_level,
                     )?],
                     bindings: Vec::new(),
@@ -405,7 +327,7 @@ impl<'a> ResolutionContext<'a> {
                     self_type,
                     true,
                     knowns,
-                    args.unknown_factory.as_deref_mut(),
+                    args.parse.unknown_factory.as_deref_mut(),
                     error_level,
                 ),
                 _ => Err(expected_x_got_y_error(
@@ -452,7 +374,7 @@ impl<'a> ResolutionContext<'a> {
             path,
             NamespaceKind::Value,
             PathContext::Regular,
-            Some(unknown_factory),
+            TypeParseContext::with_unknowns(unknown_factory),
         ))?;
         match resolved {
             ResolvedPath::ValueNamespaceItem(item) => match item {
@@ -528,7 +450,7 @@ pub fn resolve_path_as_module(
         path_context,
         // A module path is always written in module scope, where no bounds are in effect.
         knowns: &Knowns::EMPTY,
-        unknown_factory: None,
+        parse: TypeParseContext::default(),
         error_level,
     })?;
     match resolved {
@@ -640,7 +562,7 @@ pub fn resolve_path_as_import(
         path_context: PathContext::Import,
         // An import path is always written in module scope, where no bounds are in effect.
         knowns: &Knowns::EMPTY,
-        unknown_factory: None,
+        parse: TypeParseContext::default(),
         error_level,
     })?;
     match resolved {

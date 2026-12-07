@@ -5603,3 +5603,90 @@ fn lifetime_argument_of_a_function_that_is_declared_around_the_call() {
         "1",
     );
 }
+
+#[test]
+fn elided_return_lifetime_is_not_the_one_of_an_argument_of_type_self() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn inner(self, _other: &u32) -> &u32 {
+                self.r
+            }
+        }
+
+        fn main() {
+            let x = 1;
+            println!("{}", Wrapper { r: &x }.inner(&2));
+        }
+        "#,
+        rustc: "explicit lifetime required in the type of `_other`",
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:7:9 ]
+       │
+     7 │         self.r
+       │         ───┬──
+       │            ╰──── this requires that `'a` must outlive `'1`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn elided_return_lifetime_is_the_one_of_the_only_reference_beside_self() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn other(self, other: &u32) -> &u32 {
+                let _ = self.r;
+                other
+            }
+        }
+
+        fn main() {
+            let y = 2;
+            let kept = {
+                let x = 1;
+                Wrapper { r: &x }.other(&y)
+            };
+            println!("{}", kept);
+        }
+        "#,
+        "2",
+    );
+}
+
+#[test]
+fn lifetime_left_out_in_the_type_of_a_static_is_static() {
+    assert_output(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        static WRAPPER: Wrapper = Wrapper { r: &1 };
+        const REFERENCE: &u32 = &2;
+
+        fn from_static() -> &'static u32 {
+            WRAPPER.r
+        }
+
+        fn from_const() -> &'static u32 {
+            REFERENCE
+        }
+
+        fn main() {
+            println!("{} {}", from_static(), from_const());
+        }
+        "#,
+        "1 2",
+    );
+}

@@ -6,7 +6,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
         scoped::ImplBlock,
-        type_::syn_type_to_type,
+        type_::{TypeParseContext, syn_type_to_type},
     },
     quote::ToTokens,
     std::sync::Arc,
@@ -36,7 +36,7 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
         PathContext::Regular,
         // Self type should be parse-able without use of bounds.
         &Knowns::EMPTY,
-        None,
+        &mut TypeParseContext::default(),
         ErrorLevel::Minimal,
     ) {
         Ok(t) => t,

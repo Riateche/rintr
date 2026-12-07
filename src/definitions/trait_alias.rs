@@ -6,7 +6,7 @@ use {
         error::{Context, unsupported},
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
-        type_::{Type, TypeParameter},
+        type_::{Type, TypeParameter, TypeParseContext},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -205,7 +205,12 @@ impl TraitAliasDefinition {
                     knowns: &knowns,
                     error_level,
                 }
-                .resolve_path_as_trait_bound(&bound.path, &self_type, PathContext::Regular, None)?
+                .resolve_path_as_trait_bound(
+                    &bound.path,
+                    &self_type,
+                    PathContext::Regular,
+                    TypeParseContext::default(),
+                )?
                 .traits,
             );
         }

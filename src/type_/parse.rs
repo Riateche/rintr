@@ -1,9 +1,11 @@
 use {
     crate::{
         Error, ErrorId, ScopePath,
-        definitions::{Knowns, TraitInstance, evaluate_const_param_expr, resolve_trait_object},
+        definitions::{
+            Elision, Knowns, TraitInstance, evaluate_const_param_expr, resolve_trait_object,
+        },
         error::{ErrorLevel, Result, unsupported},
-        packages::{BoundLifetimes, Definitions},
+        packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
         type_::{ArrayType, FnType, PointerType, RefType, Region, TupleType, Type},
         type_check::UnknownFactory,
@@ -11,24 +13,124 @@ use {
     syn::{Ident, spanned::Spanned},
 };
 
+/// The lifetimes of one `for<'a>`, and of those around it.
+#[derive(Debug, Clone, Copy)]
+struct BoundLifetimes<'a> {
+    lifetimes: &'a syn::BoundLifetimes,
+    outer: Option<&'a BoundLifetimes<'a>>,
+}
+
+impl BoundLifetimes<'_> {
+    fn declares(&self, name: &Ident) -> bool {
+        let here = self.lifetimes.lifetimes.iter().any(|parameter| {
+            matches!(parameter, syn::GenericParam::Lifetime(parameter) if parameter.lifetime.ident == *name)
+        });
+        here || self.outer.is_some_and(|outer| outer.declares(name))
+    }
+}
+
+/// What is only so while one type is being parsed, and only for what that type itself
+/// writes. It goes along with the parser, and is left behind wherever the parser turns to
+/// something that is written somewhere else: the definition of an item the type names, the
+/// default of a generic parameter.
+///
+/// The default is to parse a type that stands alone: one with nothing to infer, and with
+/// nothing to say what a lifetime is that it leaves out.
+#[derive(Debug, Default)]
+pub struct TypeParseContext<'a> {
+    /// Where an inference variable comes from for what is left to be inferred, as `_` is.
+    /// Without it, leaving something to be inferred is an error.
+    pub unknown_factory: Option<&'a mut UnknownFactory>,
+    /// The `for<'a>` lists around what is being parsed, innermost first. Their lifetimes
+    /// are declared for it and nothing else.
+    bound_lifetimes: Option<&'a BoundLifetimes<'a>>,
+    /// The rules for a lifetime that is left out. Without them it is erased, as in a body.
+    elision: Option<&'a mut Elision>,
+}
+
+impl<'a> TypeParseContext<'a> {
+    /// For a type in a body, where what is not written is inferred.
+    pub fn with_unknowns(unknown_factory: &'a mut UnknownFactory) -> Self {
+        Self::new(Some(unknown_factory))
+    }
+
+    /// For a type that leaves to be inferred what `unknown_factory` allows.
+    pub fn new(unknown_factory: Option<&'a mut UnknownFactory>) -> Self {
+        Self {
+            unknown_factory,
+            ..Self::default()
+        }
+    }
+
+    /// For a type that `elision` has the rules for.
+    pub fn with_elision(elision: &'a mut Elision) -> Self {
+        Self {
+            elision: Some(elision),
+            ..Self::default()
+        }
+    }
+
+    /// The same context, to hand on while keeping this one.
+    pub fn reborrow(&mut self) -> TypeParseContext<'_> {
+        TypeParseContext {
+            unknown_factory: self.unknown_factory.as_deref_mut(),
+            bound_lifetimes: self.bound_lifetimes,
+            elision: self.elision.as_deref_mut(),
+        }
+    }
+
+    /// The same, for parsing what declares the lifetimes it leaves out itself.
+    pub fn without_elision(&mut self) -> TypeParseContext<'_> {
+        TypeParseContext {
+            elision: None,
+            ..self.reborrow()
+        }
+    }
+
+    /// What a lifetime is that is left out.
+    pub fn elided_region(&mut self) -> Region {
+        match &mut self.elision {
+            Some(elision) => elision.elided(),
+            None => Region::Erased,
+        }
+    }
+
+    /// Take note of a lifetime that is written by name.
+    fn note_named_lifetime(&mut self, region: &Region) {
+        if let Some(elision) = &mut self.elision {
+            elision.note_named(region);
+        }
+    }
+
+    /// Take note of the lifetime of a reference to a type that is written `Self`.
+    fn note_self_reference(&mut self, region: &Region) {
+        if let Some(elision) = &mut self.elision {
+            elision.note_self_reference(region);
+        }
+    }
+}
+
 /// What a lifetime written at `scope_path` is: `'static`, or a lifetime parameter of that
 /// scope or of one around it.
 ///
-/// `'_` comes back erased, and so does a lifetime of a `for<'a>` around the type being
-/// parsed: those are not kept. A name that nothing declares is an error.
+/// `'_` is a lifetime that is left out: see [`TypeParseContext::elided_region`]. A lifetime of a
+/// `for<'a>` around the type being parsed comes back erased: those are not kept. A name
+/// that nothing declares is an error.
 pub fn resolve_lifetime(
     context: Definitions<'_>,
     scope_path: &ScopePath,
     lifetime: &syn::Lifetime,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Region> {
     if lifetime.ident == "static" {
+        parse.note_named_lifetime(&Region::Static);
         return Ok(Region::Static);
     }
     if lifetime.ident == "_" {
-        return Ok(Region::Erased);
+        return Ok(parse.elided_region());
     }
-    if context
+    if parse
         .bound_lifetimes
         .is_some_and(|bound| bound.declares(&lifetime.ident))
     {
@@ -42,7 +144,9 @@ pub fn resolve_lifetime(
             && let Ok(scope) = context.item_graph.scope(&path)
             && let Some(parameter) = scope.find_lifetime_param(&lifetime.ident)
         {
-            return Ok(Region::Param(parameter.clone()));
+            let region = Region::Param(parameter.clone());
+            parse.note_named_lifetime(&region);
+            return Ok(region);
         }
         current = path.parent();
     }
@@ -72,7 +176,7 @@ pub fn syn_type_to_type(
     type_: &syn::Type,
     path_context: PathContext,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match type_ {
@@ -86,7 +190,7 @@ pub fn syn_type_to_type(
             path.qself.as_ref(),
             &path.path,
             path_context,
-            unknown_factory,
+            parse.reborrow(),
         ),
         syn::Type::Slice(slice) => {
             let item = syn_type_to_type(
@@ -95,7 +199,7 @@ pub fn syn_type_to_type(
                 &slice.elem,
                 path_context,
                 knowns,
-                unknown_factory,
+                parse,
                 error_level,
             )?;
             Ok(Type::new_slice(item))
@@ -107,10 +211,10 @@ pub fn syn_type_to_type(
                 &array.elem,
                 path_context,
                 knowns,
-                unknown_factory.as_deref_mut(),
+                parse,
                 error_level,
             )?;
-            let length = match (&array.len, unknown_factory) {
+            let length = match (&array.len, &mut parse.unknown_factory) {
                 // `[T; _]` in a body: the length is for inference to find.
                 (syn::Expr::Infer(_), Some(unknown_factory)) => {
                     unknown_factory.create_unknown_const().into()
@@ -137,7 +241,7 @@ pub fn syn_type_to_type(
                         elem,
                         path_context,
                         knowns,
-                        unknown_factory.as_deref_mut(),
+                        parse,
                         error_level,
                     )
                 })
@@ -152,7 +256,7 @@ pub fn syn_type_to_type(
             &paren.elem,
             path_context,
             knowns,
-            unknown_factory,
+            parse,
             error_level,
         ),
         // `u32 is 1..` is a `u32` restricted to a range. The restriction only
@@ -163,23 +267,30 @@ pub fn syn_type_to_type(
             &pattern.ty,
             path_context,
             knowns,
-            unknown_factory,
+            parse,
             error_level,
         ),
         syn::Type::Reference(reference) => {
+            // Before the target: lifetimes that are left out are counted in the order
+            // they are written.
+            let region = match &reference.lifetime {
+                Some(lifetime) => {
+                    resolve_lifetime(context, scope_path, lifetime, parse, error_level)?
+                }
+                None => parse.elided_region(),
+            };
+            if is_self(&reference.elem) {
+                parse.note_self_reference(&region);
+            }
             let target = syn_type_to_type(
                 context,
                 scope_path,
                 &reference.elem,
                 path_context,
                 knowns,
-                unknown_factory,
+                parse,
                 error_level,
             )?;
-            let region = match &reference.lifetime {
-                Some(lifetime) => resolve_lifetime(context, scope_path, lifetime, error_level)?,
-                None => Region::Erased,
-            };
             Ok(RefType::new(target, reference.mutability.is_some())
                 .with_region(region)
                 .into())
@@ -191,7 +302,7 @@ pub fn syn_type_to_type(
                 &type_.elem,
                 path_context,
                 knowns,
-                unknown_factory,
+                parse,
                 error_level,
             )?;
             Ok(PointerType::new(
@@ -214,18 +325,17 @@ pub fn syn_type_to_type(
                     error_level,
                 ));
             }
-            // The lifetimes of a `for<'a>` are declared for the arguments and the result.
-            let bound_lifetimes;
-            let context = match &type_.lifetimes {
-                Some(lifetimes) => {
-                    bound_lifetimes = BoundLifetimes {
-                        lifetimes,
-                        outer: context.bound_lifetimes,
-                    };
-                    context.with_bound_lifetimes(&bound_lifetimes)
-                }
-                None => context,
-            };
+            // A function pointer declares the lifetimes it leaves out itself, and those of
+            // its `for<'a>` are declared for the arguments and the result.
+            let bound_lifetimes = type_.lifetimes.as_ref().map(|lifetimes| BoundLifetimes {
+                lifetimes,
+                outer: parse.bound_lifetimes,
+            });
+            let mut parse = parse.without_elision();
+            if let Some(bound_lifetimes) = &bound_lifetimes {
+                parse.bound_lifetimes = Some(bound_lifetimes);
+            }
+            let parse = &mut parse;
             let arguments = type_
                 .inputs
                 .iter()
@@ -236,7 +346,7 @@ pub fn syn_type_to_type(
                         &argument.ty,
                         path_context,
                         knowns,
-                        unknown_factory.as_deref_mut(),
+                        parse,
                         error_level,
                     )
                 })
@@ -249,7 +359,7 @@ pub fn syn_type_to_type(
                     return_type,
                     path_context,
                     knowns,
-                    unknown_factory,
+                    parse,
                     error_level,
                 )?,
             };
@@ -258,10 +368,10 @@ pub fn syn_type_to_type(
                 .into())
         }
         syn::Type::TraitObject(type_) => {
-            syn_trait_object_to_type(context, scope_path, type_, knowns, error_level)
+            syn_trait_object_to_type(context, scope_path, type_, knowns, parse, error_level)
         }
         syn::Type::Never(_) => Ok(Type::Never),
-        syn::Type::Infer(_) => Ok(match unknown_factory {
+        syn::Type::Infer(_) => Ok(match &mut parse.unknown_factory {
             Some(unknown_factory) => unknown_factory.create_unknown_type().into(),
             // TODO: disallow
             None => Type::Infer,
@@ -270,11 +380,22 @@ pub fn syn_type_to_type(
     }
 }
 
+/// Whether `type_` is written `Self`.
+fn is_self(type_: &syn::Type) -> bool {
+    match type_ {
+        syn::Type::Paren(syn::TypeParen { elem, .. })
+        | syn::Type::Group(syn::TypeGroup { elem, .. }) => is_self(elem),
+        syn::Type::Path(path) => path.qself.is_none() && path.path.is_ident("Self"),
+        _ => false,
+    }
+}
+
 pub fn syn_return_type_to_type(
     context: Definitions<'_>,
     scope_path: &ScopePath,
     output: &syn::ReturnType,
     knowns: &Knowns,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     match output {
@@ -285,7 +406,7 @@ pub fn syn_return_type_to_type(
             ty,
             PathContext::Regular,
             knowns,
-            None,
+            parse,
             error_level,
         ),
     }
@@ -301,6 +422,7 @@ fn syn_trait_object_to_type(
     scope_path: &ScopePath,
     type_: &syn::TypeTraitObject,
     knowns: &Knowns,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
     let mut principal: Option<(TraitInstance, &syn::Path)> = None;
@@ -309,7 +431,7 @@ fn syn_trait_object_to_type(
         let syn::TypeParamBound::Trait(bound) = bound else {
             // `PreciseCapture`/`Verbatim` say nothing at all.
             if let syn::TypeParamBound::Lifetime(lifetime) = bound {
-                region = resolve_lifetime(context, scope_path, lifetime, error_level)?;
+                region = resolve_lifetime(context, scope_path, lifetime, parse, error_level)?;
             }
             continue;
         };
@@ -329,7 +451,12 @@ fn syn_trait_object_to_type(
             knowns,
             error_level,
         }
-        .resolve_path_as_trait_bound(&bound.path, &Type::Infer, PathContext::Regular, None)?
+        .resolve_path_as_trait_bound(
+            &bound.path,
+            &Type::Infer,
+            PathContext::Regular,
+            parse.reborrow(),
+        )?
         .traits;
         for trait_ in traits {
             if trait_.trait_().syn_item().modifiers.auto_token.is_some() {
@@ -369,7 +496,7 @@ fn syn_trait_object_to_type(
             error_level,
         ));
     }
-    let bindings = associated_type_bindings(context, scope_path, path, knowns, error_level)?;
+    let bindings = associated_type_bindings(context, scope_path, path, knowns, parse, error_level)?;
     let dyn_ = resolve_trait_object(trait_, bindings, context, knowns, error_level)
         .map_err(|err| err.or_span(&type_.span()))?;
     Ok(dyn_.with_region(region).into())
@@ -387,6 +514,7 @@ fn associated_type_bindings(
     scope_path: &ScopePath,
     path: &syn::Path,
     knowns: &Knowns,
+    parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Vec<(Ident, Type)>> {
     let Some(segment) = path.segments.last() else {
@@ -415,7 +543,7 @@ fn associated_type_bindings(
                     &assoc.ty,
                     PathContext::Regular,
                     knowns,
-                    None,
+                    parse,
                     error_level,
                 )?;
                 output.push((assoc.ident.clone(), value));
@@ -425,11 +553,13 @@ fn associated_type_bindings(
         syn::PathArguments::Parenthesized(arguments) => {
             output.push((
                 Ident::new("Output", segment.ident.span().clone()),
+                // Like the arguments, the result declares the lifetimes it leaves out.
                 syn_return_type_to_type(
                     context,
                     scope_path,
                     &arguments.output,
                     knowns,
+                    &mut parse.without_elision(),
                     error_level,
                 )?,
             ));

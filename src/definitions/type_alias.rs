@@ -4,7 +4,7 @@ use {
         definitions::{Knowns, Parameter, Parameters},
         packages::Definitions,
         path_resolver::PathContext,
-        type_::{Type, syn_type_to_type},
+        type_::{Type, TypeParseContext, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -162,7 +162,7 @@ impl TypeAliasDefinition {
             &item.ty,
             PathContext::Regular,
             &bounds.clone().into_knowns(),
-            None,
+            &mut TypeParseContext::default(),
             error_level,
         )?;
         Ok(Self(Arc::new(TypeAliasDefinitionInner {

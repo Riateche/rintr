@@ -1937,25 +1937,6 @@ pub struct Definitions<'a> {
     pub stack_config: StackConfig,
     /// Definitions with their type arguments applied, memoized across all packages.
     pub global_caches: &'a GlobalCaches,
-    /// The `for<'a>` lists around the type that is being parsed, innermost first. Their
-    /// lifetimes are declared for that type and nothing else.
-    pub bound_lifetimes: Option<&'a BoundLifetimes<'a>>,
-}
-
-/// The lifetimes of one `for<'a>`, and of those around it.
-#[derive(Debug, Clone, Copy)]
-pub struct BoundLifetimes<'a> {
-    pub lifetimes: &'a syn::BoundLifetimes,
-    pub outer: Option<&'a BoundLifetimes<'a>>,
-}
-
-impl BoundLifetimes<'_> {
-    pub fn declares(&self, name: &Ident) -> bool {
-        let here = self.lifetimes.lifetimes.iter().any(|parameter| {
-            matches!(parameter, syn::GenericParam::Lifetime(parameter) if parameter.lifetime.ident == *name)
-        });
-        here || self.outer.is_some_and(|outer| outer.declares(name))
-    }
 }
 
 impl<'a> Definitions<'a> {
@@ -1970,21 +1951,6 @@ impl<'a> Definitions<'a> {
             memory,
             stack_config,
             global_caches,
-            bound_lifetimes: None,
-        }
-    }
-
-    /// The same, for parsing what is inside a `for<'a>`.
-    pub fn with_bound_lifetimes<'b>(
-        self,
-        bound_lifetimes: &'b BoundLifetimes<'b>,
-    ) -> Definitions<'b>
-    where
-        'a: 'b,
-    {
-        Definitions {
-            bound_lifetimes: Some(bound_lifetimes),
-            ..self
         }
     }
 

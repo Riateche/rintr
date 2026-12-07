@@ -4,7 +4,8 @@ use {
     crate::{
         ScopePath, bail,
         definitions::{
-            ImplOrTraitInfo, Knowns, ParamMapping, Parameters, SubstitutionContext, TraitInstance,
+            Elision, ImplOrTraitInfo, Knowns, ParamMapping, Parameters, SubstitutionContext,
+            TraitInstance,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution,
@@ -12,7 +13,7 @@ use {
         packages::{Definitions, TraitRequest},
         path_resolver::PathContext,
         scoped,
-        type_::{Type, syn_type_to_type},
+        type_::{Type, TypeParseContext, syn_type_to_type},
         type_check::{ConstAnalysisInput, ConstBody},
     },
     serde::{Deserialize, Serialize},
@@ -176,6 +177,8 @@ impl ConstDefinition {
         body: Arc<scoped::Expr>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        // A lifetime that the type leaves out is `'static`.
+        let mut elision = Elision::for_static();
         let type_ = syn_type_to_type(
             context,
             parent_scope_path,
@@ -183,7 +186,7 @@ impl ConstDefinition {
             PathContext::Regular,
             // A free-standing `const` has no generics and lives in module scope.
             &Knowns::EMPTY,
-            None,
+            &mut TypeParseContext::with_elision(&mut elision),
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -219,13 +222,15 @@ impl ConstDefinition {
         body: Arc<scoped::Expr>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        // A lifetime that the type leaves out is `'static`.
+        let mut elision = Elision::for_static();
         let type_ = syn_type_to_type(
             context,
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
             impl_info.knowns,
-            None,
+            &mut TypeParseContext::with_elision(&mut elision),
             error_level,
         )?;
         let data = ConstDefinitionInner {
@@ -264,13 +269,15 @@ impl ConstDefinition {
         body: Option<Arc<scoped::Expr>>,
         error_level: ErrorLevel,
     ) -> Result<Self> {
+        // A lifetime that the type leaves out is `'static`.
+        let mut elision = Elision::for_static();
         let type_ = syn_type_to_type(
             context,
             parent_scope_path,
             &item.ty,
             PathContext::Regular,
             trait_info.knowns,
-            None,
+            &mut TypeParseContext::with_elision(&mut elision),
             error_level,
         )?;
         let data = ConstDefinitionInner {

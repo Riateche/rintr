@@ -87,7 +87,7 @@ fn resolve_path_as_type_single_stage(
                         &item,
                         true,
                         args.knowns,
-                        args.unknown_factory.as_deref_mut(),
+                        &mut args.parse,
                         error_level,
                     )
                     .with_err_span(args.path)?,
@@ -107,7 +107,7 @@ fn resolve_path_as_type_single_stage(
                         &item,
                         true,
                         args.knowns,
-                        args.unknown_factory.as_deref_mut(),
+                        &mut args.parse,
                         error_level,
                     )
                     .with_err_span(args.path)?,
@@ -127,7 +127,7 @@ fn resolve_path_as_type_single_stage(
                         &item,
                         true,
                         args.knowns,
-                        args.unknown_factory.as_deref_mut(),
+                        &mut args.parse,
                         error_level,
                     )
                     .with_err_span(args.path)?,
@@ -147,7 +147,7 @@ fn resolve_path_as_type_single_stage(
                     &item,
                     true,
                     args.knowns,
-                    args.unknown_factory.as_deref_mut(),
+                    &mut args.parse,
                     error_level,
                 )
                 .or_err_span(&args.path.span())
@@ -582,7 +582,7 @@ fn resolve_path_single_stage(
         namespace,
         path_context,
         knowns,
-        unknown_factory,
+        parse,
         error_level,
     } = args;
     // `Definitions` is `Copy`; take it out of the `&mut` borrow of `args`.
@@ -608,7 +608,7 @@ fn resolve_path_single_stage(
             &qself.ty,
             *path_context,
             knowns,
-            unknown_factory.as_deref_mut(),
+            parse,
             *error_level,
         )?;
         if qself.position == 0 {
@@ -630,7 +630,7 @@ fn resolve_path_single_stage(
                 &trait_path,
                 &qself_type,
                 *path_context,
-                unknown_factory.as_deref_mut(),
+                parse.reborrow(),
             )?;
             pos = ResolutionPos::Trait(trait_);
         }
@@ -662,7 +662,7 @@ fn resolve_path_single_stage(
             error_level: *error_level,
             path_context: *path_context,
             knowns,
-            unknown_factory: unknown_factory.as_deref_mut(),
+            parse: parse.reborrow(),
             path,
             original_scope_path,
             segment_namespace,

@@ -370,7 +370,7 @@ mod tests {
             },
             path_resolver::{PathContext, ResolutionContext},
             scope_path::ScopePathComponent,
-            type_::{UnresolvedAssociatedType, syn_type_to_type},
+            type_::{TypeParseContext, UnresolvedAssociatedType, syn_type_to_type},
         },
         std::thread,
     };
@@ -410,7 +410,7 @@ mod tests {
                 &syn::parse_str(source).unwrap(),
                 PathContext::Regular,
                 self.knowns,
-                Some(self.table.factory()),
+                &mut TypeParseContext::with_unknowns(self.table.factory()),
                 ErrorLevel::Detailed,
             )
             .unwrap();
@@ -434,7 +434,7 @@ mod tests {
                 &syn::parse_str(source).unwrap(),
                 self_type,
                 PathContext::Regular,
-                Some(self.table.factory()),
+                TypeParseContext::with_unknowns(self.table.factory()),
             )
             .unwrap()
         }

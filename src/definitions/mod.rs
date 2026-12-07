@@ -28,6 +28,7 @@ pub use {
         DynCompatibility, dyn_binding_mapping, dyn_trait_impls, dyn_traits,
         method_dyn_compatibility, resolve_trait_object,
     },
+    elision::Elision,
     enum_::{
         EnumDefinition, EnumItem, EnumVariantDefinition, EnumVariantDiscriminantValue,
         EnumVariantItem, EnumVariantValueItem,

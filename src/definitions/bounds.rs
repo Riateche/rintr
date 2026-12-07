@@ -7,8 +7,8 @@ use {
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext, TraitBound},
         type_::{
-            ClosureType, Region, Type, UnresolvedAssociatedType, resolve_lifetime,
-            syn_return_type_to_type, syn_type_to_type,
+            ClosureType, Region, Type, TypeParseContext, UnresolvedAssociatedType,
+            resolve_lifetime, syn_return_type_to_type, syn_type_to_type,
         },
         well_known::WELL_KNOWN,
     },
@@ -254,7 +254,7 @@ fn parse_requirements_with_implicit_sized(
                     &bound.path,
                     self_type,
                     PathContext::Regular,
-                    None,
+                    TypeParseContext::default(),
                 )?;
                 if bound.maybe.is_some() {
                     ensure!(
@@ -324,7 +324,13 @@ fn parse_requirements_with_implicit_sized(
                 output.extend(alias_bindings);
             }
             syn::TypeParamBound::Lifetime(lifetime) => {
-                let region = resolve_lifetime(context, scope_path, lifetime, error_level)?;
+                let region = resolve_lifetime(
+                    context,
+                    scope_path,
+                    lifetime,
+                    &mut TypeParseContext::default(),
+                    error_level,
+                )?;
                 output.push(Bound::Type {
                     type_: self_type.clone(),
                     requirements: vec![Requirement::Outlives(region)],
@@ -438,7 +444,7 @@ fn parse_associated_type_bindings(
                         &assoc.ty,
                         PathContext::Regular,
                         knowns,
-                        None,
+                        &mut TypeParseContext::default(),
                         error_level,
                     )?,
                     assoc.ident.span().clone(),
@@ -459,6 +465,7 @@ fn parse_associated_type_bindings(
                     scope_path,
                     &arguments.output,
                     knowns,
+                    &mut TypeParseContext::default(),
                     error_level,
                 )?,
                 segment.ident.span().clone(),
@@ -495,7 +502,7 @@ pub fn parse_bound(
         type_,
         PathContext::Regular,
         knowns,
-        None,
+        &mut TypeParseContext::default(),
         error_level,
     )?;
 
@@ -556,7 +563,7 @@ pub fn parse_type_param(
         &syn_type,
         PathContext::Regular,
         knowns,
-        None,
+        &mut TypeParseContext::default(),
         error_level,
     )?;
     // A type parameter is `Sized` unless its own bound list says otherwise. Nothing in the
@@ -851,13 +858,25 @@ fn parse_region_bounds<'a>(
     bounds: impl IntoIterator<Item = &'a syn::Lifetime>,
     error_level: ErrorLevel,
 ) -> Result<Vec<Bound>> {
-    let longer = resolve_lifetime(context, scope_path, longer, error_level)?;
+    let longer = resolve_lifetime(
+        context,
+        scope_path,
+        longer,
+        &mut TypeParseContext::default(),
+        error_level,
+    )?;
     bounds
         .into_iter()
         .map(|bound| {
             Ok(Bound::Region {
                 longer: longer.clone(),
-                shorter: resolve_lifetime(context, scope_path, bound, error_level)?,
+                shorter: resolve_lifetime(
+                    context,
+                    scope_path,
+                    bound,
+                    &mut TypeParseContext::default(),
+                    error_level,
+                )?,
                 span: bound.span(),
             })
         })
