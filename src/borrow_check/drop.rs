@@ -16,7 +16,7 @@ use {
         },
         definitions::{Knowns, ParameterValue},
         packages::{Definitions, TraitRequest},
-        type_::{RegionVid, Type},
+        type_::{Region, RegionVid, Type},
         well_known::WELL_KNOWN,
     },
     indexmap::IndexMap,
@@ -40,51 +40,25 @@ struct DropImpl {
 }
 
 impl DropImpl {
-    fn read(item: &syn::ItemImpl) -> Self {
-        let mut lifetimes = HashSet::new();
-        let mut types = HashSet::new();
-        let may_dangle =
-            |attrs: &[syn::Attribute]| attrs.iter().any(|attr| attr.path().is_ident("may_dangle"));
-        for param in &item.generics.params {
-            match param {
-                syn::GenericParam::Lifetime(param) => {
-                    if may_dangle(&param.attrs) {
-                        lifetimes.insert(param.lifetime.ident.to_string());
-                    }
-                }
-                syn::GenericParam::Type(param) => {
-                    if may_dangle(&param.attrs) {
-                        types.insert(param.ident.to_string());
-                    }
-                }
-                syn::GenericParam::Const(_) => {}
-            }
-        }
+    /// Read what an implementation for `self_type` promises. The implementation is for
+    /// the type with its own parameters as the arguments, so where a parameter is written
+    /// says which argument it is. One that cannot be found that way is taken as used.
+    fn read(self_type: &Type) -> Self {
         let mut output = Self::default();
-        // The implementation is for the type with its own parameters as the arguments, so
-        // where a parameter is written says which argument it is. One that cannot be found
-        // that way is taken as used.
-        let syn::Type::Path(self_type) = &*item.self_ty else {
+        let Some((_, arguments, _)) = adt_parts(self_type) else {
             return output;
         };
-        let arguments = match self_type.path.segments.last().map(|last| &last.arguments) {
-            Some(syn::PathArguments::AngleBracketed(arguments)) => &arguments.args,
-            _ => return output,
-        };
         for (position, argument) in arguments.iter().enumerate() {
-            match argument {
-                syn::GenericArgument::Lifetime(lifetime) => {
-                    if lifetimes.contains(&lifetime.ident.to_string()) {
-                        output.dangling.insert(position);
-                    }
-                }
-                syn::GenericArgument::Type(syn::Type::Path(type_)) => {
-                    let ident = type_.path.get_ident().map(ToString::to_string);
-                    if ident.is_some_and(|ident| types.contains(&ident)) {
-                        output.dangling.insert(position);
-                    }
-                }
-                _ => {}
+            let may_dangle = match argument {
+                ParameterValue::Region(region) => match region.region() {
+                    Region::Param(parameter) => parameter.may_dangle(),
+                    _ => false,
+                },
+                ParameterValue::Type(Type::Parameter(parameter)) => parameter.may_dangle(),
+                ParameterValue::Type(_) | ParameterValue::Const(_) => false,
+            };
+            if may_dangle {
+                output.dangling.insert(position);
             }
         }
         output
@@ -110,15 +84,16 @@ impl PlaceTypes<'_> {
         let found = if is_closure {
             None
         } else {
-            self.adts
-                .definitions()
-                .find_trait_impl(
-                    &erase(type_),
-                    TraitRequest::Path(&WELL_KNOWN.traits.drop),
-                    knowns,
-                    ErrorLevel::Detailed,
-                )?
-                .map(|found| Rc::new(DropImpl::read(found.syn_item())))
+            let definitions = self.adts.definitions();
+            let level = ErrorLevel::Detailed;
+            let request = TraitRequest::Path(&WELL_KNOWN.traits.drop);
+            match definitions.find_trait_impl(&erase(type_), request, knowns, level)? {
+                Some(found) => {
+                    let generic = found.generic(definitions, level)?;
+                    Some(Rc::new(DropImpl::read(generic.type_())))
+                }
+                None => None,
+            }
         };
         self.drop_impls
             .0
@@ -396,6 +371,7 @@ impl<'a> TypeQualifs<'a> {
             scope_path,
             knowns,
             universal: RefCell::new(HashMap::new()),
+            required_static: RefCell::new(Vec::new()),
         })
     }
 

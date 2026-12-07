@@ -260,6 +260,7 @@ pub fn collect(cfg: &Cfg<'_>, body: &Body, definitions: Definitions<'_>) -> Resu
         scope_path,
         knowns,
         universal: RefCell::new(HashMap::from([(Region::Static, static_region)])),
+        required_static: RefCell::new(Vec::new()),
     };
     // A body with generic parameters can have a local of an associated type that the
     // bounds decide.
@@ -499,6 +500,7 @@ pub fn collect(cfg: &Cfg<'_>, body: &Body, definitions: Definitions<'_>) -> Resu
     for (longer, shorter) in written {
         collector.subset(NodeId::new(0), longer, shorter);
     }
+    let everywhere_static = collector.types.take_required_static();
     for (index, node) in cfg.nodes().iter().enumerate() {
         let id = NodeId::new(index);
         collector
@@ -514,6 +516,15 @@ pub fn collect(cfg: &Cfg<'_>, body: &Body, definitions: Definitions<'_>) -> Resu
         collector
             .node(id, &node.kind)
             .or_err_span(node.kind.span().unwrap_or(body.primary_span()))?;
+        // An `impl` that is written for `'static` and was used here applies only to
+        // what is borrowed for that long. One that the types of the locals use is used
+        // wherever the local is.
+        for region in collector.types.take_required_static() {
+            collector.subset(id, region, static_region);
+        }
+        for region in &everywhere_static {
+            collector.subset(id, *region, static_region);
+        }
     }
     collector.finish(cfg)
 }

@@ -833,6 +833,11 @@ fn register_fn_params(scope: &mut Scope, signature: &syn::Signature) -> Result<V
     Ok(params)
 }
 
+/// Whether a generic parameter with these attributes is declared `#[may_dangle]`.
+fn is_may_dangle(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| attr.path().is_ident("may_dangle"))
+}
+
 /// Register the generic parameters a declaration introduces: the implicit `Self` of a
 /// trait, then the lifetime parameters, then the type and const parameters.
 fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Parameter>> {
@@ -847,6 +852,7 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
             scope.path.clone(),
             Ident::new("Self", ident.span().clone()),
             None,
+            false,
         );
         output.push(param.clone().into());
         scope.self_type = Some(Type::Parameter(param));
@@ -865,8 +871,11 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
                         ErrorLevel::Detailed,
                     ));
                 }
-                let param =
-                    LifetimeParameter::new(scope.path.clone(), param.lifetime.ident.clone());
+                let param = LifetimeParameter::new(
+                    scope.path.clone(),
+                    param.lifetime.ident.clone(),
+                    is_may_dangle(&param.attrs),
+                );
                 output.push(param.into());
             }
             syn::GenericParam::Type(param) => {
@@ -875,6 +884,7 @@ fn register_params(scope: &mut Scope, generics: &syn::Generics) -> Result<Vec<Pa
                     scope.path.clone(),
                     param.ident.clone(),
                     param.default.as_ref().map(|(_eq, default)| default.clone()),
+                    is_may_dangle(&param.attrs),
                 );
                 output.push(param.into());
             }

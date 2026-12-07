@@ -135,14 +135,10 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
 /// this is an error of the program whether or not the `impl` is ever used.
 fn check_impl_unsafety(item_impl: &syn::ItemImpl, trait_impl: &TraitImpl) -> Result<()> {
     let trait_ = trait_impl.trait_instance().trait_();
-    let may_dangle = item_impl.generics.params.iter().any(|param| {
-        let attrs = match param {
-            syn::GenericParam::Lifetime(param) => &param.attrs,
-            syn::GenericParam::Type(param) => &param.attrs,
-            syn::GenericParam::Const(param) => &param.attrs,
-        };
-        attrs.iter().any(|attr| attr.path().is_ident("may_dangle"))
-    });
+    let may_dangle = trait_impl
+        .params()
+        .iter()
+        .any(|parameter| parameter.may_dangle());
     match (&item_impl.unsafety, &trait_.syn_item().unsafety) {
         (Some(unsafe_token), None) => {
             if may_dangle {

@@ -203,6 +203,15 @@ impl Parameter {
         }
     }
 
+    /// Whether the parameter is declared `#[may_dangle]`.
+    pub fn may_dangle(&self) -> bool {
+        match self {
+            Parameter::Lifetime(parameter) => parameter.may_dangle(),
+            Parameter::Type(parameter) => parameter.may_dangle(),
+            Parameter::Const(_) => false,
+        }
+    }
+
     #[must_use]
     #[allow(dead_code)]
     pub fn is_type(&self) -> bool {

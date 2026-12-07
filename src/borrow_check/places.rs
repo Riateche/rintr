@@ -31,6 +31,10 @@ pub struct PlaceTypes<'a> {
     /// around the body that were met so far. A type written in the body or in a bound can
     /// name one that the signature does not, so this grows as the body is gone through.
     pub universal: RefCell<HashMap<Region, RegionVid>>,
+    /// The regions that were found to stand where an `impl` that was used is written for
+    /// `'static`, and that nothing was held to it for yet: see
+    /// [`Self::take_required_static`].
+    pub required_static: RefCell<Vec<RegionVid>>,
 }
 
 /// A place, and the type of what is there after each number of its projections.
