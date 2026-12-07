@@ -18,7 +18,7 @@ use {
         path_resolver::{PathContext, ResolutionContext},
         scope_path::{ScopePath, ScopePathComponent},
         scoped,
-        type_::{Type, UnresolvedAssociatedType, syn_type_to_type},
+        type_::{Type, TypeParseContext, UnresolvedAssociatedType, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -157,7 +157,7 @@ impl TraitImpl {
             PathContext::Regular,
             // Self type should be parse-able without use of bounds.
             &Knowns::EMPTY,
-            None,
+            &mut TypeParseContext::default(),
             error_level,
         )?;
         let (trait_path, _for) = item
@@ -174,7 +174,12 @@ impl TraitImpl {
             knowns: &Knowns::EMPTY,
             error_level,
         }
-        .resolve_path_as_trait(trait_path, &self_type, PathContext::Regular, None)?;
+        .resolve_path_as_trait(
+            trait_path,
+            &self_type,
+            PathContext::Regular,
+            TypeParseContext::default(),
+        )?;
 
         let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
         let mut items = Vec::new();
@@ -519,7 +524,7 @@ impl AssociatedTypeDefinition {
                 syn_type,
                 PathContext::Regular,
                 &knowns,
-                None,
+                &mut TypeParseContext::default(),
                 error_level,
             )?)
         } else {

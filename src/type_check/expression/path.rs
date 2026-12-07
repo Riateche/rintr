@@ -4,7 +4,7 @@ use {
         definitions::FieldsDefinitionKind,
         error::{Context, Error, ErrorId, Result, WithErrSpan},
         path_resolver::{PathContext, ValueDefinition},
-        type_::syn_type_to_type,
+        type_::{TypeParseContext, syn_type_to_type},
         type_check::{
             context::AnalysisContext,
             expression::{
@@ -145,7 +145,7 @@ pub fn parse_path_expression(
                 param.type_(),
                 PathContext::Regular,
                 context.knowns,
-                Some(context.unknown_factory),
+                &mut TypeParseContext::with_unknowns(context.unknown_factory),
                 context.error_level,
             )?;
             ConstParameterExpression::new(param, type_, span).into()

@@ -3,13 +3,13 @@
 use {
     crate::{
         ScopePath,
-        definitions::Knowns,
+        definitions::{Elision, Knowns},
         error::{Error, ErrorId, ErrorLevel, Result},
         execution,
         packages::Definitions,
         path_resolver::PathContext,
         scoped,
-        type_::{Type, syn_type_to_type},
+        type_::{Type, TypeParseContext, syn_type_to_type},
         type_check::{ConstAnalysisInput, ConstBody},
     },
     serde::{Deserialize, Serialize},
@@ -112,6 +112,8 @@ impl StaticDefinition {
     fn parse(context: Definitions<'_>, item: &StaticItem, error_level: ErrorLevel) -> Result<Self> {
         let parent_scope_path = &item.0.parent_scope_path;
         let syn_item = &item.0.item;
+        // A lifetime that the type leaves out is `'static`.
+        let mut elision = Elision::for_static();
         let type_ = syn_type_to_type(
             context,
             parent_scope_path,
@@ -119,7 +121,7 @@ impl StaticDefinition {
             PathContext::Regular,
             // A `static` has no generics and lives in module scope.
             &Knowns::EMPTY,
-            None,
+            &mut TypeParseContext::with_elision(&mut elision),
             error_level,
         )?;
         Ok(Self(Arc::new(StaticDefinitionInner {

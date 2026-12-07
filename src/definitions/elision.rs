@@ -1,317 +1,173 @@
-//! Lifetime elision: adding explicit lifetimes to a function signature that omits them.
+//! Lifetime elision: giving a lifetime to each place in the types of an item that leaves
+//! one out.
 //!
-//! Every unspecified lifetime in an argument is separate. Unspecified lifetime in the
-//! return type becomes the lifetime of `&self` or `&mut self` if the function has such a receiver,
-//! and otherwise the one lifetime the arguments mention, if they mention exactly one.
+//! In a function signature, every lifetime that an argument leaves out is one of its own.
+//! One that the return type leaves out is the lifetime of the `&Self` the receiver is
+//! declared with, if there is one, and otherwise the one lifetime the arguments mention, if
+//! they mention exactly one. If neither decides it, leaving it out is an error. In the type
+//! of a `const` or a `static`, a lifetime that is left out is `'static`.
 //!
-//! A lifetime inside a function pointer or a trait object belongs to that type, not to the
-//! signature, and is left as it is.
+//! Lifetimes are counted as they are written, each one left out being one of its own: the
+//! `&` of a reference, a `'_`, and every lifetime parameter of a type or trait that is
+//! named without lifetime arguments. `Self` and a type alias count for what they are
+//! written with, not for what is behind them. So the rules are applied while the types are
+//! parsed: an [`Elision`] goes along with the parser, which asks it for each lifetime that
+//! is left out and tells it of each one that is named.
 //!
-//! Where there is nothing to take a lifetime from -- the type of a field, or a return type
-//! the arguments do not decide -- leaving it out is an error. For a return type that is
-//! [`check_elided_return_type`]'s to say, which counts lifetimes as they are written.
+//! A lifetime inside a function pointer, or in the parenthesized arguments of an `Fn`
+//! trait, belongs to that type and not to the item: the parser leaves the [`Elision`]
+//! behind there.
+//!
+//! Where there is nothing to take a lifetime from, as in the type of a field, leaving it
+//! out is an error: see [`has_elided_lifetime`].
 
-use {
-    crate::{
-        error::Result,
-        infer::TypeMap,
-        path_resolver::ResolutionContext,
-        type_::{Region, Type, missing_lifetime_specifier, resolve_lifetime},
-    },
-    proc_macro2::Ident,
+use crate::{
+    infer::TypeMap,
+    type_::{Region, Type},
 };
 
-/// A signature with the elision rules applied.
-pub struct Elided {
-    pub arguments: Vec<Type>,
-    pub return_type: Type,
+#[derive(Debug)]
+enum Rule {
+    /// The arguments of a function: every lifetime left out is one of its own.
+    Arguments,
+    /// The return type of a function: a lifetime left out is the one the arguments decide.
+    Returned(Option<Region>),
+    /// The type of a `const` or a `static`.
+    Static,
 }
 
-/// Apply the elision rules to the argument types and the return type of a signature.
+/// The elision rules for the types of one item, with what the types parsed so far say.
+///
+/// It is handed to the parser only for the types the item itself writes: see
+/// [`TypeParseContext`](crate::type_::TypeParseContext).
+#[derive(Debug)]
+pub struct Elision {
+    rule: Rule,
+    /// The lifetimes the arguments write by name, each once.
+    named: Vec<Region>,
+    /// How many lifetimes the arguments leave out.
+    count: u32,
+    /// Whether the type being parsed is the one a receiver is declared with.
+    is_receiver: bool,
+    /// The lifetime of the `&Self` that the receiver is declared with.
+    self_reference: Option<Region>,
+    /// Whether the return type leaves out a lifetime that nothing decides.
+    is_missing: bool,
+}
+
+impl Elision {
+    fn new(rule: Rule) -> Self {
+        Self {
+            rule,
+            named: Vec::new(),
+            count: 0,
+            is_receiver: false,
+            self_reference: None,
+            is_missing: false,
+        }
+    }
+
+    /// The rules for the signature of a function. The arguments come first: see
+    /// [`Self::start_return_type`].
+    pub fn for_signature() -> Self {
+        Self::new(Rule::Arguments)
+    }
+
+    /// The rules for the type of a `const` or a `static`.
+    pub fn for_static() -> Self {
+        Self::new(Rule::Static)
+    }
+
+    /// The lifetime that stands where one is left out.
+    pub fn elided(&mut self) -> Region {
+        match &self.rule {
+            Rule::Arguments => {
+                let region = Region::Anon(self.count);
+                self.count += 1;
+                region
+            }
+            Rule::Returned(Some(region)) => region.clone(),
+            Rule::Returned(None) => {
+                self.is_missing = true;
+                Region::Erased
+            }
+            Rule::Static => Region::Static,
+        }
+    }
+
+    /// Take note of a lifetime that is written by name.
+    pub fn note_named(&mut self, region: &Region) {
+        if matches!(self.rule, Rule::Arguments) && !self.named.contains(region) {
+            self.named.push(region.clone());
+        }
+    }
+
+    /// Take note of the lifetime of a reference to a type that is written `Self`.
+    pub fn note_self_reference(&mut self, region: &Region) {
+        if self.is_receiver && self.self_reference.is_none() {
+            self.self_reference = Some(region.clone());
+        }
+    }
+
+    /// Say whether the types parsed from now on are what a receiver is declared with.
+    pub fn set_receiver(&mut self, is_receiver: bool) {
+        self.is_receiver = is_receiver;
+    }
+
+    /// Go on from the arguments of a signature to its return type.
+    pub fn start_return_type(&mut self) {
+        let output = match &self.self_reference {
+            Some(region) => Some(region.clone()),
+            None => match (self.named.as_slice(), self.count) {
+                ([], 1) => Some(Region::Anon(0)),
+                ([region], 0) => Some(region.clone()),
+                _ => None,
+            },
+        };
+        self.rule = Rule::Returned(output);
+    }
+
+    /// The lifetime that the arguments decide for the return type, once that is started.
+    pub fn output(&self) -> Option<Region> {
+        match &self.rule {
+            Rule::Returned(output) => output.clone(),
+            Rule::Arguments | Rule::Static => None,
+        }
+    }
+
+    /// Whether the return type leaves out a lifetime that nothing decides.
+    pub fn is_missing(&self) -> bool {
+        self.is_missing
+    }
+
+    /// How many lifetimes the arguments leave out.
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+}
+
+/// Give a lifetime to what is still erased in the types of a signature that were parsed
+/// under `elision`: one that came with a type that is written somewhere else, as with an
+/// argument of type `Self` in `impl Wrapper<'_>`. In an argument it is one of its own, and
+/// in the return type it is the lifetime the arguments decide.
 ///
 /// What cannot be decided stays erased, which asks nothing of a caller.
-pub fn elide_lifetimes(arguments: Vec<Type>, return_type: Type, has_receiver: bool) -> Elided {
-    let mut name = Replace::new(Region::Anon);
-    let arguments: Vec<Type> = arguments
+pub fn name_remaining_lifetimes(
+    arguments: Vec<Type>,
+    return_type: Type,
+    elision: &Elision,
+) -> (Vec<Type>, Type) {
+    let first = elision.count();
+    let mut name = Replace::new(|index| Region::Anon(first + index));
+    let arguments = arguments
         .iter()
         .map(|argument| name.map_type(argument))
         .collect();
-
-    let receiver = match arguments.first() {
-        Some(Type::Ref(receiver)) if has_receiver => Some(receiver.region().clone()),
-        _ => None,
-    };
-    let output = receiver.or_else(|| {
-        let mut mentioned = Vec::new();
-        for argument in &arguments {
-            Replace::new(|_| Region::Erased)
-                .visiting(|region| {
-                    if !mentioned.contains(region) {
-                        mentioned.push(region.clone());
-                    }
-                })
-                .map_type(argument);
-        }
-        match mentioned.as_slice() {
-            [region] => Some(region.clone()),
-            _ => None,
-        }
-    });
-    let return_type = match &output {
+    let return_type = match elision.output() {
         Some(region) => Replace::new(|_| region.clone()).map_type(&return_type),
         None => return_type,
     };
-    Elided {
-        arguments,
-        return_type,
-    }
-}
-
-/// Check that an ommitted lifetime the return type of `signature` can be elided.
-/// It can be elided to the lifetime of a receiver that is a reference to `Self`,
-/// or else the lifetime of the arguments, if there is exactly one.
-///
-/// Lifetimes are counted as the signature writes them, each one left out being one of its
-/// own: the `&` of a reference, a `'_`, and every lifetime parameter of a type or trait
-/// that is named without lifetime arguments. That is why this reads the syntax and not the
-/// types it stands for: `Self` and a type alias count for what they are written with, not
-/// for what is behind them.
-pub fn check_elided_return_type(
-    context: ResolutionContext<'_>,
-    signature: &syn::Signature,
-) -> Result<()> {
-    let syn::ReturnType::Type(_, return_type) = &signature.output else {
-        return Ok(());
-    };
-    let mut returned = Mentioned::new(context, false);
-    returned.type_(return_type)?;
-    if returned.elided == 0 {
-        return Ok(());
-    }
-    let mut arguments = Mentioned::new(context, true);
-    for argument in &signature.inputs {
-        match argument {
-            syn::FnArg::Typed(argument) => arguments.type_(&argument.ty)?,
-            syn::FnArg::Receiver(receiver) => match &receiver.kind {
-                syn::ReceiverKind::Reference(..) => return Ok(()),
-                syn::ReceiverKind::Typed(_colon, type_) => {
-                    if has_reference_to_self(type_) {
-                        return Ok(());
-                    }
-                    arguments.type_(type_)?;
-                }
-                _ => {}
-            },
-        }
-    }
-    if arguments.named.len() + arguments.elided == 1 {
-        Ok(())
-    } else {
-        Err(missing_lifetime_specifier(return_type, context.error_level))
-    }
-}
-
-/// Whether `type_`, the type a receiver is declared with, has a `&Self` or `&mut Self` in
-/// it, as `self: Pin<&mut Self>` does.
-fn has_reference_to_self(type_: &syn::Type) -> bool {
-    match type_ {
-        syn::Type::Reference(reference) => {
-            is_self(&reference.elem) || has_reference_to_self(&reference.elem)
-        }
-        syn::Type::Paren(syn::TypeParen { elem, .. })
-        | syn::Type::Group(syn::TypeGroup { elem, .. }) => has_reference_to_self(elem),
-        syn::Type::Path(path) => path.path.segments.iter().any(|segment| {
-            let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-                return false;
-            };
-            arguments.args.iter().any(|argument| match argument {
-                syn::GenericArgument::Type(type_) => has_reference_to_self(type_),
-                _ => false,
-            })
-        }),
-        _ => false,
-    }
-}
-
-/// Whether `type_` is written `Self`.
-fn is_self(type_: &syn::Type) -> bool {
-    match type_ {
-        syn::Type::Paren(syn::TypeParen { elem, .. })
-        | syn::Type::Group(syn::TypeGroup { elem, .. }) => is_self(elem),
-        syn::Type::Path(path) => path.qself.is_none() && path.path.is_ident("Self"),
-        _ => false,
-    }
-}
-
-/// The lifetimes that types of a signature mention, as they are written.
-///
-/// A function pointer and the parenthesized arguments of an `Fn` trait declare the
-/// lifetimes they leave out themselves, so nothing inside them is counted.
-struct Mentioned<'a> {
-    context: ResolutionContext<'a>,
-    /// The lifetimes written by name, each once.
-    named: Vec<Region>,
-    /// How many are left out.
-    elided: usize,
-    /// The names that a `for<'a>` around the current position declares.
-    bound: Vec<Ident>,
-    /// Whether these are the types of arguments. An `impl Trait` there is a type parameter
-    /// of the function, and the lifetimes in its bounds are not ones of the argument.
-    is_of_arguments: bool,
-}
-
-impl<'a> Mentioned<'a> {
-    fn new(context: ResolutionContext<'a>, is_of_arguments: bool) -> Self {
-        Self {
-            context,
-            named: Vec::new(),
-            elided: 0,
-            bound: Vec::new(),
-            is_of_arguments,
-        }
-    }
-
-    fn type_(&mut self, type_: &syn::Type) -> Result<()> {
-        match type_ {
-            syn::Type::Reference(reference) => {
-                match &reference.lifetime {
-                    Some(lifetime) => self.lifetime(lifetime)?,
-                    None => self.elided += 1,
-                }
-                self.type_(&reference.elem)
-            }
-            syn::Type::Path(path) => {
-                if let Some(qself) = &path.qself {
-                    self.type_(&qself.ty)?;
-                }
-                self.path(path.qself.as_ref(), &path.path)
-            }
-            syn::Type::TraitObject(object) => self.bounds(&object.bounds),
-            syn::Type::ImplTrait(impl_trait) => {
-                if self.is_of_arguments {
-                    Ok(())
-                } else {
-                    self.bounds(&impl_trait.bounds)
-                }
-            }
-            syn::Type::Tuple(tuple) => {
-                for item in &tuple.elems {
-                    self.type_(item)?;
-                }
-                Ok(())
-            }
-            syn::Type::Array(syn::TypeArray { elem, .. })
-            | syn::Type::Slice(syn::TypeSlice { elem, .. })
-            | syn::Type::Ptr(syn::TypePtr { elem, .. })
-            | syn::Type::Paren(syn::TypeParen { elem, .. })
-            | syn::Type::Group(syn::TypeGroup { elem, .. }) => self.type_(elem),
-            _ => Ok(()),
-        }
-    }
-
-    fn path(&mut self, qself: Option<&syn::QSelf>, path: &syn::Path) -> Result<()> {
-        // Where the path names the item it is about: at its end, and for a qualified path
-        // also at the end of its trait.
-        let item_index = path.segments.len().saturating_sub(1);
-        let trait_index = qself.and_then(|qself| qself.position.checked_sub(1));
-        for (index, segment) in path.segments.iter().enumerate() {
-            let arguments = match &segment.arguments {
-                syn::PathArguments::None => {
-                    if index != item_index && Some(index) != trait_index {
-                        continue;
-                    }
-                    None
-                }
-                syn::PathArguments::AngleBracketed(arguments) => Some(arguments),
-                // Lifetimes left out in there are declared there.
-                syn::PathArguments::Parenthesized(_) => continue,
-            };
-            let generics = self.context.segment_generics(qself, path, index)?;
-            let mut are_lifetimes_written = false;
-            // The position among the type and const arguments.
-            let mut position = 0;
-            for argument in arguments.iter().flat_map(|arguments| &arguments.args) {
-                match argument {
-                    syn::GenericArgument::Lifetime(lifetime) => {
-                        are_lifetimes_written = true;
-                        self.lifetime(lifetime)?;
-                    }
-                    syn::GenericArgument::Type(type_) => {
-                        // A const argument such as `N` is written like a type. The
-                        // parameter it is for says which it is.
-                        let is_const = generics.as_ref().is_some_and(|generics| {
-                            generics
-                                .params
-                                .get(position)
-                                .is_some_and(|parameter| parameter.as_const().is_some())
-                        });
-                        if !is_const {
-                            self.type_(type_)?;
-                        }
-                        position += 1;
-                    }
-                    syn::GenericArgument::Const(_) => position += 1,
-                    syn::GenericArgument::AssocType(binding) => self.type_(&binding.ty)?,
-                    syn::GenericArgument::Constraint(constraint) => {
-                        self.bounds(&constraint.bounds)?;
-                    }
-                    _ => {}
-                }
-            }
-            // The lifetime parameters of the item, when the path gives none of them.
-            if !are_lifetimes_written && let Some(generics) = generics {
-                self.elided += generics.lifetime_count;
-            }
-        }
-        Ok(())
-    }
-
-    fn bounds<'b>(
-        &mut self,
-        bounds: impl IntoIterator<Item = &'b syn::TypeParamBound>,
-    ) -> Result<()> {
-        for bound in bounds {
-            match bound {
-                syn::TypeParamBound::Trait(bound) => {
-                    let outer = self.bound.len();
-                    if let Some(lifetimes) = &bound.lifetimes {
-                        for parameter in &lifetimes.lifetimes {
-                            if let syn::GenericParam::Lifetime(parameter) = parameter {
-                                self.bound.push(parameter.lifetime.ident.clone());
-                            }
-                        }
-                    }
-                    let result = self.path(None, &bound.path);
-                    self.bound.truncate(outer);
-                    result?;
-                }
-                syn::TypeParamBound::Lifetime(lifetime) => self.lifetime(lifetime)?,
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn lifetime(&mut self, lifetime: &syn::Lifetime) -> Result<()> {
-        if lifetime.ident == "_" {
-            self.elided += 1;
-            return Ok(());
-        }
-        if self.bound.contains(&lifetime.ident) {
-            return Ok(());
-        }
-        let region = resolve_lifetime(
-            self.context.definitions,
-            self.context.scope_path,
-            lifetime,
-            self.context.error_level,
-        )?;
-        // Erased is one of a `for<'a>` further out.
-        if region != Region::Erased && !self.named.contains(&region) {
-            self.named.push(region);
-        }
-        Ok(())
-    }
+    (arguments, return_type)
 }
 
 /// Whether `type_` has a reference that does not say its lifetime, leaving aside what is
@@ -324,33 +180,22 @@ pub fn has_elided_lifetime(type_: &Type) -> bool {
 
 /// Goes through the lifetimes of a type that belong to a signature -- of its references, and
 /// the lifetime arguments of its structs, enums and unions -- replacing each erased one.
-struct Replace<F, V> {
+struct Replace<F> {
     /// The region for the erased one at this position, counting from zero.
     replacement: F,
-    /// Called with every region that was there already.
-    visit: V,
     count: u32,
 }
 
-impl<F: FnMut(u32) -> Region> Replace<F, fn(&Region)> {
+impl<F: FnMut(u32) -> Region> Replace<F> {
     fn new(replacement: F) -> Self {
         Self {
             replacement,
-            visit: |_| {},
             count: 0,
-        }
-    }
-
-    fn visiting<V: FnMut(&Region)>(self, visit: V) -> Replace<F, V> {
-        Replace {
-            replacement: self.replacement,
-            visit,
-            count: self.count,
         }
     }
 }
 
-impl<F: FnMut(u32) -> Region, V: FnMut(&Region)> TypeMap for Replace<F, V> {
+impl<F: FnMut(u32) -> Region> TypeMap for Replace<F> {
     fn map_type(&mut self, type_: &Type) -> Type {
         match type_ {
             // Their lifetimes are their own.
@@ -366,10 +211,7 @@ impl<F: FnMut(u32) -> Region, V: FnMut(&Region)> TypeMap for Replace<F, V> {
                 self.count += 1;
                 (self.replacement)(index)
             }
-            region => {
-                (self.visit)(region);
-                region.clone()
-            }
+            region => region.clone(),
         }
     }
 }
@@ -385,10 +227,6 @@ mod tests {
         RefType::new(target, false).with_region(region).into()
     }
 
-    fn erased(target: Type) -> Type {
-        reference(Region::Erased, target)
-    }
-
     fn region_of(type_: &Type) -> Region {
         match type_ {
             Type::Ref(reference) => reference.region().clone(),
@@ -398,89 +236,83 @@ mod tests {
 
     #[test]
     fn every_elided_argument_lifetime_is_its_own() {
-        let nested = erased(erased(Type::U8));
-        let Elided { arguments, .. } =
-            elide_lifetimes(vec![nested, erased(Type::U8)], Type::UNIT, false);
-        assert_eq!(region_of(&arguments[0]), Region::Anon(0));
-        let Type::Ref(outer) = &arguments[0] else {
-            unreachable!()
-        };
-        assert_eq!(region_of(outer.target()), Region::Anon(1));
-        assert_eq!(region_of(&arguments[1]), Region::Anon(2));
-    }
-
-    #[test]
-    fn written_lifetimes_are_kept() {
-        let Elided {
-            arguments,
-            return_type,
-        } = elide_lifetimes(
-            vec![reference(Region::Static, Type::U8)],
-            reference(Region::Static, Type::U8),
-            false,
-        );
-        assert_eq!(region_of(&arguments[0]), Region::Static);
-        assert_eq!(region_of(&return_type), Region::Static);
+        let mut elision = Elision::for_signature();
+        assert_eq!(elision.elided(), Region::Anon(0));
+        assert_eq!(elision.elided(), Region::Anon(1));
+        assert_eq!(elision.count(), 2);
     }
 
     #[test]
     fn return_type_takes_the_only_argument_lifetime() {
-        let Elided { return_type, .. } =
-            elide_lifetimes(vec![erased(Type::U8), Type::U8], erased(Type::U8), false);
-        assert_eq!(region_of(&return_type), Region::Anon(0));
+        let mut elision = Elision::for_signature();
+        elision.elided();
+        elision.start_return_type();
+        assert_eq!(elision.elided(), Region::Anon(0));
+        assert!(!elision.is_missing());
 
         // The only one, even if it is written twice.
-        let static_ = reference(Region::Static, Type::U8);
-        let Elided { return_type, .. } =
-            elide_lifetimes(vec![static_.clone(), static_], erased(Type::U8), false);
-        assert_eq!(region_of(&return_type), Region::Static);
+        let mut elision = Elision::for_signature();
+        elision.note_named(&Region::Static);
+        elision.note_named(&Region::Static);
+        elision.start_return_type();
+        assert_eq!(elision.elided(), Region::Static);
     }
 
     #[test]
-    fn return_type_takes_the_receiver_lifetime() {
-        let Elided { return_type, .. } = elide_lifetimes(
-            vec![erased(Type::U8), erased(Type::U8)],
-            erased(Type::U8),
-            true,
-        );
-        assert_eq!(region_of(&return_type), Region::Anon(0));
+    fn return_type_takes_the_lifetime_of_the_receiver() {
+        let mut elision = Elision::for_signature();
+        elision.set_receiver(true);
+        let receiver = elision.elided();
+        elision.note_self_reference(&receiver);
+        elision.set_receiver(false);
+        // A reference to `Self` in another argument is not the receiver.
+        let other = elision.elided();
+        elision.note_self_reference(&other);
+        elision.start_return_type();
+        assert_eq!(elision.elided(), receiver);
     }
 
     #[test]
-    fn return_type_stays_erased_when_arguments_do_not_decide() {
+    fn lifetime_is_missing_when_arguments_do_not_decide() {
         // Two lifetimes and no receiver.
-        let Elided { return_type, .. } = elide_lifetimes(
-            vec![erased(Type::U8), erased(Type::U8)],
-            erased(Type::U8),
-            false,
-        );
-        assert_eq!(region_of(&return_type), Region::Erased);
+        let mut elision = Elision::for_signature();
+        elision.elided();
+        elision.note_named(&Region::Static);
+        elision.start_return_type();
+        assert!(!elision.is_missing());
+        assert_eq!(elision.elided(), Region::Erased);
+        assert!(elision.is_missing());
 
         // No lifetime at all.
-        let Elided { return_type, .. } = elide_lifetimes(vec![Type::U8], erased(Type::U8), false);
-        assert_eq!(region_of(&return_type), Region::Erased);
-
-        // A receiver taken by value does not decide either.
-        let Elided { return_type, .. } = elide_lifetimes(
-            vec![Type::U8, erased(Type::U8), erased(Type::U8)],
-            erased(Type::U8),
-            true,
-        );
-        assert_eq!(region_of(&return_type), Region::Erased);
+        let mut elision = Elision::for_signature();
+        elision.start_return_type();
+        assert_eq!(elision.elided(), Region::Erased);
+        assert!(elision.is_missing());
     }
 
     #[test]
-    fn lifetimes_of_a_function_pointer_are_not_the_signature_s() {
-        let callback: Type = FnType::new(vec![erased(Type::U8)], Type::UNIT).into();
-        let Elided {
-            arguments,
-            return_type,
-        } = elide_lifetimes(vec![callback, erased(Type::U8)], erased(Type::U8), false);
-        let Type::Fn(callback) = &arguments[0] else {
+    fn lifetime_left_out_in_a_static_is_static() {
+        let mut elision = Elision::for_static();
+        assert_eq!(elision.elided(), Region::Static);
+    }
+
+    #[test]
+    fn remaining_lifetimes_are_named_after_the_written_ones() {
+        let mut elision = Elision::for_signature();
+        let written = reference(elision.elided(), Type::U8);
+        let callback: Type =
+            FnType::new(vec![reference(Region::Erased, Type::U8)], Type::UNIT).into();
+        let arguments = vec![written, reference(Region::Erased, Type::U8), callback];
+        elision.start_return_type();
+        let (arguments, return_type) =
+            name_remaining_lifetimes(arguments, reference(Region::Erased, Type::U8), &elision);
+        assert_eq!(region_of(&arguments[0]), Region::Anon(0));
+        assert_eq!(region_of(&arguments[1]), Region::Anon(1));
+        // The lifetimes of a function pointer are not the signature's.
+        let Type::Fn(callback) = &arguments[2] else {
             unreachable!()
         };
         assert_eq!(region_of(&callback.arguments()[0]), Region::Erased);
-        assert_eq!(region_of(&arguments[1]), Region::Anon(0));
         assert_eq!(region_of(&return_type), Region::Anon(0));
     }
 }

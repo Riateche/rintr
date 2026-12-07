@@ -26,7 +26,8 @@ pub use self::{
     key::TypeKey,
     numeric::{FloatType, IntegerType, IntegerValue, NumericType},
     parse::{
-        missing_lifetime_specifier, resolve_lifetime, syn_return_type_to_type, syn_type_to_type,
+        TypeParseContext, missing_lifetime_specifier, resolve_lifetime, syn_return_type_to_type,
+        syn_type_to_type,
     },
     pointer::PointerType,
     ref_::RefType,

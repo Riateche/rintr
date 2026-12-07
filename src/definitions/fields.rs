@@ -15,7 +15,9 @@ use {
         packages::Definitions,
         path_resolver::PathContext,
         scope_path::ScopePath,
-        type_::{NumericType, Type, missing_lifetime_specifier, syn_type_to_type},
+        type_::{
+            NumericType, Type, TypeParseContext, missing_lifetime_specifier, syn_type_to_type,
+        },
     },
     cadd::convert::IntoType,
     indexmap::IndexMap,
@@ -308,7 +310,7 @@ impl FieldDefinition {
             &item.ty,
             PathContext::Regular,
             knowns,
-            None,
+            &mut TypeParseContext::default(),
             error_level,
         )?;
         // Nothing a field could take a lifetime from, so it has to be written.

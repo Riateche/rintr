@@ -8,7 +8,7 @@ use {
             EnumVariantDefinition, ImplOrTraitInfo, Knowns, ParamMapping, Parameter,
             ParameterValue, StructDefinition, StructOrVariantDefinition, SubstitutionContext,
             TraitInstance,
-            elision::{Elided, check_elided_return_type, elide_lifetimes},
+            elision::{Elision, name_remaining_lifetimes},
             impl_trait::replace_impl_trait,
             parameter::Parameters,
             trait_impl::most_specific_impl,
@@ -19,12 +19,13 @@ use {
         global_caches::FunctionBodyInstantiation,
         package_id::CORE_PACKAGE_ID,
         packages::{Definitions, TraitRequest},
-        path_resolver::{PathContext, ResolutionContext},
+        path_resolver::PathContext,
         scope_path::{ScopePath, ScopePathComponent},
         scoped::{self, ClosureSpans},
         type_::{
             ClosureType, FnType, PointerType, Region, StructType, TupleType, Type,
-            syn_return_type_to_type, syn_type_to_type,
+            TypeParseContext, missing_lifetime_specifier, syn_return_type_to_type,
+            syn_type_to_type,
         },
         type_check::{
             ClosureKind, FunctionAnalysisInput, FunctionBody, SynFn, fn_pointer_redirect_fn,
@@ -321,6 +322,9 @@ impl FunctionDefinition {
         // signature is read, so nothing below ever sees one. Scope initialization declared
         // those parameters, so the rewritten type resolves to them by name.
         let mut impl_traits = Vec::new();
+        // A lifetime that the signature leaves out is decided as the types are read: see
+        // `Elision`.
+        let mut elision = Elision::for_signature();
         let arguments = item
             .sig()
             .inputs
@@ -332,38 +336,36 @@ impl FunctionDefinition {
                     }
                     syn::FnArg::Receiver(receiver) => receiver_type(receiver, error_level)?,
                 };
-                syn_type_to_type(
+                elision.set_receiver(matches!(arg, syn::FnArg::Receiver(_)));
+                let type_ = syn_type_to_type(
                     context,
                     fn_scope_path,
                     &type_,
                     PathContext::Regular,
                     &knowns,
-                    None,
+                    &mut TypeParseContext::with_elision(&mut elision),
                     error_level,
-                )
+                );
+                elision.set_receiver(false);
+                type_
             })
             .collect::<Result<Vec<_>>>()?;
+        elision.start_return_type();
         let return_type = syn_return_type_to_type(
             context,
             fn_scope_path,
             &item.sig().output,
             &knowns,
+            &mut TypeParseContext::with_elision(&mut elision),
             error_level,
         )?;
         // A lifetime the return type leaves out has to come from somewhere.
-        check_elided_return_type(
-            ResolutionContext {
-                definitions: context,
-                scope_path: fn_scope_path,
-                knowns: &knowns,
-                error_level,
-            },
-            item.sig(),
-        )?;
-        let Elided {
-            arguments,
-            return_type,
-        } = elide_lifetimes(arguments, return_type, item.has_receiver_argument());
+        if elision.is_missing()
+            && let syn::ReturnType::Type(_, return_type) = &item.sig().output
+        {
+            bail!(missing_lifetime_specifier(return_type, error_level));
+        }
+        let (arguments, return_type) = name_remaining_lifetimes(arguments, return_type, &elision);
         let scope = context.item_graph.scope(fn_scope_path)?;
         // Item bounds are what the body may assume, not requirements on the caller, so they
         // stay out of `params`.

@@ -11,7 +11,7 @@ use {
         execution::MemoryRef,
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext, ValueDefinition},
-        type_::{IntegerType, IntegerValue, Type, syn_type_to_type},
+        type_::{IntegerType, IntegerValue, Type, TypeParseContext, syn_type_to_type},
         type_check::UnknownFactory,
     },
     derive_more::From,
@@ -85,7 +85,7 @@ impl ConstParameter {
             &self.0.type_,
             PathContext::Regular,
             knowns,
-            None,
+            &mut TypeParseContext::default(),
             error_level,
         )
     }

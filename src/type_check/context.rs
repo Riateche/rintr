@@ -10,7 +10,7 @@ use {
         scope::{UnnamedScopeId, UnnamedScopeKind},
         scope_path::ScopePathComponent,
         scoped::ClosureSpans,
-        type_::{ClosureType, Type, UnknownType, syn_type_to_type},
+        type_::{ClosureType, Type, TypeParseContext, UnknownType, syn_type_to_type},
         type_check::{
             Binding, BindingFrameKind, BindingFrames, LocalId, insert_unknowns_mapping,
             resolver::SynFnOrConst,
@@ -132,7 +132,7 @@ impl<'a> AnalysisContext<'a> {
             type_,
             PathContext::Regular,
             self.knowns,
-            Some(self.unknown_factory),
+            &mut TypeParseContext::with_unknowns(self.unknown_factory),
             self.error_level,
         )
     }

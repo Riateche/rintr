@@ -15,8 +15,7 @@ use {
             generics::{scope_to_trait, scope_to_type, type_alias_to_type},
         },
         scope_path::ScopePath,
-        type_::Type,
-        type_check::UnknownFactory,
+        type_::{Type, TypeParseContext},
     },
     proc_macro2::Span,
     syn::spanned::Spanned,
@@ -82,7 +81,8 @@ pub struct ResolvePathArgs<'a> {
     pub namespace: NamespaceKind,
     pub path_context: PathContext,
     pub knowns: &'a Knowns,
-    pub unknown_factory: Option<&'a mut UnknownFactory>,
+    /// What is only so for the path that is being resolved.
+    pub parse: TypeParseContext<'a>,
     pub error_level: ErrorLevel,
 }
 
@@ -222,7 +222,8 @@ impl ResolvedPath {
                         item,
                         true,
                         ctx.knowns,
-                        ctx.unknown_factory.as_deref_mut(),
+                        // The alias is a step on the way, not a type that is written here.
+                        &mut ctx.parse.without_elision(),
                         ctx.error_level,
                     )
                     .or_err_span(&ctx.segment.span())?;
@@ -278,7 +279,8 @@ pub struct SegmentContext<'a> {
     pub path_context: PathContext,
     /// Bounds in effect where the path is written.
     pub knowns: &'a Knowns,
-    pub unknown_factory: Option<&'a mut UnknownFactory>,
+    /// What is only so for the path that is being resolved.
+    pub parse: TypeParseContext<'a>,
     pub error_level: ErrorLevel,
     /// Scope that contains the original path (for visibility resolution
     /// and determining imported traits).
@@ -365,7 +367,7 @@ impl ResolutionPos {
                     .require_definitions(ctx.path, ctx.error_level)?,
                 scope_path,
                 ctx.knowns,
-                ctx.unknown_factory.as_deref_mut(),
+                ctx.parse.unknown_factory.as_deref_mut(),
                 ctx.error_level,
             )
             .with_err_span(ctx.segment),
