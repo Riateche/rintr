@@ -5,7 +5,7 @@ use {
         bail,
         builtins::{BuiltinFunctionArgument, BuiltinFunctionInput},
         context::StdoutSink,
-        definitions::{FunctionDefinition, FunctionImplementation},
+        definitions::{FunctionDefinition, FunctionImplementation, lifetime_param_count},
         ensure,
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         execution::{
@@ -113,8 +113,11 @@ pub fn call_function(
     }
 
     if let Some(builtin) = function.builtin() {
+        // A builtin is given the type and const arguments. The lifetimes come before them.
+        let params = function.params();
+        let lifetime_count = lifetime_param_count(params.params());
         let input = BuiltinFunctionInput {
-            params: function.params().values(),
+            params: params.values().get(lifetime_count..).unwrap_or_default(),
             fn_type: function.fn_type(),
             arguments: arguments
                 .into_iter()

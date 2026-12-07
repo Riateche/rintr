@@ -111,6 +111,7 @@ impl Predicate {
                         variables.push(ParameterValue::Const(value.clone()));
                     }
                 }
+                ParameterValue::Region(_) => {}
             }
         }
         variables

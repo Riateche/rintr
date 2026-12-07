@@ -33,7 +33,7 @@ use {
         definitions::{
             Bound, Bounds, FunctionDefinition, FunctionImplementation, Knowns, Outlives, Parameter,
             ParameterValue, Parameters, Requirement, StructOrVariantDefinition,
-            StructVariantOrUnionDefinition,
+            StructVariantOrUnionDefinition, lifetime_param_count,
         },
         error::WithErrSpan,
         execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
@@ -1236,7 +1236,8 @@ impl Collector<'_> {
             .last()
             .is_some_and(|scope| matches!(scope.last(), Some(ScopePathComponent::Trait(_))));
         let trait_ = callee.trait_instance().filter(|_| is_of_trait);
-        if trait_.is_some_and(|trait_| !trait_.trait_().lifetime_params().is_empty()) {
+        if trait_.is_some_and(|trait_| lifetime_param_count(trait_.trait_().explicit_params()) != 0)
+        {
             bail!(unsupported(
                 "a method of a trait that has lifetime parameters, used through the trait"
             ));
@@ -1250,7 +1251,7 @@ impl Collector<'_> {
                 .flat_map(Parameters::pairs)
                 .filter_map(|pair| match pair {
                     (Parameter::Type(parameter), _) => type_arguments.get(parameter),
-                    (Parameter::Const(_), _) => None,
+                    (Parameter::Lifetime(_) | Parameter::Const(_), _) => None,
                 });
             if let Some(Type::Dyn(called)) = values.next() {
                 let values: Vec<Type> = values.cloned().collect();
@@ -1334,7 +1335,7 @@ impl Collector<'_> {
                 .iter()
                 .filter_map(|value| match value {
                     ParameterValue::Type(type_) => Some(type_),
-                    ParameterValue::Const(_) => None,
+                    ParameterValue::Region(_) | ParameterValue::Const(_) => None,
                 });
             let said: Vec<&Type> = said.collect();
             let is_same = Some(called.trait_().trait_().trait_path())
@@ -1377,7 +1378,7 @@ impl Collector<'_> {
                     .iter()
                     .filter_map(|value| match value {
                         ParameterValue::Type(type_) => Some(regions_in(type_)),
-                        ParameterValue::Const(_) => None,
+                        ParameterValue::Region(_) | ParameterValue::Const(_) => None,
                     })
                     .flatten()
                     .collect();

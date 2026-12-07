@@ -304,7 +304,7 @@ pub fn regions_in(type_: &Type) -> Vec<RegionVid> {
         match inner {
             Type::Ref(reference) => regions.extend(as_vid(reference.region())),
             Type::Dyn(dyn_) => regions.extend(as_vid(dyn_.region())),
-            _ => regions.extend(adt_regions(inner).into_iter().flatten().filter_map(as_vid)),
+            _ => regions.extend(adt_regions(inner).filter_map(as_vid)),
         }
     }
     regions
@@ -543,14 +543,14 @@ fn relate_arguments(
     variance: Variance,
     out: &mut Relations,
 ) -> Result<()> {
-    let (Some((_, from_values, from_regions)), Some((_, to_values, to_regions))) =
+    let (Some((_, from_values, from_captures)), Some((_, to_values, to_captures))) =
         (adt_parts(from), adt_parts(to))
     else {
         return Ok(());
     };
     let variances = adts.variances(from)?;
-    if from_regions.len() != variances.lifetimes.len()
-        || to_regions.len() != variances.lifetimes.len()
+    if from_captures.len() != variances.captures.len()
+        || to_captures.len() != variances.captures.len()
         || from_values.len() != variances.parameters.len()
         || to_values.len() != variances.parameters.len()
     {
@@ -560,14 +560,21 @@ fn relate_arguments(
              type is declared with"
         );
     }
-    let regions = from_regions.iter().zip(to_regions);
-    for ((from, to), inner) in regions.zip(&variances.lifetimes) {
+    let captures = from_captures.iter().zip(to_captures);
+    for ((from, to), inner) in captures.zip(&variances.captures) {
         relate_regions(from, to, variance.then(*inner), out)?;
     }
     let values = from_values.iter().zip(to_values);
     for ((from, to), inner) in values.zip(&variances.parameters) {
-        if let (ParameterValue::Type(from), ParameterValue::Type(to)) = (from, to) {
-            relate(adts, from, to, variance.then(*inner), out)?;
+        let variance = variance.then(*inner);
+        match (from, to) {
+            (ParameterValue::Region(from), ParameterValue::Region(to)) => {
+                relate_regions(from.region(), to.region(), variance, out)?;
+            }
+            (ParameterValue::Type(from), ParameterValue::Type(to)) => {
+                relate(adts, from, to, variance, out)?;
+            }
+            _ => {}
         }
     }
     Ok(())

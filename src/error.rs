@@ -244,6 +244,8 @@ pub enum ErrorId {
     UndeclaredLifetime,
     /// E0106
     MissingLifetimeSpecifier,
+    /// A lifetime parameter declared after a type or const parameter.
+    MisplacedLifetimeParameter,
     /// E0382
     BorrowOfMovedValue,
     /// E0499

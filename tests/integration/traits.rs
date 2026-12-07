@@ -2981,3 +2981,31 @@ fn by_value_method_through_reference() {
     "
     );
 }
+
+#[test]
+fn impl_method_leaves_out_a_lifetime_the_trait_method_names() {
+    assert_output(
+        r#"
+        trait Show {
+            fn show<'a, T: Copy>(&self, x: &'a T) -> T;
+        }
+
+        struct S;
+
+        impl Show for S {
+            fn show<T: Copy>(&self, x: &T) -> T {
+                *x
+            }
+        }
+
+        fn show_twice<P: Show>(p: &P) -> u32 {
+            p.show(&1) + p.show::<u32>(&2)
+        }
+
+        fn main() {
+            println!("{}", show_twice(&S));
+        }
+        "#,
+        "3",
+    );
+}

@@ -33,11 +33,10 @@ use {
 pub struct DropImpls(RefCell<HashMap<ScopePath, Option<Rc<DropImpl>>>>);
 
 /// The parameters of a type that its `Drop` implementation marks `#[may_dangle]`, by their
-/// position among the lifetime arguments and among the other arguments of the type.
+/// position among the generic arguments of the type.
 #[derive(Default)]
 struct DropImpl {
-    dangling_lifetimes: HashSet<usize>,
-    dangling_types: HashSet<usize>,
+    dangling: HashSet<usize>,
 }
 
 impl DropImpl {
@@ -72,31 +71,27 @@ impl DropImpl {
             Some(syn::PathArguments::AngleBracketed(arguments)) => &arguments.args,
             _ => return output,
         };
-        let mut lifetime_count = 0;
-        let mut other_count = 0;
-        for argument in arguments {
+        for (position, argument) in arguments.iter().enumerate() {
             match argument {
                 syn::GenericArgument::Lifetime(lifetime) => {
                     if lifetimes.contains(&lifetime.ident.to_string()) {
-                        output.dangling_lifetimes.insert(lifetime_count);
+                        output.dangling.insert(position);
                     }
-                    lifetime_count += 1;
                 }
                 syn::GenericArgument::Type(syn::Type::Path(type_)) => {
                     let ident = type_.path.get_ident().map(ToString::to_string);
                     if ident.is_some_and(|ident| types.contains(&ident)) {
-                        output.dangling_types.insert(other_count);
+                        output.dangling.insert(position);
                     }
-                    other_count += 1;
                 }
-                _ => other_count += 1,
+                _ => {}
             }
         }
         output
     }
 
     fn may_dangle(&self) -> bool {
-        !self.dangling_lifetimes.is_empty() || !self.dangling_types.is_empty()
+        !self.dangling.is_empty()
     }
 }
 
@@ -185,7 +180,7 @@ impl PlaceTypes<'_> {
             // Nothing says what is in there, so it may use everything.
             Type::AssociatedType(_) | Type::Dyn(_) => out.extend(regions_in(type_)),
             Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
-                let Some((path, values, regions)) = adt_parts(type_) else {
+                let Some((path, values, _)) = adt_parts(type_) else {
                     return Ok(());
                 };
                 // The whole point of `ManuallyDrop<T>`: the `T` inside is never dropped.
@@ -193,19 +188,22 @@ impl PlaceTypes<'_> {
                     return Ok(());
                 }
                 if let Some(drop_impl) = self.drop_impl(type_, path, knowns)? {
-                    for (index, region) in regions.iter().enumerate() {
-                        if !drop_impl.dangling_lifetimes.contains(&index) {
-                            out.extend(as_vid(region));
-                        }
-                    }
                     for (index, value) in values.iter().enumerate() {
-                        let ParameterValue::Type(value) = value else {
-                            continue;
-                        };
-                        if drop_impl.dangling_types.contains(&index) {
-                            self.add_drop_regions(value, knowns, in_progress, out)?;
-                        } else {
-                            out.extend(regions_in(value));
+                        let is_dangling = drop_impl.dangling.contains(&index);
+                        match value {
+                            ParameterValue::Region(region) => {
+                                if !is_dangling {
+                                    out.extend(as_vid(region.region()));
+                                }
+                            }
+                            ParameterValue::Type(value) => {
+                                if is_dangling {
+                                    self.add_drop_regions(value, knowns, in_progress, out)?;
+                                } else {
+                                    out.extend(regions_in(value));
+                                }
+                            }
+                            ParameterValue::Const(_) => {}
                         }
                     }
                     // Every region of the type is in already.

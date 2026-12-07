@@ -9,7 +9,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
-        type_::{FnType, LifetimeParameter, StructType, Type},
+        type_::{FnType, StructType, Type},
     },
     indexmap::IndexMap,
     serde::{Deserialize, Serialize},
@@ -25,7 +25,6 @@ use {
 struct StructItemInner {
     struct_scope_path: ScopePath,
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     item: Arc<syn::ItemStruct>,
@@ -54,13 +53,11 @@ impl StructItem {
     pub fn new(
         struct_scope_path: ScopePath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         item: Arc<syn::ItemStruct>,
     ) -> Self {
         Self(Arc::new(StructItemInner {
             struct_scope_path,
             params,
-            lifetime_params,
             item,
         }))
     }
@@ -75,11 +72,6 @@ impl StructItem {
 
     pub fn params(&self) -> &[Parameter] {
         &self.0.params
-    }
-
-    /// The lifetime parameters the struct declares, in order.
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
     }
 
     pub fn definition(

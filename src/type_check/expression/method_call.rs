@@ -2,7 +2,7 @@ use {
     crate::{
         definitions::{MethodDefinition, ParamMapping, SubstitutionContext},
         error::{Result, WithErrSpan},
-        path_resolver::{PathContext, ResolutionContext, parse_param_values},
+        path_resolver::{LifetimeParseMode, PathContext, ResolutionContext, parse_param_values},
         scoped,
         type_check::{context::AnalysisContext, expression::Expression},
     },
@@ -68,11 +68,10 @@ impl MethodCallExpression {
             PathContext::Regular,
             Some(context.unknown_factory),
             params.params(),
-            None,
+            LifetimeParseMode::Erase,
             turbofish,
         )
-        .or_err_span(&turbofish.span())?
-        .values;
+        .or_err_span(&turbofish.span())?;
 
         let mut mapping = ParamMapping::new();
         for (param, value) in params.params().iter().zip(&values) {

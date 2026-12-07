@@ -146,7 +146,7 @@ impl DynType {
                 .iter()
                 .map(|value| value.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-            region: self.region.clone(),
+            region: RegionSlot::new(context.mapping.substitute_region(self.region())),
         })
     }
 

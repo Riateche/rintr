@@ -652,6 +652,7 @@ impl<'a> Iterator for AllInnerConstParams<'a> {
                 match param {
                     ParameterValue::Type(type_) => self.stack.push(type_),
                     ParameterValue::Const(value) => self.values.push(value),
+                    ParameterValue::Region(_) => {}
                 }
             }
             self.values.extend(consts);

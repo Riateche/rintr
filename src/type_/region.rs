@@ -4,13 +4,14 @@ use {
     crate::ScopePath,
     serde::{Deserialize, Serialize, Serializer},
     std::{
+        fmt::{self, Display, Formatter},
         hash::{Hash, Hasher},
         sync::Arc,
     },
     syn::Ident,
 };
 
-/// A lifetime: of a reference, or a lifetime argument of a struct, enum or union.
+/// A lifetime: of a reference or a trait object, or a lifetime argument of an item.
 ///
 /// Only the borrow checker uses this. Type inference, trait selection and execution treat two
 /// types that differ in their regions as the same type: see [`RegionSlot`].
@@ -35,6 +36,19 @@ pub enum Region {
     /// A region the borrow checker is solving for. It only has meaning within one run of the
     /// checker on one body.
     Var(RegionVid),
+}
+
+impl Display for Region {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Region::Static => write!(f, "'static"),
+            Region::Param(param) => write!(f, "'{}", param.ident()),
+            Region::Erased | Region::ObjectDefault | Region::Anon(_) | Region::Bound(_) => {
+                write!(f, "'_")
+            }
+            Region::Var(vid) => write!(f, "'?{}", vid.0),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,12 +143,12 @@ impl Serialize for RegionSlot {
     }
 }
 
-/// The lifetime arguments of a struct, enum or union type, in the order the lifetime
-/// parameters are declared.
+/// The lifetimes of what a closure captures, which the type of the closure has no
+/// parameters for. Only the borrow checker gives a closure type these: anywhere else there
+/// are none.
 ///
 /// Like a [`RegionSlot`], it compares equal to any other and hashes like any other, however
-/// many regions either holds. A type that was not written with its lifetimes, or was made
-/// up by type inference, has none here.
+/// many regions either holds.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(transparent)]
 pub struct RegionSlots(Vec<Region>);
@@ -175,7 +189,10 @@ impl Serialize for RegionSlots {
 mod tests {
     use {
         super::*,
-        crate::type_::{RefType, StructType, Type},
+        crate::{
+            definitions::ParameterValue,
+            type_::{RefType, StructType, Type},
+        },
         std::collections::HashSet,
     };
 
@@ -205,9 +222,26 @@ mod tests {
     #[test]
     fn types_differing_in_lifetime_arguments_are_the_same_type() {
         let path = ScopePath::new_package_root(crate::CORE_PACKAGE_ID.clone());
+        let struct_type = |region: Region| -> Type {
+            StructType::new(path.clone(), vec![ParameterValue::region(region)]).into()
+        };
+        let erased = struct_type(Region::Erased);
+        let static_ = struct_type(Region::Static);
+        assert_eq!(erased, static_);
+        let set: HashSet<Type> = [erased, static_.clone()].into_iter().collect();
+        assert_eq!(set.len(), 1);
+        let Type::Struct(struct_) = static_ else {
+            unreachable!()
+        };
+        assert_eq!(struct_.params()[0].as_region(), Some(&Region::Static));
+    }
+
+    #[test]
+    fn types_differing_in_capture_regions_are_the_same_type() {
+        let path = ScopePath::new_package_root(crate::CORE_PACKAGE_ID.clone());
         let plain: Type = StructType::new(path.clone(), Vec::new()).into();
         let with_regions: Type = StructType::new(path, Vec::new())
-            .with_regions(vec![Region::Static, Region::Anon(1)])
+            .with_capture_regions(vec![Region::Static, Region::Anon(1)])
             .into();
         assert_eq!(plain, with_regions);
         let set: HashSet<Type> = [plain, with_regions.clone()].into_iter().collect();
@@ -215,7 +249,7 @@ mod tests {
         let Type::Struct(struct_) = with_regions else {
             unreachable!()
         };
-        assert_eq!(struct_.regions(), [Region::Static, Region::Anon(1)]);
+        assert_eq!(struct_.capture_regions(), [Region::Static, Region::Anon(1)]);
     }
 
     #[test]

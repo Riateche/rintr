@@ -13,7 +13,7 @@ use {
         packages::Definitions,
         scope_path::{EnumVariantPath, ScopePath},
         scoped,
-        type_::{EnumType, FnType, IntegerType, IntegerValue, LifetimeParameter, Type},
+        type_::{EnumType, FnType, IntegerType, IntegerValue, Type},
         type_check::{ConstAnalysisInput, ConstBody, SynConst},
     },
     cadd::ops::Cadd,
@@ -36,7 +36,6 @@ struct EnumItemInner {
     #[debug(skip)]
     syn_item: Arc<syn::ItemEnum>,
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     /// Discriminants, by variant name, as built by scope initialization.
     ///
     /// A discriminant is analysed like a const rooted in the enum's scope, and only the
@@ -67,14 +66,12 @@ impl EnumItem {
     pub fn new(
         enum_scope_path: ScopePath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         item: syn::ItemEnum,
         discriminants: impl IntoIterator<Item = (Ident, scoped::Expr)>,
     ) -> Self {
         Self(Arc::new(EnumItemInner {
             enum_scope_path,
             params,
-            lifetime_params,
             syn_item: Arc::new(item),
             discriminants: discriminants
                 .into_iter()
@@ -98,11 +95,6 @@ impl EnumItem {
 
     pub fn params(&self) -> &[Parameter] {
         &self.0.params
-    }
-
-    /// The lifetime parameters the enum declares, in order.
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
     }
 
     pub fn definition(

@@ -23,7 +23,7 @@ use {
         definitions::{FieldsDefinitionKind, Outlives, Parameter, ParameterValue},
         infer::TryTypeMap,
         packages::Definitions,
-        type_::{ClosureType, LifetimeParameter, Region, RegionVid, Type, TypeParameter},
+        type_::{ClosureType, Region, RegionVid, Type, TypeParameter},
         type_check::ResolvedClosure,
         well_known::WELL_KNOWN,
     },
@@ -34,7 +34,6 @@ use {
 /// What is written where a struct, enum or union is declared, or what a closure captures.
 enum Declaration {
     Adt {
-        lifetimes: Vec<LifetimeParameter>,
         parameters: Vec<Parameter>,
         /// The declared types of the fields of each variant.
         variants: Vec<Vec<Type>>,
@@ -50,39 +49,42 @@ enum Declaration {
 
 /// The declaration of a struct, enum or union, with nothing put in for its parameters.
 struct Shape {
-    /// What each lifetime parameter is called in `variants`.
-    lifetimes: Vec<Region>,
-    /// The generic parameters, in the order a type gives values for them.
+    /// The generic parameters, in the order a type gives values for them. A lifetime
+    /// parameter is called [`Region::Param`] in `variants`.
     parameters: Vec<Parameter>,
+    /// What the lifetime of each capture is called in `variants`, if this is a closure:
+    /// the type of a closure has no parameters for those.
+    captures: Vec<Region>,
     /// The declared types of the fields of each variant. A struct or a union is one variant.
     variants: Vec<Vec<Type>>,
     /// What a call returns, if this is a closure.
     returned: Option<Type>,
 }
 
-/// Which way a struct, enum or union varies in each of its lifetimes, and in each of its
-/// generic parameters, in the order a type gives values for them.
+/// Which way a struct, enum or union varies in each of its generic parameters, lifetimes
+/// among them, in the order a type gives values for them. And which way a closure varies
+/// in the lifetime of each of its captures.
 ///
 /// One that no field uses is invariant, which asks for the most. The compiler does not
 /// let a type be declared with one of those anyway.
 #[derive(Debug, Default)]
 pub struct Variances {
-    pub lifetimes: Vec<Variance>,
     pub parameters: Vec<Variance>,
+    pub captures: Vec<Variance>,
 }
 
 /// [`Variances`] while they are being worked out. `None` is not used so far.
 #[derive(Debug, Clone, PartialEq)]
 struct Estimate {
-    lifetimes: Vec<Option<Variance>>,
     parameters: Vec<Option<Variance>>,
+    captures: Vec<Option<Variance>>,
 }
 
 impl Estimate {
     fn unused(shape: &Shape) -> Self {
         Self {
-            lifetimes: vec![None; shape.lifetimes.len()],
             parameters: vec![None; shape.parameters.len()],
+            captures: vec![None; shape.captures.len()],
         }
     }
 }
@@ -90,8 +92,8 @@ impl Estimate {
 impl From<&Variances> for Estimate {
     fn from(variances: &Variances) -> Self {
         Self {
-            lifetimes: variances.lifetimes.iter().copied().map(Some).collect(),
             parameters: variances.parameters.iter().copied().map(Some).collect(),
+            captures: variances.captures.iter().copied().map(Some).collect(),
         }
     }
 }
@@ -118,35 +120,29 @@ pub struct Adts<'a> {
     variances: RefCell<HashMap<ScopePath, Rc<Variances>>>,
 }
 
-/// The lifetime arguments of a struct, enum or union type.
-pub fn adt_regions(type_: &Type) -> Option<&[Region]> {
-    match type_ {
-        Type::Struct(struct_) => Some(struct_.regions()),
-        Type::Enum(enum_) => Some(enum_.regions()),
-        Type::Union(union_) => Some(union_.regions()),
-        _ => None,
-    }
+/// The regions a struct, enum or union type has itself: the lifetimes of the captures of a
+/// closure, and then its lifetime arguments. None for any other type.
+pub fn adt_regions(type_: &Type) -> impl Iterator<Item = &Region> {
+    let (values, captures): (&[ParameterValue], &[Region]) = match adt_parts(type_) {
+        Some((_, values, captures)) => (values, captures),
+        None => (&[], &[]),
+    };
+    let arguments = values.iter().filter_map(ParameterValue::as_region);
+    captures.iter().chain(arguments)
 }
 
+/// Where a struct, enum or union type is declared, its generic arguments, and the
+/// lifetimes of its captures if it is a closure.
 pub fn adt_parts(type_: &Type) -> Option<(&ScopePath, &[ParameterValue], &[Region])> {
     match type_ {
         Type::Struct(struct_) => Some((
             struct_.struct_scope_path(),
             struct_.params(),
-            struct_.regions(),
+            struct_.capture_regions(),
         )),
-        Type::Enum(enum_) => Some((enum_.enum_scope_path(), enum_.params(), enum_.regions())),
-        Type::Union(union_) => Some((union_.union_scope_path(), union_.params(), union_.regions())),
+        Type::Enum(enum_) => Some((enum_.enum_scope_path(), enum_.params(), &[])),
+        Type::Union(union_) => Some((union_.union_scope_path(), union_.params(), &[])),
         _ => None,
-    }
-}
-
-fn with_adt_regions(type_: Type, regions: Vec<Region>) -> Type {
-    match type_ {
-        Type::Struct(struct_) => struct_.with_regions(regions).into(),
-        Type::Enum(enum_) => enum_.with_regions(regions).into(),
-        Type::Union(union_) => union_.with_regions(regions).into(),
-        other => other,
     }
 }
 
@@ -163,34 +159,31 @@ impl<'a> Adts<'a> {
         self.definitions
     }
 
-    /// `type_` with each of its parts mapped. If it is a struct, enum or union, it comes
-    /// back with one lifetime argument for each lifetime parameter of its declaration,
-    /// whatever it had: a type that type inference made up has none.
+    /// `type_` with each of its parts mapped. If it is a closure, it comes back with a
+    /// region for the lifetime of each of its captures, whatever it had: only the checker
+    /// gives a closure type those.
     pub fn map_parts(
         &self,
         map: &mut impl TryTypeMap<Error = Error>,
         type_: &Type,
     ) -> Result<Type> {
         let mapped = map.try_map_parts(type_)?;
-        let Some(count) = self.region_count(type_)? else {
+        let Type::Struct(struct_) = mapped else {
             return Ok(mapped);
         };
-        let mut regions = adt_regions(&mapped).unwrap_or_default().to_vec();
+        if !struct_.is_closure() {
+            return Ok(struct_.into());
+        }
+        let count = self
+            .shape(type_, struct_.struct_scope_path())?
+            .captures
+            .len();
+        let mut regions = struct_.capture_regions().to_vec();
         regions.truncate(count);
         while regions.len() < count {
             regions.push(map.try_map_region(&Region::Erased)?);
         }
-        Ok(with_adt_regions(mapped, regions))
-    }
-
-    /// How many lifetime parameters the declaration of `type_` has. `None` if it is not a
-    /// struct, enum or union.
-    fn region_count(&self, type_: &Type) -> Result<Option<usize>> {
-        let Some((path, _, _)) = adt_parts(type_) else {
-            return Ok(None);
-        };
-        let shape = self.shape(type_, path)?;
-        Ok(Some(shape.lifetimes.len()))
+        Ok(struct_.with_capture_regions(regions).into())
     }
 
     /// The declaration of `type_`, a struct, enum or union that is declared at `path`.
@@ -204,17 +197,11 @@ impl<'a> Adts<'a> {
     }
 
     fn calculate_shape(&self, type_: &Type) -> Result<Shape> {
-        let (lifetimes, parameters, variants, returned) = match self.declaration(type_)? {
+        let (captures, parameters, variants, returned) = match self.declaration(type_)? {
             Declaration::Adt {
-                lifetimes,
                 parameters,
                 variants,
-            } => (
-                lifetimes.into_iter().map(Region::Param).collect(),
-                parameters,
-                variants,
-                None,
-            ),
+            } => (Vec::new(), parameters, variants, None),
             // Nothing names the lifetimes of the captures, so they are named here.
             Declaration::Closure {
                 parameters,
@@ -230,12 +217,12 @@ impl<'a> Adts<'a> {
                     .map(|capture| number.try_map_type(capture))
                     .collect::<Result<Vec<Type>>>()?;
                 let returned = number.try_map_type(&returned)?;
-                let lifetimes = (0..number.count).map(Region::Anon).collect();
-                (lifetimes, parameters, vec![captures], Some(returned))
+                let names = (0..number.count).map(Region::Anon).collect();
+                (names, parameters, vec![captures], Some(returned))
             }
         };
         Ok(Shape {
-            lifetimes,
+            captures,
             parameters,
             variants,
             returned,
@@ -282,7 +269,7 @@ impl<'a> Adts<'a> {
         let fields = |fields: &FieldsDefinitionKind| -> Vec<Type> {
             fields.fields().map(|field| field.type_().clone()).collect()
         };
-        let (lifetimes, parameters, variants) = match type_ {
+        let (parameters, variants) = match type_ {
             Type::Struct(struct_) => {
                 if struct_.is_closure() {
                     let path = struct_.struct_scope_path();
@@ -299,7 +286,7 @@ impl<'a> Adts<'a> {
                     let definition = item.definition(self.definitions, level)?;
                     let parameters = definition.params().params().to_vec();
                     let variants = vec![fields(definition.fields())];
-                    (item.lifetime_params().to_vec(), parameters, variants)
+                    (parameters, variants)
                 }
             }
             Type::Enum(enum_) => {
@@ -313,7 +300,7 @@ impl<'a> Adts<'a> {
                     .map(|variant| fields(variant.fields()))
                     .collect();
                 let parameters = definition.params().params().to_vec();
-                (item.lifetime_params().to_vec(), parameters, variants)
+                (parameters, variants)
             }
             Type::Union(union_) => {
                 let path = union_.union_scope_path();
@@ -321,7 +308,7 @@ impl<'a> Adts<'a> {
                 let definition = item.definition(self.definitions, level)?;
                 let parameters = definition.params().params().to_vec();
                 let variants = vec![fields(definition.fields())];
-                (item.lifetime_params().to_vec(), parameters, variants)
+                (parameters, variants)
             }
             _ => bail!(
                 ErrorLevel::Detailed,
@@ -329,7 +316,6 @@ impl<'a> Adts<'a> {
             ),
         };
         Ok(Declaration::Adt {
-            lifetimes,
             parameters,
             variants,
         })
@@ -425,8 +411,8 @@ impl<'a> Adts<'a> {
                     .collect()
             };
             let settled = Variances {
-                lifetimes: settle(estimate.lifetimes),
                 parameters: settle(estimate.parameters),
+                captures: settle(estimate.captures),
             };
             variances.insert(path, Rc::new(settled));
         }
@@ -471,8 +457,18 @@ impl<'a> Adts<'a> {
         estimates: &mut Estimates,
     ) -> Result<()> {
         fn note_region(shape: &Shape, out: &mut Estimate, region: &Region, variance: Variance) {
-            if let Some(index) = shape.lifetimes.iter().position(|name| name == region) {
-                join(&mut out.lifetimes[index], variance);
+            if let Some(index) = shape.captures.iter().position(|name| name == region) {
+                join(&mut out.captures[index], variance);
+            }
+            let Region::Param(region) = region else {
+                return;
+            };
+            let index = shape
+                .parameters
+                .iter()
+                .position(|declared| declared.as_lifetime() == Some(region));
+            if let Some(index) = index {
+                join(&mut out.parameters[index], variance);
             }
         }
         match type_ {
@@ -511,26 +507,35 @@ impl<'a> Adts<'a> {
                 self.field_variances(fn_.return_type(), variance, shape, out, estimates)?;
             }
             Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
-                let Some((path, values, regions)) = adt_parts(type_) else {
+                let Some((path, values, captures)) = adt_parts(type_) else {
                     return Ok(());
                 };
                 let inner = self.estimate(type_, path, estimates)?;
-                for (region, inner) in regions.iter().zip(&inner.lifetimes) {
+                for (region, inner) in captures.iter().zip(&inner.captures) {
                     if let Some(inner) = inner {
                         note_region(shape, out, region, variance.then(*inner));
                     }
                 }
                 for (value, inner) in values.iter().zip(&inner.parameters) {
-                    if let (ParameterValue::Type(value), Some(inner)) = (value, inner) {
-                        let variance = variance.then(*inner);
-                        self.field_variances(value, variance, shape, out, estimates)?;
+                    let Some(inner) = inner else {
+                        continue;
+                    };
+                    let variance = variance.then(*inner);
+                    match value {
+                        ParameterValue::Region(region) => {
+                            note_region(shape, out, region.region(), variance);
+                        }
+                        ParameterValue::Type(value) => {
+                            self.field_variances(value, variance, shape, out, estimates)?;
+                        }
+                        ParameterValue::Const(_) => {}
                     }
                 }
             }
             Type::Parameter(parameter) => {
                 let index = shape.parameters.iter().position(|declared| match declared {
                     Parameter::Type(declared) => declared == parameter,
-                    Parameter::Const(_) => false,
+                    Parameter::Lifetime(_) | Parameter::Const(_) => false,
                 });
                 if let Some(index) = index {
                     join(&mut out.parameters[index], variance);
@@ -555,7 +560,7 @@ impl<'a> Adts<'a> {
                             note_region(shape, out, reference.region(), Variance::Invariant)
                         }
                         Type::Struct(_) | Type::Enum(_) | Type::Union(_) => {
-                            for region in adt_regions(inner).into_iter().flatten() {
+                            for region in adt_regions(inner) {
                                 note_region(shape, out, region, Variance::Invariant);
                             }
                         }
@@ -671,23 +676,32 @@ impl PlaceTypes<'_> {
 }
 
 /// What the lifetimes and the type parameters of a declaration stand for in a type made
-/// from it, which has the lifetime arguments `regions` and the other arguments `values`.
+/// from it, which has the generic arguments `values`, and `captures` for the lifetimes of
+/// its captures if it is a closure.
 fn instantiation(
     shape: &Shape,
     values: &[ParameterValue],
-    regions: &[Region],
+    captures: &[Region],
     static_region: RegionVid,
 ) -> (HashMap<Region, RegionVid>, HashMap<TypeParameter, Type>) {
     let mut named = HashMap::from([(Region::Static, static_region)]);
-    for (name, region) in shape.lifetimes.iter().zip(regions) {
+    for (name, region) in shape.captures.iter().zip(captures) {
         if let Some(vid) = as_vid(region) {
             named.insert(name.clone(), vid);
         }
     }
     let mut arguments = HashMap::new();
     for (parameter, value) in shape.parameters.iter().zip(values) {
-        if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
-            arguments.insert(parameter.clone(), value.clone());
+        match (parameter, value) {
+            (Parameter::Lifetime(parameter), ParameterValue::Region(region)) => {
+                if let Some(vid) = as_vid(region.region()) {
+                    named.insert(Region::Param(parameter.clone()), vid);
+                }
+            }
+            (Parameter::Type(parameter), ParameterValue::Type(value)) => {
+                arguments.insert(parameter.clone(), value.clone());
+            }
+            _ => {}
         }
     }
     (named, arguments)

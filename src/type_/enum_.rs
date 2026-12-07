@@ -1,14 +1,12 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{EnumDefinition, Knowns, ParameterValue, SubstitutionContext},
+        definitions::{DisplayValues, EnumDefinition, Knowns, ParameterValue, SubstitutionContext},
         error::{ErrorLevel, Result},
         execution::MemoryRef,
         layout::MemoryLayout,
         packages::Definitions,
-        type_::{Region, RegionSlots},
     },
-    itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -17,8 +15,6 @@ use {
 pub struct EnumType {
     enum_scope_path: ScopePath,
     params: Vec<ParameterValue>,
-    /// The lifetime arguments. See [`RegionSlots`].
-    regions: RegionSlots,
 }
 
 impl EnumType {
@@ -26,17 +22,7 @@ impl EnumType {
         Self {
             enum_scope_path,
             params,
-            regions: RegionSlots::default(),
         }
-    }
-
-    pub fn with_regions(mut self, regions: Vec<Region>) -> Self {
-        self.regions = RegionSlots::new(regions);
-        self
-    }
-
-    pub fn regions(&self) -> &[Region] {
-        self.regions.regions()
     }
 
     pub fn enum_scope_path(&self) -> &ScopePath {
@@ -62,8 +48,7 @@ impl EnumType {
                 .iter()
                 .map(|g| g.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-        )
-        .with_regions(self.regions().to_vec()))
+        ))
     }
 
     pub fn enum_definition(
@@ -139,9 +124,6 @@ impl EnumType {
 impl fmt::Display for EnumType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.enum_scope_path)?;
-        if !self.params.is_empty() {
-            write!(f, "<{}>", self.params.iter().format(", "))?;
-        }
-        Ok(())
+        write!(f, "{}", DisplayValues(&self.params))
     }
 }

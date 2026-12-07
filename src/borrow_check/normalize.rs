@@ -89,6 +89,7 @@ impl PlaceTypes<'_> {
         trait_: &TraitInstance,
     ) -> Result<Option<TraitInstance>> {
         let erased = trait_.params().iter().map(|value| match value {
+            ParameterValue::Region(_) => ParameterValue::region(Region::Erased),
             ParameterValue::Type(type_) => ParameterValue::Type(erase(type_)),
             ParameterValue::Const(value) => ParameterValue::Const(value.clone()),
         });
@@ -325,15 +326,10 @@ impl Header {
                 let (Some(pattern), Some(actual)) = (adt_parts(pattern), adt_parts(actual)) else {
                     return false;
                 };
-                let (pattern_path, pattern_values, pattern_regions) = pattern;
-                let (actual_path, actual_values, actual_regions) = actual;
-                pattern_path == actual_path
-                    && pattern_regions.len() == actual_regions.len()
-                    && pattern_regions
-                        .iter()
-                        .zip(actual_regions)
-                        .all(|(pattern, actual)| self.lay_region_over(pattern, actual))
-                    && self.lay_values_over(pattern_values, actual_values)
+                // An `impl` cannot name the type of a closure, so neither has captures.
+                let (pattern_path, pattern_values, _) = pattern;
+                let (actual_path, actual_values, _) = actual;
+                pattern_path == actual_path && self.lay_values_over(pattern_values, actual_values)
             }
             // Nothing in these is taken apart: they have to be the same type, and to hold
             // no lifetime that would go unseen.
@@ -358,9 +354,11 @@ impl Header {
                     (ParameterValue::Type(pattern), ParameterValue::Type(actual)) => {
                         self.lay_over(pattern, actual)
                     }
+                    (ParameterValue::Region(pattern), ParameterValue::Region(actual)) => {
+                        self.lay_region_over(pattern.region(), actual.region())
+                    }
                     (ParameterValue::Const(_), ParameterValue::Const(_)) => true,
-                    (ParameterValue::Type(_), ParameterValue::Const(_))
-                    | (ParameterValue::Const(_), ParameterValue::Type(_)) => false,
+                    _ => false,
                 })
     }
 
