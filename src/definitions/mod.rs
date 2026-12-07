@@ -36,7 +36,7 @@ pub use {
     fields::{FieldDefinition, FieldsDefinitionKind},
     function::{
         EnclosingGenerics, FunctionDefinition, FunctionImplementation, FunctionItem,
-        FunctionItemKind,
+        FunctionItemKind, WrittenGenerics,
     },
     impl_::{InherentImpl, ResolvedInherentImpl},
     impl_trait::{impl_trait_bounds, impl_trait_params},

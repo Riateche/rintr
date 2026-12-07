@@ -427,6 +427,7 @@ pub fn apply_generic_arguments(
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
+                    ctx.note_written_arguments(&arguments);
                     let mapping = params.create_mapping(&arguments)?;
                     let definitions = ctx
                         .interpreter
@@ -475,6 +476,7 @@ pub fn apply_generic_arguments(
 
             match item {
                 ImplItemDefinition::Method(method) => {
+                    ctx.note_written_arguments(&arguments);
                     let mapping = method.as_function().params().create_mapping(&arguments)?;
                     let definitions = ctx
                         .interpreter

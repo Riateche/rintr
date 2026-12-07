@@ -5,6 +5,7 @@ use {
             ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
             FunctionDefinition, ImplItemDefinition, Knowns, Parameters, StaticDefinition,
             StructDefinition, StructVariantOrUnionDefinition, SubstitutionContext, TraitInstance,
+            WrittenGenerics,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
@@ -27,6 +28,7 @@ use {
     },
     derive_more::From,
     serde::{Deserialize, Serialize},
+    std::mem,
     syn::spanned::Spanned,
 };
 
@@ -62,6 +64,7 @@ impl<'a> ResolutionContext<'a> {
             knowns: self.knowns,
             parse,
             error_level: self.error_level,
+            written: WrittenGenerics::default(),
         }
     }
 
@@ -366,17 +369,31 @@ impl<'a> ResolutionContext<'a> {
         path: &syn::Path,
         unknown_factory: &mut UnknownFactory,
     ) -> Result<ValueDefinition> {
+        let (definition, _) = self.resolve_path_as_written_value(qself, path, unknown_factory)?;
+        Ok(definition)
+    }
+
+    /// [`Self::resolve_path_as_value_definition`], along with the lifetimes the path
+    /// writes if it names a function: those are not in its definition.
+    pub fn resolve_path_as_written_value(
+        self,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        unknown_factory: &mut UnknownFactory,
+    ) -> Result<(ValueDefinition, WrittenGenerics)> {
         let context = self.definitions;
         let knowns = self.knowns;
         let error_level = self.error_level;
-        let resolved = resolve_path(&mut self.args(
+        let mut args = self.args(
             qself,
             path,
             NamespaceKind::Value,
             PathContext::Regular,
             TypeParseContext::with_unknowns(unknown_factory),
-        ))?;
-        match resolved {
+        );
+        let resolved = resolve_path(&mut args)?;
+        let written = mem::take(&mut args.written);
+        let definition: Result<ValueDefinition> = match resolved {
             ResolvedPath::ValueNamespaceItem(item) => match item {
                 ValueNamespaceItemKind::Function(item) => {
                     Ok(item.definition(context, error_level)?.into())
@@ -427,7 +444,8 @@ impl<'a> ResolutionContext<'a> {
                     "requested resolve path as value, got {resolved:?}"
                 );
             }
-        }
+        };
+        Ok((definition?, written))
     }
 }
 
@@ -452,6 +470,7 @@ pub fn resolve_path_as_module(
         knowns: &Knowns::EMPTY,
         parse: TypeParseContext::default(),
         error_level,
+        written: WrittenGenerics::default(),
     })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(resolved) => match resolved {
@@ -564,6 +583,7 @@ pub fn resolve_path_as_import(
         knowns: &Knowns::EMPTY,
         parse: TypeParseContext::default(),
         error_level,
+        written: WrittenGenerics::default(),
     })?;
     match resolved {
         ResolvedPath::TypeNamespaceItem(item) => Ok(ResolvedImportPath::TypeNamespaceItem(item)),

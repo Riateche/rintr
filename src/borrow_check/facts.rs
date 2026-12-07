@@ -33,7 +33,7 @@ use {
         definitions::{
             Bound, Bounds, FunctionDefinition, FunctionImplementation, Knowns, Parameter,
             ParameterValue, Parameters, Requirement, StructOrVariantDefinition,
-            StructVariantOrUnionDefinition, lifetime_param_count,
+            StructVariantOrUnionDefinition, WrittenGenerics, lifetime_param_count,
         },
         error::WithErrSpan,
         execution::{
@@ -611,8 +611,9 @@ struct Signature {
     /// The closures among the type arguments, with what the function says it calls each
     /// with.
     closures: Vec<ClosureBound>,
-    /// The regions that are the same because a trait object among the type arguments
-    /// says what the arguments of its trait are, as `(longer, shorter)` both ways round.
+    /// The regions that are the same, as `(longer, shorter)` both ways round: because the
+    /// function is named through a type that is written with lifetimes, or because a
+    /// trait object among the type arguments says what the arguments of its trait are.
     linked: Vec<(RegionVid, RegionVid)>,
 }
 
@@ -1010,10 +1011,13 @@ impl Collector<'_> {
                 let destination = &destination_type;
                 match callee {
                     // What a method of a trait object asks is what the trait declares.
-                    Callee::Function(definition)
-                    | Callee::VtableSlot {
-                        method: definition, ..
-                    } => self.call(id, definition, arguments, destination)?,
+                    Callee::Function(definition, written) => {
+                        self.call(id, definition, written, arguments, destination)?
+                    }
+                    Callee::VtableSlot { method, .. } => {
+                        let written = WrittenGenerics::default();
+                        self.call(id, method, &written, arguments, destination)?
+                    }
                     Callee::Place(pointer) => {
                         self.call_pointer(id, pointer, arguments, destination)?
                     }
@@ -1211,12 +1215,19 @@ impl Collector<'_> {
     /// The signature `callee` is declared with, prepared for a single call: fresh regions for
     /// its lifetimes, and the type arguments of this use for its type parameters. Each type
     /// argument gets regions of its own as well, so that `T` and `U` are only related if
-    /// the signature relates them. The exception is a lifetime the source names in a type
-    /// argument, as in `Vec::<&'a str>::new()`, which is that one. So is a lifetime argument
-    /// that is written for the function itself, as in `f::<'a>()`.
+    /// the signature relates them.
+    ///
+    /// The exception is what `written` has, the lifetimes the source names where it names
+    /// the function. One in a type argument of the function is that lifetime, as is a
+    /// lifetime argument, as in `f::<&'a str>()` and `f::<'a>()`. And the type the function
+    /// is named through is the `Self` it is used with, as in `Vec::<&'a str>::new()`.
     ///
     /// `None` for a function that is declared with no signature.
-    fn signature(&mut self, callee: &FunctionDefinition) -> Result<Option<Signature>> {
+    fn signature(
+        &mut self,
+        callee: &FunctionDefinition,
+        written: &WrittenGenerics,
+    ) -> Result<Option<Signature>> {
         let Some(signature) = callee.declared_signature() else {
             return Ok(None);
         };
@@ -1224,6 +1235,22 @@ impl Collector<'_> {
         let parameters = [Some(callee.params()), callee.impl_or_trait_params()];
         for (parameter, value) in parameters.into_iter().flatten().flat_map(Parameters::pairs) {
             if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value) {
+                let value = self.types.written(value)?;
+                type_arguments.insert(parameter.clone(), value);
+            }
+        }
+        // The arguments that are written for the function itself, with their lifetimes.
+        let written_arguments = written.arguments.iter().flatten();
+        let written_arguments: Vec<(&Parameter, &ParameterValue)> = callee
+            .params()
+            .params()
+            .iter()
+            .zip(written_arguments)
+            .collect();
+        for (parameter, value) in &written_arguments {
+            if let (Parameter::Type(parameter), ParameterValue::Type(value)) = (parameter, value)
+                && has_regions(value)
+            {
                 let value = self.types.written(value)?;
                 type_arguments.insert(parameter.clone(), value);
             }
@@ -1298,7 +1325,7 @@ impl Collector<'_> {
         // The lifetime arguments that are written for the function say what its lifetime
         // parameters are in this call. The compiler only lets them be written if no
         // lifetime of the function is for each call to choose.
-        let written = callee.params().pairs().filter_map(|pair| match pair {
+        let written_lifetimes = written_arguments.iter().filter_map(|pair| match pair {
             (Parameter::Lifetime(parameter), ParameterValue::Region(region)) => {
                 let region = region.region();
                 let is_written = !matches!(region, Region::Erased | Region::ObjectDefault)
@@ -1307,7 +1334,7 @@ impl Collector<'_> {
             }
             _ => None,
         });
-        for (parameter, region) in written {
+        for (parameter, region) in written_lifetimes {
             let region = types.written_region(region)?;
             if let Some(vid) = as_vid(&region) {
                 lifetimes.insert(Region::Param(parameter.clone()), vid);
@@ -1327,6 +1354,28 @@ impl Collector<'_> {
             Some(self_type) => Some(types.normalize(&instantiate.try_map_type(self_type)?)?),
             None => None,
         };
+        // The `Self` this use has is the type the function is named through, with the
+        // lifetimes that is written with. In a trait, `Self` is a parameter.
+        let mut same = Relations::default();
+        if let Some(written_self) = &written.self_type {
+            let trait_self = match callee.impl_or_trait_params() {
+                Some(parameters) if is_of_trait => parameters.params().first(),
+                _ => None,
+            };
+            let trait_self = trait_self
+                .and_then(Parameter::as_type)
+                .and_then(|parameter| type_arguments.get(parameter));
+            if let Some(used_self) = self_type.as_ref().or(trait_self) {
+                let written_self = types.normalize(&types.written(written_self)?)?;
+                relate(
+                    &types.adts,
+                    used_self,
+                    &written_self,
+                    Variance::Invariant,
+                    &mut same,
+                )?;
+            }
+        }
         let mut declared = Vec::new();
         for bound in declared_bounds.iter().flat_map(|bounds| bounds.items()) {
             match bound {
@@ -1358,7 +1407,7 @@ impl Collector<'_> {
         // What a trait object says the arguments of its trait are is what the function
         // uses it with. `linked` are regions that are the same, as `(longer, shorter)` both
         // ways round.
-        let mut linked = Vec::new();
+        let mut linked = same.pairs;
         if let Some((called, values)) = &object {
             let said = called
                 .trait_()
@@ -1501,10 +1550,11 @@ impl Collector<'_> {
         &mut self,
         id: NodeId,
         callee: &FunctionDefinition,
+        written: &WrittenGenerics,
         arguments: &[Operand],
         destination: &Type,
     ) -> Result<()> {
-        let Some(signature) = self.signature(callee)? else {
+        let Some(signature) = self.signature(callee, written)? else {
             let variant = match callee.implementation() {
                 // `Some(x)` and `Wrapper(x)` are calls as well.
                 FunctionImplementation::StructConstructor(_) => 0,
@@ -1903,7 +1953,7 @@ impl Collector<'_> {
         callee: &FunctionDefinition,
         destination: &Type,
     ) -> Result<()> {
-        let (parameters, return_type) = match self.signature(callee)? {
+        let (parameters, return_type) = match self.signature(callee, &WrittenGenerics::default())? {
             Some(signature) => {
                 for (longer, shorter) in signature.declared {
                     self.fixed.extend([longer, shorter]);

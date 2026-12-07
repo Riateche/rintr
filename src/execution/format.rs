@@ -358,7 +358,7 @@ impl BodyDisplay<'_> {
                 callee, arguments, ..
             } => {
                 match callee {
-                    Callee::Function(function) => {
+                    Callee::Function(function, _) => {
                         write!(f, "{}", scope_path(function.fn_scope_path()))?
                     }
                     Callee::Place(operand) => write!(f, "({})", self.operand(operand))?,

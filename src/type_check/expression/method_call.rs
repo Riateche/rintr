@@ -1,7 +1,8 @@
 use {
     crate::{
-        definitions::{MethodDefinition, ParamMapping, SubstitutionContext},
+        definitions::{MethodDefinition, ParamMapping, ParameterValue, SubstitutionContext},
         error::{Result, WithErrSpan},
+        infer::values_have_regions,
         path_resolver::{LifetimeParseMode, PathContext, ResolutionContext, parse_param_values},
         scoped,
         type_::TypeParseContext,
@@ -52,12 +53,15 @@ impl MethodCallExpression {
     /// Arguments are matched against the declaration positionally, so this can only run
     /// once the method is resolved. A parameter given `_` is left out of the mapping and
     /// inferred like an omitted one.
+    ///
+    /// The arguments come back as well if one is written with a lifetime, which the
+    /// method the mapping is applied to does not keep.
     pub(super) fn explicit_param_mapping(
         &self,
         method: &MethodDefinition,
         turbofish: &syn::AngleBracketedGenericArguments,
         context: &mut AnalysisContext<'_>,
-    ) -> Result<ParamMapping> {
+    ) -> Result<(ParamMapping, Option<Vec<ParameterValue>>)> {
         let params = method.as_function().params();
         let values = parse_param_values(
             ResolutionContext {
@@ -82,7 +86,8 @@ impl MethodCallExpression {
             }
             mapping.insert_param_mapping(param.clone(), value.clone());
         }
-        Ok(mapping)
+        let written = values_have_regions(&values).then_some(values);
+        Ok((mapping, written))
     }
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {

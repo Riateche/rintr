@@ -4,7 +4,7 @@ use {
     crate::{
         definitions::{
             ConstDefinition, ConstParameterValue, FunctionDefinition, Knowns, StaticDefinition,
-            StructOrVariantDefinition, SubstitutionContext, UnionDefinition,
+            StructOrVariantDefinition, SubstitutionContext, UnionDefinition, WrittenGenerics,
         },
         error::Result,
         execution::place::{Operand, Place},
@@ -151,8 +151,8 @@ impl BorrowKind {
 /// What a call calls.
 #[derive(Debug, Clone)]
 pub enum Callee {
-    /// A function named at the call site.
-    Function(FunctionDefinition),
+    /// A function named at the call site, with the lifetimes it is named with.
+    Function(FunctionDefinition, WrittenGenerics),
     /// A function value held in a place.
     Place(Operand),
     /// A method of a trait object: the function pointer is in the vtable the receiver
@@ -232,7 +232,7 @@ impl Rvalue {
                 span,
             } => Rvalue::Call {
                 callee: match callee {
-                    Callee::Function(function) => {
+                    Callee::Function(function, written) => {
                         let function = function.substitute_params(context)?;
                         // `Self` may have become a trait object only now, as with
                         // `impl<T: ?Sized + Debug> Debug for &T` used for `&dyn Debug`:
@@ -242,7 +242,7 @@ impl Rvalue {
                                 slot,
                                 method: function,
                             },
-                            None => Callee::Function(function),
+                            None => Callee::Function(function, written.substitute_params(context)?),
                         }
                     }
                     Callee::Place(operand) => Callee::Place(operand.substitute_params(context)?),

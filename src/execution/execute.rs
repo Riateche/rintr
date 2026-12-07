@@ -592,7 +592,7 @@ impl Rvalue {
                     values.push((Cow::Borrowed(&argument.span), value));
                 }
                 let function = match callee {
-                    Callee::Function(function) => function.clone(),
+                    Callee::Function(function, _) => function.clone(),
                     Callee::Place(operand) => {
                         let (memory, _) = operand.resolve(body, context)?;
                         memory.load_fn(context.memory())?
