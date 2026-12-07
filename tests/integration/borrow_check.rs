@@ -5768,3 +5768,159 @@ fn lifetimes_written_for_a_pattern_and_after_as_that_hold() {
         ",
     );
 }
+
+#[test]
+fn lifetime_written_for_the_type_a_function_is_named_through_is_kept() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn new(r: &'a u32) -> Self {
+                Wrapper { r }
+            }
+        }
+
+        fn main() {
+            let x = 1;
+            let wrapper = Wrapper::<'static>::new(&x);
+            println!("{}", wrapper.r);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:13:43 ]
+        │
+     13 │     let wrapper = Wrapper::<'static>::new(&x);
+        │                                           ─┬
+        │                                            ╰── borrowed value does not live long enough
+        │
+     15 │ }
+        │ ┬
+        │ ╰── `x` dropped here while still borrowed
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn function_named_through_self_is_of_the_type_self_is() {
+    assert_error!(
+        r#"
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn new(r: &'a u32) -> Self {
+                Wrapper { r }
+            }
+
+            fn other<'b>(&self, r: &'b u32) -> Wrapper<'b> {
+                Self::new(r)
+            }
+        }
+
+        fn main() {
+            let x = 1;
+            let y = 2;
+            println!("{}", Wrapper::new(&x).other(&y).r);
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+        ╭─[ main.rs:11:9 ]
+        │
+     11 │         Self::new(r)
+        │         ──────┬─────
+        │               ╰─────── this requires that `'a` must outlive `'b`
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_written_for_the_self_type_of_a_trait_method_is_kept() {
+    assert_error!(
+        r#"
+        trait Keep {
+            fn keep(self) -> Self;
+        }
+
+        impl<'a> Keep for &'a u32 {
+            fn keep(self) -> Self {
+                self
+            }
+        }
+
+        fn main() {
+            let x = 1;
+            let kept = <&'static u32 as Keep>::keep(&x);
+            println!("{}", kept);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:13:45 ]
+        │
+     13 │     let kept = <&'static u32 as Keep>::keep(&x);
+        │                                             ─┬
+        │                                              ╰── borrowed value does not live long enough
+        │
+     15 │ }
+        │ ┬
+        │ ╰── `x` dropped here while still borrowed
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn lifetimes_written_where_a_function_is_named_that_hold() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::vec::Vec;
+
+        struct Wrapper<'a> {
+            r: &'a u32,
+        }
+
+        impl<'a> Wrapper<'a> {
+            fn new(r: &'a u32) -> Self {
+                Wrapper { r }
+            }
+
+            fn again(&self) -> Self {
+                Self::new(self.r)
+            }
+        }
+
+        trait Keep {
+            fn keep(self) -> Self;
+        }
+
+        impl<'a> Keep for &'a u32 {
+            fn keep(self) -> Self {
+                self
+            }
+        }
+
+        fn first<'a>(value: &'a u32) -> &'a u32 {
+            let mut values = Vec::<&'a u32>::new();
+            values.push(<&'a u32 as Keep>::keep(value));
+            let wrapper = <Wrapper<'a>>::new(values[0]);
+            wrapper.again().r
+        }
+
+        fn main() {
+            let x = 1;
+            println!("{}", first(&x));
+        }
+        "#,
+        "1",
+    );
+}

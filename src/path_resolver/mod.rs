@@ -19,8 +19,9 @@ pub use self::{
 use {
     crate::{
         bail,
-        definitions::ImplItemDefinition,
+        definitions::{ImplItemDefinition, WrittenGenerics},
         error::{Error, ErrorId, ErrorLevel, Result, VecErrorDetailExt, WithErrSpan},
+        infer::has_regions,
         namespace::{NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind},
         path_resolver::{
             errors::{
@@ -584,6 +585,7 @@ fn resolve_path_single_stage(
         knowns,
         parse,
         error_level,
+        written,
     } = args;
     // `Definitions` is `Copy`; take it out of the `&mut` borrow of `args`.
     let context = *context;
@@ -674,6 +676,7 @@ fn resolve_path_single_stage(
             qself: *qself,
             qself_type: qself_type.as_ref(),
             next_segment,
+            written_arguments: None,
         };
 
         let mut resolved =
@@ -694,6 +697,16 @@ fn resolve_path_single_stage(
         }
 
         if ctx.is_last_segment {
+            // What a function is named through is the `Self` it is used with.
+            let self_type = match &pos {
+                ResolutionPos::Type(type_) => Some(type_),
+                ResolutionPos::Trait(_) => qself_type.as_ref(),
+                ResolutionPos::Scope(_) => None,
+            };
+            *written = WrittenGenerics {
+                self_type: self_type.filter(|type_| has_regions(type_)).cloned(),
+                arguments: ctx.written_arguments.take(),
+            };
             return Ok(resolved);
         } else {
             pos = resolved.pos(ctx).or_err_span(&ctx.segment.span())?;

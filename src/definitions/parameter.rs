@@ -14,7 +14,7 @@ use {
         definitions::{Knowns, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
-        infer::{erase_regions, has_regions, values_have_regions},
+        infer::erase_regions,
         packages::Definitions,
         path_resolver::PathContext,
         type_::{
@@ -31,7 +31,6 @@ use {
         borrow::Cow,
         fmt::{self, Display, Formatter},
         iter::once,
-        slice,
     },
     syn::{Ident, spanned::Spanned},
     tracing::error,
@@ -519,6 +518,23 @@ impl ParamMapping {
         self.regions.extend(other.regions);
     }
 
+    /// The same mapping, with the lifetimes in what it maps to erased.
+    pub fn without_regions(&self) -> Self {
+        Self {
+            types: self
+                .types
+                .iter()
+                .map(|(from, to)| (from.clone(), erase_regions(to)))
+                .collect(),
+            consts: self.consts.clone(),
+            regions: self
+                .regions
+                .keys()
+                .map(|from| (from.clone(), Region::Erased))
+                .collect(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.types.is_empty() && self.consts.is_empty() && self.regions.is_empty()
     }
@@ -636,18 +652,6 @@ impl<'a> SubstitutionContext<'a> {
 }
 
 impl Parameters {
-    /// Whether a lifetime is written in one of the values.
-    pub fn has_regions(&self) -> bool {
-        self.pairs().any(|(param, value)| match value {
-            ParameterValue::Type(type_) => has_regions(type_),
-            // A lifetime parameter that has no value yet does not have a region.
-            ParameterValue::Region(_) => {
-                !value.is_param(param) && values_have_regions(slice::from_ref(value))
-            }
-            ParameterValue::Const(_) => false,
-        })
-    }
-
     /// The same parameters, with the lifetimes in their values erased.
     pub fn without_regions(&self) -> Self {
         let mut output = self.clone();

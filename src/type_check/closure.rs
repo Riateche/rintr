@@ -695,11 +695,11 @@ fn create_closure_redirect_fn(
     let redirect_call = Expression {
         kind: ExpressionKind::Call(CallExpression {
             callable: Box::new(Expression {
-                kind: ExpressionKind::FunctionPointer(FunctionPointerExpression {
-                    definition: real_fn_definition.clone(),
-                    method: None,
-                    span: closure.spans.or1_token.span.clone(),
-                }),
+                kind: FunctionPointerExpression::new(
+                    real_fn_definition.clone(),
+                    &closure.spans.or1_token.span,
+                )
+                .into(),
                 type_: real_fn_definition.fn_type().clone().into(),
                 span: closure.spans.or1_token.span.clone(),
             }),

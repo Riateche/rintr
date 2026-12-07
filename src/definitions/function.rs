@@ -226,6 +226,50 @@ impl FunctionItem {
     }
 }
 
+/// The lifetimes that are written where a function is named, as in
+/// `Vec::<&'a str>::with_capacity::<>(1)` or `f::<'a>()`.
+///
+/// A [`FunctionDefinition`] does not have them: it is the same definition whatever
+/// lifetimes it is used with. So they are kept beside it, by whatever names the function,
+/// for the borrow checker.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WrittenGenerics {
+    /// The type the function is named through, if it is written with a lifetime: the
+    /// `Self` of the `impl` or the trait the function is in.
+    pub self_type: Option<Type>,
+    /// The generic arguments written for the function itself, if one is written with a
+    /// lifetime: a value for each of its parameters.
+    pub arguments: Option<Vec<ParameterValue>>,
+}
+
+impl WrittenGenerics {
+    /// Whether no lifetime is written.
+    pub fn is_empty(&self) -> bool {
+        self.self_type.is_none() && self.arguments.is_none()
+    }
+
+    pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        if self.is_empty() {
+            return Ok(Self::default());
+        }
+        let self_type = self.self_type.as_ref();
+        let arguments = self.arguments.as_ref();
+        Ok(Self {
+            self_type: self_type
+                .map(|type_| type_.substitute_params(context))
+                .transpose()?,
+            arguments: arguments
+                .map(|values| {
+                    let values = values.iter();
+                    values
+                        .map(|value| value.substitute_params(context))
+                        .collect::<Result<_>>()
+                })
+                .transpose()?,
+        })
+    }
+}
+
 #[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 struct FunctionDefinitionInner {
     ident: Ident,
@@ -713,31 +757,26 @@ impl FunctionDefinition {
                 .unwrap_or_default(),
         };
         // The key is the same whatever lifetimes are written in the values, as types are
-        // the same type whatever their lifetimes. So what is kept is made without them, and
-        // every use gets the ones it wrote: the borrow checker reads them there.
-        let has_regions = params.has_regions()
-            || new_impl_or_trait_params
-                .as_ref()
-                .is_some_and(Parameters::has_regions);
-        let mut output = context.definitions.global_caches.functions.get_or_compute(
+        // the same type whatever their lifetimes. So what is kept is made without them:
+        // whoever names a function with lifetimes keeps those beside the definition, as
+        // [`WrittenGenerics`].
+        context.definitions.global_caches.functions.get_or_compute(
             &key,
             context.error_level,
             || {
+                let mapping = context.mapping.without_regions();
                 self.substitute_params_inner(
-                    context,
+                    SubstitutionContext {
+                        mapping: &mapping,
+                        ..context
+                    },
                     params.without_regions(),
                     new_impl_or_trait_params
                         .as_ref()
                         .map(Parameters::without_regions),
                 )
             },
-        )?;
-        if has_regions {
-            let inner = Arc::make_mut(&mut output.0);
-            inner.params = params;
-            inner.impl_or_trait_params = new_impl_or_trait_params;
-        }
-        Ok(output)
+        )
     }
 
     /// The part of [`Self::substitute_params_only`] whose result the key covers.

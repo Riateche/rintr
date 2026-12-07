@@ -28,7 +28,9 @@ use {
     },
     crate::{
         bail,
-        definitions::{FunctionDefinition, Knowns, StructVariantOrUnionDefinition},
+        definitions::{
+            FunctionDefinition, Knowns, StructVariantOrUnionDefinition, WrittenGenerics,
+        },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
         execution::{
             self, AggregateKind, BorrowKind, Callee, Guard, Operand, Place, Projection, Rvalue,
@@ -665,7 +667,7 @@ impl CallExpression {
                         slot,
                         method: callable.definition.clone(),
                     },
-                    None => Callee::Function(callable.definition.clone()),
+                    None => Callee::Function(callable.definition.clone(), callable.written.clone()),
                 }
             }
             _ => Callee::Place(self.callable.lower_operand(ctx, out)?),
@@ -1015,7 +1017,7 @@ impl ForLoopExpression {
         statements.push(Statement::Assign {
             place: iter.clone(),
             value: Rvalue::Call {
-                callee: Callee::Function(into_iter),
+                callee: Callee::Function(into_iter, WrittenGenerics::default()),
                 arguments: vec![iterable],
                 // The desugared calls report the iterable: it is the only part of a `for`
                 // the caller wrote that either of them can be attributed to.
@@ -1048,7 +1050,7 @@ impl ForLoopExpression {
             Statement::Assign {
                 place: scrutinee.clone(),
                 value: Rvalue::Call {
-                    callee: Callee::Function(next),
+                    callee: Callee::Function(next, WrittenGenerics::default()),
                     arguments: vec![Operand::new(
                         receiver,
                         span.clone(),

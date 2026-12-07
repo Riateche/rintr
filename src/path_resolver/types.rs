@@ -3,9 +3,10 @@ use {
         bail,
         definitions::{
             ConstParameter, EnumVariantDefinition, FunctionDefinition, ImplItemDefinition, Knowns,
-            TraitInstance,
+            ParameterValue, TraitInstance, WrittenGenerics,
         },
         error::{ErrorLevel, Result, WithErrSpan},
+        infer::values_have_regions,
         namespace::{
             MacroNamespaceItem, NamespaceKind, TypeNamespaceItemKind, ValueNamespaceItemKind,
         },
@@ -84,6 +85,8 @@ pub struct ResolvePathArgs<'a> {
     /// What is only so for the path that is being resolved.
     pub parse: TypeParseContext<'a>,
     pub error_level: ErrorLevel,
+    /// Set by the resolver: the lifetimes the path writes, if it names a function.
+    pub written: WrittenGenerics,
 }
 
 /// Output of `resolve_path`.
@@ -303,9 +306,20 @@ pub struct SegmentContext<'a> {
     pub previous_segment_is_self_type: bool,
 
     pub next_segment: Option<&'a syn::PathSegment>,
+    /// Set as the generic arguments of the segment are read: the ones written for a
+    /// function, if any is written with a lifetime.
+    pub written_arguments: Option<Vec<ParameterValue>>,
 }
 
 impl<'a> SegmentContext<'a> {
+    /// Keep the generic arguments that the segment writes for a function, if they are of
+    /// use: see [`WrittenGenerics`].
+    pub fn note_written_arguments(&mut self, arguments: &[ParameterValue]) {
+        if values_have_regions(arguments) {
+            self.written_arguments = Some(arguments.to_vec());
+        }
+    }
+
     pub fn qself_span(&self) -> Span {
         if let Some(qself) = self.qself {
             let end_span = qself

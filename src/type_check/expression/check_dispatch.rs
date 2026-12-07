@@ -629,8 +629,10 @@ impl Checker<'_> {
         let mut method = method
             .substitute_params(analysis.substitution(&mapping))
             .or_err_span(method_ident.span())?;
+        let mut written_arguments = None;
         if let Some(turbofish) = &e.turbofish {
-            let mapping = e.explicit_param_mapping(&method, turbofish, &mut analysis)?;
+            let (mapping, written) = e.explicit_param_mapping(&method, turbofish, &mut analysis)?;
+            written_arguments = written;
             // `::<>` says nothing.
             if !mapping.is_empty() {
                 method = method
@@ -653,6 +655,9 @@ impl Checker<'_> {
             &mut analysis,
         )?;
         drop(analysis);
+        if let ExpressionKind::FunctionPointer(callable) = &mut call.callable.kind {
+            callable.written.arguments = written_arguments;
+        }
 
         // The call is checked like any other. That is also what takes the variables the
         // method was instantiated with into the table, so it comes before anything is said

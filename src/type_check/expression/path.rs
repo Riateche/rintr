@@ -57,7 +57,7 @@ pub fn parse_path_expression(
     }
 
     let (resolution, unknown_factory) = context.resolution();
-    let resolved = resolution.resolve_path_as_value_definition(
+    let (resolved, written) = resolution.resolve_path_as_written_value(
         syn_repr.qself.as_ref(),
         &syn_repr.path,
         unknown_factory,
@@ -71,7 +71,11 @@ pub fn parse_path_expression(
             let definition = definition
                 .substitute_params(context.substitution(&mapping))
                 .or_err_span(span)?;
-            FunctionPointerExpression::new(definition, span).into()
+            FunctionPointerExpression {
+                written,
+                ..FunctionPointerExpression::new(definition, span)
+            }
+            .into()
         }
         ValueDefinition::Struct(definition) => {
             let mapping = context.insert_unknowns_mapping(definition.params());

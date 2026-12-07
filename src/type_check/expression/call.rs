@@ -9,7 +9,7 @@ use {
         type_check::{
             ClosureKind,
             context::AnalysisContext,
-            expression::{Expression, ExpressionKind, FunctionPointerExpression},
+            expression::{Expression, FunctionPointerExpression},
         },
         well_known::WELL_KNOWN,
     },
@@ -89,9 +89,8 @@ impl CallExpression {
             .or_err_span(operation_span)?;
 
         let callable = FunctionPointerExpression {
-            definition: method.as_function().clone(),
             method: method_ident.cloned(),
-            span: callable_span.clone(),
+            ..FunctionPointerExpression::new(method.as_function().clone(), callable_span)
         };
 
         Ok(CallExpression {
@@ -210,11 +209,7 @@ impl CallExpression {
             &mut *self.callable,
             Expression {
                 type_: function.fn_type().clone().into(),
-                kind: ExpressionKind::FunctionPointer(FunctionPointerExpression {
-                    definition: function,
-                    method: None,
-                    span: callable_span.clone(),
-                }),
+                kind: FunctionPointerExpression::new(function, &callable_span).into(),
                 span: callable_span,
             },
         );
