@@ -33,8 +33,12 @@ pub enum LifetimeParseMode {
     /// They are the values of the lifetime parameters. They are either all written or all
     /// left out.
     Keep,
-    /// They only have to name something, and the lifetime parameters get no values.
-    Erase,
+    /// For a function, a method or a constructor in an expression, where what is not
+    /// written is found out later. They are the values of the lifetime parameters if there
+    /// is one for each, and any other number of them says nothing. The type and const
+    /// arguments can be left out together then, which leaves each of those parameters
+    /// standing for itself.
+    KeepIfComplete,
 }
 
 /// Evaluate the generic arguments written on the current segment against `item_params`.
@@ -235,7 +239,25 @@ pub fn parse_param_values(
                 ));
             }
         }
-        LifetimeParseMode::Erase => regions = vec![Region::Erased; lifetime_count],
+        LifetimeParseMode::KeepIfComplete => {
+            if regions.len() != lifetime_count {
+                regions = vec![Region::Erased; lifetime_count];
+            }
+        }
+    }
+    let mut new_values = Vec::new();
+    // A default can name an earlier parameter, as `B` does in `struct S<A, B = A>`, so each
+    // value is mapped for the defaults after it. A trait's `Self` is not known here: see
+    // `TraitInstance::with_self_type`.
+    let mut mapping = ParamMapping::new();
+    for (param, region) in lifetime_params.into_iter().zip(regions) {
+        let value = ParameterValue::region(region);
+        mapping.insert_param_mapping(param.clone(), value.clone());
+        new_values.push(value);
+    }
+    if lifetimes == LifetimeParseMode::KeepIfComplete && params.is_empty() {
+        new_values.extend(item_params.into_iter().map(Parameter::to_value));
+        return Ok(new_values);
     }
     let min_generics = item_params.iter().filter(|t| !t.has_default()).count();
     let max_generics = item_params.len();
@@ -258,16 +280,6 @@ pub fn parse_param_values(
             "invalid number of generic arguments",
             context.error_level,
         ));
-    }
-    let mut new_values = Vec::new();
-    // A default can name an earlier parameter, as `B` does in `struct S<A, B = A>`, so each
-    // value is mapped for the defaults after it. A trait's `Self` is not known here: see
-    // `TraitInstance::with_self_type`.
-    let mut mapping = ParamMapping::new();
-    for (param, region) in lifetime_params.into_iter().zip(regions) {
-        let value = ParameterValue::region(region);
-        mapping.insert_param_mapping(param.clone(), value.clone());
-        new_values.push(value);
     }
     for zipped in params.into_iter().zip_longest(item_params) {
         let (param_value, param) = match zipped {
@@ -323,8 +335,12 @@ pub fn apply_generic_arguments(
                 )))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let arguments =
-                    parse_params(ctx, item.enum_params(), LifetimeParseMode::Erase, None)?;
+                let arguments = parse_params(
+                    ctx,
+                    item.enum_params(),
+                    LifetimeParseMode::KeepIfComplete,
+                    None,
+                )?;
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
                     type_
@@ -397,7 +413,12 @@ pub fn apply_generic_arguments(
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
             )?;
-            let arguments = parse_params(ctx, params.params(), LifetimeParseMode::Erase, None)?;
+            let arguments = parse_params(
+                ctx,
+                params.params(),
+                LifetimeParseMode::KeepIfComplete,
+                None,
+            )?;
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
@@ -445,7 +466,7 @@ pub fn apply_generic_arguments(
                 .params()
                 .map(|params| params.params())
                 .unwrap_or_default();
-            let arguments = parse_params(ctx, params, LifetimeParseMode::Erase, None)?;
+            let arguments = parse_params(ctx, params, LifetimeParseMode::KeepIfComplete, None)?;
 
             match item {
                 ImplItemDefinition::Method(method) => {

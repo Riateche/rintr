@@ -42,7 +42,10 @@ mod table;
 mod unify;
 
 pub use self::{
-    fold::{TryTypeMap, TypeMap, erase_regions, has_regions, substitute, substitute_trait},
+    fold::{
+        TryTypeMap, TypeMap, erase_regions, erase_regions_in_trait, erase_regions_in_values,
+        has_regions, substitute, substitute_trait, values_have_regions,
+    },
     fulfill::{FulfillmentContext, FulfillmentError, FulfillmentErrorKind},
     matcher::{Matcher, are_instances, is_instance},
     oracle::{BuiltinAnswer, BuiltinImpl, ImplHeader, ImplId, Oracle},

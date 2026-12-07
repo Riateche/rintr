@@ -11,6 +11,7 @@ use {
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result},
+        infer::erase_regions_in_trait,
         namespace::NamespaceKind,
         packages::Definitions,
         scope::ScopeKind,
@@ -206,13 +207,16 @@ impl TraitInstance {
         knowns: &Knowns,
         error_level: ErrorLevel,
     ) -> Result<TraitDefinition> {
-        // `self` is the whole mapping: the trait's explicit params paired with `self.params`.
+        // What is kept is the same whatever lifetimes the arguments are written with, so it
+        // is made without them.
+        let this = &erase_regions_in_trait(self);
+        // `this` is the whole mapping: the trait's explicit params paired with its arguments.
         let mapping = ParamMapping::from_param_pairs(
-            self.trait_
+            this.trait_
                 .explicit_params()
                 .iter()
                 .cloned()
-                .zip(self.params.iter().cloned()),
+                .zip(this.params.iter().cloned()),
         );
         let substitution_context = SubstitutionContext::new(context, &mapping, knowns, error_level);
         // Verified before the cache is consulted, so a failure caused by the caller's knowns is
@@ -224,7 +228,7 @@ impl TraitInstance {
         // samples the partial epoch, and the incomplete definition would be memoized.
         context
             .scope_bounds(
-                &self.trait_.trait_path().clone().into(),
+                &this.trait_.trait_path().clone().into(),
                 &Knowns::EMPTY,
                 error_level,
             )?
@@ -232,8 +236,8 @@ impl TraitInstance {
         context
             .global_caches
             .traits
-            .get_or_compute(self, error_level, || {
-                self.trait_
+            .get_or_compute(this, error_level, || {
+                this.trait_
                     .definition(context, error_level)?
                     .substitute_params(substitution_context)
             })

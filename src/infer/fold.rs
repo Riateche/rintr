@@ -53,9 +53,39 @@ pub trait TypeMap {
     }
 }
 
+/// Whether the lifetime is written: it is not erased.
+fn is_kept(region: &Region) -> bool {
+    !matches!(region, Region::Erased | Region::ObjectDefault)
+}
+
+/// Whether a lifetime is written anywhere in `values`: as one of them, or in a type among
+/// them.
+pub fn values_have_regions(values: &[ParameterValue]) -> bool {
+    values.iter().any(|value| match value {
+        ParameterValue::Region(region) => is_kept(region.region()),
+        ParameterValue::Type(type_) => has_regions(type_),
+        ParameterValue::Const(_) => false,
+    })
+}
+
+/// `values` with every lifetime erased.
+pub fn erase_regions_in_values(values: &[ParameterValue]) -> Vec<ParameterValue> {
+    values
+        .iter()
+        .map(|value| EraseRegions.map_value(value))
+        .collect()
+}
+
+/// `trait_` with every lifetime in its arguments erased.
+pub fn erase_regions_in_trait(trait_: &TraitInstance) -> TraitInstance {
+    if !values_have_regions(trait_.params()) {
+        return trait_.clone();
+    }
+    EraseRegions.map_trait(trait_)
+}
+
 /// Whether a lifetime is written anywhere in `type_`: one that is not erased.
 pub fn has_regions(type_: &Type) -> bool {
-    let is_kept = |region: &Region| !matches!(region, Region::Erased | Region::ObjectDefault);
     let has_kept = |values: &[ParameterValue]| {
         values
             .iter()

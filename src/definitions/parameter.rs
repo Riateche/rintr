@@ -14,7 +14,7 @@ use {
         definitions::{Knowns, bounds::Bounds},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
-        infer::{erase_regions, has_regions},
+        infer::{erase_regions, has_regions, values_have_regions},
         packages::Definitions,
         path_resolver::PathContext,
         type_::{LifetimeParameter, Region, RegionSlot, Type, TypeParameter, syn_type_to_type},
@@ -28,6 +28,7 @@ use {
         borrow::Cow,
         fmt::{self, Display, Formatter},
         iter::once,
+        slice,
     },
     syn::{Ident, spanned::Spanned},
     tracing::error,
@@ -634,18 +635,28 @@ impl<'a> SubstitutionContext<'a> {
 impl Parameters {
     /// Whether a lifetime is written in one of the values.
     pub fn has_regions(&self) -> bool {
-        self.values.iter().any(|value| match value {
+        self.pairs().any(|(param, value)| match value {
             ParameterValue::Type(type_) => has_regions(type_),
-            ParameterValue::Region(_) | ParameterValue::Const(_) => false,
+            // A lifetime parameter that has no value yet does not have a region.
+            ParameterValue::Region(_) => {
+                !value.is_param(param) && values_have_regions(slice::from_ref(value))
+            }
+            ParameterValue::Const(_) => false,
         })
     }
 
     /// The same parameters, with the lifetimes in their values erased.
     pub fn without_regions(&self) -> Self {
         let mut output = self.clone();
-        for value in &mut output.values {
-            if let ParameterValue::Type(type_) = value {
-                *type_ = erase_regions(type_);
+        for (param, value) in self.params.iter().zip(&mut output.values) {
+            match value {
+                ParameterValue::Type(type_) => *type_ = erase_regions(type_),
+                ParameterValue::Region(_) => {
+                    if !value.is_param(param) {
+                        *value = ParameterValue::region(Region::Erased);
+                    }
+                }
+                ParameterValue::Const(_) => {}
             }
         }
         output

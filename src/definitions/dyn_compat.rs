@@ -16,6 +16,7 @@ use {
             TraitInstance, bounds::implied_bounds,
         },
         error::{ErrorLevel, Result, unsupported_spanless},
+        infer::erase_regions_in_trait,
         packages::Definitions,
         type_::{AssociatedTypeKey, DynType, Type, UnresolvedAssociatedType},
         well_known::WELL_KNOWN,
@@ -267,7 +268,9 @@ pub fn dyn_traits(
         .global_caches
         .dyn_traits
         .get_or_compute(trait_, error_level, || {
-            compute_dyn_traits(trait_, context, knowns, error_level).map(Arc::new)
+            // Kept for every way to write the lifetimes of the arguments.
+            let trait_ = erase_regions_in_trait(trait_);
+            compute_dyn_traits(&trait_, context, knowns, error_level).map(Arc::new)
         })
 }
 

@@ -1203,7 +1203,8 @@ impl Collector<'_> {
     /// its lifetimes, and the type arguments of this use for its type parameters. Each type
     /// argument gets regions of its own as well, so that `T` and `U` are only related if
     /// the signature relates them. The exception is a lifetime the source names in a type
-    /// argument, as in `Vec::<&'a str>::new()`, which is that one.
+    /// argument, as in `Vec::<&'a str>::new()`, which is that one. So is a lifetime argument
+    /// that is written for the function itself, as in `f::<'a>()`.
     ///
     /// `None` for a function that is declared with no signature.
     fn signature(&mut self, callee: &FunctionDefinition) -> Result<Option<Signature>> {
@@ -1285,6 +1286,24 @@ impl Collector<'_> {
 
         let types = &self.types;
         let mut lifetimes = HashMap::from([(Region::Static, types.static_region)]);
+        // The lifetime arguments that are written for the function say what its lifetime
+        // parameters are in this call. The compiler only lets them be written if no
+        // lifetime of the function is for each call to choose.
+        let written = callee.params().pairs().filter_map(|pair| match pair {
+            (Parameter::Lifetime(parameter), ParameterValue::Region(region)) => {
+                let region = region.region();
+                let is_written = !matches!(region, Region::Erased | Region::ObjectDefault)
+                    && region != &Region::Param(parameter.clone());
+                is_written.then_some((parameter, region))
+            }
+            _ => None,
+        });
+        for (parameter, region) in written {
+            let region = types.written_region(region)?;
+            if let Some(vid) = as_vid(&region) {
+                lifetimes.insert(Region::Param(parameter.clone()), vid);
+            }
+        }
         let mut instantiate =
             Instantiate::new(&types.vids, &types.adts, &mut lifetimes, &type_arguments);
         // An associated type in the signature is what the type arguments of this use make

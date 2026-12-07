@@ -630,15 +630,9 @@ impl Checker<'_> {
             .substitute_params(analysis.substitution(&mapping))
             .or_err_span(method_ident.span())?;
         if let Some(turbofish) = &e.turbofish {
-            // `::<>`, or a turbofish with only lifetimes in it, says nothing.
-            let has_arguments = turbofish.args.iter().any(|argument| {
-                matches!(
-                    argument,
-                    syn::GenericArgument::Type(_) | syn::GenericArgument::Const(_)
-                )
-            });
-            if has_arguments {
-                let mapping = e.explicit_param_mapping(&method, turbofish, &mut analysis)?;
+            let mapping = e.explicit_param_mapping(&method, turbofish, &mut analysis)?;
+            // `::<>` says nothing.
+            if !mapping.is_empty() {
                 method = method
                     .substitute_params(analysis.substitution(&mapping))
                     .or_err_span(method_ident.span())?;
