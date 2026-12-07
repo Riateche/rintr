@@ -5385,3 +5385,106 @@ fn lifetime_arguments_of_a_type_alias_are_the_ones_it_is_given() {
         "1",
     );
 }
+
+#[test]
+fn local_borrowed_for_an_argument_whose_impl_trait_is_bound_by_static() {
+    assert_error!(
+        r#"
+        fn keep(_value: impl Copy + 'static) {}
+
+        fn main() {
+            let x = 1;
+            keep(&x);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:5:10 ]
+       │
+     5 │     keep(&x);
+       │          ─┬
+       │           ╰── borrowed value does not live long enough
+     6 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn impl_trait_bound_by_a_lifetime_of_the_signature() {
+    assert_output(
+        r#"
+        fn second<'a>(_value: impl Copy + 'a, other: &'a u32) -> &'a u32 {
+            other
+        }
+
+        fn main() {
+            let x = 1;
+            let y = 2;
+            println!("{}", second(&x, &y));
+        }
+        "#,
+        "2",
+    );
+}
+
+#[test]
+fn local_borrowed_for_a_type_whose_trait_is_bound_by_static() {
+    assert_error!(
+        r#"
+        trait Forever: 'static {}
+
+        struct Holder<'a>(&'a u32);
+
+        impl Forever for Holder<'static> {}
+
+        fn keep<T: Forever>(_value: T) {}
+
+        fn main() {
+            let x = 1;
+            keep(Holder(&x));
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:11:17 ]
+        │
+     11 │     keep(Holder(&x));
+        │                 ─┬
+        │                  ╰── borrowed value does not live long enough
+     12 │ }
+        │ ┬
+        │ ╰── `x` dropped here while still borrowed
+    ────╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_bound_on_a_lifetime_parameter_of_a_where_clause() {
+    assert_error!(
+        r#"
+        fn longer<'a, 'b>(x: &'a u32, _y: &'b u32) -> &'b u32
+        where
+            'b: 'a,
+        {
+            x
+        }
+
+        fn main() {
+            println!("{}", longer(&1, &2));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:5:5 ]
+       │
+     5 │     x
+       │     ┬
+       │     ╰── this requires that `'a` must outlive `'b`
+    ───╯
+    "
+    );
+}

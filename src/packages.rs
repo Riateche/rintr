@@ -3,10 +3,10 @@ use {
         ALLOC_PACKAGE_ID, CORE_PACKAGE_ID, STD_PACKAGE_ID, bail,
         definitions::{
             Bound, Bounds, EnumItem, ImplItem, ImplItemDefinition, ImplRef, InherentImpl, Knowns,
-            MethodDefinition, Outlives, ParamMapping, Parameter, ParameterValue, Parameters,
+            MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
             ResolvedTraitImpl, StructItem, SubstitutionContext, TraitImpl, TraitImplItem,
             TraitInstance, TraitItem, TraitItemItem, TraitItemItemKind, TraitPath, UnionItem,
-            dyn_trait_impls,
+            dyn_trait_impls, impl_trait_bounds,
         },
         ensure,
         error::{Context, Error, ErrorDetail, ErrorId, ErrorLevel, Result, WithErrSpan},
@@ -1681,6 +1681,29 @@ impl Packages {
                     _ => bail!(error_level, "trait item not found for trait scope"),
                 }
             }
+            // A function also declares the bounds its `impl Trait` arguments are written
+            // with.
+            ScopePathComponent::Function(ident) => {
+                let Some(signature) = self.function_signature(&parent_path, &ident)? else {
+                    return Ok(Bounds::empty());
+                };
+                let bounds = Bounds::parse(
+                    context,
+                    scope_path,
+                    knowns,
+                    &signature.generics,
+                    error_level,
+                )?;
+                let impl_trait_bounds = impl_trait_bounds(
+                    context,
+                    scope_path,
+                    knowns,
+                    &bounds,
+                    &signature,
+                    error_level,
+                )?;
+                Ok(bounds.with_bounds(impl_trait_bounds))
+            }
             _ => match self.scope_generics(scope_path)? {
                 Some(generics) => {
                     Bounds::parse(context, scope_path, knowns, &generics, error_level)
@@ -1690,18 +1713,29 @@ impl Packages {
         }
     }
 
-    /// The lifetime bounds declared directly by whatever owns `scope_path`.
-    fn scope_outlives(
+    /// The signature of the function that owns the scope `ident` in `parent_path`. `None`
+    /// if the function cannot be found.
+    fn function_signature(
         &self,
-        context: Definitions<'_>,
-        scope_path: &ScopePath,
-        knowns: &Knowns,
-        error_level: ErrorLevel,
-    ) -> Result<Vec<Outlives>> {
-        match self.scope_generics(scope_path)? {
-            Some(generics) => Outlives::parse(context, scope_path, knowns, &generics, error_level),
-            None => Ok(Vec::new()),
-        }
+        parent_path: &ScopePath,
+        ident: &Ident,
+    ) -> Result<Option<syn::Signature>> {
+        Ok(match self.enclosing_item_syn(parent_path) {
+            Some(EnclosingItem::Impl(item)) => item.items.iter().find_map(|item| match item {
+                syn::ImplItem::Fn(item) if item.sig.ident == *ident => Some(item.sig.clone()),
+                _ => None,
+            }),
+            Some(EnclosingItem::Trait(item)) => item.items.iter().find_map(|item| match item {
+                syn::TraitItem::Fn(item) if item.sig.ident == *ident => Some(item.sig.clone()),
+                _ => None,
+            }),
+            None => self
+                .scope(parent_path)?
+                .value_namespace
+                .get(ident)
+                .and_then(|item| item.kind.as_function())
+                .map(|item| item.sig().clone()),
+        })
     }
 
     /// The generics written on whatever owns `scope_path`: a trait, an `impl`, a function
@@ -1729,26 +1763,9 @@ impl Packages {
                 .impl_by_scope(scope_path)
                 .and_then(|impl_ref| impl_ref.syn_item())
                 .map(|syn_item| syn_item.generics.clone()),
-            ScopePathComponent::Function(ident) => match self.enclosing_item_syn(&parent_path) {
-                Some(EnclosingItem::Impl(item)) => item.items.iter().find_map(|item| match item {
-                    syn::ImplItem::Fn(item) if item.sig.ident == ident => {
-                        Some(item.sig.generics.clone())
-                    }
-                    _ => None,
-                }),
-                Some(EnclosingItem::Trait(item)) => item.items.iter().find_map(|item| match item {
-                    syn::TraitItem::Fn(item) if item.sig.ident == ident => {
-                        Some(item.sig.generics.clone())
-                    }
-                    _ => None,
-                }),
-                None => self
-                    .scope(&parent_path)?
-                    .value_namespace
-                    .get(&ident)
-                    .and_then(|item| item.kind.as_function())
-                    .map(|item| item.syn_generics().clone()),
-            },
+            ScopePathComponent::Function(ident) => self
+                .function_signature(&parent_path, &ident)?
+                .map(|signature| signature.generics),
             ScopePathComponent::Type(ident) => match self.enclosing_item_syn(&parent_path) {
                 Some(EnclosingItem::Impl(item)) => item.items.iter().find_map(|item| match item {
                     syn::ImplItem::Type(item) if item.ident == ident => Some(item.generics.clone()),
@@ -2171,18 +2188,6 @@ impl<'a> Definitions<'a> {
         self.packages()
             .scope_bounds(*self, scope_path, knowns, error_level)
     }
-
-    /// The lifetime bounds declared directly by whatever owns `scope_path`: `'a: 'b` and
-    /// `T: 'a`. Types in them are read under `knowns`.
-    pub fn scope_outlives(
-        &self,
-        scope_path: &ScopePath,
-        knowns: &Knowns,
-        error_level: ErrorLevel,
-    ) -> Result<Vec<Outlives>> {
-        self.packages()
-            .scope_outlives(*self, scope_path, knowns, error_level)
-    }
 }
 
 fn push_error_detail(
@@ -2464,7 +2469,7 @@ fn equate_associated_type_bounds(
                     value,
                     span,
                 } => Some((projection, value, span)),
-                Bound::Type { .. } => None,
+                Bound::Type { .. } | Bound::Region { .. } => None,
             })
     };
     let resolve = |projection: &UnresolvedAssociatedType, mapping: &ParamMapping| {

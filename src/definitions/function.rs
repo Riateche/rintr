@@ -9,9 +9,8 @@ use {
             ParameterValue, StructDefinition, StructOrVariantDefinition, SubstitutionContext,
             TraitInstance,
             elision::{Elided, check_elided_return_type, elide_lifetimes},
-            impl_trait::{impl_trait_param_ident, replace_impl_trait},
+            impl_trait::replace_impl_trait,
             parameter::Parameters,
-            parse_requirements,
             trait_impl::most_specific_impl,
         },
         ensure,
@@ -149,8 +148,8 @@ impl FunctionItem {
         &self.0.item.sig().ident
     }
 
-    pub fn syn_generics(&self) -> &syn::Generics {
-        &self.0.item.sig().generics
+    pub fn sig(&self) -> &syn::Signature {
+        self.0.item.sig()
     }
 
     pub fn fn_scope_path(&self) -> &ScopePath {
@@ -312,8 +311,9 @@ impl FunctionDefinition {
         let impl_or_trait_knowns = impl_or_trait_info
             .map(|i| i.knowns.clone())
             .unwrap_or_default();
-        let mut bounds = context.scope_bounds(fn_scope_path, &impl_or_trait_knowns, error_level)?;
-        let declared_knowns = bounds
+        // These include what the `impl Trait` arguments are written with.
+        let bounds = context.scope_bounds(fn_scope_path, &impl_or_trait_knowns, error_level)?;
+        let knowns = bounds
             .clone()
             .with_item_bounds(context, &impl_or_trait_knowns, error_level)
             .to_knowns_with(&impl_or_trait_knowns);
@@ -337,7 +337,7 @@ impl FunctionDefinition {
                     fn_scope_path,
                     &type_,
                     PathContext::Regular,
-                    &declared_knowns,
+                    &knowns,
                     None,
                     error_level,
                 )
@@ -347,7 +347,7 @@ impl FunctionDefinition {
             context,
             fn_scope_path,
             &item.sig().output,
-            &declared_knowns,
+            &knowns,
             error_level,
         )?;
         // A lifetime the return type leaves out has to come from somewhere.
@@ -355,7 +355,7 @@ impl FunctionDefinition {
             ResolutionContext {
                 definitions: context,
                 scope_path: fn_scope_path,
-                knowns: &declared_knowns,
+                knowns: &knowns,
                 error_level,
             },
             item.sig(),
@@ -365,35 +365,9 @@ impl FunctionDefinition {
             return_type,
         } = elide_lifetimes(arguments, return_type, item.has_receiver_argument());
         let scope = context.item_graph.scope(fn_scope_path)?;
-        let params = scope.params.clone();
-        // The bounds an `impl Trait` was written with are requirements on the parameter it
-        // became, and are resolved under the ones the signature declared -- exactly as a
-        // bound written in the generic parameter list is.
-        for (index, impl_trait) in impl_traits.iter().enumerate() {
-            let span = impl_trait.impl_token.span.clone();
-            let param = scope
-                .find_type_param(&impl_trait_param_ident(index, span))
-                .context(
-                    error_level,
-                    "`impl Trait` parameter was not declared during scope initialization",
-                )?
-                .clone();
-            bounds = bounds.with_bounds(parse_requirements(
-                context,
-                fn_scope_path,
-                &declared_knowns,
-                &Type::Parameter(param),
-                &impl_trait.bounds,
-                error_level,
-            )?);
-        }
         // Item bounds are what the body may assume, not requirements on the caller, so they
         // stay out of `params`.
-        let knowns = bounds
-            .clone()
-            .with_item_bounds(context, &impl_or_trait_knowns, error_level)
-            .to_knowns_with(&impl_or_trait_knowns);
-
+        let params = scope.params.clone();
         let params = Parameters::new(params, bounds);
         let is_unsafe = match item {
             // An item of an `extern` block is unsafe to use unless it is declared `safe`.

@@ -20,7 +20,7 @@ use {
             regions::{Instantiate, RegionVids, Variance, as_vid, regions_in},
             unsupported,
         },
-        definitions::{FieldsDefinitionKind, Outlives, Parameter, ParameterValue},
+        definitions::{Bound, FieldsDefinitionKind, Parameter, ParameterValue, Requirement},
         infer::TryTypeMap,
         packages::Definitions,
         type_::{ClosureType, Region, RegionVid, Type, TypeParameter},
@@ -639,26 +639,37 @@ impl PlaceTypes<'_> {
                         instantiation(&shape, values, regions, self.static_region);
                     let level = ErrorLevel::Detailed;
                     let definitions = self.adts.definitions;
-                    for outlives in definitions.scope_outlives(path, self.knowns, level)? {
-                        match outlives {
-                            Outlives::Region(longer, shorter) => {
+                    let declared = definitions.scope_bounds(path, self.knowns, level)?;
+                    for bound in declared.items() {
+                        match bound {
+                            Bound::Region {
+                                longer, shorter, ..
+                            } => {
                                 if let (Some(longer), Some(shorter)) =
-                                    (named.get(&longer), named.get(&shorter))
+                                    (named.get(longer), named.get(shorter))
                                 {
                                     out.push((*longer, *shorter));
                                 }
                             }
-                            Outlives::Type(bounded, shorter) => {
-                                let Some(shorter) = named.get(&shorter).copied() else {
-                                    continue;
-                                };
-                                let bounded = Instantiate::new(
-                                    &self.vids, &self.adts, &mut named, &arguments,
-                                )
-                                .try_map_type(&bounded)?;
-                                let longer = regions_in(&bounded);
-                                out.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                            Bound::Type {
+                                type_: bounded,
+                                requirements,
+                                ..
+                            } => {
+                                let outlives = requirements.iter();
+                                for shorter in outlives.filter_map(Requirement::as_outlives) {
+                                    let Some(shorter) = named.get(shorter).copied() else {
+                                        continue;
+                                    };
+                                    let bounded = Instantiate::new(
+                                        &self.vids, &self.adts, &mut named, &arguments,
+                                    )
+                                    .try_map_type(bounded)?;
+                                    let longer = regions_in(&bounded);
+                                    out.extend(longer.into_iter().map(|longer| (longer, shorter)));
+                                }
                             }
+                            Bound::AssociatedType { .. } => {}
                         }
                     }
                     let fields = self.field_types(inner)?;

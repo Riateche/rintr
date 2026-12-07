@@ -55,19 +55,6 @@ pub fn resolve_lifetime(
     ))
 }
 
-/// Check the lifetimes among `bounds`, as in `T: 'a + Trait`: each has to be declared.
-pub fn check_lifetime_bounds<'a>(
-    context: Definitions<'_>,
-    scope_path: &ScopePath,
-    bounds: impl IntoIterator<Item = &'a syn::Lifetime>,
-    error_level: ErrorLevel,
-) -> Result<()> {
-    for lifetime in bounds {
-        resolve_lifetime(context, scope_path, lifetime, error_level)?;
-    }
-    Ok(())
-}
-
 /// The error for a lifetime that is left out where it cannot be.
 pub fn missing_lifetime_specifier(span: &impl Spanned, level: ErrorLevel) -> Error {
     Error::new(
