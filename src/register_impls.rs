@@ -2,7 +2,7 @@ use {
     crate::{
         bail,
         context::LoadContext,
-        definitions::{InherentImpl, Knowns, TraitImpl},
+        definitions::{Elision, InherentImpl, Knowns, TraitImpl},
         error::{Error, ErrorId, ErrorLevel, Result, unsupported},
         path_resolver::PathContext,
         scoped::ImplBlock,
@@ -10,6 +10,7 @@ use {
     },
     quote::ToTokens,
     std::sync::Arc,
+    syn::spanned::Spanned,
 };
 
 /// Registers `impl` blocks, skipping the ones we can't parse.
@@ -29,6 +30,9 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
     let item_impl = &impl_block.syn;
     let package_id = impl_scope_path.package_id().clone();
 
+    // The header is read once, here. What it leaves out of lifetimes is up to its own
+    // rules.
+    let mut elision = Elision::for_impl_header();
     let self_type = match syn_type_to_type(
         context.definitions(),
         impl_scope_path,
@@ -36,7 +40,7 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
         PathContext::Regular,
         // Self type should be parse-able without use of bounds.
         &Knowns::EMPTY,
-        &mut TypeParseContext::default(),
+        &mut TypeParseContext::with_elision(&mut elision),
         ErrorLevel::Minimal,
     ) {
         Ok(t) => t,
@@ -52,6 +56,7 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
             return Ok(());
         }
     };
+    check_header_lifetimes(&elision, &item_impl.self_ty)?;
     context.packages.scope_mut(impl_scope_path)?.self_type = Some(self_type.clone());
 
     if let Some((trait_path, _for)) = &item_impl.trait_ {
@@ -69,9 +74,12 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
             impl_scope_path,
             Arc::clone(item_impl),
             Arc::clone(&impl_block.items),
+            self_type,
+            &mut elision,
             ErrorLevel::Minimal,
         ) {
             Ok(trait_impl) => {
+                check_header_lifetimes(&elision, trait_path)?;
                 check_impl_unsafety(item_impl, &trait_impl)?;
                 tracing::trace!(
                     "registering impl {} for {}",
@@ -108,6 +116,7 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
             impl_scope_path,
             Arc::clone(item_impl),
             Arc::clone(&impl_block.items),
+            self_type,
             ErrorLevel::Minimal,
         ) {
             Ok(impl_) => {
@@ -124,6 +133,26 @@ fn register_impl(context: &mut LoadContext, impl_block: &ImplBlock) -> Result<()
                     .add_failed_impl(&package_id, Arc::clone(item_impl), err)?;
             }
         }
+    }
+    Ok(())
+}
+
+/// A path in the header of an `impl` cannot leave out the lifetime arguments of what it
+/// names: `impl Drop for Wrapper` is an error where `Wrapper` has a lifetime parameter, and
+/// `Wrapper<'_>` has to be written. `elision` is what the header was read under, and
+/// `written` the part of it that was read last.
+///
+/// Like [`check_impl_unsafety`], this is an error of the program whether or not the `impl`
+/// is ever used.
+fn check_header_lifetimes(elision: &Elision, written: &impl Spanned) -> Result<()> {
+    if elision.is_required_lifetime_missing() {
+        bail!(Error::new(
+            ErrorId::ImplicitElidedLifetime,
+            written,
+            "implicit elided lifetime not allowed here",
+            "expected lifetime parameter",
+            ErrorLevel::Detailed,
+        ));
     }
     Ok(())
 }

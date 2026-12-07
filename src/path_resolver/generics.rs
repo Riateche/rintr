@@ -229,7 +229,7 @@ pub fn parse_param_values(
         LifetimeParseMode::Keep => {
             if regions.is_empty() {
                 // Each of them is left out.
-                regions.resize_with(lifetime_count, || parse.elided_region());
+                regions.resize_with(lifetime_count, || parse.omitted_region());
             } else if regions.len() != lifetime_count {
                 bail!(Error::new(
                     ErrorId::InvalidNumberOfGenericArguments,
@@ -564,7 +564,7 @@ fn default_arguments(
     let mut arguments = Vec::new();
     for param in params {
         let arg = if param.as_lifetime().is_some() {
-            ParameterValue::region(parse.elided_region())
+            ParameterValue::region(parse.omitted_region())
         } else if evaluate_default && param.has_default() {
             param.default(ctx, knowns, error_level)?
         } else {
@@ -901,7 +901,7 @@ pub fn trait_to_instance(
                 .or_err_span(&param.default_span().unwrap())?
         } else if param.as_lifetime().is_some() {
             // Nothing here says which lifetime it is.
-            ParameterValue::region(parse.elided_region())
+            ParameterValue::region(parse.omitted_region())
         } else {
             param.to_value()
         };

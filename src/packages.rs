@@ -1667,7 +1667,7 @@ impl Packages {
                     .get(&ident)
                     .context(error_level, "item not found for trait scope")?;
                 match &item.kind {
-                    TypeNamespaceItemKind::Trait(item) => item.bounds(context, error_level),
+                    TypeNamespaceItemKind::Trait(item) => item.parse_bounds(context, error_level),
                     // A trait alias shares the shape of a trait's scope, but its own bounds
                     // are only those of its generic parameters: what it names is not a bound
                     // on it, it is what it stands for.

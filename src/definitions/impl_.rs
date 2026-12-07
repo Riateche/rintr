@@ -9,9 +9,8 @@ use {
         init_scopes::parse_visibility,
         namespace::Visibility,
         packages::Definitions,
-        path_resolver::PathContext,
         scoped,
-        type_::{Type, TypeParseContext, syn_type_to_type},
+        type_::Type,
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -136,24 +135,16 @@ struct InherentImplInner {
 pub struct InherentImpl(#[serde(with = "serde_rc")] Arc<InherentImplInner>);
 
 impl InherentImpl {
+    /// `self_type` is the type the `impl` is for, as its header writes it.
     pub fn parse(
         context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
         scoped_items: Arc<scoped::AssociatedItems>,
+        self_type: Type,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let impl_params = context.item_graph.scope(impl_scope_path)?.params.clone();
-        let self_type = syn_type_to_type(
-            context,
-            impl_scope_path,
-            &item.self_ty,
-            PathContext::Regular,
-            // Self-type should be parse-able without use of bounds.
-            &Knowns::EMPTY,
-            &mut TypeParseContext::default(),
-            error_level,
-        )?;
 
         let mut items = Vec::new();
         for impl_item in &item.items {

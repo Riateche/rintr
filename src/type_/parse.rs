@@ -95,6 +95,15 @@ impl<'a> TypeParseContext<'a> {
         }
     }
 
+    /// What a lifetime is that a path leaves out along with all the other lifetime
+    /// arguments of what it names.
+    pub fn omitted_region(&mut self) -> Region {
+        match &mut self.elision {
+            Some(elision) => elision.omitted(),
+            None => Region::Erased,
+        }
+    }
+
     /// Take note of a lifetime that is written by name.
     fn note_named_lifetime(&mut self, region: &Region) {
         if let Some(elision) = &mut self.elision {
