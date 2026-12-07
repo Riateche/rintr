@@ -48,7 +48,7 @@ pub use self::{
 use {
     crate::{
         definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters},
-        type_::Type,
+        type_::{Region, Type},
         type_check::{
             block::Block,
             expression::Expression,
@@ -209,6 +209,10 @@ pub fn insert_unknowns_mapping(
                 continue;
             }
             match key {
+                // Which lifetime it is in this use is not for inference to say.
+                Parameter::Lifetime(_) => {
+                    mapping.insert_param_mapping(key, ParameterValue::region(Region::Erased));
+                }
                 Parameter::Type(key) => {
                     let new_unknown_type = unknown_factory.create_unknown_type();
                     mapping.insert_param_mapping(

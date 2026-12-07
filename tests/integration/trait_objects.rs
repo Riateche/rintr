@@ -1407,3 +1407,28 @@ fn refuses_coercing_a_type_that_does_not_implement_the_trait() {
     "
     );
 }
+
+#[test]
+fn method_with_a_lifetime_parameter_is_called_through_a_trait_object() {
+    assert_output(
+        r#"
+        trait Pick {
+            fn pick<'a>(&self, x: &'a u32, y: &'a u32) -> &'a u32;
+        }
+
+        struct First;
+
+        impl Pick for First {
+            fn pick<'a>(&self, x: &'a u32, _y: &'a u32) -> &'a u32 {
+                x
+            }
+        }
+
+        fn main() {
+            let pick: &dyn Pick = &First;
+            println!("{}", pick.pick(&5, &6));
+        }
+        "#,
+        "5",
+    );
+}

@@ -5,7 +5,7 @@ use {
             ConstDefinition, ConstParameter, ConstParameterValue, EnumVariantDefinition,
             FunctionDefinition, ImplItemDefinition, Knowns, Parameter, Parameters,
             StaticDefinition, StructDefinition, StructVariantOrUnionDefinition,
-            SubstitutionContext, TraitInstance,
+            SubstitutionContext, TraitInstance, lifetime_param_count,
         },
         error::{ErrorId, ErrorLevel, Result, WithErrSpan},
         namespace::{
@@ -99,39 +99,35 @@ impl<'a> ResolutionContext<'a> {
             PathContext::Regular,
             None,
         ))?;
-        let generics = |lifetime_count: usize, params: &[Parameter]| {
+        let generics = |params: &[Parameter]| {
             Some(SegmentGenerics {
-                lifetime_count,
-                params: params.to_vec(),
+                lifetime_count: lifetime_param_count(params),
+                params: params
+                    .iter()
+                    .filter(|param| param.as_lifetime().is_none())
+                    .cloned()
+                    .collect(),
             })
         };
         Ok(match resolved {
             ResolvedPath::TypeNamespaceItem(item) => match item {
-                TypeNamespaceItemKind::Enum(item) => {
-                    generics(item.lifetime_params().len(), item.params())
-                }
-                TypeNamespaceItemKind::Struct(item) => {
-                    generics(item.lifetime_params().len(), item.params())
-                }
-                TypeNamespaceItemKind::Union(item) => {
-                    generics(item.lifetime_params().len(), item.params())
-                }
-                TypeNamespaceItemKind::Trait(item) => {
-                    generics(item.lifetime_params().len(), item.explicit_params())
-                }
-                TypeNamespaceItemKind::TraitAlias(item) => {
-                    generics(item.lifetime_params().len(), item.explicit_params())
-                }
-                TypeNamespaceItemKind::TypeAlias(item) => {
-                    generics(item.lifetime_params().len(), item.params())
-                }
+                TypeNamespaceItemKind::Enum(item) => generics(item.params()),
+                TypeNamespaceItemKind::Struct(item) => generics(item.params()),
+                TypeNamespaceItemKind::Union(item) => generics(item.params()),
+                TypeNamespaceItemKind::Trait(item) => generics(item.explicit_params()),
+                TypeNamespaceItemKind::TraitAlias(item) => generics(item.explicit_params()),
+                TypeNamespaceItemKind::TypeAlias(item) => generics(item.params()),
                 TypeNamespaceItemKind::EnumVariant(_)
                 | TypeNamespaceItemKind::ExternCrate(_)
                 | TypeNamespaceItemKind::Module(_)
                 | TypeNamespaceItemKind::PrimitiveType(_) => None,
             },
+            // The lifetime parameters of a generic associated type are not read yet.
             ResolvedPath::ImplItem(ImplItemDefinition::Type(item)) => {
-                generics(0, item.params().params())
+                generics(item.params().params()).map(|generics| SegmentGenerics {
+                    lifetime_count: 0,
+                    ..generics
+                })
             }
             _ => None,
         })

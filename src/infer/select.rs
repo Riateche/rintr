@@ -9,7 +9,7 @@ use {
             fold::{substitute, substitute_trait},
             table::type_variable,
         },
-        type_::{Type, UnresolvedAssociatedType},
+        type_::{Region, Type, UnresolvedAssociatedType},
     },
     std::sync::Arc,
 };
@@ -112,6 +112,8 @@ impl InferTable {
                 use_span: cause.span().clone(),
             };
             let arg = match param {
+                // Which lifetime it is in this use is not for inference to say.
+                Parameter::Lifetime(_) => ParameterValue::region(Region::Erased),
                 Parameter::Type(_) => ParameterValue::Type(self.fresh_type(origin)),
                 Parameter::Const(_) => ParameterValue::Const(self.fresh_const(origin)),
             };

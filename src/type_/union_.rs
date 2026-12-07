@@ -1,12 +1,12 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{Knowns, ParameterValue, SubstitutionContext, UnionDefinition},
+        definitions::{
+            DisplayValues, Knowns, ParameterValue, SubstitutionContext, UnionDefinition,
+        },
         error::{ErrorLevel, Result},
         packages::Definitions,
-        type_::{Region, RegionSlots},
     },
-    itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -15,8 +15,6 @@ use {
 pub struct UnionType {
     union_scope_path: ScopePath,
     params: Vec<ParameterValue>,
-    /// The lifetime arguments. See [`RegionSlots`].
-    regions: RegionSlots,
 }
 
 impl UnionType {
@@ -24,17 +22,7 @@ impl UnionType {
         Self {
             union_scope_path,
             params,
-            regions: RegionSlots::default(),
         }
-    }
-
-    pub fn with_regions(mut self, regions: Vec<Region>) -> Self {
-        self.regions = RegionSlots::new(regions);
-        self
-    }
-
-    pub fn regions(&self) -> &[Region] {
-        self.regions.regions()
     }
 
     pub fn union_scope_path(&self) -> &ScopePath {
@@ -60,8 +48,7 @@ impl UnionType {
                 .iter()
                 .map(|g| g.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
-        )
-        .with_regions(self.regions().to_vec()))
+        ))
     }
 
     pub fn union_definition(
@@ -128,9 +115,6 @@ impl UnionType {
 impl fmt::Display for UnionType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.union_scope_path)?;
-        if !self.params.is_empty() {
-            write!(f, "<{}>", self.params.iter().format(", "))?;
-        }
-        Ok(())
+        write!(f, "{}", DisplayValues(&self.params))
     }
 }

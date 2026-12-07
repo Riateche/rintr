@@ -52,6 +52,7 @@ impl Pending {
             && stalled_on.iter().all(|variable| match variable {
                 ParameterValue::Type(type_) => table.shallow_resolve(type_) == *type_,
                 ParameterValue::Const(value) => table.shallow_resolve_const(value) == *value,
+                ParameterValue::Region(_) => true,
             })
     }
 }

@@ -1042,3 +1042,28 @@ fn missing_lifetime_with_const_arguments_among_the_types() {
     "
     );
 }
+
+#[test]
+fn lifetime_parameter_after_a_type_parameter() {
+    assert_error!(
+        r#"
+        struct Wrapper<T, 'a> {
+            value: &'a T,
+        }
+
+        fn main() {
+            let wrapper = Wrapper { value: &1 };
+            println!("{}", wrapper.value);
+        }
+        "#,
+        @"
+    Error: lifetime parameters must be declared prior to type and const parameters
+       ╭─[ main.rs:1:19 ]
+       │
+     1 │ struct Wrapper<T, 'a> {
+       │                   ─┬
+       │                    ╰── move this before the type and const parameters
+    ───╯
+    "
+    );
+}

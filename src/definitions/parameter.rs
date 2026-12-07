@@ -17,7 +17,7 @@ use {
         infer::{erase_regions, has_regions},
         packages::Definitions,
         path_resolver::PathContext,
-        type_::{Type, TypeParameter, syn_type_to_type},
+        type_::{LifetimeParameter, Region, RegionSlot, Type, TypeParameter, syn_type_to_type},
         type_check::UnknownFactory,
     },
     derive_more::From,
@@ -33,15 +33,30 @@ use {
     tracing::error,
 };
 
+/// A generic parameter of an item: `'a`, `T` or `const N: usize`.
+///
+/// Wherever the parameters of one item are listed, the lifetime parameters come first: they
+/// cannot be declared anywhere else. A trait's implicit `Self` is the exception, which
+/// comes before them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
 pub enum Parameter {
+    Lifetime(LifetimeParameter),
     Type(TypeParameter),
     Const(ConstParameter),
+}
+
+/// How many of `params` are lifetime parameters.
+pub fn lifetime_param_count(params: &[Parameter]) -> usize {
+    params
+        .iter()
+        .filter(|param| param.as_lifetime().is_some())
+        .count()
 }
 
 impl Parameter {
     pub fn ident(&self) -> &Ident {
         match self {
+            Parameter::Lifetime(param) => param.ident(),
             Parameter::Type(param) => param.ident(),
             Parameter::Const(param) => param.ident(),
         }
@@ -49,6 +64,7 @@ impl Parameter {
 
     pub fn description_for_error(&self) -> String {
         match self {
+            Parameter::Lifetime(param) => format!("lifetime parameter `'{}`", param.ident()),
             Parameter::Type(param) => param.description_for_error(),
             Parameter::Const(param) => param.description_for_error(),
         }
@@ -57,8 +73,17 @@ impl Parameter {
     /// Names the parameter's kind for diagnostics that name the ident separately.
     pub fn kind_for_error(&self) -> &'static str {
         match self {
+            Parameter::Lifetime(_) => "lifetime parameter",
             Parameter::Type(_) => "type parameter",
             Parameter::Const(_) => "const parameter",
+        }
+    }
+
+    pub fn as_lifetime(&self) -> Option<&LifetimeParameter> {
+        if let Self::Lifetime(v) = self {
+            Some(v)
+        } else {
+            None
         }
     }
 
@@ -80,13 +105,17 @@ impl Parameter {
 
     pub fn to_value(&self) -> ParameterValue {
         match self.clone() {
+            Parameter::Lifetime(param) => ParameterValue::region(Region::Param(param)),
             Parameter::Type(param) => ParameterValue::Type(param.into()),
             Parameter::Const(param) => ParameterValue::Const(param.into()),
         }
     }
 
+    /// A value for the parameter that is yet to be found out. Nothing finds out a lifetime
+    /// before the borrow checker, so that one is erased.
     pub fn unknown_value(&self, unknown_factory: &mut UnknownFactory) -> ParameterValue {
         match self {
+            Parameter::Lifetime(_) => ParameterValue::region(Region::Erased),
             Parameter::Type(_) => {
                 ParameterValue::Type(unknown_factory.create_unknown_type().into())
             }
@@ -99,6 +128,7 @@ impl Parameter {
     #[allow(dead_code)]
     pub fn declaration_scope_path(&self) -> &ScopePath {
         match self {
+            Parameter::Lifetime(param) => param.declaration_scope_path(),
             Parameter::Type(param) => param.declaration_scope_path(),
             Parameter::Const(param) => param.declaration_scope_path(),
         }
@@ -106,6 +136,7 @@ impl Parameter {
 
     pub fn has_default(&self) -> bool {
         match self {
+            Parameter::Lifetime(_) => false,
             Parameter::Type(param) => param.default().is_some(),
             Parameter::Const(param) => param.default().is_some(),
         }
@@ -113,6 +144,7 @@ impl Parameter {
 
     pub fn default_span(&self) -> Option<Cow<'_, Span>> {
         match self {
+            Parameter::Lifetime(_) => None,
             Parameter::Type(param) => param.default().map(|d| d.span()),
             Parameter::Const(param) => param.default().map(|d| d.span()),
         }
@@ -125,6 +157,9 @@ impl Parameter {
         error_level: ErrorLevel,
     ) -> Result<ParameterValue> {
         match self {
+            Parameter::Lifetime(_) => {
+                bail!(ErrorLevel::Detailed, "a lifetime parameter has no default")
+            }
             Parameter::Type(param) => {
                 let type_ = syn_type_to_type(
                     context,
@@ -176,17 +211,48 @@ impl Parameter {
     pub fn is_const(&self) -> bool {
         matches!(self, Self::Const(..))
     }
+
+    #[must_use]
+    pub fn is_lifetime(&self) -> bool {
+        matches!(self, Self::Lifetime(..))
+    }
 }
 
+/// What a [`Parameter`] stands for in one use of the item that declares it.
+///
+/// A list of these has one value for each parameter of the item, in the order the
+/// parameters are declared. A lifetime that is not written is there as
+/// [`Region::Erased`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, From, Serialize, Deserialize)]
 pub enum ParameterValue {
+    /// A lifetime argument. It takes no part in comparing or hashing: see [`RegionSlot`].
+    Region(RegionSlot),
     Type(Type),
     Const(ConstParameterValue),
+}
+
+/// Generic arguments as they are shown in angle brackets: `<A, B>`. Lifetimes are left
+/// out, and so are the brackets if nothing else is there.
+pub struct DisplayValues<'a>(pub &'a [ParameterValue]);
+
+impl Display for DisplayValues<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let mut shown = self.0.iter().filter(|value| value.as_region().is_none());
+        let Some(first) = shown.next() else {
+            return Ok(());
+        };
+        write!(f, "<{first}")?;
+        for value in shown {
+            write!(f, ", {value}")?;
+        }
+        write!(f, ">")
+    }
 }
 
 impl Display for ParameterValue {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            ParameterValue::Region(region) => write!(f, "{}", region.region()),
             ParameterValue::Type(type_) => write!(f, "{type_}"),
             ParameterValue::Const(value) => write!(f, "{value}"),
         }
@@ -194,8 +260,13 @@ impl Display for ParameterValue {
 }
 
 impl ParameterValue {
+    pub fn region(region: Region) -> Self {
+        Self::Region(RegionSlot::new(region))
+    }
+
     pub fn has_params(&self) -> bool {
         match self {
+            ParameterValue::Region(_) => false,
             ParameterValue::Type(type_) => type_.has_params(),
             ParameterValue::Const(value) => {
                 value.is_param() || value.is_infer() || value.is_unknown()
@@ -205,6 +276,7 @@ impl ParameterValue {
 
     pub fn has_unknowns(&self) -> bool {
         match self {
+            ParameterValue::Region(_) => false,
             ParameterValue::Type(type_) => type_.has_unknowns(),
             ParameterValue::Const(value) => value.has_unknowns(),
         }
@@ -212,6 +284,10 @@ impl ParameterValue {
 
     pub fn is_param(&self, param: &Parameter) -> bool {
         match self {
+            ParameterValue::Region(region) => match region.region() {
+                Region::Param(self_param) => Some(self_param) == param.as_lifetime(),
+                _ => false,
+            },
             ParameterValue::Type(type_) => match type_ {
                 Type::Parameter(self_param) => Some(self_param) == param.as_type(),
                 _ => false,
@@ -229,6 +305,7 @@ impl ParameterValue {
 
     pub fn is_infer(&self) -> bool {
         match self {
+            ParameterValue::Region(_) => false,
             ParameterValue::Type(type_) => type_.is_infer(),
             ParameterValue::Const(value) => value.is_infer(),
         }
@@ -236,6 +313,10 @@ impl ParameterValue {
 
     pub fn to_param(&self) -> Option<Parameter> {
         match self {
+            ParameterValue::Region(region) => match region.region() {
+                Region::Param(self_param) => Some(Parameter::Lifetime(self_param.clone())),
+                _ => None,
+            },
             ParameterValue::Type(type_) => match type_ {
                 Type::Parameter(self_param) => Some(Parameter::Type(self_param.clone())),
                 _ => None,
@@ -255,12 +336,23 @@ impl ParameterValue {
 
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         let value = match self {
+            ParameterValue::Region(region) => {
+                ParameterValue::region(context.mapping.substitute_region(region.region()))
+            }
             ParameterValue::Type(type_) => ParameterValue::Type(type_.substitute_params(context)?),
             ParameterValue::Const(value) => {
                 ParameterValue::Const(value.substitute_params(context.mapping))
             }
         };
         Ok(value)
+    }
+
+    pub fn as_region(&self) -> Option<&Region> {
+        if let Self::Region(v) = self {
+            Some(v.region())
+        } else {
+            None
+        }
     }
 
     pub fn as_type(&self) -> Option<&Type> {
@@ -300,6 +392,7 @@ pub struct Parameters {
 pub struct ParamMapping {
     types: IndexMap<Type, Type>,
     consts: IndexMap<ConstParameterValue, ConstParameterValue>,
+    regions: IndexMap<LifetimeParameter, Region>,
 }
 
 impl ParamMapping {
@@ -308,10 +401,7 @@ impl ParamMapping {
     }
 
     pub fn from_param_pairs(pairs: impl IntoIterator<Item = (Parameter, ParameterValue)>) -> Self {
-        let mut output = Self {
-            types: IndexMap::new(),
-            consts: IndexMap::new(),
-        };
+        let mut output = Self::default();
         for (param, value) in pairs {
             output.insert_param_mapping(param, value);
         }
@@ -322,7 +412,7 @@ impl ParamMapping {
     pub fn from_type_pairs(pairs: impl IntoIterator<Item = (Type, Type)>) -> Self {
         Self {
             types: pairs.into_iter().collect(),
-            consts: IndexMap::new(),
+            ..Self::default()
         }
     }
 
@@ -339,11 +429,26 @@ impl ParamMapping {
             (Parameter::Const(param), ParameterValue::Const(value)) => {
                 self.consts.insert(param.into(), value);
             }
-            (Parameter::Type(_), ParameterValue::Const(_))
-            | (Parameter::Const(_), ParameterValue::Type(_)) => {
+            (Parameter::Lifetime(param), ParameterValue::Region(value)) => {
+                self.regions.insert(param, value.region().clone());
+            }
+            (Parameter::Lifetime(_), ParameterValue::Type(_) | ParameterValue::Const(_))
+            | (Parameter::Type(_), ParameterValue::Region(_) | ParameterValue::Const(_))
+            | (Parameter::Const(_), ParameterValue::Region(_) | ParameterValue::Type(_)) => {
                 error!("ParamMapping: param kind mismatch");
             }
         }
+    }
+
+    /// What `region` stands for: what a lifetime parameter is mapped to, and `region`
+    /// itself if it is anything else.
+    pub fn substitute_region(&self, region: &Region) -> Region {
+        if let Region::Param(param) = region
+            && let Some(mapped) = self.regions.get(param)
+        {
+            return mapped.clone();
+        }
+        region.clone()
     }
 
     pub fn insert_type_mapping(&mut self, from: Type, to: Type) {
@@ -359,8 +464,8 @@ impl ParamMapping {
         pairs: impl IntoIterator<Item = (ConstParameterValue, ConstParameterValue)>,
     ) -> Self {
         Self {
-            types: IndexMap::new(),
             consts: pairs.into_iter().collect(),
+            ..Self::default()
         }
     }
 
@@ -381,6 +486,11 @@ impl ParamMapping {
         for (from, to) in &self.consts {
             output.insert_const_mapping(from.clone(), to.substitute_params(later.mapping));
         }
+        for (from, to) in &self.regions {
+            output
+                .regions
+                .insert(from.clone(), later.mapping.substitute_region(to));
+        }
         for (from, to) in &later.mapping.types {
             if !output.types.contains_key(from) {
                 output.insert_type_mapping(from.clone(), to.clone());
@@ -391,20 +501,34 @@ impl ParamMapping {
                 output.insert_const_mapping(from.clone(), to.clone());
             }
         }
+        for (from, to) in &later.mapping.regions {
+            if !output.regions.contains_key(from) {
+                output.regions.insert(from.clone(), to.clone());
+            }
+        }
         Ok(output)
     }
 
     pub fn add_from(&mut self, other: ParamMapping) {
         self.types.extend(other.types);
         self.consts.extend(other.consts);
+        self.regions.extend(other.regions);
     }
 
     pub fn is_empty(&self) -> bool {
-        self.types.is_empty() && self.consts.is_empty()
+        self.types.is_empty() && self.consts.is_empty() && self.regions.is_empty()
     }
 
     pub fn types(&self) -> &IndexMap<Type, Type> {
         &self.types
+    }
+
+    pub fn regions(&self) -> &IndexMap<LifetimeParameter, Region> {
+        &self.regions
+    }
+
+    pub fn insert_region_mapping(&mut self, from: LifetimeParameter, to: Region) {
+        self.regions.insert(from, to);
     }
 
     #[allow(dead_code)]
@@ -414,6 +538,7 @@ impl ParamMapping {
 
     pub fn has_param(&self, param: &Parameter) -> bool {
         match param {
+            Parameter::Lifetime(param) => self.regions.contains_key(param),
             Parameter::Type(param) => self.types.contains_key(&Type::Parameter(param.clone())),
             Parameter::Const(param) => self
                 .consts
@@ -434,6 +559,15 @@ impl ParamMapping {
                 .iter()
                 .map(|(a, b)| (b.clone(), a.clone()))
                 .collect(),
+            // Only a lifetime parameter can be mapped back from.
+            regions: self
+                .regions
+                .iter()
+                .filter_map(|(a, b)| match b {
+                    Region::Param(b) => Some((b.clone(), Region::Param(a.clone()))),
+                    _ => None,
+                })
+                .collect(),
         }
     }
 
@@ -451,6 +585,11 @@ impl ParamMapping {
                 from.substitute_params(context.mapping),
                 to.substitute_params(context.mapping),
             );
+        }
+        for (from, to) in &self.regions {
+            output
+                .regions
+                .insert(from.clone(), context.mapping.substitute_region(to));
         }
         Ok(output)
     }
@@ -497,7 +636,7 @@ impl Parameters {
     pub fn has_regions(&self) -> bool {
         self.values.iter().any(|value| match value {
             ParameterValue::Type(type_) => has_regions(type_),
-            ParameterValue::Const(_) => false,
+            ParameterValue::Region(_) | ParameterValue::Const(_) => false,
         })
     }
 
@@ -579,6 +718,12 @@ impl Parameters {
         let mut values = Vec::new();
         for (i, param) in self.params.iter().enumerate() {
             let mapped = match param {
+                Parameter::Lifetime(param) => context
+                    .mapping
+                    .regions
+                    .get(param)
+                    .cloned()
+                    .map(ParameterValue::region),
                 Parameter::Type(param) => context
                     .mapping
                     .types

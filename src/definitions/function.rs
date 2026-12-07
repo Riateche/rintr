@@ -24,7 +24,7 @@ use {
         scope_path::{ScopePath, ScopePathComponent},
         scoped::{self, ClosureSpans},
         type_::{
-            ClosureType, FnType, LifetimeParameter, PointerType, StructType, TupleType, Type,
+            ClosureType, FnType, PointerType, Region, StructType, TupleType, Type,
             syn_return_type_to_type, syn_type_to_type,
         },
         type_check::{
@@ -109,7 +109,6 @@ struct FunctionItemInner {
     fn_scope_path: ScopePath,
     item: FunctionItemKind,
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     /// The function's body, as built by scope initialization.
     ///
     /// `None` for a declaration without one: a `extern` block's function, or one parsed
@@ -135,14 +134,12 @@ impl FunctionItem {
     pub fn new(
         fn_scope_path: ScopePath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         item: impl Into<FunctionItemKind>,
         body: Option<scoped::Block>,
     ) -> Self {
         Self(Arc::new(FunctionItemInner {
             fn_scope_path,
             params,
-            lifetime_params,
             item: item.into(),
             body: body.map(Arc::new),
         }))
@@ -154,12 +151,6 @@ impl FunctionItem {
 
     pub fn syn_generics(&self) -> &syn::Generics {
         &self.0.item.sig().generics
-    }
-
-    /// The lifetime parameters the function declares, in order.
-    #[allow(dead_code)]
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
     }
 
     pub fn fn_scope_path(&self) -> &ScopePath {
@@ -1192,21 +1183,35 @@ impl FunctionImplementation {
 /// Map `from`'s own generic parameters to the corresponding `to`'s parameters.
 ///
 /// A trait method and the impl method that provides it declare separate parameters, so the
-/// two only correspond by position.
+/// two only correspond by position. That goes for the type and const parameters: the two can
+/// name different lifetimes, as one of them can leave out a lifetime that the other names,
+/// so nothing says which lifetime of `to` a lifetime parameter of `from` is.
 fn map_fn_params_to_trait_fn_params(
     from: &FunctionDefinition,
     to: &Parameters,
     error_level: ErrorLevel,
 ) -> Result<ParamMapping> {
-    let replacement_params = from.params().params();
+    let (lifetime_params, replacement_params): (Vec<_>, Vec<_>) = from
+        .params()
+        .params()
+        .iter()
+        .partition(|param| param.as_lifetime().is_some());
+    let values: Vec<&ParameterValue> = to
+        .pairs()
+        .filter(|(param, _)| param.as_lifetime().is_none())
+        .map(|(_, value)| value)
+        .collect();
     ensure!(
-        replacement_params.len() == to.params().len(),
+        replacement_params.len() == values.len(),
         error_level,
         "trait item `{}` and its implementation declare a different number of parameters",
         from.ident(),
     );
     let mut mapping = ParamMapping::new();
-    for (param, (_, value)) in replacement_params.iter().zip(to.pairs()) {
+    for param in lifetime_params {
+        mapping.insert_param_mapping(param.clone(), ParameterValue::region(Region::Erased));
+    }
+    for (param, value) in replacement_params.into_iter().zip(values) {
         mapping.insert_param_mapping(param.clone(), value.clone());
     }
     Ok(mapping)

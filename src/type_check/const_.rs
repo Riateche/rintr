@@ -145,6 +145,7 @@ fn parameter_value_is_generic(value: &ParameterValue) -> bool {
     match value {
         ParameterValue::Type(type_) => type_.has_real_params_or_associated_types(),
         ParameterValue::Const(value) => value.is_param(),
+        ParameterValue::Region(_) => false,
     }
 }
 

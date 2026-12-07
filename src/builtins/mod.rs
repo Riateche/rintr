@@ -45,7 +45,7 @@ pub struct BuiltinFunctionArgument<'a> {
 pub struct BuiltinFunctionInput<'a, 'b, 'c> {
     /// The signature this call was made with, fully substituted.
     pub fn_type: &'a FnType,
-    /// Values of the function's own generic arguments.
+    /// Values of the function's own generic arguments, lifetimes left out.
     pub params: &'a [ParameterValue],
     pub arguments: Vec<BuiltinFunctionArgument<'a>>,
     pub output_memory: &'a MemoryRef,

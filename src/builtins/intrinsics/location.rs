@@ -5,13 +5,14 @@ use {
         ErrorLevel, Result,
         builtins::{BuiltinFunctionInput, override_fn},
         context::LoadContext,
+        definitions::ParameterValue,
         ensure,
         error::Context,
         execution::{MemoryRef, OwnedMemoryBuffer},
         global_caches::SourceLocation,
         layout::FieldMemoryLayout,
         packages::Definitions,
-        type_::{StructType, Type},
+        type_::{Region, StructType, Type},
         well_known::WELL_KNOWN,
     },
     std::{ops::Range, sync::Arc},
@@ -37,9 +38,10 @@ struct LocationLayout {
 impl LocationLayout {
     fn new(context: &LoadContext) -> Result<Self> {
         let definitions = context.definitions();
+        // `Location<'a>`
         let type_ = Type::Struct(StructType::new(
             WELL_KNOWN.types.location.clone(),
-            Vec::new(),
+            vec![ParameterValue::region(Region::Erased)],
         ));
         let layout = type_.memory_layout(definitions)?;
         let fields = &layout

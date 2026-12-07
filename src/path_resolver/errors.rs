@@ -178,13 +178,15 @@ pub fn ensure_generics_set(
     description: impl FnOnce() -> String,
     error_level: ErrorLevel,
 ) -> Result<()> {
-    if params.iter().any(|g| !g.has_default()) {
+    // Lifetime arguments can always be left out.
+    let params = params.iter().filter(|g| g.as_lifetime().is_none());
+    if params.clone().any(|g| !g.has_default()) {
         let last = path
             .segments
             .last()
             .context(ErrorLevel::Detailed, "empty path")?;
-        let min = params.iter().filter(|g| !g.has_default()).count();
-        let max = params.len();
+        let min = params.clone().filter(|g| !g.has_default()).count();
+        let max = params.count();
         bail!(Error::new(
             ErrorId::MissingGenerics,
             last,

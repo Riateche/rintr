@@ -54,7 +54,7 @@ impl RefType {
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         Ok(
             Self::new(self.target.substitute_params(context)?, self.is_mutable)
-                .with_region(self.region().clone()),
+                .with_region(context.mapping.substitute_region(self.region())),
         )
     }
 

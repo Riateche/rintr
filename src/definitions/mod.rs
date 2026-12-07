@@ -43,9 +43,10 @@ pub use {
     impl_trait::{impl_trait_param_ident, impl_trait_params},
     method::MethodDefinition,
     parameter::{
-        ConstParameter, ConstParameterValue, ParamMapping, Parameter, ParameterValue, Parameters,
-        SubstitutionContext, UnknownConstParamValue, evaluate_const_param_expr,
-        evaluate_const_param_expr_from_syn_type, unwrap_const_arg_expr,
+        ConstParameter, ConstParameterValue, DisplayValues, ParamMapping, Parameter,
+        ParameterValue, Parameters, SubstitutionContext, UnknownConstParamValue,
+        evaluate_const_param_expr, evaluate_const_param_expr_from_syn_type, lifetime_param_count,
+        unwrap_const_arg_expr,
     },
     repr::{Repr, ReprItemKind, ReprKind},
     static_::{StaticDefinition, StaticItem},

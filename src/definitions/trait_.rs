@@ -4,9 +4,9 @@ use {
         cache::Partial,
         definitions::impl_::scoped_fn,
         definitions::{
-            ConstDefinition, ImplItemDefinition, ImplOrTraitInfo, Knowns, MethodDefinition,
-            ParamMapping, Parameter, ParameterValue, Parameters, SubstitutionContext,
-            TraitImplItemKind, TypeParameter,
+            ConstDefinition, DisplayValues, ImplItemDefinition, ImplOrTraitInfo, Knowns,
+            MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
+            SubstitutionContext, TraitImplItemKind, TypeParameter,
             bounds::{Bounds, Requirement, parse_requirements},
             trait_impl::{AssociatedTypeDefinition, AssociatedTypeParseInput},
         },
@@ -16,11 +16,10 @@ use {
         scope::ScopeKind,
         scope_path::{ScopePath, ScopePathComponent},
         scoped,
-        type_::{LifetimeParameter, Type, UnresolvedAssociatedType},
+        type_::{Type, UnresolvedAssociatedType},
     },
     derive_more::PartialEq,
     foldhash::HashSet,
-    itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::{
         fmt::{self, Display},
@@ -131,7 +130,6 @@ struct TraitItemInner {
     syn_item: Arc<syn::ItemTrait>,
     items: Vec<TraitItemItem>,
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     /// Scopes and bodies of the trait's own items, as built by scope initialization.
     #[serde(with = "serde_rc")]
     scoped_items: Arc<scoped::AssociatedItems>,
@@ -164,11 +162,12 @@ impl fmt::Debug for TraitInstance {
 
 impl Display for TraitInstance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.trait_.trait_path())?;
-        if !self.params.is_empty() {
-            write!(f, "<{}>", self.params.iter().format(", "))?;
-        }
-        Ok(())
+        write!(
+            f,
+            "{}{}",
+            self.trait_.trait_path(),
+            DisplayValues(&self.params)
+        )
     }
 }
 
@@ -291,7 +290,6 @@ impl TraitItem {
     pub fn new(
         trait_path: TraitPath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         syn_item: syn::ItemTrait,
         scoped_items: scoped::AssociatedItems,
     ) -> Self {
@@ -330,7 +328,6 @@ impl TraitItem {
         Self(Arc::new(TraitItemInner {
             trait_path,
             params,
-            lifetime_params,
             syn_item: Arc::new(syn_item),
             items,
             scoped_items: Arc::new(scoped_items),
@@ -346,12 +343,7 @@ impl TraitItem {
         &self.0.trait_path
     }
 
-    /// Trait's generic arguments excluding implicit `Self` parameter.
-    /// The lifetime parameters the trait declares, in order.
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
-    }
-
+    /// Trait's generic parameters excluding implicit `Self` parameter.
     pub fn explicit_params(&self) -> &[Parameter] {
         self.0.params.get(1..).unwrap_or_else(|| {
             tracing::error!("empty params in trait");

@@ -25,8 +25,8 @@ pub trait TypeMap {
         value.clone()
     }
 
-    /// What becomes of the region of a reference, or of a lifetime argument of a struct,
-    /// enum or union.
+    /// What becomes of the region of a reference or a trait object, or of a lifetime
+    /// argument.
     fn map_region(&mut self, region: &Region) -> Region {
         region.clone()
     }
@@ -56,12 +56,20 @@ pub trait TypeMap {
 /// Whether a lifetime is written anywhere in `type_`: one that is not erased.
 pub fn has_regions(type_: &Type) -> bool {
     let is_kept = |region: &Region| !matches!(region, Region::Erased | Region::ObjectDefault);
+    let has_kept = |values: &[ParameterValue]| {
+        values
+            .iter()
+            .filter_map(ParameterValue::as_region)
+            .any(is_kept)
+    };
     type_.all_inner_types().any(|inner| match inner {
         Type::Ref(reference) => is_kept(reference.region()),
         Type::Dyn(dyn_) => is_kept(dyn_.region()),
-        Type::Struct(struct_) => struct_.regions().iter().any(is_kept),
-        Type::Enum(enum_) => enum_.regions().iter().any(is_kept),
-        Type::Union(union_) => union_.regions().iter().any(is_kept),
+        Type::Struct(struct_) => {
+            struct_.capture_regions().iter().any(is_kept) || has_kept(struct_.params())
+        }
+        Type::Enum(enum_) => has_kept(enum_.params()),
+        Type::Union(union_) => has_kept(union_.params()),
         _ => false,
     })
 }
@@ -133,8 +141,8 @@ pub trait TryTypeMap {
         Ok(value.clone())
     }
 
-    /// What becomes of the region of a reference, or of a lifetime argument of a struct,
-    /// enum or union.
+    /// What becomes of the region of a reference or a trait object, or of a lifetime
+    /// argument.
     fn try_map_region(&mut self, region: &Region) -> Result<Region, Self::Error> {
         Ok(region.clone())
     }
@@ -148,6 +156,9 @@ pub trait TryTypeMap {
 
     fn try_map_value(&mut self, value: &ParameterValue) -> Result<ParameterValue, Self::Error> {
         Ok(match value {
+            ParameterValue::Region(region) => {
+                ParameterValue::region(self.try_map_region(region.region())?)
+            }
             ParameterValue::Type(type_) => ParameterValue::Type(self.try_map_type(type_)?),
             ParameterValue::Const(value) => ParameterValue::Const(self.try_map_const(value)?),
         })
@@ -203,33 +214,25 @@ pub trait TryTypeMap {
             )
             .into(),
             Type::Tuple(tuple) => TupleType::new(self.try_map_types(tuple.fields())?).into(),
-            Type::Enum(enum_) => {
-                let regions = self.try_map_regions(enum_.regions())?;
-                EnumType::new(
-                    enum_.enum_scope_path().clone(),
-                    self.try_map_values(enum_.params())?,
-                )
-                .with_regions(regions)
-                .into()
-            }
+            Type::Enum(enum_) => EnumType::new(
+                enum_.enum_scope_path().clone(),
+                self.try_map_values(enum_.params())?,
+            )
+            .into(),
             Type::Struct(struct_) => {
-                let regions = self.try_map_regions(struct_.regions())?;
+                let capture_regions = self.try_map_regions(struct_.capture_regions())?;
                 StructType::new(
                     struct_.struct_scope_path().clone(),
                     self.try_map_values(struct_.params())?,
                 )
-                .with_regions(regions)
+                .with_capture_regions(capture_regions)
                 .into()
             }
-            Type::Union(union_) => {
-                let regions = self.try_map_regions(union_.regions())?;
-                UnionType::new(
-                    union_.union_scope_path().clone(),
-                    self.try_map_values(union_.params())?,
-                )
-                .with_regions(regions)
-                .into()
-            }
+            Type::Union(union_) => UnionType::new(
+                union_.union_scope_path().clone(),
+                self.try_map_values(union_.params())?,
+            )
+            .into(),
             Type::Fn(fn_) => FnType::new(
                 self.try_map_types(fn_.arguments())?,
                 self.try_map_type(fn_.return_type())?,
@@ -273,6 +276,10 @@ impl TypeMap for Substitute<'_> {
 
     fn map_const(&mut self, value: &ConstParameterValue) -> ConstParameterValue {
         value.substitute_params(self.0)
+    }
+
+    fn map_region(&mut self, region: &Region) -> Region {
+        self.0.substitute_region(region)
     }
 }
 

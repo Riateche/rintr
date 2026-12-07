@@ -160,7 +160,9 @@ pub fn method_dyn_compatibility(
             ));
         }
     }
-    if !function.params().params().is_empty() {
+    // Lifetime parameters make no difference to which function is called.
+    let mut params = function.params().params().iter();
+    if params.any(|param| !param.is_lifetime()) {
         return Ok(DynCompatibility::Incompatible(
             "a method with generic parameters of its own has no single function to dispatch to",
         ));

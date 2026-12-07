@@ -489,6 +489,7 @@ impl Checker<'_> {
                     let array = crate::type_::ArrayType::new(Type::UNIT, value.clone()).into();
                     self.collect_unresolved(&array, span, reported, errors)
                 }
+                ParameterValue::Region(_) => {}
             }
         }
     }
@@ -555,7 +556,7 @@ impl Checker<'_> {
             let mentions_var = self.table.occurs_in(root, &predicate.self_type)
                 || predicate.trait_.params().iter().any(|value| match value {
                     ParameterValue::Type(type_) => self.table.occurs_in(root, type_),
-                    ParameterValue::Const(_) => false,
+                    ParameterValue::Region(_) | ParameterValue::Const(_) => false,
                 });
             // Nothing at all is known about a type that is still a variable, and every
             // `impl` of the trait applies to it.

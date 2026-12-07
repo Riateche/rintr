@@ -124,8 +124,12 @@ impl InferTable {
                 (ParameterValue::Const(expected_value), ParameterValue::Const(found_value)) => {
                     self.unify_const(expected_value, found_value)?;
                 }
-                (ParameterValue::Type(_), ParameterValue::Const(_))
-                | (ParameterValue::Const(_), ParameterValue::Type(_)) => {
+                // Lifetimes take no part in type inference.
+                (ParameterValue::Region(_), ParameterValue::Region(_)) => {}
+                (ParameterValue::Type(_), ParameterValue::Const(_) | ParameterValue::Region(_))
+                | (ParameterValue::Const(_), ParameterValue::Type(_) | ParameterValue::Region(_))
+                | (ParameterValue::Region(_), ParameterValue::Type(_) | ParameterValue::Const(_)) =>
+                {
                     return Err(mismatch(self));
                 }
             }
@@ -401,8 +405,12 @@ impl InferTable {
                 (ParameterValue::Const(expected_value), ParameterValue::Const(found_value)) => {
                     self.unify_const(expected_value, found_value)?;
                 }
-                (ParameterValue::Type(_), ParameterValue::Const(_))
-                | (ParameterValue::Const(_), ParameterValue::Type(_)) => {
+                // Lifetimes take no part in type inference.
+                (ParameterValue::Region(_), ParameterValue::Region(_)) => {}
+                (ParameterValue::Type(_), ParameterValue::Const(_) | ParameterValue::Region(_))
+                | (ParameterValue::Const(_), ParameterValue::Type(_) | ParameterValue::Region(_))
+                | (ParameterValue::Region(_), ParameterValue::Type(_) | ParameterValue::Const(_)) =>
+                {
                     return Err(self.mismatch(expected, found));
                 }
             }

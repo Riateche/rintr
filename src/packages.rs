@@ -1341,7 +1341,7 @@ impl Packages {
                 .iter()
                 .filter_map(|arg| match arg {
                     ParameterValue::Type(type_) => Some(type_),
-                    ParameterValue::Const(_) => None,
+                    ParameterValue::Region(_) | ParameterValue::Const(_) => None,
                 })
                 .flat_map(Type::all_inner_types),
         );

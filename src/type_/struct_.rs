@@ -1,14 +1,15 @@
 use {
     crate::{
         PackageId, ScopePath,
-        definitions::{Knowns, ParameterValue, StructDefinition, SubstitutionContext},
+        definitions::{
+            DisplayValues, Knowns, ParameterValue, StructDefinition, SubstitutionContext,
+        },
         error::{Context, ErrorLevel, Result},
         execution::MemoryRef,
         layout::MemoryLayout,
         packages::Definitions,
         type_::{ClosureType, Region, RegionSlots},
     },
-    itertools::Itertools,
     serde::{Deserialize, Serialize},
     std::fmt,
 };
@@ -17,8 +18,8 @@ use {
 pub struct StructType {
     struct_scope_path: ScopePath,
     params: Vec<ParameterValue>,
-    /// The lifetime arguments. See [`RegionSlots`].
-    regions: RegionSlots,
+    /// The lifetimes of the captures, if this is a closure. See [`RegionSlots`].
+    capture_regions: RegionSlots,
 }
 
 impl StructType {
@@ -26,17 +27,17 @@ impl StructType {
         Self {
             struct_scope_path,
             params,
-            regions: RegionSlots::default(),
+            capture_regions: RegionSlots::default(),
         }
     }
 
-    pub fn with_regions(mut self, regions: Vec<Region>) -> Self {
-        self.regions = RegionSlots::new(regions);
+    pub fn with_capture_regions(mut self, regions: Vec<Region>) -> Self {
+        self.capture_regions = RegionSlots::new(regions);
         self
     }
 
-    pub fn regions(&self) -> &[Region] {
-        self.regions.regions()
+    pub fn capture_regions(&self) -> &[Region] {
+        self.capture_regions.regions()
     }
 
     pub fn struct_scope_path(&self) -> &ScopePath {
@@ -63,7 +64,7 @@ impl StructType {
                 .map(|g| g.substitute_params(context))
                 .collect::<Result<Vec<_>>>()?,
         )
-        .with_regions(self.regions().to_vec()))
+        .with_capture_regions(self.capture_regions().to_vec()))
     }
 
     pub fn struct_definition(
@@ -175,9 +176,6 @@ impl fmt::Display for StructType {
         } else {
             write!(f, "{}", self.struct_scope_path)?;
         }
-        if !self.params.is_empty() {
-            write!(f, "<{}>", self.params.iter().format(", "))?;
-        }
-        Ok(())
+        write!(f, "{}", DisplayValues(&self.params))
     }
 }

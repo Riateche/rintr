@@ -9,7 +9,7 @@ use {
             TraitPredicate, UnifyError, VarOrigin, substitute_trait,
         },
         packages::Definitions,
-        type_::Type,
+        type_::{Region, Type},
         type_check::{
             BindingFrames, LocalId, UnknownFactory,
             check::coerce::CoerceMany,
@@ -364,6 +364,7 @@ impl<'a> Checker<'a> {
             match value {
                 ParameterValue::Type(type_) => self.table.adopt(type_, &origin),
                 ParameterValue::Const(value) => self.table.adopt_const(value, &origin),
+                ParameterValue::Region(_) => {}
             }
         }
     }
@@ -760,6 +761,7 @@ impl<'a> Checker<'a> {
             .params()
             .iter()
             .map(|value| match value {
+                ParameterValue::Region(_) => ParameterValue::region(Region::Erased),
                 ParameterValue::Type(_) => {
                     ParameterValue::Type(factory.create_unknown_type().into())
                 }

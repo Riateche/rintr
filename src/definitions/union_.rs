@@ -10,7 +10,7 @@ use {
         error::{Error, ErrorId, ErrorLevel, Result},
         packages::Definitions,
         scope_path::ScopePath,
-        type_::{LifetimeParameter, UnionType},
+        type_::UnionType,
     },
     serde::{Deserialize, Serialize},
     std::sync::Arc,
@@ -21,7 +21,6 @@ use {
 struct UnionItemInner {
     union_scope_path: ScopePath,
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     item: Arc<syn::ItemUnion>,
@@ -47,13 +46,11 @@ impl UnionItem {
     pub fn new(
         union_scope_path: ScopePath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         item: Arc<syn::ItemUnion>,
     ) -> Self {
         Self(Arc::new(UnionItemInner {
             union_scope_path,
             params,
-            lifetime_params,
             item,
         }))
     }
@@ -68,11 +65,6 @@ impl UnionItem {
 
     pub fn params(&self) -> &[Parameter] {
         &self.0.params
-    }
-
-    /// The lifetime parameters the union declares, in order.
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
     }
 
     pub fn definition(

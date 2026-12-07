@@ -4,7 +4,7 @@ use {
         definitions::{Knowns, Parameter, Parameters},
         packages::Definitions,
         path_resolver::PathContext,
-        type_::{LifetimeParameter, Type, syn_type_to_type},
+        type_::{Type, syn_type_to_type},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -19,7 +19,6 @@ use {
 struct TypeAliasItemInner {
     type_alias_scope_path: ScopePath,
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     item: Arc<syn::ItemType>,
@@ -48,13 +47,11 @@ impl TypeAliasItem {
     pub fn new(
         type_alias_scope_path: ScopePath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         item: Arc<syn::ItemType>,
     ) -> Self {
         Self(Arc::new(TypeAliasItemInner {
             type_alias_scope_path,
             params,
-            lifetime_params,
             item,
         }))
     }
@@ -74,11 +71,6 @@ impl TypeAliasItem {
 
     pub fn params(&self) -> &[Parameter] {
         &self.0.params
-    }
-
-    /// The lifetime parameters the alias declares, in order.
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
     }
 
     pub fn definition(

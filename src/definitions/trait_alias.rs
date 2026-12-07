@@ -6,7 +6,7 @@ use {
         error::{Context, unsupported},
         packages::Definitions,
         path_resolver::{PathContext, ResolutionContext},
-        type_::{LifetimeParameter, Type, TypeParameter},
+        type_::{Type, TypeParameter},
     },
     serde::{Deserialize, Serialize},
     std::{
@@ -22,7 +22,6 @@ struct TraitAliasItemInner {
     trait_alias_scope_path: ScopePath,
     /// The implicit `Self` parameter first, as a trait's own parameters are stored.
     params: Vec<Parameter>,
-    lifetime_params: Vec<LifetimeParameter>,
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     item: Arc<syn::ItemTraitAlias>,
@@ -56,13 +55,11 @@ impl TraitAliasItem {
     pub fn new(
         trait_alias_scope_path: ScopePath,
         params: Vec<Parameter>,
-        lifetime_params: Vec<LifetimeParameter>,
         item: Arc<syn::ItemTraitAlias>,
     ) -> Self {
         Self(Arc::new(TraitAliasItemInner {
             trait_alias_scope_path,
             params,
-            lifetime_params,
             item,
         }))
     }
@@ -87,13 +84,6 @@ impl TraitAliasItem {
             ErrorLevel::Detailed,
             "first trait alias param must be the `Self` type",
         )
-    }
-
-    /// The alias's generic parameters, excluding the implicit `Self`.
-    /// The lifetime parameters the trait alias declares, in order.
-    #[allow(dead_code)]
-    pub fn lifetime_params(&self) -> &[LifetimeParameter] {
-        &self.0.lifetime_params
     }
 
     pub fn explicit_params(&self) -> &[Parameter] {

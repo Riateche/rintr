@@ -5308,3 +5308,80 @@ fn method_of_a_trait_with_a_lifetime_parameter_called_on_a_trait_object() {
     "#
     );
 }
+
+#[test]
+fn local_borrowed_for_a_lifetime_argument_of_a_type_alias() {
+    assert_error!(
+        r#"
+        type Ref<'a> = &'a u32;
+
+        fn main() {
+            let x = 1;
+            let kept: Ref<'static> = &x;
+            println!("{}", kept);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:5:30 ]
+       │
+     5 │     let kept: Ref<'static> = &x;
+       │                              ─┬
+       │                               ╰── borrowed value does not live long enough
+       │
+     7 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_arguments_of_a_type_alias_in_a_signature() {
+    assert_error!(
+        r#"
+        type Ref<'a> = &'a u32;
+
+        fn second<'a, 'b>(_x: Ref<'a>, y: Ref<'b>) -> Ref<'a> {
+            y
+        }
+
+        fn main() {
+            println!("{}", second(&1, &2));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:4:5 ]
+       │
+     4 │     y
+       │     ┬
+       │     ╰── this requires that `'b` must outlive `'a`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetime_arguments_of_a_type_alias_are_the_ones_it_is_given() {
+    assert_output(
+        r#"
+        type Pair<'a, 'b> = (&'a u32, &'b u32);
+
+        fn first<'a, 'b>(pair: Pair<'a, 'b>) -> &'a u32 {
+            pair.0
+        }
+
+        fn main() {
+            let x = 1;
+            let kept = {
+                let y = 2;
+                first((&x, &y))
+            };
+            println!("{}", kept);
+        }
+        "#,
+        "1",
+    );
+}

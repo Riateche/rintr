@@ -12,7 +12,7 @@ use {
     crate::{
         definitions::{ConstParameterValue, ParamMapping, Parameter, ParameterValue},
         infer::{VarOrigin, substitute},
-        type_::Type,
+        type_::{Region, Type},
         type_check::UnknownFactory,
     },
 };
@@ -40,6 +40,7 @@ fn mentions_placeholder_var(value: &ParameterValue) -> bool {
                 || type_.all_inner_const_params().any(is_placeholder_const)
         }
         ParameterValue::Const(value) => is_placeholder_const(value),
+        ParameterValue::Region(_) => false,
     }
 }
 
@@ -62,6 +63,9 @@ impl Matcher {
         let mut matcher = Self::new();
         for param in params {
             let value = match param {
+                // Nothing is solved for a lifetime, which stands for no particular one in
+                // what the solution is applied to.
+                Parameter::Lifetime(_) => ParameterValue::region(Region::Erased),
                 Parameter::Type(_) => {
                     ParameterValue::Type(matcher.table.fresh_type(VarOrigin::Unspecified))
                 }
@@ -81,6 +85,7 @@ impl Matcher {
             match value {
                 ParameterValue::Type(type_) => matcher.add_variables_of(type_),
                 ParameterValue::Const(value) => matcher.add_const_variable(value),
+                ParameterValue::Region(_) => {}
             }
         }
         matcher
@@ -138,6 +143,9 @@ impl Matcher {
             ParameterValue::Const(value) => {
                 ParameterValue::Const(value.substitute_params(&self.vars))
             }
+            ParameterValue::Region(region) => {
+                ParameterValue::region(self.vars.substitute_region(region.region()))
+            }
         }
     }
 
@@ -161,8 +169,13 @@ impl Matcher {
             (ParameterValue::Const(first), ParameterValue::Const(second)) => {
                 self.table.unify_const(first, second).is_ok()
             }
-            (ParameterValue::Type(_), ParameterValue::Const(_))
-            | (ParameterValue::Const(_), ParameterValue::Type(_)) => false,
+            // Lifetimes take no part in matching.
+            (ParameterValue::Region(_), ParameterValue::Region(_)) => true,
+            (ParameterValue::Type(_), ParameterValue::Const(_) | ParameterValue::Region(_))
+            | (ParameterValue::Const(_), ParameterValue::Type(_) | ParameterValue::Region(_))
+            | (ParameterValue::Region(_), ParameterValue::Type(_) | ParameterValue::Const(_)) => {
+                false
+            }
         }
     }
 
@@ -197,6 +210,9 @@ impl Matcher {
         for (placeholder, var) in self.vars.consts() {
             solution
                 .insert_const_mapping(placeholder.clone(), self.table.shallow_resolve_const(var));
+        }
+        for (placeholder, region) in self.vars.regions() {
+            solution.insert_region_mapping(placeholder.clone(), region.clone());
         }
         solution
     }
@@ -247,6 +263,9 @@ impl Matcher {
             if value != *placeholder {
                 solution.insert_const_mapping(placeholder.clone(), value);
             }
+        }
+        for (placeholder, region) in partial.regions() {
+            solution.insert_region_mapping(placeholder.clone(), region.clone());
         }
         solution
     }

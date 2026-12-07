@@ -5,7 +5,7 @@ use {
             Bound, Bounds, ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping,
             Parameter, ParameterValue, StructItem, SubstitutionContext, TraitAliasItem,
             TraitInstance, TraitItem, TypeAliasItem, UnionItem, evaluate_const_param_expr,
-            evaluate_const_param_expr_from_syn_type,
+            evaluate_const_param_expr_from_syn_type, lifetime_param_count,
         },
         error::{Context, Error, ErrorId, ErrorLevel, Result, WithErrSpan, unsupported},
         namespace::{TypeNamespaceItemKind, ValueNamespaceItemKind},
@@ -27,19 +27,29 @@ use {
     syn::spanned::Spanned,
 };
 
+/// What becomes of the lifetime arguments that [`parse_param_values`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifetimeParseMode {
+    /// They are the values of the lifetime parameters. They are either all written or all
+    /// left out.
+    Keep,
+    /// They only have to name something, and the lifetime parameters get no values.
+    Erase,
+}
+
 /// Evaluate the generic arguments written on the current segment against `item_params`.
 ///
 /// `trait_` is the trait the segment resolved to (if any). Parenthesized arguments
 /// are sugar for the `Fn` family, and only the resolved trait can say whether this is one of
 /// them -- the name at the use site may be an alias or a trait of the user's own.
 ///
-/// `lifetime_count` is as in [`parse_param_values`].
+/// `lifetimes` is as in [`parse_param_values`].
 pub fn parse_params(
     ctx: &mut SegmentContext,
     item_params: &[Parameter],
-    lifetime_count: Option<usize>,
+    lifetimes: LifetimeParseMode,
     trait_: Option<&TraitItem>,
-) -> Result<GenericArguments> {
+) -> Result<Vec<ParameterValue>> {
     match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
             ErrorId::Internal,
@@ -60,7 +70,7 @@ pub fn parse_params(
             ctx.path_context,
             ctx.unknown_factory.as_deref_mut(),
             item_params,
-            lifetime_count,
+            lifetimes,
             arguments,
         ),
         syn::PathArguments::Parenthesized(arguments) => {
@@ -92,49 +102,45 @@ pub fn parse_params(
                 )?);
             }
             // Note: return type bound is handled separately in `parse_associated_type_bindings`.
-            Ok(GenericArguments {
-                values: vec![ParameterValue::Type(
-                    TupleType::new(parsed_arguments).into(),
-                )],
-                regions: vec![Region::Erased; lifetime_count.unwrap_or(0)],
-            })
+            let mut values =
+                vec![ParameterValue::region(Region::Erased); lifetime_param_count(item_params)];
+            values.push(ParameterValue::Type(
+                TupleType::new(parsed_arguments).into(),
+            ));
+            Ok(values)
         }
     }
 }
 
-/// The generic arguments of an item, as [`parse_param_values`] reads them.
-pub struct GenericArguments {
-    /// One value per declared type or const parameter.
-    pub values: Vec<ParameterValue>,
-    /// The lifetime arguments. One per lifetime parameter if their number was given, and
-    /// the ones that were written otherwise.
-    pub regions: Vec<Region>,
-}
-
 /// Evaluate an explicit generic argument list against a declaration's parameters.
 ///
-/// Arguments are matched positionally: a slot declared `const` evaluates its argument as a
-/// const value, every other slot as a type. Parameters left unprovided fall back to their
-/// defaults, so the result always has one value per declared parameter.
-///
-/// `lifetime_count` is the number of lifetime parameters of the declaration, if it is a
-/// type, a trait or a type alias: the lifetime arguments are either all written or all left
-/// out, and ones left out are erased. With `None` the lifetime arguments only have to name
-/// something.
+/// The type and const arguments are matched positionally: a slot declared `const` evaluates
+/// its argument as a const value, every other slot as a type. Parameters left unprovided
+/// fall back to their defaults. Lifetime arguments can be left out altogether, and are
+/// erased then. So the result always has one value per declared parameter, in the order of
+/// `item_params`: the lifetimes first.
 pub fn parse_param_values(
     context: ResolutionContext<'_>,
     path_context: PathContext,
     mut unknown_factory: Option<&mut UnknownFactory>,
     item_params: &[Parameter],
-    lifetime_count: Option<usize>,
+    lifetimes: LifetimeParseMode,
     arguments: &syn::AngleBracketedGenericArguments,
-) -> Result<GenericArguments> {
+) -> Result<Vec<ParameterValue>> {
+    let lifetime_params: Vec<&Parameter> = item_params
+        .iter()
+        .filter(|param| param.as_lifetime().is_some())
+        .collect();
+    let item_params: Vec<&Parameter> = item_params
+        .iter()
+        .filter(|param| param.as_lifetime().is_none())
+        .collect();
     let mut params = Vec::<ParameterValue>::new();
     let mut regions = Vec::<Region>::new();
     for argument in &arguments.args {
         // `None` once the arguments outrun the declaration: the arity check below reports
         // that, so don't mistake it for a slot that expects a type.
-        let expected_param = item_params.get(params.len());
+        let expected_param = item_params.get(params.len()).copied();
         let expected_const_type = expected_param
             .and_then(|p| p.as_const())
             .map(|c| c.parse_type(context.definitions, context.knowns, context.error_level))
@@ -210,22 +216,26 @@ pub fn parse_param_values(
             _ => {}
         }
     }
-    if let Some(lifetime_count) = lifetime_count {
-        if regions.is_empty() {
-            regions.resize(lifetime_count, Region::Erased);
-        } else if regions.len() != lifetime_count {
-            bail!(Error::new(
-                ErrorId::InvalidNumberOfGenericArguments,
-                arguments,
-                format!(
-                    "expected {lifetime_count} lifetime argument{}, provided {}",
-                    if lifetime_count == 1 { "" } else { "s" },
-                    regions.len()
-                ),
-                "invalid number of lifetime arguments",
-                context.error_level,
-            ));
+    let lifetime_count = lifetime_params.len();
+    match lifetimes {
+        LifetimeParseMode::Keep => {
+            if regions.is_empty() {
+                regions.resize(lifetime_count, Region::Erased);
+            } else if regions.len() != lifetime_count {
+                bail!(Error::new(
+                    ErrorId::InvalidNumberOfGenericArguments,
+                    arguments,
+                    format!(
+                        "expected {lifetime_count} lifetime argument{}, provided {}",
+                        if lifetime_count == 1 { "" } else { "s" },
+                        regions.len()
+                    ),
+                    "invalid number of lifetime arguments",
+                    context.error_level,
+                ));
+            }
         }
+        LifetimeParseMode::Erase => regions = vec![Region::Erased; lifetime_count],
     }
     let min_generics = item_params.iter().filter(|t| !t.has_default()).count();
     let max_generics = item_params.len();
@@ -254,6 +264,11 @@ pub fn parse_param_values(
     // value is mapped for the defaults after it. A trait's `Self` is not known here: see
     // `TraitInstance::with_self_type`.
     let mut mapping = ParamMapping::new();
+    for (param, region) in lifetime_params.into_iter().zip(regions) {
+        let value = ParameterValue::region(region);
+        mapping.insert_param_mapping(param.clone(), value.clone());
+        new_values.push(value);
+    }
     for zipped in params.into_iter().zip_longest(item_params) {
         let (param_value, param) = match zipped {
             EitherOrBoth::Both(arg, param) => (arg, Some(param)),
@@ -277,10 +292,7 @@ pub fn parse_param_values(
 
         new_values.push(param_value);
     }
-    Ok(GenericArguments {
-        values: new_values,
-        regions,
-    })
+    Ok(new_values)
 }
 
 /// Parse generic parameters of the current segment and output modified `ResolvedPath`.
@@ -304,17 +316,15 @@ pub fn apply_generic_arguments(
     let output = match &resolved {
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
-                let lifetime_count = item.lifetime_params().len();
-                let GenericArguments {
-                    values: new_args,
-                    regions,
-                } = parse_params(ctx, item.params(), Some(lifetime_count), None)?;
-                ResolvedPath::Type(Type::Enum(
-                    EnumType::new(item.enum_scope_path().clone(), new_args).with_regions(regions),
-                ))
+                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                ResolvedPath::Type(Type::Enum(EnumType::new(
+                    item.enum_scope_path().clone(),
+                    new_args,
+                )))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
-                let arguments = parse_params(ctx, item.enum_params(), None, None)?.values;
+                let arguments =
+                    parse_params(ctx, item.enum_params(), LifetimeParseMode::Erase, None)?;
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
                     type_
@@ -329,25 +339,18 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let lifetime_count = item.lifetime_params().len();
-                let GenericArguments {
-                    values: new_args,
-                    regions,
-                } = parse_params(ctx, item.params(), Some(lifetime_count), None)?;
-                ResolvedPath::Type(Type::Struct(
-                    StructType::new(item.struct_scope_path().clone(), new_args)
-                        .with_regions(regions),
-                ))
+                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                ResolvedPath::Type(Type::Struct(StructType::new(
+                    item.struct_scope_path().clone(),
+                    new_args,
+                )))
             }
             TypeNamespaceItemKind::Union(item) => {
-                let lifetime_count = item.lifetime_params().len();
-                let GenericArguments {
-                    values: new_args,
-                    regions,
-                } = parse_params(ctx, item.params(), Some(lifetime_count), None)?;
-                ResolvedPath::Type(Type::Union(
-                    UnionType::new(item.union_scope_path().clone(), new_args).with_regions(regions),
-                ))
+                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                ResolvedPath::Type(Type::Union(UnionType::new(
+                    item.union_scope_path().clone(),
+                    new_args,
+                )))
             }
             TypeNamespaceItemKind::ExternCrate(_)
             | TypeNamespaceItemKind::Module(_)
@@ -359,14 +362,12 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::Trait(item) => {
-                let lifetime_count = item.lifetime_params().len();
                 let arguments = parse_params(
                     ctx,
                     item.explicit_params(),
-                    Some(lifetime_count),
+                    LifetimeParseMode::Keep,
                     Some(item),
-                )?
-                .values;
+                )?;
                 ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
             }
             TypeNamespaceItemKind::TraitAlias(_) => {
@@ -377,8 +378,7 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let lifetime_count = item.lifetime_params().len();
-                let new_args = parse_params(ctx, item.params(), Some(lifetime_count), None)?.values;
+                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
                 ResolvedPath::Type(
                     type_alias_to_type_with_args(
                         ctx.interpreter
@@ -397,7 +397,7 @@ pub fn apply_generic_arguments(
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
             )?;
-            let arguments = parse_params(ctx, params.params(), None, None)?.values;
+            let arguments = parse_params(ctx, params.params(), LifetimeParseMode::Erase, None)?;
 
             match item {
                 ValueNamespaceItemKind::Function(item) => {
@@ -445,7 +445,7 @@ pub fn apply_generic_arguments(
                 .params()
                 .map(|params| params.params())
                 .unwrap_or_default();
-            let arguments = parse_params(ctx, params, None, None)?.values;
+            let arguments = parse_params(ctx, params, LifetimeParseMode::Erase, None)?;
 
             match item {
                 ImplItemDefinition::Method(method) => {
@@ -516,153 +516,131 @@ pub fn apply_generic_arguments(
     Ok(output)
 }
 
-/// Construct a type from an enum type namespace item.
+/// A value for each of `params` of an item that is named without generic arguments.
 ///
 /// If `evaluate_default` is true, optional type parameters
 /// will be set to their default value. Other parameters are set
-/// to `Infer` (unknown type).
+/// to `Infer` (unknown type), and a lifetime is erased.
+fn default_arguments(
+    ctx: Definitions<'_>,
+    params: &[Parameter],
+    description_for_error: impl Fn() -> String,
+    evaluate_default: bool,
+    knowns: &Knowns,
+    mut unknown_factory: Option<&mut UnknownFactory>,
+    error_level: ErrorLevel,
+) -> Result<Vec<ParameterValue>> {
+    let mut arguments = Vec::new();
+    for param in params {
+        let arg = if param.as_lifetime().is_some() {
+            ParameterValue::region(Region::Erased)
+        } else if evaluate_default && param.has_default() {
+            param.default(ctx, knowns, error_level)?
+        } else {
+            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
+                Error::new_spanless_with_secondary(
+                    ErrorId::MissingGenerics,
+                    format!("missing generic arguments for {}", description_for_error()),
+                    "missing generics",
+                    error_level,
+                )
+            })?;
+            param.unknown_value(unknown_factory)
+        };
+        arguments.push(arg);
+    }
+    Ok(arguments)
+}
+
+/// Construct a type from an enum type namespace item.
+///
+/// The generic arguments are as [`default_arguments`] makes them.
 pub fn enum_to_type(
     ctx: Definitions<'_>,
     item: &EnumItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<EnumType> {
-    let mut arguments = Vec::new();
-    for param in item.params() {
-        let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, knowns, error_level)?
-        } else {
-            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
-                Error::new_spanless_with_secondary(
-                    ErrorId::MissingGenerics,
-                    format!(
-                        "missing generic arguments for {}",
-                        item.description_for_error()
-                    ),
-                    "missing generics",
-                    error_level,
-                )
-            })?;
-            param.unknown_value(unknown_factory)
-        };
-        arguments.push(arg);
-    }
-    // Named without lifetime arguments.
-    let regions = vec![Region::Erased; item.lifetime_params().len()];
-    Ok(EnumType::new(item.enum_scope_path().clone(), arguments).with_regions(regions))
+    let arguments = default_arguments(
+        ctx,
+        item.params(),
+        || item.description_for_error(),
+        evaluate_default,
+        knowns,
+        unknown_factory,
+        error_level,
+    )?;
+    Ok(EnumType::new(item.enum_scope_path().clone(), arguments))
 }
 
 /// Construct a type from a struct type namespace item.
 ///
-/// If `evaluate_default` is true, optional type parameters
-/// will be set to their default value. Other parameters are set
-/// to `Infer` (unknown type).
+/// The generic arguments are as [`default_arguments`] makes them.
 pub fn struct_to_type(
     ctx: Definitions<'_>,
     item: &StructItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<StructType> {
-    let mut arguments = Vec::new();
-    for param in item.params() {
-        let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, knowns, error_level)?
-        } else {
-            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
-                Error::new_spanless_with_secondary(
-                    ErrorId::MissingGenerics,
-                    format!(
-                        "missing generic arguments for {}",
-                        item.description_for_error()
-                    ),
-                    "missing generics",
-                    error_level,
-                )
-            })?;
-            param.unknown_value(unknown_factory)
-        };
-        arguments.push(arg);
-    }
-    // Named without lifetime arguments.
-    let regions = vec![Region::Erased; item.lifetime_params().len()];
-    Ok(StructType::new(item.struct_scope_path().clone(), arguments).with_regions(regions))
+    let arguments = default_arguments(
+        ctx,
+        item.params(),
+        || item.description_for_error(),
+        evaluate_default,
+        knowns,
+        unknown_factory,
+        error_level,
+    )?;
+    Ok(StructType::new(item.struct_scope_path().clone(), arguments))
 }
 
 /// Construct a type from a union type namespace item.
 ///
-/// If `evaluate_default` is true, optional type parameters
-/// will be set to their default value. Other parameters are set
-/// to `Infer` (unknown type).
+/// The generic arguments are as [`default_arguments`] makes them.
 pub fn union_to_type(
     ctx: Definitions<'_>,
     item: &UnionItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<UnionType> {
-    let mut arguments = Vec::new();
-    for param in item.params() {
-        let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, knowns, error_level)?
-        } else {
-            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
-                Error::new_spanless_with_secondary(
-                    ErrorId::MissingGenerics,
-                    format!(
-                        "missing generic arguments for {}",
-                        item.description_for_error()
-                    ),
-                    "missing generics",
-                    error_level,
-                )
-            })?;
-            param.unknown_value(unknown_factory)
-        };
-        arguments.push(arg);
-    }
-    // Named without lifetime arguments.
-    let regions = vec![Region::Erased; item.lifetime_params().len()];
-    Ok(UnionType::new(item.union_scope_path().clone(), arguments).with_regions(regions))
+    let arguments = default_arguments(
+        ctx,
+        item.params(),
+        || item.description_for_error(),
+        evaluate_default,
+        knowns,
+        unknown_factory,
+        error_level,
+    )?;
+    Ok(UnionType::new(item.union_scope_path().clone(), arguments))
 }
 
 /// Construct a type from a type alias type namespace item.
 ///
-/// If `evaluate_default` is true, optional type parameters
-/// will be set to their default value. Other parameters are set
-/// to `Infer` (unknown type).
+/// The generic arguments are as [`default_arguments`] makes them.
 pub fn type_alias_to_type(
     ctx: Definitions<'_>,
     item: &TypeAliasItem,
     evaluate_default: bool,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Type> {
-    let mut arguments = Vec::new();
-    for param in item.params() {
-        let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, knowns, error_level)?
-        } else {
-            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
-                Error::new_spanless_with_secondary(
-                    ErrorId::MissingGenerics,
-                    format!(
-                        "missing generic arguments for {}",
-                        item.description_for_error()
-                    ),
-                    "missing generics",
-                    error_level,
-                )
-            })?;
-            param.unknown_value(unknown_factory)
-        };
-        arguments.push(arg);
-    }
+    let arguments = default_arguments(
+        ctx,
+        item.params(),
+        || item.description_for_error(),
+        evaluate_default,
+        knowns,
+        unknown_factory,
+        error_level,
+    )?;
     type_alias_to_type_with_args(ctx, item, arguments, knowns, error_level)
 }
 
@@ -703,7 +681,7 @@ pub fn trait_alias_to_traits(
     self_type: &Type,
     evaluate_default: bool,
     knowns: &Knowns,
-    mut unknown_factory: Option<&mut UnknownFactory>,
+    unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<TraitBound> {
     let definition = item.definition(ctx, error_level)?;
@@ -712,23 +690,16 @@ pub fn trait_alias_to_traits(
         Type::Parameter(definition.self_param().clone()),
         self_type.clone(),
     );
-    for param in item.explicit_params() {
-        let arg = if evaluate_default && param.has_default() {
-            param.default(ctx, knowns, error_level)?
-        } else {
-            let unknown_factory = unknown_factory.as_deref_mut().ok_or_else(|| {
-                Error::new_spanless_with_secondary(
-                    ErrorId::MissingGenerics,
-                    format!(
-                        "missing generic arguments for {}",
-                        item.description_for_error()
-                    ),
-                    "missing generics",
-                    error_level,
-                )
-            })?;
-            param.unknown_value(unknown_factory)
-        };
+    let arguments = default_arguments(
+        ctx,
+        item.explicit_params(),
+        || item.description_for_error(),
+        evaluate_default,
+        knowns,
+        unknown_factory,
+        error_level,
+    )?;
+    for (param, arg) in item.explicit_params().iter().zip(arguments) {
         mapping.insert_param_mapping(param.clone(), arg);
     }
     let substitution = SubstitutionContext::new(ctx, &mapping, knowns, error_level);
@@ -852,7 +823,7 @@ pub fn scope_to_trait(
 ///
 /// If `evaluate_default` is true, optional type parameters
 /// will be set to their default value. Other parameters are set
-/// to the trait's type parameters.
+/// to the trait's type parameters, and the lifetimes are erased.
 pub fn trait_to_instance(
     context: Definitions<'_>,
     trait_: TraitItem,
@@ -891,6 +862,9 @@ pub fn trait_to_instance(
                     error_level,
                 ))
                 .or_err_span(&param.default_span().unwrap())?
+        } else if param.as_lifetime().is_some() {
+            // Nothing here says which lifetime it is.
+            ParameterValue::region(Region::Erased)
         } else {
             param.to_value()
         };
