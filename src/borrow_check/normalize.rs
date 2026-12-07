@@ -27,7 +27,7 @@ use {
         },
         well_known::WELL_KNOWN,
     },
-    std::collections::HashMap,
+    std::{collections::HashMap, mem},
 };
 
 /// How many associated types deep a type is worked out. One that goes on for longer than
@@ -89,6 +89,22 @@ impl PlaceTypes<'_> {
             depth: 0,
         }
         .try_map_type(type_)
+    }
+
+    /// Take note that an `impl` is used for a type that has `regions` where the `impl` is
+    /// written for `'static`.
+    fn require_static(&self, regions: Vec<RegionVid>) {
+        let regions = regions
+            .into_iter()
+            .filter(|region| *region != self.static_region);
+        self.required_static.borrow_mut().extend(regions);
+    }
+
+    /// The regions that an `impl` was used for since this was last asked, each of which
+    /// has to be `'static` where the `impl` is used: the `impl` is written for a type with
+    /// `'static` in that place.
+    pub fn take_required_static(&self) -> Vec<RegionVid> {
+        mem::take(&mut self.required_static.borrow_mut())
     }
 
     /// `trait_` as it is for `self_type`, one of the checker's types, where a method the
@@ -153,10 +169,12 @@ impl PlaceTypes<'_> {
         let mut header = Header {
             named: HashMap::from([(Region::Static, self.static_region)]),
             arguments: HashMap::new(),
+            statics: Vec::new(),
         };
         if !header.lay_over(generic.type_(), self_type) {
             return Ok(None);
         }
+        self.require_static(header.statics);
         let implemented =
             Instantiate::new(&self.vids, &self.adts, &mut header.named, &header.arguments)
                 .try_map_trait(generic.trait_instance())?;
@@ -262,12 +280,14 @@ impl PlaceTypes<'_> {
             let mut header = Header {
                 named: HashMap::from([(Region::Static, self.static_region)]),
                 arguments: HashMap::new(),
+                statics: Vec::new(),
             };
             if let Some(declared) = declared
                 && header.lay_over(generic.type_(), self_type)
                 && header.lay_trait_over(generic.trait_instance(), projection.trait_())
                 && header.names_all_of(declared)
             {
+                self.require_static(mem::take(&mut header.statics));
                 let value =
                     Instantiate::new(&self.vids, &self.adts, &mut header.named, &header.arguments)
                         .try_map_type(declared)?;
@@ -319,6 +339,8 @@ impl TryTypeMap for Normalize<'_, '_> {
 struct Header {
     named: HashMap<Region, RegionVid>,
     arguments: HashMap<TypeParameter, Type>,
+    /// The regions that stand where the header says `'static`.
+    statics: Vec<RegionVid>,
 }
 
 impl Header {
@@ -416,9 +438,13 @@ impl Header {
             return false;
         };
         match pattern {
-            // An `impl` for a type with `'static` in it is taken to apply whatever the
-            // lifetime is: which `impl` it is was decided without looking at lifetimes.
-            Region::Static => true,
+            // Which `impl` it is was decided without looking at lifetimes. One for a type
+            // with `'static` in it only applies if the lifetime is that, which whoever
+            // uses the `impl` is held to.
+            Region::Static => {
+                self.statics.push(*actual);
+                true
+            }
             // A lifetime that is left out cannot be named in the `impl`.
             Region::Erased | Region::ObjectDefault => true,
             Region::Var(_) => false,

@@ -112,7 +112,7 @@ mod test_utils {
     /// A generic type parameter called `name`, as a parameter and as the type that names
     /// it.
     pub fn param(name: &str) -> (Parameter, Type) {
-        let param = TypeParameter::new(package_root(), ident(name), None);
+        let param = TypeParameter::new(package_root(), ident(name), None, false);
         (Parameter::Type(param.clone()), Type::Parameter(param))
     }
 

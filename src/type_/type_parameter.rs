@@ -18,6 +18,8 @@ struct TypeParameterInner {
     #[serde(with = "serde_rc")]
     #[debug(skip)]
     default: Option<Arc<syn::Type>>,
+    /// Whether the parameter is declared `#[may_dangle]`.
+    may_dangle: bool,
 }
 
 /// Generic type parameter, typically declared in the angle brackets (e.g. `impl<T>`).
@@ -35,12 +37,20 @@ impl TypeParameter {
         declaration_scope_path: ScopePath,
         ident: Ident,
         default: Option<syn::Type>,
+        may_dangle: bool,
     ) -> Self {
         Self(Arc::new(TypeParameterInner {
             declaration_scope_path,
             ident,
             default: default.map(Arc::new),
+            may_dangle,
         }))
+    }
+
+    /// Whether the parameter is declared `#[may_dangle]`: the `Drop` implementation it is
+    /// declared in promises not to use a value of the type, beyond dropping it.
+    pub fn may_dangle(&self) -> bool {
+        self.0.may_dangle
     }
 
     pub fn ident(&self) -> &Ident {

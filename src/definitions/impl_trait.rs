@@ -48,6 +48,7 @@ pub fn impl_trait_params(fn_scope_path: &ScopePath, signature: &syn::Signature) 
                 fn_scope_path.clone(),
                 impl_trait_param_ident(index, span),
                 None,
+                false,
             )
             .into()
         })

@@ -57,6 +57,8 @@ struct LifetimeParameterInner {
     declaration_scope_path: ScopePath,
     /// The name without the quote: `a` for `'a`.
     ident: Ident,
+    /// Whether the parameter is declared `#[may_dangle]`.
+    may_dangle: bool,
 }
 
 /// A lifetime parameter, declared in angle brackets like a type parameter: `fn f<'a>`.
@@ -67,11 +69,18 @@ struct LifetimeParameterInner {
 pub struct LifetimeParameter(#[serde(with = "serde_rc")] Arc<LifetimeParameterInner>);
 
 impl LifetimeParameter {
-    pub fn new(declaration_scope_path: ScopePath, ident: Ident) -> Self {
+    pub fn new(declaration_scope_path: ScopePath, ident: Ident, may_dangle: bool) -> Self {
         Self(Arc::new(LifetimeParameterInner {
             declaration_scope_path,
             ident,
+            may_dangle,
         }))
+    }
+
+    /// Whether the parameter is declared `#[may_dangle]`: the `Drop` implementation it is
+    /// declared in promises not to use what is borrowed for it.
+    pub fn may_dangle(&self) -> bool {
+        self.0.may_dangle
     }
 
     pub fn ident(&self) -> &Ident {

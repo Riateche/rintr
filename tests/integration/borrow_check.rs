@@ -6098,3 +6098,166 @@ fn default_method_of_a_trait_with_a_lifetime_parameter_keeps_the_borrow() {
     "#
     );
 }
+
+#[test]
+fn impl_written_for_static_is_not_for_a_shorter_borrow() {
+    assert_error!(
+        r#"
+        trait Keep {
+            type Kept;
+
+            fn keep(self) -> Self::Kept;
+        }
+
+        impl Keep for &'static u32 {
+            type Kept = &'static u32;
+
+            fn keep(self) -> &'static u32 {
+                self
+            }
+        }
+
+        fn keep_any<T: Keep>(value: T) -> T::Kept {
+            value.keep()
+        }
+
+        fn main() {
+            let kept;
+            {
+                let x = 1;
+                kept = keep_any(&x);
+            }
+            println!("{}", kept);
+        }
+        "#,
+        @r#"
+    Error: `x` does not live long enough
+        ╭─[ main.rs:23:25 ]
+        │
+     23 │         kept = keep_any(&x);
+        │                         ─┬
+        │                          ╰── borrowed value does not live long enough
+     24 │     }
+        │     ┬
+        │     ╰── `x` dropped here while still borrowed
+     25 │     println!("{}", kept);
+        │     ───┬───
+        │        ╰───── borrow later used here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_written_for_static_is_for_a_static_borrow() {
+    assert_output(
+        r#"
+        trait Keep {
+            type Kept;
+
+            fn keep(self) -> Self::Kept;
+        }
+
+        impl Keep for &'static u32 {
+            type Kept = &'static u32;
+
+            fn keep(self) -> &'static u32 {
+                self
+            }
+        }
+
+        fn keep_any<T: Keep>(value: T) -> T::Kept {
+            value.keep()
+        }
+
+        static SEVEN: u32 = 7;
+
+        fn main() {
+            let kept = keep_any(&SEVEN);
+            println!("{}", kept);
+        }
+        "#,
+        "7",
+    );
+}
+
+#[test]
+fn may_dangle_parameter_can_be_dropped_before_the_value() {
+    assert_output(
+        r#"
+        #![feature(dropck_eyepatch)]
+
+        struct Holder<'a, T> {
+            first: &'a u32,
+            second: T,
+        }
+
+        unsafe impl<#[may_dangle] T> Drop for Holder<'_, T> {
+            fn drop(&mut self) {
+                println!("dropped {}", self.first);
+            }
+        }
+
+        fn main() {
+            let first = 1;
+            let holder;
+            let second = 2;
+            holder = Holder {
+                first: &first,
+                second: &second,
+            };
+            println!("{}", holder.second);
+        }
+        "#,
+        "
+        2
+        dropped 1
+        ",
+    );
+}
+
+#[test]
+fn parameter_that_is_not_may_dangle_has_to_outlive_the_value() {
+    assert_error!(
+        r#"
+        #![feature(dropck_eyepatch)]
+
+        struct Holder<'a, T> {
+            first: &'a u32,
+            second: T,
+        }
+
+        unsafe impl<#[may_dangle] T> Drop for Holder<'_, T> {
+            fn drop(&mut self) {
+                println!("dropped {}", self.first);
+            }
+        }
+
+        fn main() {
+            let second = 2;
+            let holder;
+            let first = 1;
+            holder = Holder {
+                first: &first,
+                second: &second,
+            };
+            println!("{}", holder.second);
+        }
+        "#,
+        @"
+    Error: `first` does not live long enough
+        ╭─[ main.rs:19:16 ]
+        │
+     19 │         first: &first,
+        │                ───┬──
+        │                   ╰──── borrowed value does not live long enough
+        │
+     23 │ }
+        │ ┬
+        │ ╰── `first` dropped here while still borrowed
+        │ │
+        │ ╰── borrow might be used here, when `holder` is dropped and runs the `Drop` code for type `Holder`
+    ────╯
+    "
+    );
+}
