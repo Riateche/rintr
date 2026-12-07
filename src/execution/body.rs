@@ -1,6 +1,6 @@
 use {
     crate::{
-        ErrorLevel, Result, bail,
+        ErrorLevel, Result, ScopePath, bail,
         borrow_check::ClosureRegion,
         definitions::{Knowns, SubstitutionContext},
         error::{Context, WithErrSpan},
@@ -8,21 +8,66 @@ use {
             Block, FrameLayout, InitFlags, format::BodyDisplay, frame_layout::DROP_ARG_MEMORY,
         },
         packages::Definitions,
-        type_::Type,
+        type_::{FnType, Type},
         type_check::LocalId,
     },
     indexmap::IndexMap,
     proc_macro2::Span,
-    std::{cmp::max, collections::HashSet},
+    std::cmp::max,
     syn::Ident,
 };
+
+/// What the source says a body is.
+#[derive(Debug, Clone)]
+pub enum BodyKind {
+    /// The body of a declared function, with its signature as it is written: its lifetimes
+    /// are the ones the body cannot choose.
+    Function(FnType),
+    /// The value of a const or a static, which borrows nothing that ever goes away.
+    Const,
+    /// No signature is written down: a closure, or a body that was generated.
+    Closure,
+}
+
+/// A type as the source writes it, where it names a lifetime.
+#[derive(Debug, Clone)]
+pub struct WrittenType {
+    pub type_: Type,
+    pub span: Span,
+}
+
+impl WrittenType {
+    pub(super) fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
+        Ok(Self {
+            type_: self.type_.substitute_params(context)?,
+            span: self.span.clone(),
+        })
+    }
+}
+
+/// A local of a lowered body.
+#[derive(Debug, Clone)]
+pub struct LocalDeclaration {
+    /// The type of the local, as inference has it: without lifetimes.
+    pub type_: Type,
+    /// The type the source writes for the local, if it names a lifetime: in a `let`, or
+    /// for an argument or the result of a closure. The local has these lifetimes
+    /// wherever it is used.
+    pub written_type: Option<WrittenType>,
+    /// Whether lowering made the local up: a temporary, a local that receives an argument
+    /// bound by a pattern, or the return place. The rest are variables of the source.
+    pub is_generated: bool,
+}
 
 /// A lowered function or const body.
 #[derive(Debug, Clone)]
 pub struct Body {
     primary_span: Span,
     ident: Option<Ident>,
-    locals: IndexMap<LocalId, Type>,
+    /// Where the body is declared.
+    scope_path: ScopePath,
+    kind: BodyKind,
+    locals: IndexMap<LocalId, LocalDeclaration>,
     arguments: Vec<LocalId>,
     return_place: LocalId,
     block: Block,
@@ -30,11 +75,8 @@ pub struct Body {
     /// Storage for them is decided per instantiation by [`Body::frame_layout`].
     flags: InitFlags,
     frame_layout: Option<FrameLayout>,
-    // TODO: remove?
+    /// The bounds in effect where the body is declared.
     knowns: Knowns,
-    /// The locals lowering made up: temporaries, the locals that receive an argument bound
-    /// by a pattern, and the return place. The rest are variables of the source.
-    generated: HashSet<LocalId>,
     /// What the body of a closure needs of the lifetimes its caller chooses: see
     /// [`ClosureRegion`]. Empty for any other body.
     closure_requirements: Vec<(ClosureRegion, ClosureRegion)>,
@@ -46,7 +88,9 @@ impl Body {
     pub fn new(
         primary_span: Span,
         ident: Option<Ident>,
-        locals: IndexMap<LocalId, Type>,
+        scope_path: ScopePath,
+        kind: BodyKind,
+        locals: IndexMap<LocalId, LocalDeclaration>,
         arguments: Vec<LocalId>,
         return_place: LocalId,
         block: Block,
@@ -57,6 +101,8 @@ impl Body {
         Self::new_inner(
             primary_span,
             ident,
+            scope_path,
+            kind,
             locals,
             arguments,
             return_place,
@@ -77,9 +123,22 @@ impl Body {
         flags: InitFlags,
         knowns: Knowns,
     ) -> Result<Self> {
+        let locals = locals
+            .into_iter()
+            .map(|(local, type_)| {
+                let declaration = LocalDeclaration {
+                    type_,
+                    written_type: None,
+                    is_generated: false,
+                };
+                (local, declaration)
+            })
+            .collect();
         Self::new_inner(
             ident.span().clone(),
             Some(ident),
+            ScopePath::new_package_root(crate::CORE_PACKAGE_ID.clone()),
+            BodyKind::Closure,
             locals,
             arguments,
             return_place,
@@ -94,7 +153,9 @@ impl Body {
     fn new_inner(
         primary_span: Span,
         ident: Option<Ident>,
-        locals: IndexMap<LocalId, Type>,
+        scope_path: ScopePath,
+        kind: BodyKind,
+        locals: IndexMap<LocalId, LocalDeclaration>,
         arguments: Vec<LocalId>,
         return_place: LocalId,
         block: Block,
@@ -102,7 +163,7 @@ impl Body {
         knowns: Knowns,
         context: Option<Definitions<'_>>,
     ) -> Result<Self> {
-        for (local, type_) in &locals {
+        for (local, LocalDeclaration { type_, .. }) in &locals {
             if type_.has_inference_variables() {
                 bail!(
                     ErrorLevel::Detailed,
@@ -142,21 +203,16 @@ impl Body {
                 None
             },
             ident,
+            scope_path,
+            kind,
             locals,
             arguments,
             return_place,
             block,
             flags,
             knowns,
-            generated: HashSet::new(),
             closure_requirements: Vec::new(),
         })
-    }
-
-    /// Record which of the locals lowering made up.
-    pub fn with_generated_locals(mut self, generated: HashSet<LocalId>) -> Self {
-        self.generated = generated;
-        self
     }
 
     /// Record what the borrow checker found the body of a closure to need.
@@ -176,14 +232,30 @@ impl Body {
 
     /// Whether `local` is one lowering made up, rather than a variable of the source.
     pub fn is_generated(&self, local: &LocalId) -> bool {
-        self.generated.contains(local)
+        self.locals
+            .get(local)
+            .is_some_and(|local| local.is_generated)
+    }
+
+    /// Where the body is declared.
+    pub fn scope_path(&self) -> &ScopePath {
+        &self.scope_path
+    }
+
+    pub fn kind(&self) -> &BodyKind {
+        &self.kind
+    }
+
+    /// The bounds in effect where the body is declared.
+    pub fn knowns(&self) -> &Knowns {
+        &self.knowns
     }
 
     pub fn ident(&self) -> Option<&Ident> {
         self.ident.as_ref()
     }
 
-    pub fn locals(&self) -> &IndexMap<LocalId, Type> {
+    pub fn locals(&self) -> &IndexMap<LocalId, LocalDeclaration> {
         &self.locals
     }
 
@@ -201,7 +273,7 @@ impl Body {
     }
 
     pub fn local_type(&self, local: &LocalId) -> Option<&Type> {
-        self.locals.get(local)
+        self.locals.get(local).map(|local| &local.type_)
     }
 
     pub fn flags(&self) -> &InitFlags {
@@ -215,8 +287,8 @@ impl Body {
 
     /// Instantiate this body's generic parameters.
     ///
-    /// Only three things mention a type: the `locals` map, the definitions an rvalue names,
-    /// and the patterns. Places do not -- a place is a `LocalId` and a list of positions --
+    /// Only a few things mention a type: the `locals` map, the signature, the definitions
+    /// an rvalue names, the types that are written, and the patterns. Places do not -- a place is a `LocalId` and a list of positions --
     /// which is what makes this a fraction of the size of the analysed IR's version.
     pub fn substitute_params(&self, context: SubstitutionContext<'_>) -> Result<Self> {
         if context.mapping.is_empty() {
@@ -229,13 +301,31 @@ impl Body {
         let context = context.with_knowns(&knowns);
 
         let mut locals = IndexMap::with_capacity(self.locals.len());
-        for (local, type_) in &self.locals {
-            locals.insert(local.clone(), type_.substitute_params(context)?);
+        for (local, declaration) in &self.locals {
+            let declaration = LocalDeclaration {
+                type_: declaration.type_.substitute_params(context)?,
+                written_type: declaration
+                    .written_type
+                    .as_ref()
+                    .map(|written| written.substitute_params(context))
+                    .transpose()?,
+                is_generated: declaration.is_generated,
+            };
+            locals.insert(local.clone(), declaration);
         }
+        let kind = match &self.kind {
+            BodyKind::Function(signature) => {
+                BodyKind::Function(signature.substitute_params(context)?)
+            }
+            BodyKind::Const => BodyKind::Const,
+            BodyKind::Closure => BodyKind::Closure,
+        };
         Ok(Self {
             frame_layout: frame_layout(&self.flags, &locals, context.definitions)?,
             primary_span: self.primary_span.clone(),
             ident: self.ident.clone(),
+            scope_path: self.scope_path.clone(),
+            kind,
             locals,
             arguments: self.arguments.clone(),
             return_place: self.return_place.clone(),
@@ -243,7 +333,6 @@ impl Body {
             // Places mention no types, so the flag table survives substitution unchanged.
             flags: self.flags.clone(),
             knowns,
-            generated: self.generated.clone(),
             closure_requirements: self.closure_requirements.clone(),
         })
     }
@@ -266,10 +355,10 @@ impl Body {
 /// shift what follows.
 fn frame_layout(
     flags: &InitFlags,
-    locals: &IndexMap<LocalId, Type>,
+    locals: &IndexMap<LocalId, LocalDeclaration>,
     context: Definitions<'_>,
 ) -> Result<Option<FrameLayout>> {
-    if locals.values().any(|t| t.has_params()) {
+    if locals.values().any(|local| local.type_.has_params()) {
         return Ok(None);
     }
 
@@ -279,7 +368,7 @@ fn frame_layout(
     // `DROP_ARG_MEMORY` sits at offset 0 and holds an address, so the frame needs at least a
     // word's alignment however little its locals ask for.
     let mut alignment = align_of::<usize>();
-    for (local, type_) in locals {
+    for (local, LocalDeclaration { type_, .. }) in locals {
         // The local's own name is a better location for an unsized-type error than
         // the call site the frame is being built for.
         let layout = type_.memory_layout(context).or_err_span(local.ident())?;

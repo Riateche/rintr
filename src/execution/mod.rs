@@ -47,7 +47,7 @@ mod statement;
 
 pub use self::{
     block::Block,
-    body::Body,
+    body::{Body, BodyKind, LocalDeclaration, WrittenType},
     call::{call_function, call_main_function},
     call_frame::{CallFrame, CallerLocation},
     cast::cast_value,

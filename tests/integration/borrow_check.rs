@@ -5690,3 +5690,81 @@ fn lifetime_left_out_in_the_type_of_a_static_is_static() {
         "1 2",
     );
 }
+
+#[test]
+fn type_written_for_a_pattern_is_what_the_value_it_takes_apart_has() {
+    assert_error!(
+        r#"
+        fn first<'a>(pair: (&'a u32, u32)) -> u32 {
+            let (kept, _): (&'static u32, u32) = pair;
+            *kept
+        }
+
+        fn main() {
+            println!("{}", first((&1, 2)));
+        }
+        "#,
+        @"
+    Error: lifetime may not live long enough
+       ╭─[ main.rs:2:20 ]
+       │
+     2 │     let (kept, _): (&'static u32, u32) = pair;
+       │                    ─────────┬─────────
+       │                             ╰─────────── this requires that `'a` must outlive `'static`
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn type_written_for_a_pattern_keeps_a_temporary_borrowed() {
+    assert_error!(
+        r#"
+        fn main() {
+            let x = 5;
+            let (kept, _): (&'static u32, u32) = (&x, 1);
+            println!("{}", kept);
+        }
+        "#,
+        @"
+    Error: `x` does not live long enough
+       ╭─[ main.rs:3:43 ]
+       │
+     3 │     let (kept, _): (&'static u32, u32) = (&x, 1);
+       │                                           ─┬
+       │                                            ╰── borrowed value does not live long enough
+       │
+     5 │ }
+       │ ┬
+       │ ╰── `x` dropped here while still borrowed
+    ───╯
+    "
+    );
+}
+
+#[test]
+fn lifetimes_written_for_a_pattern_and_after_as_that_hold() {
+    assert_output(
+        r#"
+        fn first<'a>(pair: (&'a u32, u32)) -> u32 {
+            let (kept, _): (&'a u32, u32) = pair;
+            let (other, _): (&u32, u32) = (&7, 1);
+            *kept + *other
+        }
+
+        fn pick<'a>(value: &'a u32) -> &'a u32 {
+            let kept = value as &'a u32;
+            kept
+        }
+
+        fn main() {
+            println!("{}", first((&1, 2)));
+            println!("{}", pick(&3));
+        }
+        "#,
+        "
+        8
+        3
+        ",
+    );
+}

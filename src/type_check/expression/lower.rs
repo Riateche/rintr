@@ -34,7 +34,6 @@ use {
             self, AggregateKind, BorrowKind, Callee, Guard, Operand, Place, Projection, Rvalue,
             Statement,
         },
-        infer::has_regions,
         type_::{PointerType, RefType, Type},
         type_check::{
             Label, LocalId, Pattern, expression::match_::MatchArm, lower::LoweringContext,
@@ -565,35 +564,15 @@ impl CastExpression {
         // The vtable can be built here when the body is not generic; otherwise the
         // substitution each call site makes is what settles the type being erased.
         let action = action.resolve_vtable(ctx.definitions(), &self.as_span)?;
-        let value = Rvalue::Cast {
+        Ok(Lowered::Value(Rvalue::Cast {
             operand: self.base.lower_operand(ctx, out)?,
             span: self.as_span.clone(),
             action,
-        };
-        if !has_regions(&self.destination_type) {
-            return Ok(Lowered::Value(value));
-        }
-        // The type after `as` names a lifetime, which the place the value goes to does not
-        // have to have: `x as &'static str` can be kept in a variable that later holds a
-        // shorter borrow. So the value is made in a place of exactly the type written, for
-        // the borrow checker to see, and goes on from there.
-        let local = ctx.new_temp(self.span.clone(), self.destination_type.clone());
-        out.push(Statement::Assign {
-            place: Place::local(local.clone()),
-            value,
-            span: self.span.clone(),
-        });
-        ctx.ascribe(
-            Some(local.clone()),
-            &self.destination_type,
-            &self.destination_type_span,
-        );
-        Ok(Lowered::Value(Rvalue::Place(Operand::new(
-            Place::local(local),
-            self.span.clone(),
-            self.destination_type.clone(),
-            ctx.definitions(),
-        ))))
+            // With the lifetimes it is written with, which the place the value goes to
+            // does not have to have: `x as &'static str` can be kept in a variable that
+            // later holds a shorter borrow.
+            destination_type: self.destination_type.clone(),
+        }))
     }
 }
 

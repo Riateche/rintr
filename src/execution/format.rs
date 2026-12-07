@@ -144,11 +144,11 @@ impl Display for BodyDisplay<'_> {
         )?;
 
         // Declarations first, so a reader can look up any name in one place.
-        for (local, type_) in self.body.locals() {
+        for (local, declaration) in self.body.locals() {
             if self.body.arguments().contains(local) {
                 continue;
             }
-            writeln!(f, "    let {}: {type_};", self.name(local))?;
+            writeln!(f, "    let {}: {};", self.name(local), declaration.type_)?;
         }
         // Only the flags that track part of a local are worth showing: every local has one of
         // its own, which the declarations above already say.
@@ -240,6 +240,9 @@ impl BodyDisplay<'_> {
                 write!(f, "{} = ", self.place(place))?;
                 self.write_rvalue(f, value)?;
                 writeln!(f, ";")
+            }
+            Statement::Ascribe { place, type_ } => {
+                writeln!(f, "ascribe {}: {};", self.place(place), type_.type_)
             }
             Statement::Bind {
                 pattern,

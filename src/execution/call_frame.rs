@@ -3,7 +3,7 @@ use {
         Error, ErrorId, bail,
         error::{Context, ErrorLevel, Result},
         execution::{
-            InitFlagId, InitFlags, MemoryRef,
+            InitFlagId, InitFlags, LocalDeclaration, MemoryRef,
             frame_layout::DROP_ARG_MEMORY,
             place::{Operand, Place},
         },
@@ -62,7 +62,7 @@ pub struct CallFrame<'a> {
     /// gets an entry of its own: shadowed bindings and bindings in sibling blocks never
     /// collide, and a recursive call gets a fresh frame.
     locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
-    local_types: &'a IndexMap<LocalId, Type>,
+    locals: &'a IndexMap<LocalId, LocalDeclaration>,
     /// Places that need initialization tracking. The state
     /// itself is stored in the stack memory.
     init_flags: &'a InitFlags,
@@ -75,7 +75,7 @@ impl<'a> CallFrame<'a> {
     pub fn new(
         stack_memory: MemoryRef,
         locals_stack_memory: &'a IndexMap<LocalId, Range<usize>>,
-        local_types: &'a IndexMap<LocalId, Type>,
+        locals: &'a IndexMap<LocalId, LocalDeclaration>,
         init_flags: &'a InitFlags,
         init_flags_memory: Range<usize>,
         caller_location: CallerLocation,
@@ -83,7 +83,7 @@ impl<'a> CallFrame<'a> {
         Self {
             stack_memory,
             locals_stack_memory,
-            local_types,
+            locals,
             init_flags,
             init_flags_memory,
             caller_location,
@@ -95,8 +95,9 @@ impl<'a> CallFrame<'a> {
     }
 
     pub fn local_type(&self, local: &LocalId) -> Result<&Type> {
-        self.local_types
+        self.locals
             .get(local)
+            .map(|local| &local.type_)
             .context(ErrorLevel::Detailed, "unknown local")
     }
 
