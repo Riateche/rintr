@@ -137,7 +137,10 @@ impl Collector {
                     self.visit_block(body);
                 }
             }
-            Statement::Break { .. } | Statement::Continue { .. } | Statement::Return { .. } => {}
+            Statement::Ascribe { .. }
+            | Statement::Break { .. }
+            | Statement::Continue { .. }
+            | Statement::Return { .. } => {}
             Statement::TemporaryFrame { statements, .. } => {
                 for statement in statements {
                     self.visit_statement(statement);

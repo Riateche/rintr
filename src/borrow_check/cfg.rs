@@ -18,7 +18,9 @@ use {
     crate::{
         ErrorLevel, Result,
         error::unsupported,
-        execution::{Arm, Block, Body, BodyDisplay, Operand, Place, Rvalue, Statement},
+        execution::{
+            Arm, Block, Body, BodyDisplay, Operand, Place, Rvalue, Statement, WrittenType,
+        },
         type_::Type,
         type_check::{Label, LocalId, Pattern},
     },
@@ -71,6 +73,12 @@ pub enum NodeKind<'a> {
         value: &'a Rvalue,
         span: &'a Span,
     },
+    /// [`Statement::Ascribe`]: the value in `place` is of the type that is written.
+    /// Doesn't affect execution, only used for borrow check.
+    Ascribe {
+        place: &'a Place,
+        type_: &'a WrittenType,
+    },
     /// Read the condition of an `if` and go one way or the other.
     Branch(&'a Operand),
     /// What a `match` or a `let` matches on, before any of its patterns is tried. Nothing is
@@ -103,6 +111,7 @@ impl NodeKind<'_> {
             NodeKind::Branch(operand) | NodeKind::Inspect(operand) | NodeKind::Guard(operand) => {
                 Some(&operand.span)
             }
+            NodeKind::Ascribe { type_, .. } => Some(&type_.span),
             NodeKind::Bind { source, .. } => Some(&source.span),
             NodeKind::Drop { scope_end, .. } | NodeKind::StorageDead { scope_end, .. } => {
                 Some(scope_end)
@@ -298,6 +307,9 @@ impl<'a> Builder<'a> {
                     self.open.clear();
                 }
             }
+            Statement::Ascribe { place, type_ } => {
+                self.push(NodeKind::Ascribe { place, type_ });
+            }
             Statement::Bind {
                 pattern,
                 source,
@@ -449,6 +461,9 @@ impl Display for CfgDisplay<'_> {
                     self.body.place(place),
                     self.body.rvalue(value)
                 )?,
+                NodeKind::Ascribe { place, type_ } => {
+                    write!(f, "ascribe {}: {}", self.body.place(place), type_.type_)?
+                }
                 NodeKind::Branch(operand) => {
                     write!(f, "branch {}", self.body.place(&operand.place))?
                 }

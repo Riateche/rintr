@@ -19,7 +19,7 @@ use {
     crate::{
         Error, ErrorId, ErrorLevel, Result, ScopePath, bail,
         borrow_check::{
-            Ascription, ClosureRegion, Declared,
+            ClosureRegion,
             adt::{Adts, adt_parts},
             cfg::{Cfg, NodeId, NodeKind},
             drop::DropImpls,
@@ -36,8 +36,11 @@ use {
             StructVariantOrUnionDefinition, lifetime_param_count,
         },
         error::WithErrSpan,
-        execution::{AggregateKind, Body, BorrowKind, Callee, Operand, Place, Projection, Rvalue},
-        infer::TryTypeMap,
+        execution::{
+            AggregateKind, Body, BodyKind, BorrowKind, Callee, Operand, Place, Projection, Rvalue,
+            WrittenType,
+        },
+        infer::{TryTypeMap, has_regions},
         packages::Definitions,
         scope_path::ScopePathComponent,
         type_::{
@@ -233,31 +236,15 @@ impl BodyFacts {
     }
 }
 
-/// What a body is checked from.
-#[derive(Clone, Copy)]
-pub struct Input<'a> {
-    pub body: &'a Body,
-    /// Where the body is declared.
-    pub scope_path: &'a ScopePath,
-    pub knowns: &'a Knowns,
-    pub declared: Declared<'a>,
-    pub ascriptions: &'a [Ascription],
-}
-
-pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) -> Result<BodyFacts> {
-    let Input {
-        body,
-        scope_path,
-        knowns,
-        declared,
-        ascriptions,
-    } = input;
+pub fn collect(cfg: &Cfg<'_>, body: &Body, definitions: Definitions<'_>) -> Result<BodyFacts> {
+    let scope_path = body.scope_path();
+    let knowns = body.knowns();
     let vids = RegionVids::default();
     let adts = Adts::new(definitions);
     let locals: IndexMap<LocalId, Type> = body
         .locals()
         .iter()
-        .map(|(local, type_)| Ok((local.clone(), vids.renumber(&adts, type_)?)))
+        .map(|(local, declaration)| Ok((local.clone(), vids.renumber(&adts, &declaration.type_)?)))
         .collect::<Result<_>>()
         .or_err_span(body.primary_span())?;
     // The lifetimes that are written down are not the body's to choose: whatever is
@@ -282,7 +269,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
             .or_err_span(body.primary_span())?;
         types.locals[index] = type_;
     }
-    let is_closure = matches!(declared, Declared::Nothing);
+    let is_closure = matches!(body.kind(), BodyKind::Closure);
     // What each region the caller of a closure chooses is to the caller.
     let mut closure = HashMap::<RegionVid, ClosureRegion>::new();
     // What a type written for an argument or the result of a closure says of its regions.
@@ -293,8 +280,8 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
     let mut given_types = Vec::<Type>::new();
     // The scopes whose declared bounds the body may rely on.
     let mut scopes = Vec::<ScopePath>::new();
-    match declared {
-        Declared::Function(signature) => {
+    match body.kind() {
+        BodyKind::Function(signature) => {
             if signature.arguments().len() != body.arguments().len() {
                 bail!(
                     ErrorLevel::Detailed,
@@ -348,7 +335,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
                 scopes.push(parent);
             }
         }
-        Declared::Const => {
+        BodyKind::Const => {
             let return_place = body.return_place();
             if let Some(type_) = body.local_type(return_place) {
                 let type_ = AllTheSame {
@@ -362,7 +349,7 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
         }
         // Whoever calls a closure chooses every lifetime in what it captures, what it
         // takes and what it returns, and the body knows nothing of how they relate.
-        Declared::Nothing => {
+        BodyKind::Closure => {
             let mut note = |vid: RegionVid, region: ClosureRegion| {
                 let name = Region::Anon(closure.len() as u32);
                 types.universal.borrow_mut().insert(name, vid);
@@ -437,20 +424,19 @@ pub fn collect(cfg: &Cfg<'_>, input: Input<'_>, definitions: Definitions<'_>) ->
             }
         }
     }
-    // A local whose type is written with lifetimes has those lifetimes. Lowering did not
-    // keep them, so they are put back here.
-    for ascription in ascriptions {
-        let local = match &ascription.local {
-            Some(local) if body.local_type(local) == Some(&ascription.type_) => local,
-            _ => {
-                let error = unsupported(format_args!(
-                    "the written type `{}`, which is not the type of a variable of its \
-                     own",
-                    ascription.type_
-                ));
-                return Err(error.or_span(&ascription.span));
-            }
+    // A local whose type is written with lifetimes has those lifetimes, wherever it is
+    // used.
+    for (local, declaration) in body.locals() {
+        let Some(ascription) = &declaration.written_type else {
+            continue;
         };
+        if declaration.type_ != ascription.type_ {
+            let error = unsupported(format_args!(
+                "the written type `{}` of a variable that is of another type",
+                ascription.type_
+            ));
+            return Err(error.or_span(&ascription.span));
+        }
         let type_ = types
             .written(&ascription.type_)
             .or_err_span(&ascription.span)?;
@@ -773,6 +759,7 @@ impl Collector<'_> {
                 self.rvalue(id, place, value)?;
                 self.write(id, place, span)?;
             }
+            NodeKind::Ascribe { place, type_ } => self.ascribe(id, place, type_)?,
             NodeKind::Branch(operand) | NodeKind::Guard(operand) => self.read(id, operand)?,
             NodeKind::Inspect(operand) => self.use_place(id, &operand.place, &operand.span)?,
             NodeKind::Bind { pattern, source } => self.bind(id, pattern, source)?,
@@ -798,6 +785,16 @@ impl Collector<'_> {
                 "borrow check met a local that the body does not declare"
             ),
         }
+    }
+
+    /// The value in `place` is of the type `written`: whatever it borrows is borrowed for
+    /// the lifetimes that are written.
+    fn ascribe(&mut self, id: NodeId, place: &Place, written: &WrittenType) -> Result<()> {
+        // What flowed into the place is still to be held to this, so the place is in use.
+        self.use_place(id, place, &written.span)?;
+        let written = self.types.written(&written.type_)?;
+        let written = self.types.normalize(&written)?;
+        self.flow(id, place, &written)
     }
 
     fn use_place(&mut self, id: NodeId, place: &Place, span: &Span) -> Result<()> {
@@ -946,11 +943,23 @@ impl Collector<'_> {
                 self.flow(id, &operand.place, &destination_type)?;
             }
             Rvalue::Cast {
-                operand, action, ..
+                operand,
+                action,
+                destination_type: written,
+                ..
             } => {
                 self.read(id, operand)?;
                 let source = self.types.of_place(&operand.place)?;
-                self.cast(id, &source, &destination_type, action)?;
+                if has_regions(written) {
+                    // The value is made into the type that is written, and goes on from
+                    // there to wherever it is kept.
+                    let written = self.types.written(written)?;
+                    let written = self.types.normalize(&written)?;
+                    self.cast(id, &source, &written, action)?;
+                    self.relate(id, &written, &destination_type, Variance::Covariant)?;
+                } else {
+                    self.cast(id, &source, &destination_type, action)?;
+                }
             }
             Rvalue::Ref { place, kind, span } => {
                 self.use_place(id, &place.place, span)?;

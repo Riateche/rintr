@@ -36,16 +36,10 @@ pub use self::{
 
 use {
     crate::{
-        Error, ErrorLevel, Result, ScopePath,
-        definitions::Knowns,
-        error::unsupported_spanless,
-        execution::Body,
-        packages::Definitions,
-        type_::{FnType, Region, Type},
-        type_check::LocalId,
+        Error, ErrorLevel, Result, error::unsupported_spanless, execution::Body,
+        packages::Definitions, type_::Region,
     },
     polonius_engine::{Algorithm, Output},
-    proc_macro2::Span,
     std::{env, fmt::Display, sync::LazyLock},
 };
 
@@ -60,18 +54,6 @@ static COMPARE: LazyLock<bool> = LazyLock::new(|| is_set("RINTR_BORROW_CHECK_COM
 /// The error has no span: whoever knows where in the source this is adds it.
 fn unsupported(what: impl Display) -> Error {
     unsupported_spanless(format_args!("borrow check of {what}"), ErrorLevel::Detailed)
-}
-
-/// What the source says a body is, as far as lifetimes go.
-#[derive(Debug, Clone, Copy)]
-pub enum Declared<'a> {
-    /// A declared function, with its signature: its lifetimes are the ones the body
-    /// cannot choose.
-    Function(&'a FnType),
-    /// The value of a const or a static, which borrows nothing that ever goes away.
-    Const,
-    /// Nothing is written down: a closure, or a body that was generated.
-    Nothing,
 }
 
 /// A lifetime that the body of a closure cannot choose, as whoever calls the closure
@@ -95,20 +77,8 @@ pub enum ClosureRegion {
     Named(Region),
 }
 
-/// A type written in the body, where it names a lifetime: in a `let`, after an `as`, for
-/// an argument of a closure.
-#[derive(Debug, Clone)]
-pub struct Ascription {
-    /// The local that holds the value the type is written for. `None` if the value is in
-    /// a place that has a type of its own already.
-    pub local: Option<LocalId>,
-    pub type_: Type,
-    pub span: Span,
-}
-
-/// Check the borrows of a lowered body, which was declared at `scope_path` under the bounds
-/// `knowns`. `ascriptions` are the types written in it for its locals, whose lifetimes
-/// lowering does not keep.
+/// Check the borrows of a lowered body. What the source says of lifetimes is in the body:
+/// its signature, the types written for its locals and after an `as`.
 ///
 /// Returns what the body needs of the lifetimes its caller chooses, if it is the body of
 /// a closure: see [`ClosureRegion`].
@@ -117,25 +87,14 @@ pub struct Ascription {
 /// [`borrow_check`](crate::PackageConfig::borrow_check) turned off.
 pub fn check_body(
     body: &Body,
-    scope_path: &ScopePath,
-    knowns: &Knowns,
-    declared: Declared<'_>,
-    ascriptions: &[Ascription],
     definitions: Definitions<'_>,
 ) -> Result<Vec<(ClosureRegion, ClosureRegion)>> {
-    let config = definitions.package_config(scope_path.package_id())?;
+    let config = definitions.package_config(body.scope_path().package_id())?;
     if !config.borrow_check {
         return Ok(Vec::new());
     }
     let cfg = Cfg::build(body)?;
-    let input = facts::Input {
-        body,
-        scope_path,
-        knowns,
-        declared,
-        ascriptions,
-    };
-    let facts = facts::collect(&cfg, input, definitions)?;
+    let facts = facts::collect(&cfg, body, definitions)?;
     // Nothing is borrowed, and there are no two lifetimes that could be taken for one
     // another: nothing can go wrong.
     if facts.loans.is_empty() && facts.universal.len() < 2 {

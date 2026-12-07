@@ -487,7 +487,8 @@ fn describe_error(
             let dropped = body
                 .locals()
                 .get_index(usize::from(*variable))
-                .map(|(local, type_)| {
+                .map(|(local, decl)| {
+                    let type_ = &decl.type_;
                     let name = match body.is_generated(local) {
                         true => "a temporary".to_owned(),
                         false => format!("`{}`", local.ident()),

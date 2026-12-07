@@ -1756,3 +1756,33 @@ fn let_keeps_the_temporary_it_borrows() {
     "
     );
 }
+
+#[test]
+fn types_written_with_lifetimes_stay_where_they_are_written() {
+    assert_body!(
+        r#"
+        fn first<'a>(pair: (&'a u32, u32), other: &'a u32) -> u32 {
+            let (kept, _): (&'a u32, u32) = pair;
+            let cast = other as &'a u32;
+            *kept + *cast
+        }
+
+        fn main() {}
+        "#,
+        "first",
+        @"
+    fn first(pair: (&u32, u32), other: &u32) -> u32 {
+        let kept: &u32;
+        let cast: &u32;
+        let _return: u32;
+        flags pair.0;
+
+        ascribe pair: (&u32, u32);
+        let (kept , _) = pair;
+        cast = other as bits;
+        _return = core::ops::arith::{impl}::add((*kept), (*cast));
+        drop cast, kept, other, pair;
+    }
+    "
+    );
+}

@@ -5,7 +5,7 @@ use {
         definitions::SubstitutionContext,
         error::Result,
         execution::{
-            Block, Rvalue,
+            Block, Rvalue, WrittenType,
             place::{Operand, Place},
         },
         type_check::{Label, LocalId, Pattern},
@@ -35,6 +35,16 @@ pub enum Statement {
         pattern: Box<Pattern>,
         source: Operand,
         else_block: Option<Block>,
+    },
+    /// The source writes a type with a lifetime for the value that is in `place` here: the
+    /// value a `let` takes apart with a pattern. Does nothing when run: it is what tells
+    /// the borrow checker of those lifetimes.
+    ///
+    /// The type written for a variable is with the variable instead: see
+    /// [`LocalDeclaration`](crate::execution::LocalDeclaration).
+    Ascribe {
+        place: Place,
+        type_: WrittenType,
     },
     If {
         condition: Operand,
@@ -137,6 +147,7 @@ impl Statement {
                     arm.body.try_for_each_place(f)?;
                 }
             }
+            Statement::Ascribe { place, .. } => place.try_for_each_place(f)?,
             Statement::Break { .. } | Statement::Continue { .. } | Statement::Return { .. } => {}
             Statement::TemporaryFrame { statements, .. } => {
                 for statement in statements {
@@ -169,6 +180,10 @@ impl Statement {
                 pattern: Box::new(pattern.substitute_params(context)?),
                 source: source.substitute_params(context)?,
                 else_block: else_block.as_ref().map(block).transpose()?,
+            },
+            Statement::Ascribe { place, type_ } => Statement::Ascribe {
+                place: place.clone(),
+                type_: type_.substitute_params(context)?,
             },
             Statement::If {
                 condition,

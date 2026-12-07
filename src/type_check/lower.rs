@@ -20,11 +20,11 @@
 use {
     crate::{
         Context, ScopePath, bail,
-        borrow_check::{Ascription, Declared, TypeQualifs, check_body},
+        borrow_check::{TypeQualifs, check_body},
         definitions::{ConstDefinition, FunctionImplementation, Knowns},
         ensure,
         error::{Error, ErrorId, ErrorLevel, Result},
-        execution::{self, Place, Projection, Rvalue},
+        execution::{self, BodyKind, LocalDeclaration, Place, Projection, Rvalue, WrittenType},
         infer::has_regions,
         packages::Definitions,
         type_::{PointerType, Type},
@@ -112,8 +112,8 @@ pub struct LoweringContext<'a> {
     extended_temporaries: Vec<Vec<LocalId>>,
     /// The locals made here rather than declared in the source.
     generated: HashSet<LocalId>,
-    /// The types written in the body, for the borrow checker.
-    ascriptions: Vec<Ascription>,
+    /// The types the source writes for locals, where they name a lifetime.
+    written_types: HashMap<LocalId, WrittenType>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,6 +129,15 @@ impl Display for JumpKind {
             JumpKind::Continue => write!(f, "continue"),
         }
     }
+}
+
+/// `type_` as the lowered body keeps a type that the source writes at `span`, if it is
+/// worth keeping: only its lifetimes are of use, the rest being what analysis found anyway.
+fn written_type(type_: &Type, span: &Span) -> Option<WrittenType> {
+    has_regions(type_).then(|| WrittenType {
+        type_: type_.clone(),
+        span: span.clone(),
+    })
 }
 
 impl<'a> LoweringContext<'a> {
@@ -156,30 +165,28 @@ impl<'a> LoweringContext<'a> {
             extended: Extended::default(),
             extended_temporaries: Vec::new(),
             generated: HashSet::from([return_local]),
-            ascriptions: Vec::new(),
+            written_types: HashMap::new(),
         }
     }
 
-    /// Every local of the body with its type, and which of them were made by lowering.
-    pub fn into_locals(self) -> (IndexMap<LocalId, Type>, HashSet<LocalId>) {
-        (self.locals, self.generated)
+    /// Every local of the body, as the lowered body declares it.
+    fn into_locals(mut self) -> IndexMap<LocalId, LocalDeclaration> {
+        let locals = self.locals.into_iter().map(|(local, type_)| {
+            let declaration = LocalDeclaration {
+                type_,
+                written_type: self.written_types.remove(&local),
+                is_generated: self.generated.contains(&local),
+            };
+            (local, declaration)
+        });
+        locals.collect()
     }
 
-    /// Tell the borrow checker that `type_` is written in the source as the type of the
-    /// value in `local`, or of a value that has no local of its own.
-    pub fn ascribe(&mut self, local: Option<LocalId>, type_: &Type, span: &Span) {
-        // Only the lifetimes are of use: the rest is the type the local has anyway.
-        if has_regions(type_) {
-            self.ascriptions.push(Ascription {
-                local,
-                type_: type_.clone(),
-                span: span.clone(),
-            });
+    /// Record that `type_` is written in the source as the type of `local`.
+    fn declare_written_type(&mut self, local: &LocalId, type_: &Type, span: &Span) {
+        if let Some(type_) = written_type(type_, span) {
+            self.written_types.insert(local.clone(), type_);
         }
-    }
-
-    fn take_ascriptions(&mut self) -> Vec<Ascription> {
-        std::mem::take(&mut self.ascriptions)
     }
 
     pub fn return_place(&self) -> &Place {
@@ -733,20 +740,21 @@ impl<'a> LoweringContext<'a> {
             && !binding.is_by_ref()
         {
             if let Some(type_) = &local.type_ascription {
-                self.ascribe(Some(binding.local_id().clone()), type_, &local.span);
+                let span = local.type_ascription_span.as_ref().unwrap_or(&local.span);
+                self.declare_written_type(binding.local_id(), type_, span);
             }
             let place = Place::local(binding.local_id().clone());
             return init.lower_into(self, Some(&place), out);
         }
         let source = init.lower_operand(self, out)?;
-        if let Some(type_) = &local.type_ascription {
-            // The type is that of the value the pattern takes apart. If that value is in
-            // a place of its own, the type is the place's. A place the source names has
-            // a type already.
-            let is_own =
-                source.place.projections.is_empty() && self.generated.contains(&source.place.local);
-            let local_id = is_own.then(|| source.place.local.clone());
-            self.ascribe(local_id, type_, &local.span);
+        // The type is that of the value the pattern takes apart, wherever that is.
+        let type_ = local.type_ascription.as_ref();
+        let span = local.type_ascription_span.as_ref().unwrap_or(&local.span);
+        if let Some(type_) = type_.and_then(|type_| written_type(type_, span)) {
+            out.push(execution::Statement::Ascribe {
+                place: source.place.clone(),
+                type_,
+            });
         }
         let pattern = local.pattern.lower(self, out)?;
         out.push(execution::Statement::Bind {
@@ -943,7 +951,7 @@ impl FunctionBody {
                 && !binding.is_by_ref()
             {
                 if let Some(written) = written {
-                    ctx.ascribe(Some(binding.local_id().clone()), written, &local.span);
+                    ctx.declare_written_type(binding.local_id(), written, &local.span);
                 }
                 arguments.push(binding.local_id().clone());
                 declared.push(binding.local_id().clone());
@@ -952,7 +960,7 @@ impl FunctionBody {
             let type_ = local.pattern.type_.clone();
             let argument = ctx.new_argument(local.span.clone(), type_.clone());
             if let Some(written) = written {
-                ctx.ascribe(Some(argument.clone()), written, &local.span);
+                ctx.declare_written_type(&argument, written, &local.span);
             }
             arguments.push(argument.clone());
             declared.push(argument.clone());
@@ -982,7 +990,7 @@ impl FunctionBody {
         if self.signature().is_none() {
             // As for the arguments: what a closure returns is only written here.
             let span = self.syn_repr().return_type_span().into_owned();
-            ctx.ascribe(Some(return_place.local.clone()), self.return_type(), &span);
+            ctx.declare_written_type(&return_place.local, self.return_type(), &span);
         }
         let block = ctx.lower_statements(
             &self.block().statements[argument_count..],
@@ -994,33 +1002,25 @@ impl FunctionBody {
         )?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
-        let ascriptions = ctx.take_ascriptions();
-        let (locals, generated) = ctx.into_locals();
-        let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
+        let flags = collect_init_flags(&block, &ctx.locals, self.knowns(), context)?;
+        let kind = match self.signature() {
+            Some(signature) => BodyKind::Function(signature.clone()),
+            None => BodyKind::Closure,
+        };
         let body = execution::Body::new(
             self.syn_repr().primary_span().into_owned(),
             self.syn_repr().ident().cloned(),
-            locals,
+            self.scope_path().clone(),
+            kind,
+            ctx.into_locals(),
             arguments,
             return_local,
             block,
             flags,
             self.knowns().clone(),
             context,
-        )?
-        .with_generated_locals(generated);
-        let declared = match self.signature() {
-            Some(signature) => Declared::Function(signature),
-            None => Declared::Nothing,
-        };
-        let requirements = check_body(
-            &body,
-            self.scope_path(),
-            self.knowns(),
-            declared,
-            &ascriptions,
-            context,
         )?;
+        let requirements = check_body(&body, context)?;
         Ok(body.with_closure_requirements(requirements))
     }
 }
@@ -1054,30 +1054,22 @@ impl ConstBody {
         result?;
         ctx.ensure_balanced()?;
         let return_local = ctx.return_local.clone();
-        let ascriptions = ctx.take_ascriptions();
-        let (locals, generated) = ctx.into_locals();
         let block = execution::Block::new(statements, temporaries, self.expression().span.clone());
-        let flags = collect_init_flags(&block, &locals, self.knowns(), context)?;
+        let flags = collect_init_flags(&block, &ctx.locals, self.knowns(), context)?;
         let body = execution::Body::new(
             self.syn_repr().primary_span().into_owned(),
             self.syn_repr().ident().cloned(),
-            locals,
+            self.scope_path().clone(),
+            BodyKind::Const,
+            ctx.into_locals(),
             Vec::new(),
             return_local,
             block,
             flags,
             self.knowns().clone(),
             context,
-        )?
-        .with_generated_locals(generated);
-        check_body(
-            &body,
-            self.scope_path(),
-            self.knowns(),
-            Declared::Const,
-            &ascriptions,
-            context,
         )?;
+        check_body(&body, context)?;
         Ok(body)
     }
 }

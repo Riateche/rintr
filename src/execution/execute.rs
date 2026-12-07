@@ -399,6 +399,8 @@ impl Statement {
                     )
                 })
             }
+            // Only the borrow checker reads it.
+            Statement::Ascribe { .. } => Ok(Flow::Normal),
             Statement::Break { label, span } => Ok(Flow::Break(label.clone(), span.clone())),
             Statement::Continue { label, span } => Ok(Flow::Continue(label.clone(), span.clone())),
             Statement::Return { span } => Ok(Flow::Return(span.clone())),
@@ -624,6 +626,7 @@ impl Rvalue {
                 operand,
                 action,
                 span,
+                ..
             } => {
                 context.frame.ensure_operand_initialized(operand)?;
                 let (value, _) = operand.resolve(body, context)?;

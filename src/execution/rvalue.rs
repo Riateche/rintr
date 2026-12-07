@@ -68,6 +68,9 @@ pub enum Rvalue {
     Cast {
         operand: Operand,
         action: CastAction,
+        /// The type the value is made into, as the source writes it after `as`: with its
+        /// lifetimes. The type analysis found, for a conversion that is not written.
+        destination_type: Type,
         span: Span,
     },
     /// Build a tuple, struct or enum variant.
@@ -259,9 +262,11 @@ impl Rvalue {
             Rvalue::Cast {
                 operand,
                 action,
+                destination_type,
                 span,
             } => Rvalue::Cast {
                 operand: operand.substitute_params(context)?,
+                destination_type: destination_type.substitute_params(context)?,
                 action: action
                     .substitute_params(context)?
                     .resolve_vtable(context.definitions, span)?,
