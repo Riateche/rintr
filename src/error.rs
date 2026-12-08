@@ -346,6 +346,24 @@ pub enum ErrorId {
     NotDynCompatible,
     UnsafeOperation,
     UnsafeImplMismatch,
+    /// E0407, E0437, E0438
+    NotMemberOfTrait,
+    /// E0323, E0324, E0325
+    TraitItemKindMismatch,
+    /// E0046
+    MissingTraitItems,
+    /// E0185, E0186
+    TraitMethodReceiverMismatch,
+    /// E0049, E0053 for the kind of a parameter, E0643
+    TraitItemGenericsMismatch,
+    /// E0195
+    TraitItemLifetimesMismatch,
+    /// E0050
+    TraitMethodArgumentCountMismatch,
+    /// E0053, E0326
+    TraitItemTypeMismatch,
+    /// E0276
+    StricterImplRequirements,
     NotMutable,
 }
 

@@ -3009,3 +3009,1060 @@ fn impl_method_leaves_out_a_lifetime_the_trait_method_names() {
         "3",
     );
 }
+
+#[test]
+fn impl_items_can_differ_from_the_trait_where_rust_allows_it() {
+    assert_output(
+        r#"
+        trait Shape {
+            type Unit: Copy;
+            const SIDES: u32;
+            fn area<'a>(&'a self, scale: &'a Self::Unit) -> Self::Unit;
+            fn describe<T: Copy + Default>(&self, extra: T) -> T;
+            fn total(items: impl Iterator<Item = u32>) -> u32;
+            unsafe fn raw(&self) -> u32;
+            fn name(&self) -> &str {
+                "shape"
+            }
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            type Unit = u32;
+            const SIDES: u32 = 4;
+            fn area(&self, factor: &u32) -> u32 {
+                self.0 * self.0 * *factor
+            }
+            fn describe<U: Copy>(&self, other: U) -> U {
+                other
+            }
+            fn total(items: impl Iterator<Item = u32>) -> u32 {
+                let mut total = 0;
+                for item in items {
+                    total += item;
+                }
+                total
+            }
+            unsafe fn raw(&self) -> u32 {
+                self.0
+            }
+        }
+
+        struct Wrapper<T>(T);
+
+        impl<T: Shape> Shape for Wrapper<T> {
+            type Unit = T::Unit;
+            const SIDES: u32 = T::SIDES;
+            fn area<'b>(&'b self, scale: &'b T::Unit) -> T::Unit {
+                self.0.area(scale)
+            }
+            fn describe<U: Copy + Default>(&self, extra: U) -> U {
+                self.0.describe(extra)
+            }
+            fn total(items: impl Iterator<Item = u32>) -> u32 {
+                T::total(items) + 1
+            }
+            unsafe fn raw(&self) -> u32 {
+                unsafe { self.0.raw() }
+            }
+            fn name(&self) -> &str {
+                "wrapper"
+            }
+        }
+
+        fn raw_of<S: Shape>(shape: &S) -> u32 {
+            unsafe { shape.raw() }
+        }
+
+        fn main() {
+            let square = Square(3);
+            println!("{} {}", square.area(&2), Square::SIDES);
+            println!("{} {}", square.describe(7u8), square.name());
+            println!("{} {}", Square::total(1..3), raw_of(&square));
+            let wrapper = Wrapper(Square(2));
+            println!("{} {}", wrapper.area(&5), Wrapper::<Square>::SIDES);
+            println!("{} {}", wrapper.describe(8u8), wrapper.name());
+            let total = Wrapper::<Square>::total(1..3);
+            println!("{} {}", total, raw_of(&wrapper));
+        }
+        "#,
+        "
+        18 4
+        7 shape
+        3 3
+        20 4
+        8 wrapper
+        4 2
+        ",
+    );
+}
+
+#[test]
+fn impl_item_that_the_trait_does_not_declare() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn area(&self) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn area(&self) -> u32 {
+                self.0 * self.0
+            }
+            fn perimeter(&self) -> u32 {
+                self.0 * 4
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "method `perimeter` is not a member of trait `Shape`",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:17:30 ]
+        │
+     17 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── unresolved name
+        │
+        ├─[ main.rs:17:30 ]
+        │
+      7 │ impl Shape for Square {
+        │ ──┬─
+        │   ╰─── note: this impl failed to parse
+        │
+     11 │     fn perimeter(&self) -> u32 {
+        │        ────┬────
+        │            ╰────── method `perimeter` is not a member of trait `Shape`
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_item_of_another_kind_than_the_trait_declares() {
+    assert_error!(
+        r#"
+        trait Shape {
+            const SIDES: u32;
+        }
+
+        struct Square;
+
+        impl Shape for Square {
+            fn SIDES() -> u32 {
+                4
+            }
+        }
+
+        fn main() {
+            println!("{}", Square::SIDES());
+        }
+        "#,
+        rustc: "item `SIDES` is an associated method, which doesn't match its trait `Shape`",
+        @r#"
+    Error: cannot find `SIDES` in `crate::Square`
+        ╭─[ main.rs:14:28 ]
+        │
+     14 │     println!("{}", Square::SIDES());
+        │                            ──┬──
+        │                              ╰──── not found
+        │
+        ├─[ main.rs:14:28 ]
+        │
+      7 │ impl Shape for Square {
+        │ ──┬─
+        │   ╰─── note: this impl failed to parse
+      8 │     fn SIDES() -> u32 {
+        │        ──┬──
+        │          ╰──── item `SIDES` is an associated method, which doesn't match its trait `Shape`
+        │
+        ├─[ main.rs:14:28 ]
+        │
+      2 │     const SIDES: u32;
+        │           ──┬──
+        │             ╰──── item in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_without_an_item_the_trait_requires() {
+    assert_error!(
+        r#"
+        trait Shape {
+            type Unit;
+            const SIDES: u32;
+            fn area(&self) -> u32;
+            fn name(&self) -> u32 {
+                0
+            }
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn area(&self) -> u32 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "not all trait items implemented, missing: `Unit`, `SIDES`",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:19:30 ]
+        │
+     19 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── unresolved name
+        │
+        ├─[ main.rs:19:30 ]
+        │
+     12 │ impl Shape for Square {
+        │ ──┬─
+        │   ╰─── note: this impl failed to parse
+        │   │
+        │   ╰─── not all trait items implemented, missing: `Unit`, `SIDES`
+        │
+        ├─[ main.rs:19:30 ]
+        │
+      2 │     type Unit;
+        │          ──┬─
+        │            ╰─── `Unit` from trait
+      3 │     const SIDES: u32;
+        │           ──┬──
+        │             ╰──── `SIDES` from trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_without_the_receiver_the_trait_declares() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn area(&self) -> u32;
+        }
+
+        struct Square;
+
+        impl Shape for Square {
+            fn area() -> u32 {
+                4
+            }
+        }
+
+        fn main() {
+            println!("{}", Square::area());
+        }
+        "#,
+        rustc: "method `area` has a `&self` declaration in the trait, but not in the impl",
+        @r#"
+    Error: cannot find `area` in `crate::Square`
+        ╭─[ main.rs:14:28 ]
+        │
+     14 │     println!("{}", Square::area());
+        │                            ──┬─
+        │                              ╰─── not found
+        │
+        ├─[ main.rs:14:28 ]
+        │
+      8 │     fn area() -> u32 {
+        │        ──┬─
+        │          ╰─── associated function `area` from trait `crate::Shape` is unavailable:
+        │          │
+        │          ╰─── method `area` has a `&self` declaration in the trait, but not in the impl
+        │
+        ├─[ main.rs:14:28 ]
+        │
+      2 │     fn area(&self) -> u32;
+        │             ──┬──
+        │               ╰──── `&self` used in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_a_receiver_the_trait_does_not_declare() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn area() -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn area(&self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "method `area` has a `&self` declaration in the impl, but not in the trait",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn area(&self) -> u32 {
+        │        ──┬─ ──┬──
+        │          ╰───────── method `area` from trait `crate::Shape` is unavailable:
+        │               │
+        │               ╰──── method `area` has a `&self` declaration in the impl, but not in the trait
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn area() -> u32;
+        │        ──┬─
+        │          ╰─── trait method declared without `&self`
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_another_number_of_type_parameters() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn scaled<T>(&self) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn scaled(&self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).scaled());
+        }
+        "#,
+        rustc: "method `scaled` has 0 type parameters but its trait declaration has 1 type parameter",
+        @r#"
+    Error: no method `scaled` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).scaled());
+        │                              ───┬──
+        │                                 ╰──── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn scaled(&self) -> u32 {
+        │        ───┬──
+        │           ╰──── method `scaled` from trait `crate::Shape` is unavailable:
+        │           │
+        │           ╰──── method `scaled` has 0 type parameters but its trait declaration has 1 type parameter
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn scaled<T>(&self) -> u32;
+        │               ┬
+        │               ╰── expected 1 type parameter
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_a_type_parameter_for_an_impl_trait_argument() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn scaled(&self, by: impl Copy) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn scaled<T: Copy>(&self, by: T) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).scaled(1));
+        }
+        "#,
+        rustc: "method `scaled` has incompatible signature for trait",
+        @r#"
+    Error: no method `scaled` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).scaled(1));
+        │                              ───┬──
+        │                                 ╰──── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn scaled<T: Copy>(&self, by: T) -> u32 {
+        │        ───┬── ┬
+        │           ╰────── method `scaled` from trait `crate::Shape` is unavailable:
+        │               │
+        │               ╰── method `scaled` has incompatible signature for trait
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn scaled(&self, by: impl Copy) -> u32;
+        │                          ──┬─
+        │                            ╰─── declaration in trait here
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_another_number_of_arguments() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn scaled(&self, by: u32) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn scaled(&self) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).scaled());
+        }
+        "#,
+        rustc: "method `scaled` has 1 parameter but the declaration in trait `Shape::scaled` has 2",
+        @r#"
+    Error: no method `scaled` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).scaled());
+        │                              ───┬──
+        │                                 ╰──── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn scaled(&self) -> u32 {
+        │        ───┬── ──┬──
+        │           ╰────────── method `scaled` from trait `crate::Shape` is unavailable:
+        │                 │
+        │                 ╰──── method `scaled` has 1 parameter but the declaration in trait `Shape::scaled` has 2
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn scaled(&self, by: u32) -> u32;
+        │               ───────┬──────
+        │                      ╰──────── trait requires 2 parameters
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_another_argument_type() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn scaled(&self, by: u32) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn scaled(&self, by: u64) -> u32 {
+                self.0 * by as u32
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).scaled(3));
+        }
+        "#,
+        rustc: "has an incompatible type for trait",
+        @r#"
+    Error: no method `scaled` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).scaled(3));
+        │                              ───┬──
+        │                                 ╰──── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn scaled(&self, by: u64) -> u32 {
+        │        ───┬──            ─┬─
+        │           ╰─────────────────── method `scaled` from trait `crate::Shape` is unavailable:
+        │                           │
+        │                           ╰─── method `scaled` has an incompatible type for trait: expected `u32`, found `u64`
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn scaled(&self, by: u32) -> u32;
+        │                          ─┬─
+        │                           ╰─── type in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_another_return_type() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn area(&self) -> u32;
+        }
+
+        struct Square(u64);
+
+        impl Shape for Square {
+            fn area(&self) -> u64 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "method `area` has an incompatible type for trait",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn area(&self) -> u64 {
+        │        ──┬─           ─┬─
+        │          ╰───────────────── method `area` from trait `crate::Shape` is unavailable:
+        │                        │
+        │                        ╰─── method `area` has an incompatible type for trait: expected `u32`, found `u64`
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn area(&self) -> u32;
+        │                       ─┬─
+        │                        ╰─── type in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_another_receiver_type() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn area(&self) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn area(&mut self) -> u32 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            let mut square = Square(2);
+            println!("{}", square.area());
+        }
+        "#,
+        rustc: "method `area` has an incompatible type for trait",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:15:27 ]
+        │
+     15 │     println!("{}", square.area());
+        │                           ──┬─
+        │                             ╰─── unresolved name
+        │
+        ├─[ main.rs:15:27 ]
+        │
+      8 │     fn area(&mut self) -> u32 {
+        │        ──┬─ ────┬────
+        │          ╰───────────── method `area` from trait `crate::Shape` is unavailable:
+        │                 │
+        │                 ╰────── method `area` has an incompatible type for trait: expected `&crate::Square`, found `&mut crate::Square`
+        │
+        ├─[ main.rs:15:27 ]
+        │
+      2 │     fn area(&self) -> u32;
+        │             ──┬──
+        │               ╰──── type in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_a_type_other_than_the_associated_type() {
+    assert_error!(
+        r#"
+        trait Shape {
+            type Unit;
+            fn area(&self) -> Self::Unit;
+        }
+
+        struct Square<T>(T);
+
+        impl<T: Copy> Shape for Square<T> {
+            type Unit = T;
+            fn area(&self) -> u32 {
+                1
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2u8).area());
+        }
+        "#,
+        rustc: "method `area` has an incompatible type for trait",
+        @r#"
+    Error: no method `area` found for struct `crate::Square<u8>` in the current scope
+        ╭─[ main.rs:16:32 ]
+        │
+     16 │     println!("{}", Square(2u8).area());
+        │                                ──┬─
+        │                                  ╰─── unresolved name
+        │
+        ├─[ main.rs:16:32 ]
+        │
+     10 │     fn area(&self) -> u32 {
+        │        ──┬─           ─┬─
+        │          ╰───────────────── method `area` from trait `crate::Shape` is unavailable:
+        │                        │
+        │                        ╰─── method `area` has an incompatible type for trait: expected `T`, found `u32`
+        │
+        ├─[ main.rs:16:32 ]
+        │
+      3 │     fn area(&self) -> Self::Unit;
+        │                       ─────┬────
+        │                            ╰────── type in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn unsafe_impl_method_for_a_safe_trait_method() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn area(&self) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            unsafe fn area(&self) -> u32 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", unsafe { Square(2).area() });
+        }
+        "#,
+        rustc: "method `area` has an incompatible type for trait",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:39 ]
+        │
+     14 │     println!("{}", unsafe { Square(2).area() });
+        │                                       ──┬─
+        │                                         ╰─── unresolved name
+        │
+        ├─[ main.rs:14:39 ]
+        │
+      8 │     unsafe fn area(&self) -> u32 {
+        │               ──┬─
+        │                 ╰─── method `area` from trait `crate::Shape` is unavailable:
+        │                 │
+        │                 ╰─── method `area` has an incompatible type for trait: expected `fn(&crate::Square) -> u32`, found `unsafe fn(&crate::Square) -> u32`
+        │
+        ├─[ main.rs:14:39 ]
+        │
+      2 │     fn area(&self) -> u32;
+        │        ──┬─
+        │          ╰─── type in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_a_bound_the_trait_method_does_not_have() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn scaled<T>(&self, by: T) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn scaled<T: Copy>(&self, by: T) -> u32 {
+                self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).scaled(1u8));
+        }
+        "#,
+        rustc: "impl has stricter requirements than trait",
+        @r#"
+    Error: no method `scaled` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:30 ]
+        │
+     14 │     println!("{}", Square(2).scaled(1u8));
+        │                              ───┬──
+        │                                 ╰──── unresolved name
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      8 │     fn scaled<T: Copy>(&self, by: T) -> u32 {
+        │        ───┬──    ──┬─
+        │           ╰──────────── method `scaled` from trait `crate::Shape` is unavailable:
+        │                    │
+        │                    ╰─── impl has stricter requirements than trait: extra requirement `T: core::marker::Copy`
+        │
+        ├─[ main.rs:14:30 ]
+        │
+      2 │     fn scaled<T>(&self, by: T) -> u32;
+        │        ───┬──
+        │           ╰──── definition of `scaled` from trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_method_with_lifetime_parameters_unlike_the_trait_method() {
+    assert_error!(
+        r#"
+        trait Shape {
+            fn name<'a>() -> &'a str;
+        }
+
+        struct Square;
+
+        impl Shape for Square {
+            fn name() -> &'static str {
+                "square"
+            }
+        }
+
+        fn main() {
+            println!("{}", Square::name());
+        }
+        "#,
+        rustc: "lifetime parameters or bounds on associated function `name` do not match the trait declaration",
+        @r#"
+    Error: cannot find `name` in `crate::Square`
+        ╭─[ main.rs:14:28 ]
+        │
+     14 │     println!("{}", Square::name());
+        │                            ──┬─
+        │                              ╰─── not found
+        │
+        ├─[ main.rs:14:28 ]
+        │
+      8 │     fn name() -> &'static str {
+        │        ──┬─
+        │          ╰─── associated function `name` from trait `crate::Shape` is unavailable:
+        │          │
+        │          ╰─── lifetime parameters or bounds on associated function `name` do not match the trait declaration
+        │
+        ├─[ main.rs:14:28 ]
+        │
+      2 │     fn name<'a>() -> &'a str;
+        │             ─┬
+        │              ╰── lifetimes in impl do not match this associated function in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_const_with_another_type() {
+    assert_error!(
+        r#"
+        trait Shape {
+            const SIDES: u32;
+        }
+
+        struct Square;
+
+        impl Shape for Square {
+            const SIDES: u64 = 4;
+        }
+
+        fn main() {
+            println!("{}", Square::SIDES);
+        }
+        "#,
+        rustc: "implemented const `SIDES` has an incompatible type for trait",
+        @r#"
+    Error: cannot find `SIDES` in `crate::Square`
+        ╭─[ main.rs:12:28 ]
+        │
+     12 │     println!("{}", Square::SIDES);
+        │                            ──┬──
+        │                              ╰──── not found
+        │
+        ├─[ main.rs:12:28 ]
+        │
+      8 │     const SIDES: u64 = 4;
+        │           ──┬──  ─┬─
+        │             ╰───────── associated const `SIDES` from trait `crate::Shape` is unavailable:
+        │                   │
+        │                   ╰─── implemented const `SIDES` has an incompatible type for trait: expected `u32`, found `u64`
+        │
+        ├─[ main.rs:12:28 ]
+        │
+      2 │     const SIDES: u32;
+        │                  ─┬─
+        │                   ╰─── type in trait
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_associated_type_without_the_bound_the_trait_requires() {
+    assert_error!(
+        r#"
+        trait Shape {
+            type Unit: Copy;
+            fn area(&self) -> u32;
+        }
+
+        struct Meters;
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            type Unit = Meters;
+            fn area(&self) -> u32 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "the trait bound `Meters: Copy` is not satisfied",
+        @r#"
+    Error: the method `area` exists for struct `crate::Square`, but its trait bounds were not satisfied
+        ╭─[ main.rs:18:30 ]
+        │
+     18 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── method cannot be called due to unsatisfied trait bounds
+        │
+        ├─[ main.rs:18:30 ]
+        │
+     12 │     fn area(&self) -> u32 {
+        │        ──┬─
+        │          ╰─── method `area` from trait `crate::Shape` is unavailable:
+        │
+        ├─[ main.rs:18:30 ]
+        │
+     11 │     type Unit = Meters;
+        │                 ───┬──
+        │                    ╰──── the trait bound `crate::Meters: core::marker::Copy` is not satisfied
+        │
+        ├─[ main.rs:18:30 ]
+        │
+      2 │     type Unit: Copy;
+        │                ──┬─
+        │                  ╰─── required by this bound in trait `Shape`
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn generic_impl_associated_type_without_the_bound_the_trait_requires() {
+    assert_error!(
+        r#"
+        trait Shape {
+            type Unit: Copy;
+            fn area(&self) -> u32;
+        }
+
+        struct Square<T>(T);
+
+        impl<T> Shape for Square<T> {
+            type Unit = T;
+            fn area(&self) -> u32 {
+                4
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "the trait bound `T: Copy` is not satisfied",
+        @r#"
+    Error: the method `area` exists for struct `crate::Square<_integer_>`, but its trait bounds were not satisfied
+        ╭─[ main.rs:16:30 ]
+        │
+     16 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── method cannot be called due to unsatisfied trait bounds
+        │
+        ├─[ main.rs:16:30 ]
+        │
+     10 │     fn area(&self) -> u32 {
+        │        ──┬─
+        │          ╰─── method `area` from trait `crate::Shape` is unavailable:
+        │
+        ├─[ main.rs:16:30 ]
+        │
+      9 │     type Unit = T;
+        │                 ┬
+        │                 ╰── the trait bound `T: core::marker::Copy` is not satisfied
+        │
+        ├─[ main.rs:16:30 ]
+        │
+      2 │     type Unit: Copy;
+        │                ──┬─
+        │                  ╰─── required by this bound in trait `Shape`
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn impl_without_an_impl_of_the_supertrait() {
+    assert_error!(
+        r#"
+        trait Named {}
+
+        trait Shape: Named {
+            fn area(&self) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn area(&self) -> u32 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", Square(2).area());
+        }
+        "#,
+        rustc: "the trait bound `Square: Named` is not satisfied",
+        @r#"
+    Error: the method `area` exists for struct `crate::Square`, but its trait bounds were not satisfied
+        ╭─[ main.rs:16:30 ]
+        │
+     16 │     println!("{}", Square(2).area());
+        │                              ──┬─
+        │                                ╰─── method cannot be called due to unsatisfied trait bounds
+        │
+        ├─[ main.rs:16:30 ]
+        │
+     10 │     fn area(&self) -> u32 {
+        │        ──┬─
+        │          ╰─── method `area` from trait `crate::Shape` is unavailable:
+        │
+        ├─[ main.rs:16:30 ]
+        │
+      9 │ impl Shape for Square {
+        │      ──┬──
+        │        ╰──── the trait bound `crate::Square: crate::Named` is not satisfied
+        │
+        ├─[ main.rs:16:30 ]
+        │
+      3 │ trait Shape: Named {
+        │              ──┬──
+        │                ╰──── required by this bound in trait `Shape`
+    ────╯
+    "#
+    );
+}
+
+#[test]
+fn safe_impl_method_for_an_unsafe_trait_method() {
+    assert_error!(
+        r#"
+        trait Shape {
+            unsafe fn area(&self) -> u32;
+        }
+
+        struct Square(u32);
+
+        impl Shape for Square {
+            fn area(&self) -> u32 {
+                self.0 * self.0
+            }
+        }
+
+        fn main() {
+            println!("{}", unsafe { Square(2).area() });
+        }
+        "#,
+        rustc: "method `area` has an incompatible type for trait",
+        @r#"
+    Error: no method `area` found for struct `crate::Square` in the current scope
+        ╭─[ main.rs:14:39 ]
+        │
+     14 │     println!("{}", unsafe { Square(2).area() });
+        │                                       ──┬─
+        │                                         ╰─── unresolved name
+        │
+        ├─[ main.rs:14:39 ]
+        │
+      8 │     fn area(&self) -> u32 {
+        │        ──┬─
+        │          ╰─── method `area` from trait `crate::Shape` is unavailable:
+        │          │
+        │          ╰─── method `area` has an incompatible type for trait: expected `unsafe fn(&crate::Square) -> u32`, found `fn(&crate::Square) -> u32`
+        │
+        ├─[ main.rs:14:39 ]
+        │
+      2 │     unsafe fn area(&self) -> u32;
+        │               ──┬─
+        │                 ╰─── type in trait
+    ────╯
+    "#
+    );
+}
