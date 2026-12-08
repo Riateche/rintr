@@ -1,4 +1,60 @@
-# rintr - Rust interpreter
+# `rintr`: a Rust interpreter
+
+`rintr` executes Rust programs without compiling. It's not feature-complete yet, but it can already execute many basic programs (see `tests/integration`).
+
+## Usage
+
+```bash
+$ rintr hello.rs
+Hello World!
+```
+
+## Supported features
+
+- All basic language constructs.
+- Type inference.
+- Trait solver.
+- Method resolution.
+- Allocations.
+- Borrow checker (polonius).
+- `Drop`.
+- `#[repr(C)]`.
+- Basic support for crates and dependencies.
+- Running `#[test]` tests.
+- A subset of `core` and `alloc`.
+- `core` intrinsics.
+- Dynamic crate reloading (partially supported).
+
+## Not supported yet
+
+- Macro expansion.
+- Module files (`mod x;`). Inline modules (`mod x { ... }`) are supported.
+- `std` and third-party crates.
+- `cargo` projects (`Cargo.toml`, build scripts, targets, etc.).
+- Conditional compilation (`#[cfg()]`).
+- `#[repr(simd)]`
+- `async`-`await`.
+
+Nightly features are only supported to the extent necessary to make the standard library work.
+
+Current implementation relies on `cargo expand` to handle missing features while processing the standard library. This dependency will be removed in the future.
+
+## Future goals
+
+The following features can be added later:
+
+- Hot-reload of the code.
+- API to replace or modify any type or value.
+- Exposing the host's custom types and values to the interpreted code.
+- Resource quotas (e.g. CPU, memory, file, network usage).
+- Cross-architecture execution (emulating a different pointer size, OS, target features).
+
+These features would make `rintr` suitable for many applications:
+
+- Plugin or extension systems.
+- Controlled access to resources as an additional security layer.
+- Mock tests (modifying any type or value without changing the code that's being tested).
+- Multi-arch CI checks.
 
 ## Development
 
@@ -7,6 +63,14 @@ Install [cargo-insta cli](https://insta.rs/docs/quickstart/) to work with snapsh
 See [docs/profiling.md](docs/profiling.md) before optimizing the interpreter: how to measure
 without being fooled by the fixed startup cost, how to get a usable profile, and the bug
 shapes that have accounted for every large win so far.
+
+## LLM use disclosure and policy
+
+LLMs were used in this project to design some code changes and write some of the code. All the code has been reviewed by the human authors.
+
+We welcome AI-assisted contributions with meaningful, task-specific human supervision. We do not accept contributions from fully autonomous agents or unreviewed LLM output.
+
+LLM use is discouraged in human-facing texts, such as pull request descriptions, issues, comments, documentation and readme files.
 
 ## License
 
