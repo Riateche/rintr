@@ -230,7 +230,7 @@ impl TraitAliasDefinition {
         Ok(Self(Arc::new(TraitAliasDefinitionInner {
             trait_alias_scope_path: trait_alias_scope_path.clone(),
             ident: item.ident.clone(),
-            params: Parameters::new(params, bounds),
+            params: Parameters::new_without_defaults(params, bounds),
             self_param,
             traits,
             bindings,

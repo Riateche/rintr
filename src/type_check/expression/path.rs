@@ -3,8 +3,7 @@ use {
         bail,
         definitions::FieldsDefinitionKind,
         error::{Context, Error, ErrorId, Result, WithErrSpan},
-        path_resolver::{PathContext, ValueDefinition},
-        type_::{TypeParseContext, syn_type_to_type},
+        path_resolver::ValueDefinition,
         type_check::{
             context::AnalysisContext,
             expression::{
@@ -143,15 +142,8 @@ pub fn parse_path_expression(
         }
         ValueDefinition::Static(definition) => StaticExpression::new(definition, span).into(),
         ValueDefinition::ConstParameter(param) => {
-            let type_ = syn_type_to_type(
-                context.definitions,
-                param.declaration_scope_path(),
-                param.type_(),
-                PathContext::Regular,
-                context.knowns,
-                &mut TypeParseContext::with_unknowns(context.unknown_factory),
-                context.error_level,
-            )?;
+            let type_ =
+                param.parse_type(context.definitions, context.knowns, context.error_level)?;
             ConstParameterExpression::new(param, type_, span).into()
         }
     };

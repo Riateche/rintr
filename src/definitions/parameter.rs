@@ -13,7 +13,7 @@ use {
         Context, ScopePath, bail,
         definitions::{Knowns, bounds::Bounds},
         ensure,
-        error::{Error, ErrorId, ErrorLevel, Result},
+        error::{Error, ErrorId, ErrorLevel, Result, WithErrSpan},
         infer::erase_regions,
         packages::Definitions,
         path_resolver::PathContext,
@@ -153,7 +153,10 @@ impl Parameter {
         }
     }
 
-    pub fn default(
+    /// Parse the default the parameter is declared with, under the bounds of its
+    /// declaration. It is kept in the [`Parameters`] of the definition that declares the
+    /// parameter: see [`Parameters::with_defaults`].
+    fn parse_default(
         &self,
         context: Definitions<'_>,
         knowns: &Knowns,
@@ -178,15 +181,7 @@ impl Parameter {
                 Ok(type_.into())
             }
             Parameter::Const(param) => {
-                let type_ = syn_type_to_type(
-                    context,
-                    param.declaration_scope_path(),
-                    param.type_(),
-                    PathContext::Regular,
-                    knowns,
-                    &mut TypeParseContext::default(),
-                    error_level,
-                )?;
+                let type_ = param.parse_type(context, knowns, error_level)?;
                 let expr = param
                     .default()
                     .context(ErrorLevel::Detailed, "missing expected default")?;
@@ -398,6 +393,10 @@ pub struct Parameters {
     /// params and values have the same length.
     values: Vec<ParameterValue>,
     bounds: Bounds,
+    /// The default each parameter is declared with, if it is declared with one, in terms
+    /// of the parameters themselves. As long as `params`, or empty for parameters that are
+    /// not those of a definition which can declare defaults.
+    defaults: Vec<Option<ParameterValue>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -661,6 +660,79 @@ impl<'a> SubstitutionContext<'a> {
 }
 
 impl Parameters {
+    pub fn empty() -> Self {
+        Self::new_without_defaults(Vec::new(), Bounds::empty())
+    }
+
+    /// Create a new set of parameters with unset values.
+    pub fn new_without_defaults(params: Vec<Parameter>, bounds: Bounds) -> Self {
+        Self {
+            values: params.iter().map(|param| param.to_value()).collect(),
+            params,
+            bounds,
+            defaults: Vec::new(),
+        }
+    }
+
+    /// The parameters that a struct, an enum, a union, a type alias or a trait declares
+    /// in `scope_path`, with the bounds on them and the defaults they are declared with.
+    ///
+    /// They are made once for a declaration, and its definition is made with them. That
+    /// they are there before the rest of the definition is what lets a declaration name
+    /// itself and leave a default out, as in `struct Tree<T = u8> { children: Vec<Tree> }`.
+    pub fn parse_with_defaults(
+        context: Definitions<'_>,
+        scope_path: &ScopePath,
+        params: &[Parameter],
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        context
+            .package_caches(scope_path.package_id())?
+            .parameters
+            .get_or_compute(
+                scope_path,
+                || {
+                    Error::new_spanless(
+                        ErrorId::CyclicDefinition,
+                        format!(
+                            "cannot resolve generic parameters of `{scope_path}` because they \
+                             depend on themselves"
+                        ),
+                        error_level,
+                    )
+                },
+                || {
+                    // No prior knowledge: these declarations inherit no bounds.
+                    let bounds = context.scope_bounds(scope_path, &Knowns::EMPTY, error_level)?;
+                    Self::parse_with_defaults_inner(context, params.to_vec(), bounds, error_level)
+                },
+            )
+    }
+
+    /// [`Self::new`], with each default parsed under the bounds.
+    fn parse_with_defaults_inner(
+        context: Definitions<'_>,
+        params: Vec<Parameter>,
+        bounds: Bounds,
+        error_level: ErrorLevel,
+    ) -> Result<Self> {
+        let mut output = Self::new_without_defaults(params, bounds);
+        if output.params.iter().any(Parameter::has_default) {
+            let knowns = output.bounds.clone().into_knowns();
+            let defaults = output.params.iter().map(|param| {
+                if !param.has_default() {
+                    return Ok(None);
+                }
+                let default = param.parse_default(context, &knowns, error_level);
+                default
+                    .map(Some)
+                    .or_err_span(&param.default_span().unwrap())
+            });
+            output.defaults = defaults.collect::<Result<_>>()?;
+        }
+        Ok(output)
+    }
+
     /// The same parameters, with the lifetimes in their values erased.
     pub fn without_regions(&self) -> Self {
         let mut output = self.clone();
@@ -678,17 +750,11 @@ impl Parameters {
         output
     }
 
-    pub fn empty() -> Self {
-        Self::new(Vec::new(), Bounds::empty())
-    }
-
-    /// Create a new set of parameters with unset values.
-    pub fn new(params: Vec<Parameter>, bounds: Bounds) -> Self {
-        Self {
-            values: params.iter().map(|param| param.to_value()).collect(),
-            params,
-            bounds,
-        }
+    /// The default `param` is declared with, if it is one of these parameters and has
+    /// one.
+    pub fn default_of(&self, param: &Parameter) -> Option<&ParameterValue> {
+        let position = self.params.iter().position(|known| known == param)?;
+        self.defaults.get(position)?.as_ref()
     }
 
     /// Returns first parameter that has unset value or a value containing a type parameter.
@@ -775,6 +841,7 @@ impl Parameters {
             params: self.params.clone(),
             values,
             bounds,
+            defaults: self.defaults.clone(),
         })
     }
 

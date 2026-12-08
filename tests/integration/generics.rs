@@ -2292,3 +2292,72 @@ fn default_param_names_earlier_param() {
         ",
     );
 }
+
+#[test]
+fn default_left_out_where_an_item_names_itself() {
+    assert_output(
+        r#"
+        extern crate alloc;
+
+        use alloc::{boxed::Box, vec::Vec};
+
+        struct Tree<T = u8> {
+            value: T,
+            children: Vec<Tree>,
+        }
+
+        enum List<T = u8> {
+            Nil,
+            Cons(T, Box<List>),
+        }
+
+        trait Combine<Rhs = Self> {
+            fn combine(&self, other: &Rhs) -> u32;
+
+            fn twice(&self, other: &Rhs) -> u32 {
+                self.combine(other) * 2
+            }
+        }
+
+        impl Combine for u32 {
+            fn combine(&self, other: &u32) -> u32 {
+                self + other
+            }
+        }
+
+        struct Pair<A, B = A, const N: usize = 2> {
+            first: A,
+            second: B,
+            items: [u8; N],
+        }
+
+        fn main() {
+            let leaf: Tree = Tree {
+                value: 1,
+                children: Vec::new(),
+            };
+            let mut children = Vec::new();
+            children.push(leaf);
+            let tree: Tree<u32> = Tree { value: 2, children };
+            let list: List = List::Cons(3, Box::new(List::Nil));
+            let length = match list {
+                List::Nil => 0,
+                List::Cons(_, _) => 1,
+            };
+            let pair: Pair<u8> = Pair {
+                first: 4,
+                second: 5,
+                items: [6, 7],
+            };
+            println!("{} {}", tree.value, tree.children[0].value);
+            println!("{} {}", length, 1u32.twice(&2));
+            println!("{} {} {}", pair.first, pair.second, pair.items.len());
+        }
+        "#,
+        "
+        2 1
+        1 6
+        4 5 2
+        ",
+    );
+}

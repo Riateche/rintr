@@ -131,7 +131,6 @@ impl<'a> ResolutionContext<'a> {
                         context,
                         item,
                         false,
-                        knowns,
                         &mut TypeParseContext::with_unknowns(unknown_factory),
                         error_level,
                     )
@@ -144,7 +143,6 @@ impl<'a> ResolutionContext<'a> {
                         context,
                         item,
                         false,
-                        knowns,
                         &mut TypeParseContext::with_unknowns(unknown_factory),
                         error_level,
                     )

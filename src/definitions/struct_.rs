@@ -196,7 +196,12 @@ impl StructDefinition {
             struct_scope_path: struct_scope_path.clone(),
             kind: StructDefinitionKind::Regular(item.ident.clone()),
             fields,
-            params: Parameters::new(type_parameters, bounds),
+            params: Parameters::parse_with_defaults(
+                context,
+                struct_scope_path,
+                &type_parameters,
+                error_level,
+            )?,
             repr: Repr::parse(&item.attrs, ReprItemKind::Struct, error_level)?,
             scalar_valid_range: parse_scalar_valid_range(&item.attrs, error_level)?,
         })))

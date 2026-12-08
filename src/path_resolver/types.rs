@@ -380,7 +380,6 @@ impl ResolutionPos {
                 ctx.interpreter
                     .require_definitions(ctx.path, ctx.error_level)?,
                 scope_path,
-                ctx.knowns,
                 ctx.parse.unknown_factory.as_deref_mut(),
                 ctx.error_level,
             )

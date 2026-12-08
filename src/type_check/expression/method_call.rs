@@ -3,7 +3,9 @@ use {
         definitions::{MethodDefinition, ParamMapping, ParameterValue, SubstitutionContext},
         error::{Result, WithErrSpan},
         infer::values_have_regions,
-        path_resolver::{LifetimeParseMode, PathContext, ResolutionContext, parse_param_values},
+        path_resolver::{
+            Defaults, LifetimeParseMode, PathContext, ResolutionContext, parse_param_values,
+        },
         scoped,
         type_::TypeParseContext,
         type_check::{context::AnalysisContext, expression::Expression},
@@ -73,6 +75,8 @@ impl MethodCallExpression {
             PathContext::Regular,
             &mut TypeParseContext::with_unknowns(context.unknown_factory),
             params.params(),
+            // A method declares no defaults.
+            Defaults::None,
             LifetimeParseMode::KeepIfComplete,
             turbofish,
         )

@@ -219,8 +219,15 @@ impl TraitInstance {
                 .zip(this.params.iter().cloned()),
         );
         let substitution_context = SubstitutionContext::new(context, &mapping, knowns, error_level);
-        // Verified before the cache is consulted, so a failure caused by the caller's knowns is
-        // never stored under a key that does not mention them.
+        // Whether the bounds hold can only depend on who asks if an argument is in terms of
+        // a type parameter. If none is, what is kept is the answer.
+        if !this.has_type_params()
+            && let Some(known) = context.global_caches.traits.get(this, error_level)
+        {
+            return known;
+        }
+        // Otherwise they are verified before the cache is consulted, so a failure caused by
+        // the caller's knowns is never stored under a key that does not mention them.
         //
         // The bounds come from `scope_bounds` -- the same source `TraitDefinition::parse` uses --
         // rather than from the resolved definition, so that resolving the definition stays inside
@@ -387,7 +394,19 @@ impl TraitItem {
     }
 
     /// Bounds declared by this trait's `impl`-level generics - most commonly supertraits.
+    /// Parsed once: they are the bounds of the trait's scope.
     pub fn bounds(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Bounds> {
+        let trait_scope_path = self.trait_path().clone().into();
+        // No prior knowledge: trait bounds cannot refer to any outer items.
+        context.scope_bounds(&trait_scope_path, &Knowns::EMPTY, error_level)
+    }
+
+    /// Parse what [`Self::bounds`] gives.
+    pub fn parse_bounds(
+        &self,
+        context: Definitions<'_>,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
         let syn_item = &self.0.syn_item;
         let self_param = self.self_param();
         let trait_scope_path = self.trait_path().clone().into();
@@ -417,8 +436,37 @@ impl TraitItem {
     /// Kept apart from [`Self::bounds`], which elaborates a bound with the trait's own
     /// `bounds` only. Elaborating these in turn would not terminate for a trait reachable
     /// from its own associated type, such as `trait A: S {}` with `trait S { type X: A; }`.
+    ///
+    /// Parsed once.
     pub fn item_bounds(&self, context: Definitions<'_>, error_level: ErrorLevel) -> Result<Bounds> {
         let trait_scope_path: ScopePath = self.trait_path().clone().into();
+        context
+            .package_caches(trait_scope_path.package_id())?
+            .trait_item_bounds
+            .get_or_compute(
+                &trait_scope_path,
+                || {
+                    Error::new(
+                        ErrorId::CyclicDefinition,
+                        self.ident(),
+                        format!(
+                            "cannot resolve bounds of the associated types of `{trait_scope_path}` \
+                             because they depend on themselves"
+                        ),
+                        "cyclic definition",
+                        error_level,
+                    )
+                },
+                || self.parse_item_bounds(context, &trait_scope_path, error_level),
+            )
+    }
+
+    fn parse_item_bounds(
+        &self,
+        context: Definitions<'_>,
+        trait_scope_path: &ScopePath,
+        error_level: ErrorLevel,
+    ) -> Result<Bounds> {
         let self_type = Type::Parameter(self.self_param().clone());
         let trait_instance = TraitInstance::new(
             self.clone(),
@@ -455,7 +503,7 @@ impl TraitItem {
             .into();
             output.extend(parse_requirements(
                 context,
-                &trait_scope_path,
+                trait_scope_path,
                 &knowns,
                 &projection,
                 &item.bounds,
@@ -626,7 +674,8 @@ impl TraitDefinition {
         let params = trait_item.all_params();
         // Traits don't inherit knowns from outer items.
         let bounds = context.scope_bounds(&trait_scope_path, &Knowns::EMPTY, error_level)?;
-        let params = Parameters::new(params.to_vec(), bounds.clone());
+        let params =
+            Parameters::parse_with_defaults(context, &trait_scope_path, params, error_level)?;
         let self_type = Type::Parameter(trait_item.self_param().clone());
         let mut knowns = params.bounds().clone().into_knowns();
         // The trait's items can assume that `self_type` implements the trait.

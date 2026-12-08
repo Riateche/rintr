@@ -3,9 +3,9 @@ use {
         bail,
         cache::Partial,
         definitions::{
-            Bound, ConstDefinition, ImplItemDefinition, ImplItemDefinitionOrError, ImplOrTraitInfo,
-            Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue, Parameters,
-            SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
+            Bound, ConstDefinition, Elision, ImplItemDefinition, ImplItemDefinitionOrError,
+            ImplOrTraitInfo, Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue,
+            Parameters, SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
             bounds::{Requirement, implied_bounds},
             impl_::{scoped_const_body, scoped_fn},
         },
@@ -142,24 +142,19 @@ struct TraitImplInner {
 pub struct TraitImpl(#[serde(with = "serde_rc")] Arc<TraitImplInner>);
 
 impl TraitImpl {
+    /// `self_type` is the type the `impl` is for, as its header writes it. The trait is
+    /// read here, under `elision`: the rules for the header.
+    #[allow(clippy::too_many_arguments)]
     pub fn parse(
         context: Definitions<'_>,
         impl_scope_path: &ScopePath,
         item: Arc<syn::ItemImpl>,
         scoped_items: Arc<scoped::AssociatedItems>,
+        self_type: Type,
+        elision: &mut Elision,
         error_level: ErrorLevel,
     ) -> Result<Self> {
         let type_params = context.item_graph.scope(impl_scope_path)?.params.clone();
-        let self_type = syn_type_to_type(
-            context,
-            impl_scope_path,
-            &item.self_ty,
-            PathContext::Regular,
-            // Self type should be parse-able without use of bounds.
-            &Knowns::EMPTY,
-            &mut TypeParseContext::default(),
-            error_level,
-        )?;
         let (trait_path, _for) = item
             .trait_
             .as_ref()
@@ -178,7 +173,7 @@ impl TraitImpl {
             trait_path,
             &self_type,
             PathContext::Regular,
-            TypeParseContext::default(),
+            TypeParseContext::with_elision(elision),
         )?;
 
         let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
@@ -531,7 +526,7 @@ impl AssociatedTypeDefinition {
             None
         };
         let params = context.item_graph.scope(type_scope_path)?.params.clone();
-        let params = Parameters::new(params, bounds.clone());
+        let params = Parameters::new_without_defaults(params, bounds.clone());
         Ok(Self(Arc::new(AssociatedTypeDefinitionInner {
             ident: ident.clone(),
             params,
@@ -654,7 +649,7 @@ impl ResolvedTraitImpl {
         let params = context.item_graph.scope(impl_scope_path)?.params.clone();
         // Impls don't inherit knowns from outer items.
         let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
-        let params = Parameters::new(params, bounds);
+        let params = Parameters::new_without_defaults(params, bounds);
         let trait_parent_scope_path = trait_instance
             .trait_()
             .trait_path()
