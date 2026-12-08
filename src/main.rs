@@ -18,6 +18,8 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[derive(Debug, Parser)]
 struct Cli {
+    #[arg(long)]
+    no_cache: bool,
     file: PathBuf,
 }
 
@@ -43,7 +45,9 @@ fn main() -> Result<()> {
 }
 
 fn run(cli: &Cli) -> Result<()> {
-    let interpreter = Interpreter::builder().set_cache_enabled(false).build()?;
+    let interpreter = Interpreter::builder()
+        .set_cache_enabled(!cli.no_cache)
+        .build()?;
 
     let code = fs_err::read_to_string(&cli.file)
         .context(ErrorLevel::Detailed, "failed to read source file")?;
