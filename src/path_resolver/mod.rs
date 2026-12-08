@@ -12,7 +12,7 @@ pub use self::{
         ResolutionContext, ResolvedImportPath, ValueDefinition, resolve_path_as_import,
         resolve_path_as_module,
     },
-    generics::{LifetimeParseMode, TraitBound, parse_param_values},
+    generics::{Defaults, LifetimeParseMode, TraitBound, parse_param_values},
     types::PathContext,
 };
 
@@ -87,7 +87,6 @@ fn resolve_path_as_type_single_stage(
                             .require_definitions(args.path, args.error_level)?,
                         &item,
                         true,
-                        args.knowns,
                         &mut args.parse,
                         error_level,
                     )
@@ -107,7 +106,6 @@ fn resolve_path_as_type_single_stage(
                             .require_definitions(args.path, args.error_level)?,
                         &item,
                         true,
-                        args.knowns,
                         &mut args.parse,
                         error_level,
                     )
@@ -127,7 +125,6 @@ fn resolve_path_as_type_single_stage(
                             .require_definitions(args.path, args.error_level)?,
                         &item,
                         true,
-                        args.knowns,
                         &mut args.parse,
                         error_level,
                     )

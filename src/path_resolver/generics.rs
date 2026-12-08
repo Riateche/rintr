@@ -3,7 +3,7 @@ use {
         bail,
         definitions::{
             Bound, Bounds, ConstParameterValue, EnumItem, ImplItemDefinition, Knowns, ParamMapping,
-            Parameter, ParameterValue, StructItem, SubstitutionContext, TraitAliasItem,
+            Parameter, ParameterValue, Parameters, StructItem, SubstitutionContext, TraitAliasItem,
             TraitInstance, TraitItem, TypeAliasItem, UnionItem, evaluate_const_param_expr,
             evaluate_const_param_expr_from_syn_type, lifetime_param_count,
         },
@@ -41,18 +41,64 @@ pub enum LifetimeParseMode {
     KeepIfComplete,
 }
 
+/// Where the defaults of the generic parameters of an item are: with the parameters its
+/// definition is made with. See [`Parameters::declared`].
+#[derive(Debug, Clone, Copy)]
+pub enum Defaults<'a> {
+    /// The item declares none: a function, an `impl`, a trait alias.
+    None,
+    Enum(&'a EnumItem),
+    Struct(&'a StructItem),
+    Union(&'a UnionItem),
+    TypeAlias(&'a TypeAliasItem),
+    Trait(&'a TraitItem),
+    /// The parameters of the definition are at hand.
+    Known(&'a Parameters),
+}
+
+impl Defaults<'_> {
+    /// The default that `param` is declared with, in terms of the parameters before it.
+    fn of(
+        self,
+        definitions: Definitions<'_>,
+        param: &Parameter,
+        error_level: ErrorLevel,
+    ) -> Result<ParameterValue> {
+        let trait_scope_path: ScopePath;
+        let (scope_path, params) = match self {
+            Defaults::None => bail!(ErrorLevel::Detailed, "missing expected default"),
+            Defaults::Enum(item) => (item.enum_scope_path(), item.params()),
+            Defaults::Struct(item) => (item.struct_scope_path(), item.params()),
+            Defaults::Union(item) => (item.union_scope_path(), item.params()),
+            Defaults::TypeAlias(item) => (item.type_alias_scope_path(), item.params()),
+            Defaults::Trait(item) => {
+                trait_scope_path = item.trait_path().clone().into();
+                (&trait_scope_path, item.all_params())
+            }
+            Defaults::Known(parameters) => {
+                let default = parameters.default_of(param).cloned();
+                return default.context(ErrorLevel::Detailed, "missing expected default");
+            }
+        };
+        Parameters::parse_with_defaults(definitions, scope_path, params, error_level)?
+            .default_of(param)
+            .cloned()
+            .context(ErrorLevel::Detailed, "missing expected default")
+    }
+}
+
 /// Evaluate the generic arguments written on the current segment against `item_params`.
 ///
-/// `trait_` is the trait the segment resolved to (if any). Parenthesized arguments
-/// are sugar for the `Fn` family, and only the resolved trait can say whether this is one of
-/// them -- the name at the use site may be an alias or a trait of the user's own.
+/// `defaults` says what the segment resolved to, as far as defaults go. Parenthesized
+/// arguments are sugar for the `Fn` family, and only a resolved trait can say whether this
+/// is one of them -- the name at the use site may be an alias or a trait of the user's own.
 ///
 /// `lifetimes` is as in [`parse_param_values`].
 pub fn parse_params(
     ctx: &mut SegmentContext,
     item_params: &[Parameter],
     lifetimes: LifetimeParseMode,
-    trait_: Option<&TraitItem>,
+    defaults: Defaults<'_>,
 ) -> Result<Vec<ParameterValue>> {
     match &ctx.segment.arguments {
         syn::PathArguments::None => bail!(Error::new(
@@ -74,18 +120,21 @@ pub fn parse_params(
             ctx.path_context,
             &mut ctx.parse,
             item_params,
+            defaults,
             lifetimes,
             arguments,
         ),
         syn::PathArguments::Parenthesized(arguments) => {
             // `Trait(A, B) -> R` is sugar for the `Fn` family only, and accepting it for
             // anything else would silently turn its arguments into one tuple parameter.
-            if !trait_.is_some_and(|trait_| {
-                WELL_KNOWN
+            let is_fn_trait = match defaults {
+                Defaults::Trait(trait_) => WELL_KNOWN
                     .traits
                     .all_fn_traits
-                    .contains(trait_.trait_path())
-            }) {
+                    .contains(trait_.trait_path()),
+                _ => false,
+            };
+            if !is_fn_trait {
                 bail!(unsupported(
                     &ctx.segment,
                     "parenthesized arguments for anything but an `Fn` trait",
@@ -129,6 +178,7 @@ pub fn parse_param_values(
     path_context: PathContext,
     parse: &mut TypeParseContext<'_>,
     item_params: &[Parameter],
+    defaults: Defaults<'_>,
     lifetimes: LifetimeParseMode,
     arguments: &syn::AngleBracketedGenericArguments,
 ) -> Result<Vec<ParameterValue>> {
@@ -291,8 +341,8 @@ pub fn parse_param_values(
             EitherOrBoth::Both(arg, param) => (arg, Some(param)),
             EitherOrBoth::Left(arg) => (arg, None),
             EitherOrBoth::Right(param) => (
-                param
-                    .default(context.definitions, context.knowns, context.error_level)?
+                defaults
+                    .of(context.definitions, param, context.error_level)?
                     .substitute_params(SubstitutionContext::new(
                         context.definitions,
                         &mapping,
@@ -333,18 +383,27 @@ pub fn apply_generic_arguments(
     let output = match &resolved {
         ResolvedPath::TypeNamespaceItem(item) => match item {
             TypeNamespaceItemKind::Enum(item) => {
-                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                let new_args = parse_params(
+                    ctx,
+                    item.params(),
+                    LifetimeParseMode::Keep,
+                    Defaults::Enum(item),
+                )?;
                 ResolvedPath::Type(Type::Enum(EnumType::new(
                     item.enum_scope_path().clone(),
                     new_args,
                 )))
             }
             TypeNamespaceItemKind::EnumVariant(item) => {
+                let enum_item = ctx
+                    .interpreter
+                    .item_graph()
+                    .enum_item(&item.path().enum_scope)?;
                 let arguments = parse_params(
                     ctx,
                     item.enum_params(),
                     LifetimeParseMode::KeepIfComplete,
-                    None,
+                    Defaults::Enum(enum_item),
                 )?;
                 let type_ = EnumType::new(item.path().enum_scope.clone(), arguments);
                 ResolvedPath::EnumVariant(
@@ -360,14 +419,24 @@ pub fn apply_generic_arguments(
                 )
             }
             TypeNamespaceItemKind::Struct(item) => {
-                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                let new_args = parse_params(
+                    ctx,
+                    item.params(),
+                    LifetimeParseMode::Keep,
+                    Defaults::Struct(item),
+                )?;
                 ResolvedPath::Type(Type::Struct(StructType::new(
                     item.struct_scope_path().clone(),
                     new_args,
                 )))
             }
             TypeNamespaceItemKind::Union(item) => {
-                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                let new_args = parse_params(
+                    ctx,
+                    item.params(),
+                    LifetimeParseMode::Keep,
+                    Defaults::Union(item),
+                )?;
                 ResolvedPath::Type(Type::Union(UnionType::new(
                     item.union_scope_path().clone(),
                     new_args,
@@ -387,7 +456,7 @@ pub fn apply_generic_arguments(
                     ctx,
                     item.explicit_params(),
                     LifetimeParseMode::Keep,
-                    Some(item),
+                    Defaults::Trait(item),
                 )?;
                 ResolvedPath::Trait(TraitInstance::new(item.clone(), arguments))
             }
@@ -399,7 +468,12 @@ pub fn apply_generic_arguments(
                 ));
             }
             TypeNamespaceItemKind::TypeAlias(item) => {
-                let new_args = parse_params(ctx, item.params(), LifetimeParseMode::Keep, None)?;
+                let new_args = parse_params(
+                    ctx,
+                    item.params(),
+                    LifetimeParseMode::Keep,
+                    Defaults::TypeAlias(item),
+                )?;
                 ResolvedPath::Type(
                     type_alias_to_type_with_args(
                         ctx.interpreter
@@ -422,7 +496,7 @@ pub fn apply_generic_arguments(
                 ctx,
                 params.params(),
                 LifetimeParseMode::KeepIfComplete,
-                None,
+                Defaults::Known(&params),
             )?;
 
             match item {
@@ -472,7 +546,12 @@ pub fn apply_generic_arguments(
                 .params()
                 .map(|params| params.params())
                 .unwrap_or_default();
-            let arguments = parse_params(ctx, params, LifetimeParseMode::KeepIfComplete, None)?;
+            let arguments = parse_params(
+                ctx,
+                params,
+                LifetimeParseMode::KeepIfComplete,
+                Defaults::None,
+            )?;
 
             match item {
                 ImplItemDefinition::Method(method) => {
@@ -547,7 +626,7 @@ pub fn apply_generic_arguments(
 /// A value for each of `params` of an item that is named without generic arguments.
 ///
 /// If `evaluate_default` is true, optional type parameters
-/// will be set to their default value. Other parameters are set
+/// will be set to their default value, which `defaults` has. Other parameters are set
 /// to `Infer` (unknown type).
 ///
 /// A lifetime is left out, which is up to the elision rules of `parse`. Where the item is
@@ -557,7 +636,7 @@ fn default_arguments(
     params: &[Parameter],
     description_for_error: impl Fn() -> String,
     evaluate_default: bool,
-    knowns: &Knowns,
+    defaults: Defaults<'_>,
     parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<Vec<ParameterValue>> {
@@ -566,7 +645,7 @@ fn default_arguments(
         let arg = if param.as_lifetime().is_some() {
             ParameterValue::region(parse.omitted_region())
         } else if evaluate_default && param.has_default() {
-            param.default(ctx, knowns, error_level)?
+            defaults.of(ctx, param, error_level)?
         } else {
             let unknown_factory = parse.unknown_factory.as_deref_mut().ok_or_else(|| {
                 Error::new_spanless_with_secondary(
@@ -590,7 +669,6 @@ pub fn enum_to_type(
     ctx: Definitions<'_>,
     item: &EnumItem,
     evaluate_default: bool,
-    knowns: &Knowns,
     parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<EnumType> {
@@ -599,7 +677,7 @@ pub fn enum_to_type(
         item.params(),
         || item.description_for_error(),
         evaluate_default,
-        knowns,
+        Defaults::Enum(item),
         parse,
         error_level,
     )?;
@@ -613,7 +691,6 @@ pub fn struct_to_type(
     ctx: Definitions<'_>,
     item: &StructItem,
     evaluate_default: bool,
-    knowns: &Knowns,
     parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<StructType> {
@@ -622,7 +699,7 @@ pub fn struct_to_type(
         item.params(),
         || item.description_for_error(),
         evaluate_default,
-        knowns,
+        Defaults::Struct(item),
         parse,
         error_level,
     )?;
@@ -636,7 +713,6 @@ pub fn union_to_type(
     ctx: Definitions<'_>,
     item: &UnionItem,
     evaluate_default: bool,
-    knowns: &Knowns,
     parse: &mut TypeParseContext<'_>,
     error_level: ErrorLevel,
 ) -> Result<UnionType> {
@@ -645,7 +721,7 @@ pub fn union_to_type(
         item.params(),
         || item.description_for_error(),
         evaluate_default,
-        knowns,
+        Defaults::Union(item),
         parse,
         error_level,
     )?;
@@ -668,7 +744,7 @@ pub fn type_alias_to_type(
         item.params(),
         || item.description_for_error(),
         evaluate_default,
-        knowns,
+        Defaults::TypeAlias(item),
         parse,
         error_level,
     )?;
@@ -726,7 +802,7 @@ pub fn trait_alias_to_traits(
         item.explicit_params(),
         || item.description_for_error(),
         evaluate_default,
-        knowns,
+        Defaults::None,
         // The alias is not a type: it has no lifetimes of the place it is named in.
         &mut TypeParseContext::new(unknown_factory),
         error_level,
@@ -753,7 +829,6 @@ pub fn trait_alias_to_traits(
 pub fn scope_to_type(
     ctx: Definitions<'_>,
     scope_path: &ScopePath,
-    knowns: &Knowns,
     unknown_factory: Option<&mut UnknownFactory>,
     error_level: ErrorLevel,
 ) -> Result<Option<Type>> {
@@ -773,7 +848,6 @@ pub fn scope_to_type(
             ctx,
             item,
             false,
-            knowns,
             parse_context,
             error_level,
         )?))),
@@ -781,7 +855,6 @@ pub fn scope_to_type(
             ctx,
             item,
             false,
-            knowns,
             parse_context,
             error_level,
         )?))),
@@ -789,7 +862,6 @@ pub fn scope_to_type(
             ctx,
             item,
             false,
-            knowns,
             parse_context,
             error_level,
         )?))),
@@ -890,8 +962,8 @@ pub fn trait_to_instance(
 
     for param in trait_.explicit_params() {
         let arg = if evaluate_default && param.has_default() {
-            param
-                .default(context, knowns, error_level)?
+            Defaults::Trait(&trait_)
+                .of(context, param, error_level)?
                 .substitute_params(SubstitutionContext::new(
                     context,
                     &mapping,

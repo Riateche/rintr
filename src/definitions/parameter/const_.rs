@@ -68,11 +68,6 @@ impl ConstParameter {
         &self.0.ident
     }
 
-    #[allow(dead_code)]
-    pub fn type_(&self) -> &syn::Type {
-        &self.0.type_
-    }
-
     pub fn parse_type(
         &self,
         context: Definitions<'_>,

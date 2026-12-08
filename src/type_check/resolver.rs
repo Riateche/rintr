@@ -110,7 +110,7 @@ pub(super) fn all_params(input: &AnalysisInput) -> Parameters {
         .as_ref()
         .map_or_else(Bounds::empty, |params| params.bounds().clone());
     all_bounds.append(input.params.bounds());
-    Parameters::new(
+    Parameters::new_without_defaults(
         input
             .impl_or_trait_params
             .as_ref()

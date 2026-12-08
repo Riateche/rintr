@@ -344,7 +344,7 @@ impl ResolvedInherentImpl {
         let type_params = context.item_graph.scope(impl_scope_path)?.params.clone();
         // Impls don't inherit knowns from outer items.
         let bounds = context.scope_bounds(impl_scope_path, &Knowns::EMPTY, error_level)?;
-        let params = Parameters::new(type_params, bounds);
+        let params = Parameters::new_without_defaults(type_params, bounds);
         let knowns = params
             .bounds()
             .clone()

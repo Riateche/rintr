@@ -154,7 +154,12 @@ impl UnionDefinition {
             union_scope_path: union_scope_path.clone(),
             ident: item.ident.clone(),
             fields,
-            params: Parameters::new(type_parameters, bounds),
+            params: Parameters::parse_with_defaults(
+                context,
+                union_scope_path,
+                &type_parameters,
+                error_level,
+            )?,
             repr: Repr::parse(&item.attrs, ReprItemKind::Union, error_level)?,
         })))
     }

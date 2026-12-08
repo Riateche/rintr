@@ -166,8 +166,8 @@ impl EnumDefinition {
         // tag actually stored is narrowed below, once the values are known.
         let discriminant_type = repr.integer.unwrap_or(IntegerType::ISize);
         // Enums don't inherit knowns from outer items.
-        let bounds = context.scope_bounds(enum_scope_path, &Knowns::EMPTY, error_level)?;
-        let params = Parameters::new(item.params().to_vec(), bounds);
+        let params =
+            Parameters::parse_with_defaults(context, enum_scope_path, item.params(), error_level)?;
         let knowns = params.bounds().clone().into_knowns();
         let mut variants = IndexMap::<_, SerdeRc<Arc<EnumVariantDefinitionInfo>>>::default();
         let mut previous_discriminant_value = None;

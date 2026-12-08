@@ -5,8 +5,9 @@ use {
         context::Digest,
         definitions::{
             Bounds, ConstDefinition, EnumDefinition, FunctionDefinition, ImplRef, InherentImpl,
-            ResolvedInherentImpl, ResolvedTraitImpl, StaticDefinition, StructDefinition,
-            TraitAliasDefinition, TraitDefinition, TraitImpl, TypeAliasDefinition, UnionDefinition,
+            Parameters, ResolvedInherentImpl, ResolvedTraitImpl, StaticDefinition,
+            StructDefinition, TraitAliasDefinition, TraitDefinition, TraitImpl,
+            TypeAliasDefinition, UnionDefinition,
         },
         error::{ErrorLevel, Result},
         execution,
@@ -144,6 +145,12 @@ pub struct PackageCaches {
     pub static_values: CycleProtectedCache<(ScopePath, Ident), Arc<execution::OwnedMemoryBuffer>>,
     /// Bounds declared by each scope's owner, computed on first request.
     pub bounds: CycleProtectedCache<ScopePath, Bounds>,
+    /// The generic parameters each struct, enum, union, type alias and trait declares, as
+    /// its definition has them: see [`Parameters::declared`].
+    pub parameters: CycleProtectedCache<ScopePath, Parameters>,
+    /// Bounds declared on the associated types of each trait: see
+    /// [`TraitItem::item_bounds`](crate::definitions::TraitItem::item_bounds).
+    pub trait_item_bounds: CycleProtectedCache<ScopePath, Bounds>,
 
     pub resolved_closures: Mutex<IndexMap<ClosureType, ResolvedClosure>>,
     /// The `Fn`/`FnMut`/`FnOnce` methods generated for function pointers, one per signature

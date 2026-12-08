@@ -412,7 +412,7 @@ impl FunctionDefinition {
         // Item bounds are what the body may assume, not requirements on the caller, so they
         // stay out of `params`.
         let params = scope.params.clone();
-        let params = Parameters::new(params, bounds);
+        let params = Parameters::new_without_defaults(params, bounds);
         let is_unsafe = match item {
             // An item of an `extern` block is unsafe to use unless it is declared `safe`.
             FunctionItemKind::Foreign(item) => !matches!(item.sig.safety, syn::Safety::Safe(_)),

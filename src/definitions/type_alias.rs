@@ -168,7 +168,12 @@ impl TypeAliasDefinition {
         Ok(Self(Arc::new(TypeAliasDefinitionInner {
             type_alias_scope_path: type_alias_scope_path.clone(),
             ident: item.ident.clone(),
-            params: Parameters::new(params, bounds),
+            params: Parameters::parse_with_defaults(
+                context,
+                type_alias_scope_path,
+                &params,
+                error_level,
+            )?,
             type_,
         })))
     }
