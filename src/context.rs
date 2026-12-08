@@ -130,7 +130,7 @@ impl std::fmt::Debug for LoadContext {
     }
 }
 
-fn init_config_dir() -> Result<PathBuf> {
+fn init_cache_dir() -> Result<PathBuf> {
     let dir = dirs::cache_dir()
         .context(
             ErrorLevel::Detailed,
@@ -146,7 +146,7 @@ impl LoadContext {
     pub fn new(config: InterpreterConfig) -> Result<Self> {
         let cache_dir = if config.enable_cache {
             config.cache_dir.or_else(|| {
-                init_config_dir()
+                init_cache_dir()
                     .inspect_err(|error| {
                         error!(?error, "failed to initialize cache");
                     })
