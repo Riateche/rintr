@@ -689,6 +689,11 @@ impl FunctionDefinition {
         &self.0.params
     }
 
+    /// What the function's body may assume: its own bounds and those of the items around it.
+    pub fn knowns(&self) -> &Knowns {
+        &self.0.knowns
+    }
+
     /// The function as the source declares it: in terms of its own generic parameters,
     /// whatever they have been substituted with since, and with the lifetimes it is
     /// written with. Its signature is the only place to read the lifetimes of a signature

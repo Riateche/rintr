@@ -34,6 +34,11 @@ pub fn impl_trait_param_ident(index: usize, span: Span) -> Ident {
     Ident::new(&format!("__ImplTrait{index}"), span)
 }
 
+/// Whether `ident` is the name of a parameter that an `impl Trait` argument declares.
+pub fn is_impl_trait_param(ident: &Ident) -> bool {
+    ident.to_string().starts_with("__ImplTrait")
+}
+
 /// The generic parameters the `impl Trait` arguments of `signature` declare.
 ///
 /// Called during scope initialization, alongside the parameters written in the angle

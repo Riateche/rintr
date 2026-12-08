@@ -7,6 +7,7 @@ use {
             ImplOrTraitInfo, Knowns, MethodDefinition, ParamMapping, Parameter, ParameterValue,
             Parameters, SubstitutionContext, TraitDefinition, TraitInstance, TraitPath,
             bounds::{Requirement, implied_bounds},
+            conformance::{Conformance, check_items, with_associated_types},
             impl_::{scoped_const_body, scoped_fn},
         },
         ensure,
@@ -176,104 +177,35 @@ impl TraitImpl {
             TypeParseContext::with_elision(elision),
         )?;
 
-        let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
+        let defaulted_items = check_items(trait_instance.trait_(), &item, error_level)?;
         let mut items = Vec::new();
         for impl_item in &item.items {
-            match impl_item {
-                syn::ImplItem::Const(item) => {
-                    if let Some(pos) = remaining_trait_items
-                        .iter()
-                        .position(|i| i.ident == item.ident)
-                    {
-                        remaining_trait_items.remove(pos);
-                    } else {
-                        // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            error_level,
-                            "const `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_().ident()
-                        );
-                    }
-                    items.push(TraitImplItemInfo {
-                        ident: item.ident.clone(),
-                        use_default: false,
-                        kind: TraitImplItemKind::Const,
-                    });
-                }
-                syn::ImplItem::Fn(item) => {
-                    if let Some(pos) = remaining_trait_items
-                        .iter()
-                        .position(|i| i.ident == item.sig.ident)
-                    {
-                        remaining_trait_items.remove(pos);
-                    } else {
-                        // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            error_level,
-                            "method `{}` is not a member of trait `{}`",
-                            item.sig.ident,
-                            trait_instance.trait_().ident()
-                        );
-                    }
-                    items.push(TraitImplItemInfo {
-                        ident: item.sig.ident.clone(),
-                        use_default: false,
-                        kind: TraitImplItemKind::Method {
-                            has_receiver_argument: matches!(
-                                item.sig.inputs.first(),
-                                Some(syn::FnArg::Receiver(_))
-                            ),
-                        },
-                    });
-                }
-                syn::ImplItem::Type(item) => {
-                    if let Some(pos) = remaining_trait_items
-                        .iter()
-                        .position(|i| i.ident == item.ident)
-                    {
-                        remaining_trait_items.remove(pos);
-                    } else {
-                        // TODO: propagate trait impl parse errors to ui
-                        bail!(
-                            error_level,
-                            "const `{}` is not a member of trait `{}`",
-                            item.ident,
-                            trait_instance.trait_().ident()
-                        );
-                    }
-                    items.push(TraitImplItemInfo {
-                        ident: item.ident.clone(),
-                        use_default: false,
-                        kind: TraitImplItemKind::Type,
-                    });
-                }
-                syn::ImplItem::Macro(_) => {}
-                syn::ImplItem::Verbatim(_) => {}
-                _ => {}
-            }
+            let (ident, kind) = match impl_item {
+                syn::ImplItem::Const(item) => (&item.ident, TraitImplItemKind::Const),
+                syn::ImplItem::Fn(item) => (
+                    &item.sig.ident,
+                    TraitImplItemKind::Method {
+                        has_receiver_argument: matches!(
+                            item.sig.inputs.first(),
+                            Some(syn::FnArg::Receiver(_))
+                        ),
+                    },
+                ),
+                syn::ImplItem::Type(item) => (&item.ident, TraitImplItemKind::Type),
+                _ => continue,
+            };
+            items.push(TraitImplItemInfo {
+                ident: ident.clone(),
+                use_default: false,
+                kind,
+            });
         }
-
-        let mut missing_items = Vec::new();
-        for item in remaining_trait_items {
-            if item.has_default {
-                items.push(TraitImplItemInfo {
-                    ident: item.ident,
-                    use_default: true,
-                    kind: item.kind.clone().into(),
-                });
-            } else {
-                missing_items.push(item);
-            }
-        }
-
-        if !missing_items.is_empty() {
-            // TODO: propagate trait impl parse errors to ui
-            bail!(
-                error_level,
-                "not all trait items implemented, missing: {:?}",
-                missing_items
-            );
+        for item in defaulted_items {
+            items.push(TraitImplItemInfo {
+                ident: item.ident,
+                use_default: true,
+                kind: item.kind.into(),
+            });
         }
 
         Ok(Self(Arc::new(TraitImplInner {
@@ -696,9 +628,33 @@ impl ResolvedTraitImpl {
 
         let mut remaining_trait_items = trait_instance.trait_().items().to_vec();
 
+        let mut mapping = ParamMapping::new();
+        ensure!(
+            trait_instance.trait_().all_params().len() == 1 + trait_instance.params().len(),
+            error_level,
+            "trait generics count mismatch"
+        );
+        let params_iter = trait_instance.trait_().all_params().iter();
+        let param_values = once(ParameterValue::Type(self_type.clone()))
+            .chain(trait_instance.params().iter().cloned());
+        for (from, to) in params_iter.zip(param_values) {
+            mapping.insert_param_mapping(from.clone(), to);
+        }
+        // An item that does not fit its declaration in the trait fails the whole `impl`,
+        // unlike one that cannot be parsed, which is only missing from it.
+        let conformance = Conformance {
+            context,
+            trait_: trait_instance.trait_(),
+            mapping: &mapping,
+            knowns: &knowns,
+            error_level,
+        };
+
+        // What the `impl` makes of each associated type of the trait.
+        let mut associated_types = Vec::new();
         // First pass: types only.
-        for item in &syn_item.items {
-            if let syn::ImplItem::Type(item) = item {
+        for impl_item in &syn_item.items {
+            if let syn::ImplItem::Type(item) = impl_item {
                 if let Some(pos) = remaining_trait_items
                     .iter()
                     .position(|i| i.ident == item.ident)
@@ -716,7 +672,6 @@ impl ResolvedTraitImpl {
 
                 let type_scope_path =
                     impl_scope_path.join(ScopePathComponent::Type(item.ident.clone()));
-                // TODO: check conformance to trait
                 let item = match AssociatedTypeDefinition::parse(AssociatedTypeParseInput {
                     context,
                     self_type,
@@ -728,7 +683,18 @@ impl ResolvedTraitImpl {
                     error_level,
                     impl_or_trait_knowns: &knowns,
                 }) {
-                    Ok(item) => ImplItemDefinition::Type(item).into(),
+                    Ok(item) => {
+                        if let Some(type_) = item.type_() {
+                            associated_types.push((item.ident().clone(), type_.clone()));
+                        }
+                        let item = ImplItemDefinition::Type(item);
+                        conformance.check_item(
+                            trait_definition.item(item.ident())?,
+                            &item,
+                            impl_item,
+                        )?;
+                        item.into()
+                    }
                     Err(error) => {
                         tracing::trace!(?error, "failed to parse impl associated type");
                         ImplItemDefinitionOrError::Error(item.ident.clone(), error)
@@ -742,18 +708,6 @@ impl ResolvedTraitImpl {
         }
 
         let mut missing_items = Vec::new();
-        let mut mapping = ParamMapping::new();
-        ensure!(
-            trait_instance.trait_().all_params().len() == 1 + trait_instance.params().len(),
-            error_level,
-            "trait generics count mismatch"
-        );
-        let params_iter = trait_instance.trait_().all_params().iter();
-        let param_values = once(ParameterValue::Type(self_type.clone()))
-            .chain(trait_instance.params().iter().cloned());
-        for (from, to) in params_iter.zip(param_values) {
-            mapping.insert_param_mapping(from.clone(), to);
-        }
 
         // Fill in default associated types.
         for item in &remaining_trait_items {
@@ -773,7 +727,12 @@ impl ResolvedTraitImpl {
                         ))
                         .or_err_span(&syn_item.impl_token.span)
                     {
-                        Ok(item) => item.into(),
+                        Ok(item) => {
+                            if let Some(type_) = item.as_type().and_then(|item| item.type_()) {
+                                associated_types.push((item.ident().clone(), type_.clone()));
+                            }
+                            item.into()
+                        }
                         Err(err) => ImplItemDefinitionOrError::Error(item.ident().clone(), err),
                     };
 
@@ -787,6 +746,8 @@ impl ResolvedTraitImpl {
             }
         }
 
+        conformance.check_associated_type_bounds(&syn_item, &associated_types)?;
+
         // Implementing the trait implies implementing its supertraits, and an item declared
         // on one of those is reachable through `Self::` just as it is in a `where` clause:
         // `IndexMut<Idx>: Index<Idx>` is what makes the `Self::Output` in
@@ -798,17 +759,27 @@ impl ResolvedTraitImpl {
         let knowns = match implied_bounds(context, self_type, trait_instance, &knowns, error_level)
         {
             // Like the header of the impl, these hold through an existing `impl`.
-            Ok(implied) => knowns.with(
-                implied
-                    .without_unresolved_projections()
-                    .into_looked_up_knowns(),
-            ),
+            Ok(implied) => {
+                conformance.check_trait_bounds(&implied, &syn_item)?;
+                knowns.clone().with(
+                    implied
+                        .without_unresolved_projections()
+                        .into_looked_up_knowns(),
+                )
+            }
             // The impl's own items are what matter here; a supertrait that cannot be worked
             // out just stays unknown, as it did before it was asked for at all.
             Err(error) => {
                 tracing::trace!(?error, "failed to elaborate supertraits of a trait impl");
-                knowns
+                knowns.clone()
             }
+        };
+        let mapping_with_types =
+            with_associated_types(&mapping, trait_instance.trait_(), &associated_types);
+        let conformance = Conformance {
+            mapping: &mapping_with_types,
+            knowns: &knowns,
+            ..conformance
         };
         partial.update(error_level, |impl_| {
             Arc::make_mut(&mut impl_.0).knowns = knowns.clone();
@@ -822,8 +793,8 @@ impl ResolvedTraitImpl {
             knowns: &knowns,
         };
         // Second pass: methods and consts.
-        for item in &syn_item.items {
-            match item {
+        for impl_item in &syn_item.items {
+            match impl_item {
                 syn::ImplItem::Fn(item) => {
                     if let Some(pos) = remaining_trait_items
                         .iter()
@@ -840,7 +811,6 @@ impl ResolvedTraitImpl {
                         );
                     }
 
-                    // TODO: check conformance to trait
                     let item = match MethodDefinition::parse(
                         context,
                         &impl_info,
@@ -848,7 +818,15 @@ impl ResolvedTraitImpl {
                         scoped_fn(scoped_items, &item.sig.ident, error_level)?,
                         error_level,
                     ) {
-                        Ok(method) => ImplItemDefinition::Method(method).into(),
+                        Ok(method) => {
+                            let item = ImplItemDefinition::Method(method);
+                            conformance.check_item(
+                                trait_definition.item(item.ident())?,
+                                &item,
+                                impl_item,
+                            )?;
+                            item.into()
+                        }
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse trait impl method");
                             ImplItemDefinitionOrError::Error(item.sig.ident.clone(), error)
@@ -875,7 +853,6 @@ impl ResolvedTraitImpl {
                         );
                     }
 
-                    // TODO: check conformance to trait
                     let item = match ConstDefinition::parse_in_impl(
                         context,
                         impl_scope_path,
@@ -884,7 +861,15 @@ impl ResolvedTraitImpl {
                         scoped_const_body(scoped_items, &item.ident, error_level)?,
                         error_level,
                     ) {
-                        Ok(const_) => ImplItemDefinition::Const(const_).into(),
+                        Ok(const_) => {
+                            let item = ImplItemDefinition::Const(const_);
+                            conformance.check_item(
+                                trait_definition.item(item.ident())?,
+                                &item,
+                                impl_item,
+                            )?;
+                            item.into()
+                        }
                         Err(error) => {
                             tracing::trace!(?error, "failed to parse impl const");
                             ImplItemDefinitionOrError::Error(item.ident.clone(), error)

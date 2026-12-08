@@ -1,6 +1,7 @@
 //! Namespace items and definitions.
 
 mod bounds;
+mod conformance;
 mod const_;
 mod dyn_compat;
 mod elision;
@@ -39,7 +40,7 @@ pub use {
         FunctionItemKind, WrittenGenerics,
     },
     impl_::{InherentImpl, ResolvedInherentImpl},
-    impl_trait::{impl_trait_bounds, impl_trait_params},
+    impl_trait::{impl_trait_bounds, impl_trait_params, is_impl_trait_param},
     method::MethodDefinition,
     parameter::{
         ConstParameter, ConstParameterValue, DisplayValues, ParamMapping, Parameter,
