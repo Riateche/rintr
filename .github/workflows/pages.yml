@@ -1,0 +1,52 @@
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+name: Update GitHub Pages
+
+permissions:
+  contents: read
+
+# One deployment at a time. A run that is already deploying is left to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The toolchain, with the wasm target, comes from `rust-toolchain.toml`.
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          # By default this action sets `RUSTFLAGS`, and that makes cargo ignore the flags in
+          # `.cargo/config.toml`, which give the wasm module the stack size it needs.
+          rustflags: ""
+      # Node, at the version `mise.toml` pins.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Smoke test the wasm module
+        run: mise run wasm:test
+      # The demo goes to the `playground` directory of the site.
+      - name: Assemble the site
+        run: mise run wasm:build-web
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: target/web
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
