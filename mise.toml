@@ -11,7 +11,21 @@ description = "Smoke test the wasm module in Node"
 depends = ["wasm:build"]
 run = "node wasm/test.mjs"
 
+# Skipped while `node_modules` is newer than the lock file: `npm ci` reinstalls everything.
+[tasks."wasm:npm"]
+description = "Install the npm packages that the code editor is built from"
+dir = "wasm"
+sources = ["package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci"
+
+[tasks."wasm:editor"]
+description = "Bundle the code editor of the demo page"
+depends = ["wasm:npm"]
+dir = "wasm"
+run = "npm run build"
+
 [tasks."wasm:serve"]
 description = "Serve the demo page at http://localhost:8100/"
-depends = ["wasm:build"]
+depends = ["wasm:build", "wasm:editor"]
 run = "node wasm/serve.mjs"

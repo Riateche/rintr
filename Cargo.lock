@@ -935,6 +935,8 @@ dependencies = [
 [[package]]
 name = "serde_rc"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df3b4bd1a863edfbb2d6c57188ebc6a7c20af0553b5154e5ca3a1cc7a418e727"
 dependencies = [
  "serde",
 ]

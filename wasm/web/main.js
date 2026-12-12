@@ -1,3 +1,5 @@
+import { createEditor } from "./editor.bundle.js";
+
 const EXAMPLES = {
   "Hello, world": `fn main() {
     println!("Hello, world!");
@@ -80,7 +82,6 @@ fn main() {
 `,
 };
 
-const codeElement = document.getElementById("code");
 const outputElement = document.getElementById("output");
 const statusElement = document.getElementById("status");
 const runButton = document.getElementById("run");
@@ -148,8 +149,13 @@ function run() {
   }
   outputElement.textContent = "";
   setState("running", "Running…");
-  worker.postMessage({ type: "run", code: codeElement.value });
+  worker.postMessage({ type: "run", code: editor.getCode() });
 }
+
+const editor = createEditor(document.getElementById("editor"), {
+  label: "main.rs",
+  onRun: run,
+});
 
 runButton.addEventListener("click", run);
 stopButton.addEventListener("click", () => {
@@ -161,21 +167,10 @@ for (const name of Object.keys(EXAMPLES)) {
   exampleSelect.append(new Option(name));
 }
 exampleSelect.addEventListener("change", () => {
-  codeElement.value = EXAMPLES[exampleSelect.value];
+  editor.setCode(EXAMPLES[exampleSelect.value]);
 });
 exampleSelect.value = "Fibonacci";
-codeElement.value = EXAMPLES.Fibonacci;
-
-codeElement.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-    event.preventDefault();
-    run();
-  } else if (event.key === "Tab" && !event.shiftKey && !event.altKey) {
-    // Indent instead of leaving the editor. Escape then Tab still moves the focus on.
-    event.preventDefault();
-    codeElement.setRangeText("    ", codeElement.selectionStart, codeElement.selectionEnd, "end");
-  }
-});
+editor.setCode(EXAMPLES.Fibonacci);
 
 try {
   module = await WebAssembly.compileStreaming(fetch("rintr_wasm.wasm"));
