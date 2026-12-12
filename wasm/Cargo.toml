@@ -1,0 +1,14 @@
+[package]
+name = "rintr-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rintr = { path = ".." }
+proc-macro2 = { package = "proc-macro2-send", git = "https://github.com/Riateche/proc-macro2.git", branch = "send", features = ["span-locations"] }
+syn = { package = "syn-send", git = "https://github.com/Riateche/syn.git", branch = "send", default-features = false }

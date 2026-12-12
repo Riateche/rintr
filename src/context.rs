@@ -23,7 +23,6 @@ use {
     parking_lot::RwLock,
     proc_macro2::Span,
     serde::{Deserialize, Serialize},
-    slug::slugify,
     std::{
         fmt::Display,
         hash::{BuildHasher, Hash},
@@ -202,6 +201,26 @@ impl LoadContext {
         Ok(context)
     }
 
+    /// Where the loaded form of this package is cached on disk, if the cache is in use.
+    #[cfg(not(target_family = "wasm"))]
+    fn cache_file_path(&self, config: &PackageConfig, digest: &Digest) -> Option<PathBuf> {
+        let cache_dir = self.cache_dir.as_ref()?;
+        // No need to bump on every change before the first release.
+        // We'll start bumping it later.
+        let file_name = format!(
+            "{}_{}_v1.package.postcard",
+            slug::slugify(config.package_id.id()),
+            digest
+        );
+        Some(cache_dir.join(file_name))
+    }
+
+    /// There is no file system to cache packages in on wasm.
+    #[cfg(target_family = "wasm")]
+    fn cache_file_path(&self, _config: &PackageConfig, _digest: &Digest) -> Option<PathBuf> {
+        None
+    }
+
     pub fn load_crate(
         &mut self,
         config: PackageConfig,
@@ -218,18 +237,13 @@ impl LoadContext {
         }
 
         let digest = Digest::of((&config, file_name, content));
-        let cache_file_path = if let Some(cache_dir) = &self.cache_dir
-            && use_cache
-        {
-            // No need to bump on every change before the first release.
-            // We'll start bumping it later.
-            let file_name = format!(
-                "{}_{}_v1.package.postcard",
-                slugify(config.package_id.id()),
-                digest
-            );
-            let path = cache_dir.join(file_name);
-            match load_package_from_cache(&path) {
+        let cache_file_path = if use_cache {
+            self.cache_file_path(&config, &digest)
+        } else {
+            None
+        };
+        if let Some(path) = &cache_file_path {
+            match load_package_from_cache(path) {
                 Ok(Some(package)) => {
                     self.packages.add_package(Arc::new(package))?;
                     self.load_caches.clear();
@@ -245,10 +259,7 @@ impl LoadContext {
                     );
                 }
             }
-            Some(path)
-        } else {
-            None
-        };
+        }
 
         let mut ast = parse_source_code(file_name, content)?;
         expand_macros(&mut ast)?;

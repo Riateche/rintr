@@ -835,6 +835,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rintr-wasm"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2-send",
+ "rintr",
+ "syn-send",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -925,9 +934,7 @@ dependencies = [
 
 [[package]]
 name = "serde_rc"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97c0eb1f4dd9882cb2aba6ceb31a1c3eb3b887e0fe28c48f16764b44be387d5f"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]

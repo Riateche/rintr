@@ -13,6 +13,7 @@ use {
 /// makes millions of small, short-lived allocations for `syn` AST nodes, and glibc's `malloc`
 /// handles that pattern poorly -- it is worth ~24% of startup here. Lives in the binary rather
 /// than the library so that embedders keep their own choice of allocator.
+#[cfg(not(target_family = "wasm"))]
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

@@ -14,7 +14,7 @@ use {
         error::Context,
         execution::{Memory, MemoryRef, memory::OwnedMemoryBuffer},
     },
-    std::{cmp::max, panic::resume_unwind, thread},
+    std::cmp::max,
 };
 
 /// Bytes reserved for the interpreted call stack.
@@ -28,18 +28,32 @@ pub const DEFAULT_STACK_SIZE: usize = 8 * 1024 * 1024;
 /// build and ~5.5 KB in release. On the default 8 MB thread stack that would cap interpreted
 /// recursion at ~160 frames in a debug build, so execution gets a thread of its own. This is
 /// virtual address space; pages are committed only as they are touched.
+#[cfg(not(target_family = "wasm"))]
 const EXECUTION_STACK_SIZE: usize = 256 * 1024 * 1024;
 
 /// How deep interpreted calls may nest.
 ///
 /// It provides some protection against native stack overflow in the interpreter.
+#[cfg(not(target_family = "wasm"))]
 pub const DEFAULT_MAX_CALL_DEPTH: usize = 2000;
+
+/// How deep interpreted calls may nest.
+///
+/// On wasm, interpreted calls recurse on the engine's own call stack, which is small (about
+/// 1 MB in browsers) and cannot be configured by a web page. An interpreted call was measured
+/// at ~1.5 KB of it in V8, and overflowing it is a trap rather than an error. This also bounds
+/// const evaluation while packages are loaded, which always runs with the default limit.
+#[cfg(target_family = "wasm")]
+pub const DEFAULT_MAX_CALL_DEPTH: usize = 200;
 
 /// Run `f` on a thread with a stack big enough to interpret deeply nested calls.
 ///
 /// A panic in `f` -- how arithmetic overflow and division by zero are reported today -- is
 /// resumed on the calling thread, so callers see it as if `f` had run inline.
+#[cfg(not(target_family = "wasm"))]
 pub fn with_execution_stack<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T> {
+    use std::{panic::resume_unwind, thread};
+
     thread::scope(|scope| {
         let handle = thread::Builder::new()
             .stack_size(EXECUTION_STACK_SIZE)
@@ -50,6 +64,13 @@ pub fn with_execution_stack<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T> 
             Err(panic) => resume_unwind(panic),
         }
     })
+}
+
+/// Run `f` inline: wasm has no threads to move it to. The stack it gets is whatever the module
+/// was linked with and the engine allows.
+#[cfg(target_family = "wasm")]
+pub fn with_execution_stack<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T> {
+    Ok(f())
 }
 
 /// What the stack buffer itself is aligned to, and the floor for a frame.

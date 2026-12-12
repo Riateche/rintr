@@ -8,16 +8,31 @@ use {
     },
 };
 
-fn process_lib(src_dir: &Path, lib_name: &str, output_dir: &Path) -> anyhow::Result<()> {
+/// Expand a library for `target`: the interpreted program sees the same `cfg`s (pointer width
+/// included) as the interpreter that runs it.
+fn process_lib(
+    src_dir: &Path,
+    lib_name: &str,
+    target: &str,
+    output_dir: &Path,
+) -> anyhow::Result<()> {
     let lib_path = src_dir.join(lib_name);
     let rustc_output = Command::new("rustc")
-        .args(["--edition=2024", "-Zunpretty=expanded", "src/lib.rs"])
+        .args(["--edition=2024", "-Zunpretty=expanded", "--target", target])
+        .arg("src/lib.rs")
         .current_dir(lib_path)
         .env("RUSTC_BOOTSTRAP", "1")
-        .output()?
-        .stdout;
+        .output()?;
+    // The exit status is no use here: `alloc` and `std` are expanded in full and then rejected
+    // by a later stage for having no global allocator.
+    if rustc_output.stdout.is_empty() {
+        bail!(
+            "failed to expand {lib_name} for {target}: {}",
+            String::from_utf8_lossy(&rustc_output.stderr)
+        );
+    }
 
-    let expanded_source = String::from_utf8(rustc_output)?;
+    let expanded_source = String::from_utf8(rustc_output.stdout)?;
     fs_err::write(
         output_dir.join(format!("{lib_name}_expanded.rs")),
         &expanded_source,
@@ -40,9 +55,10 @@ fn main() -> anyhow::Result<()> {
             src_dir.display()
         );
     }
-    process_lib(&src_dir, "core", &output_dir)?;
-    process_lib(&src_dir, "alloc", &output_dir)?;
-    process_lib(&src_dir, "std", &output_dir)?;
+    let target = env::var("TARGET")?;
+    process_lib(&src_dir, "core", &target, &output_dir)?;
+    process_lib(&src_dir, "alloc", &target, &output_dir)?;
+    process_lib(&src_dir, "std", &target, &output_dir)?;
 
     // let serialized_source_map = postcard::to_stdvec(&proc_macro2::fallback::SourceMap::get())?;
     // fs_err::write(
