@@ -1,0 +1,3 @@
+# The wasm stack cannot grow, and loading `core` recurses deeply.
+[target.wasm32-wasip1]
+rustflags = ["-C", "link-arg=-zstack-size=67108864"]

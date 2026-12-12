@@ -26,16 +26,20 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 postcard = { version = "1.1.3", features = ["use-std"] }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_rc = "0.1.0"
+serde_rc = "0.1.1"
 dirs = "6.0.0"
 foldhash = "0.2.0"
-slug = "0.1.6"
 clap = { version = "4.6.1", features = ["derive"] }
 indexmap = { version = "2.14.0", features = ["serde"] }
 hashbrown = "0.17.1"
 equivalent = "1.0.2"
-mimalloc = "0.1.52"
 polonius-engine = "0.13.0"
+
+# Not available on wasm: `mimalloc` is C code, and `slug` turns into a `wasm-bindgen` export
+# there. Both are only needed by the CLI and the on-disk cache.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc = "0.1.52"
+slug = "0.1.6"
 
 [dev-dependencies]
 # Only the integration-test harness still uses anyhow.
@@ -60,10 +64,9 @@ todo = "warn"
 
 [workspace]
 resolver = "2"
-members = ["bundle"]
+members = ["bundle", "wasm"]
 # Cargo projects that the integration tests generate to validate themselves against rustc.
 exclude = ["target"]
-
 
 # Enable optimizations in dev mode for CPU-heavy dependencies.
 [profile.dev.package.serde]

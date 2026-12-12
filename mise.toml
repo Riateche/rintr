@@ -1,0 +1,17 @@
+[tools]
+# Used for wasm demo.
+node = "26.15.0"
+
+[tasks."wasm:build"]
+description = "Build the wasm module"
+run = "cargo build -p rintr-wasm --target wasm32-wasip1 --release"
+
+[tasks."wasm:test"]
+description = "Smoke test the wasm module in Node"
+depends = ["wasm:build"]
+run = "node wasm/test.mjs"
+
+[tasks."wasm:serve"]
+description = "Serve the demo page at http://localhost:8100/"
+depends = ["wasm:build"]
+run = "node wasm/serve.mjs"
