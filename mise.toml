@@ -29,3 +29,13 @@ run = "npm run build"
 description = "Serve the demo page at http://localhost:8100/"
 depends = ["wasm:build", "wasm:editor"]
 run = "node wasm/serve.mjs"
+
+[tasks."wasm:build-web"]
+description = "Assemble the website files in target/web for deployment"
+depends = ["wasm:build", "wasm:editor"]
+run = [
+    "rm -rf target/web",
+    "mkdir -p target/web/playground",
+    "cp wasm/web/* target/web/playground/",
+    "cp target/wasm32-wasip1/release/rintr_wasm.wasm target/web/playground/",
+]

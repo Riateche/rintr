@@ -11,8 +11,8 @@ jobs:
     name: Checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2.7.0
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
       # The integration tests validate themselves against rustc. Programs that use unstable
       # features are built with the nightly this file names, which the tests read as well.
       - name: Install nightly for rustc validation
@@ -21,7 +21,7 @@ jobs:
       # saved when the dependencies change, so this one is kept separately. It goes after
       # that step, which restores `target` as a whole.
       - name: Restore rustc validation cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/tmp/rustc_check/cache
           key: rustc-check-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -58,7 +58,7 @@ jobs:
           echo "pruned=$pruned" >> "$GITHUB_OUTPUT"
       - name: Save rustc validation cache
         if: always() && (steps.rustc_check.outputs.executed != '0' || steps.rustc_check.outputs.pruned != '0')
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/tmp/rustc_check/cache
           key: rustc-check-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -67,4 +67,4 @@ jobs:
       - name: Docs
         run: cargo doc --locked
       - name: Formatting
-        uses: actions-rust-lang/rustfmt@v1
+        uses: actions-rust-lang/rustfmt@4066006ec54a31931b9b1fddfd38f2fdf2d27143 # v1.1.2
