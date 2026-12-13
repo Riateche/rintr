@@ -2,10 +2,11 @@
 name = "rintr"
 version = "0.1.0"
 edition = "2024"
+description = "A Rust interpreter"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-rintr-bundle = { path = "bundle" }
+rintr-bundle = { version = "0.1.0", path = "bundle" }
 
 ariadne = { version = "0.6.0", features = ["auto-color"] }
 cadd = "0.2.0"
@@ -14,13 +15,13 @@ fs-err = "3.3.0"
 itertools = "0.14.0"
 panic-message = "0.3.0"
 parking_lot = { version = "0.12.5", features = ["arc_lock", "hardware-lock-elision", "serde"] }
-proc-macro2 = { package = "proc-macro2-send", git = "https://github.com/Riateche/proc-macro2.git", branch = "send", features = ["span-locations"] }
-syn = { package = "syn-send", git = "https://github.com/Riateche/syn.git", branch = "send", default-features = false, features = [
+proc-macro2 = { package = "proc-macro2-send", version = "1.0.107", features = ["span-locations"] }
+syn = { package = "syn-send", version = "3.0.9", default-features = false, features = [
     "derive", "parsing", "printing", "clone-impls", "full", "extra-traits", "serde"
 ] }
 scopeguard = "1.2.0"
 strum = { version = "0.28", features = ["derive"] }
-quote = { package = "quote-send", git = "https://github.com/Riateche/quote.git", branch = "send", default-features = false }
+quote = { package = "quote-send", version = "1.0.47", default-features = false }
 thiserror = "2.0.18"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

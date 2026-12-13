@@ -1,6 +1,8 @@
 # `rintr`: a Rust interpreter
 
-`rintr` executes Rust programs without compiling. It's not feature-complete yet, but it can already execute many basic programs (see `tests/integration`).
+`rintr` executes Rust programs without compiling. It doesn't depend on LLVM or rustc. `rintr` is not feature-complete yet, but it can already execute many basic programs (see `tests/integration`).
+
+[Try out a Rust playground with rintr running on wasm](https://riateche.github.io/rintr/playground/)
 
 ## Usage
 
