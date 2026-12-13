@@ -706,7 +706,8 @@ dependencies = [
 [[package]]
 name = "proc-macro2-send"
 version = "1.0.107"
-source = "git+https://github.com/Riateche/proc-macro2.git?branch=send#30598f2577dde7f3bda2937404d1245b23dc321c"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc7ba28793d7a3169f8464ea3e570bdcf51ad3b54894943ce7fc93cbcb3e491"
 dependencies = [
  "serde",
  "serde_rc",
@@ -725,7 +726,8 @@ dependencies = [
 [[package]]
 name = "quote-send"
 version = "1.0.47"
-source = "git+https://github.com/Riateche/quote.git?branch=send#857b33ab3e043b71d87b063a2dd055b0f45f98e0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28b3ab4591f3a13ad8c15a513e6acd073d2bf1b18985f0b8143a811c80f32569"
 dependencies = [
  "proc-macro2-send",
 ]
@@ -1034,7 +1036,8 @@ dependencies = [
 [[package]]
 name = "syn-send"
 version = "3.0.9"
-source = "git+https://github.com/Riateche/syn.git?branch=send#b611b7ed2e336b4d8103c61ca3dc8e8d9ba84ec2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c4d9c04a02374d55ca2645290185a21741b286c34318ace88445ededf5213f7"
 dependencies = [
  "proc-macro2-send",
  "quote-send",

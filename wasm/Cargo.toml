@@ -10,5 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rintr = { path = ".." }
-proc-macro2 = { package = "proc-macro2-send", git = "https://github.com/Riateche/proc-macro2.git", branch = "send", features = ["span-locations"] }
-syn = { package = "syn-send", git = "https://github.com/Riateche/syn.git", branch = "send", default-features = false }
+proc-macro2 = { package = "proc-macro2-send", version = "1.0.107", features = ["span-locations"] }
+syn = { package = "syn-send", version = "3.0.9", default-features = false, features = [
+    "derive", "parsing", "printing", "clone-impls", "full", "extra-traits", "serde"
+] }
