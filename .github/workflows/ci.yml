@@ -64,8 +64,10 @@ jobs:
           key: rustc-check-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features -- --deny warnings
+      # Without `--no-deps`, rustdoc runs on every dependency in each run: its output in
+      # `target/doc` is not part of the cache.
       - name: Docs
-        run: cargo doc --locked
+        run: cargo doc --locked --no-deps
       - name: Formatting
         uses: actions-rust-lang/rustfmt@4066006ec54a31931b9b1fddfd38f2fdf2d27143 # v1.1.2
 
