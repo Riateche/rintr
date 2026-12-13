@@ -68,3 +68,23 @@ jobs:
         run: cargo doc --locked
       - name: Formatting
         uses: actions-rust-lang/rustfmt@4066006ec54a31931b9b1fddfd38f2fdf2d27143 # v1.1.2
+
+  # The same build as in `pages.yml`, without the deployment.
+  wasm:
+    name: Wasm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The toolchain, with the wasm target, comes from `rust-toolchain.toml`.
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          # By default this action sets `RUSTFLAGS`, and that makes cargo ignore the flags in
+          # `.cargo/config.toml`, which give the wasm module the stack size it needs.
+          rustflags: ""
+      # Node, at the version `mise.toml` pins.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Smoke test the wasm module
+        run: mise run wasm:test
+      # Covers the editor bundle, which the smoke test does not need.
+      - name: Assemble the site
+        run: mise run wasm:build-web
