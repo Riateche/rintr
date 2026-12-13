@@ -2,9 +2,13 @@
 
 `rintr` executes Rust programs without compiling. It doesn't depend on LLVM or rustc. `rintr` is not feature-complete yet, but it can already execute many basic programs (see `tests/integration`).
 
-[Try out a Rust playground with rintr running on wasm](https://riateche.github.io/rintr/playground/)
+rintr loads source code of your Rust program and expanded sources of the standard library (currently, `core` and `alloc` only). It overrides only the minimal set of intrinsics and built-in functions and interprets all the remaining code according to Rust semantics.
+
+rintr can run on Wasm. [Try it out in the playground!](https://riateche.github.io/rintr/playground/)
 
 ## Usage
+
+Install rintr with `cargo install rintr`.
 
 ```bash
 $ rintr hello.rs
@@ -43,6 +47,16 @@ Current implementation relies on `cargo expand` to handle missing features while
 
 ## Future goals
 
+The next updates will target the missing features listed in the previous sections.
+
+Once the language support is more complete, we'll work on making `rintr` suitable for practical applications:
+
+- Plugin or extension systems.
+- Restricting access to external resources.
+- Mock tests.
+- Build scripts.
+- Multi-arch tests.
+
 The following features can be added later:
 
 - Hot-reload of the code.
@@ -50,13 +64,6 @@ The following features can be added later:
 - Exposing the host's custom types and values to the interpreted code.
 - Resource quotas (e.g. CPU, memory, file, network usage).
 - Cross-architecture execution (emulating a different pointer size, OS, target features).
-
-These features would make `rintr` suitable for many applications:
-
-- Plugin or extension systems.
-- Controlled access to resources as an additional security layer.
-- Mock tests (modifying any type or value without changing the code that's being tested).
-- Multi-arch CI checks.
 
 ## Development
 
